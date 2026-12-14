@@ -1,0 +1,8 @@
+#!/usr/sbin/nft -f
+table inet xploreos_wall {
+  chain output {
+    type filter hook output priority 0; policy accept;
+    meta skuid "kid" oifname "lo" ip daddr 127.0.0.1 tcp dport 4000 accept
+    meta skuid "kid" drop
+  }
+}

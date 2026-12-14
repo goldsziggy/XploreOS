@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "XploreOS Shell",
+  "version": "0.2.0",
+  "identifier": "local.xploreos.shell",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "XploreOS",
+        "fullscreen": true,
+        "decorations": false,
+        "resizable": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,147 @@
+# **XploreOS: Master System Architecture & Kids-macOS UX Specification**
+
+**Target User:** Ages 6–7 (Emerging Reader & Early Computer Literacy)  
+**Target Hardware:** 2015 Retina MacBook Pro (`MacBookPro12,1` 13-inch / `MacBookPro11,4–11,5` 15-inch)  
+**Architecture Paradigm:** Immutable Fedora Atomic (bootc / Universal Blue) \+ Sway Wayland Jail \+ Tauri v2 Kids-macOS Desktop Shell \+ Node.js/TypeScript Control Daemon & MCP Server
+
+# **1\. Executive Summary & Design Philosophy**
+
+XploreOS transforms a dedicated 2015 Retina MacBook Pro into a tamper-proof, ad-free educational appliance that blends three classic inspirations:
+
+* **90s Edutainment Charm:** Effortless execution of classic JumpStart CD-ROMs, Humongous Entertainment adventures, GCompris, and sideloaded HTML5 learning apps.  
+* **Mobile Game Tactile UX & Earned Play Economy:** Warm stitched-parchment explorer map and gold-trimmed holographic card aesthetics backed by a "No Work, No Play" Magic Coin Piggy Bank loop.  
+* **Authentic Kids-macOS Computer Literacy:** Real spatial desktop conventions—top context-aware Menu Bar, top-left red/yellow/green traffic-light window controls, chrooted Xplore Finder, floating macOS Dock, multi-window drag-and-drop, Command-key shortcuts (`Cmd+S`, `Cmd+Z`, `Cmd+Space`), and a Story Writer word processor.
+
+# **2\. Base OS & 2015 MacBook Pro Hardware Layer**
+
+Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declaratively as an OCI bootable container image (`Containerfile`) built on **Universal Blue (`ublue-os/base-main` / Fedora Atomic `bootc`)** via GitHub Actions (`ghcr.io/<owner>/xploreos:latest`).
+
+* **Immutable Root (`/usr`):** Mounted strictly read-only. A child cannot corrupt OS binaries or system configs. OS updates stage atomically in the background (`bootc upgrade`) with automatic GRUB rollback.  
+* **Retina HiDPI & Classic 4:3 Scaling:** Wayland output runs at integer scale `2` (1280x800 logical on 13-inch 2560x1600; 1440x900 logical on 15-inch 2880x1800) for razor-sharp UI typography. Classic 640x480 games run inside `gamescope -f -W 2560 -H 1600 -w 640 -h 480 --scaler integer`.  
+* **Broadcom BCM43602 Wi-Fi Stability:** Bake `/etc/modprobe.d/brcmfmac.conf` with `options brcmfmac feature_disable=0x82000` to prevent 5GHz roaming stalls after wake.  
+* **Thermals, Lid Sleep & GPU:** Enable `mbpfan` and `thermald` systemd services. Disable spurious `XHC1` and `LID0` wakeups in `/proc/acpi/wakeup` via a boot oneshot unit (`mbp2015-acpi.service`). On 15-inch dual-GPU (`MacBookPro11,5`) units, disable the discrete Radeon GPU via kernel args to run cool on Intel Iris Pro (`i915`). Omit out-of-tree `facetimehd` webcam modules for hardware-level camera disablement.
+
+# **3\. Walled Garden & Kernel-Level Containment**
+
+* **Display & Session (`greetd` \-\> `Sway`):** Auto-logs into unprivileged child session UID `kid` (`1000`) running a locked Sway configuration owned by `root`. Sway IPC (`/run/user/1000/sway-ipc.*.sock`) gives `xploreos-agent` deterministic window focus tracking, fullscreen space switching, and `wlr-layer-shell` overlay banners.  
+* **Input Escape Prevention (`keyd`):** Evdev remapping blocks `Ctrl+Alt+F1..F12` virtual terminal switching (`NAutoVTs=0` in `logind.conf`). Maps `F12` as a dedicated **Home / Desktop** key to switch cleanly back to the XploreOS desktop space.  
+* **Kernel Network Air-Gap (`nftables`):** Rules in `/etc/nftables/xploreos-sandbox.nft` (`table inet xploreos_wall`) matching `meta skuid kid` drop 100% of direct outbound WAN/LAN traffic. The `kid` session can only reach `127.0.0.1:4000` (`xploreos-agent` loopback server and domain-allowlist proxy).  
+* **`xdg-open` Sinkhole:** Replaces default browser/URI handlers (`/usr/local/libexec/xploreos/xdg-open-sinkhole.sh`) with a silent logger script so legacy CD-ROM "Visit Website" buttons never spawn an unguarded browser.  
+* **Meltdown-Free `SIGSTOP` Freeze:** When daily time or play-block time expires, `xploreos-agent` fires 5-minute and 1-minute chimes, then sends `SIGSTOP` to freeze the active game intact in RAM behind a lock overlay—preserving unsaved progress until more coins are earned or parent bonus time is granted via MCP.
+
+# **4\. Kids-macOS Desktop Environment (`xploreos-shell`)**
+
+Built with **Tauri v2 \+ React \+ TypeScript** (`@xploreos/shell`, Wayland `app_id = "xploreos-shell"`), the shell wraps the entire user workspace in kid-friendly macOS conventions matching the physical MacBook Pro hardware:
+
+* **Context-Aware Top Menu Bar:** Displays the Golden Star system menu (*About XploreOS*, *Sleep*, *Parent Lock*), active app menus (`Finder`, `Story Writer`, `Launchpad`, `Clubhouse Mail` \-\> `File`, `Edit`, `Games`, `Read Aloud`, `Help`), and right-side status pills (**Piggy Bank Coin Balance**, **Level/XP Star Bar**, Wi-Fi, **Quick Find Magnifying Glass**, Clock).  
+* **Chrooted Xplore Finder & Spatial Desktop:** Strictly jailed to `/var/home/kid/Desk/`. Right-aligned desktop icons (`XPLORE HD`, `MY STORIES`, `MY ART`, `JUMPSTART`). Windows use top-left Red (Close), Yellow (Minimize to Dock), and Green (Zoom) traffic lights, Favorites sidebar, breadcrumb path bar, and `Spacebar` **Quick Look** previews with TTS read-aloud.  
+* **Floating macOS Dock & 30-Day Safe Trash:** Hover magnification, running-app indicator dots, and a vertical divider separating applications (`Finder`, `Launchpad`, `Writer`, `Paint`, `Mail`) from `Trash` (backed by silent 30-day rolling snapshots in `/var/lib/xploreos/backups/`).  
+* **Xplore Spotlight (`Cmd + Space` Quick Find):** Instant offline search across chrooted stories, artwork, and installed games while still enforcing coin locks on `play`\-tier titles.  
+* **macOS Launchpad & Trackpad Gestures:** Four-finger trackpad pinch (or Dock icon) blurs the parchment wallpaper and opens the holographic **All / Learn / Create / Play** card grid. Four-finger horizontal swipe switches between the desktop and fullscreen `gamescope`/Flatpak apps.
+
+# **5\. Story Writer Word Processor**
+
+Built inside `xploreos-shell` to teach keyboarding, file saving, and writing:
+
+* **Lined Paper & Oversized Cursor:** High-contrast caret on wide-ruled paper with bold title formatting, font size boost (`A+`), rainbow text colors, and a **Stamps & Art** sidebar.  
+* **Visual `Cmd` Shortcut Coaching:** Toolbar buttons show physical Mac shortcuts (`Cmd+S SAVE`, `Cmd+Z UNDO`). Pressing hardware shortcuts animates button depression with tactile audio feedback and opens a macOS titlebar Save Sheet for untitled files.  
+* **Multi-Window Drag-and-Drop:** Supports dragging `.PNG` drawings saved from Tux Paint out of an overlapping `MY ART` Finder window (`text/xploreos-art-url`) directly onto the document canvas.  
+* **Word-Highlighted `READ ALOUD`:** Streams sentences to local `piper-tts` while highlighting each spoken word in soft yellow—enabling auditory self-proofreading without discouraging red spellcheck squiggles.  
+* **Anti-Mash Author Coin Milestone:** `xploreos-agent` scores unique space-separated phonetic tokens across 2–3+ sentences before minting the daily `+10 Coins` Story Author reward.
+
+# **6\. "Earned Play" Coin Economy**
+
+| Economy Tier | Example Apps | Coin Rule | Availability |
+| :---- | :---- | :---- | :---- |
+| **Learn** | Frankie's Lunchbox Lab, Spell-O-Matic, Bug Bot Clock, JumpStart 1st Grade, GCompris, Story Writer | Mints `+15 Coins` per 15 active minutes (or milestone events) up to daily cap | Always available outside bedtime |
+| **Create** | Tux Paint, Xplore Finder, Clubhouse Mail | Neutral (`0` cost, `0` passive mint) | Available within daily screen budget |
+| **Play** | Custard Pie Patrol\!, Space Racer, Pajama Sam, Arcade HTML5 games | Spends `20 Coins` per 15-minute session block | Padlocked until Piggy Bank \>= 20 Coins |
+
+* **Anti-AFK Input Verification:** `xploreos-agent` pairs Sway IPC focused window tracking with `/dev/input` (`libinput`) event presence in 60-second buckets so an idle learning screen does not farm coins.  
+* **WebApp Milestone Bridge:** Sideloaded HTML5 learning apps invoke `window.XploreOS.completeMilestone(slug, coins, label)` (`POST 127.0.0.1:4000/api/kid/milestone` \+ `XPLOREOS_MILESTONE` postMessage) for instant coin chimes, rate-limited per app manifest.
+
+# **7\. Clubhouse Mail (Hyper-Sandboxed CDR Email Client)**
+
+Relatives use standard Gmail/Apple Mail while the child session remains 100% air-gapped from raw email HTML, links, and unknown senders:
+
+* **Daemon-Isolated IMAP/SMTP:** Only `xploreos-agent` (`imapflow` \+ `nodemailer`) accesses external mail servers using credentials in `/etc/xploreos/mail.env` (`0600`).  
+* **Sender Allowlist & SPF/DKIM Gate:** Emails from unapproved addresses or failing SPF/DKIM authentication enter `quarantined` status in SQLite for parent review via Web UI or MCP.  
+* **Hardened MIME & HTML Destruction (`postal-mime`):** Extracts plain text only, strips quoted reply chains, and replaces all URLs/domains with `[link hidden by Parent]`.  
+* **Media Content Disarm & Reconstruction (CDR):** Drops PDFs, ZIPs, SVGs, and executables. Decodes image pixels via `sharp` into clean flat `.webp` files (stripping all EXIF/metadata) and transcodes audio attachments via `ffmpeg` into clean `.ogg` clips.  
+* **Postcard Composer:** Kids tap an illustrated portrait (`Grandma`, `Dad`, `Mom`), type a note, attach artwork from `My Art`, or hold Push-to-Talk for a 30-second `.m4a` voice note (rate-limited to 3 outbound messages per contact per hour).
+
+# **8\. Multi-Runtime App Engine**
+
+All apps use a unified `/var/lib/xploreos/apps/<slug>/manifest.json` dispatched by `xploreos-agent`:
+
+* **`retro-runner` (`/usr/local/libexec/xploreos/retro-runner.sh`):**  
+  * *16-bit Win 3.1/95 JumpStart CDs:* `DOSBox-X` booting a stripped Win95/3.11 `.vhd` straight into the game `.exe` via `AUTOEXEC` inside `gamescope`.  
+  * *32-bit Win98/XP Edutainment:* `Wine` (`win98` prefix with QuickTime/Indeo codecs) mounted read-only via `fuse-overlayfs` with isolated per-game writable save folders in `/var/home/kid/.local/share/xploreos-saves/<slug>/`.  
+  * *Point-and-Click Classics:* Native `ScummVM` (`--fullscreen --no-console`).  
+* **`webapp-runner` (`/usr/local/libexec/xploreos/webapp-runner.sh`):** Serves sideloaded `.zip` HTML5 apps locally from `127.0.0.1:4000/apps/<slug>/` or launches allowlisted remote apps in Chromium `--app` kiosk mode backed by `/etc/chromium/policies/managed/xploreos.json` (`URLBlocklist: ["*"]`, explicit `URLAllowlist`, DevTools disabled).  
+* **`flatpak-runner` (`/usr/local/libexec/xploreos/flatpak-runner.sh`):** System Flatpaks (`org.kde.gcompris`, `org.tuxpaint.Tuxpaint`) locked down with `flatpak run --unshare=network`.
+
+# **9\. Control Plane, SQLite Schema & MCP Server (`xploreos-agent`)**
+
+Running on Fastify \+ Drizzle SQLite (`/var/lib/xploreos/xploreos.sqlite`) \+ `@modelcontextprotocol/sdk` (`xploreos-control-plane`) over LAN (`https://xploreos.local:8443`) and Tailscale:
+
+* **Core Tables:** `apps`, `coin_ledger`, `mail_contacts`, `mail_messages`, `activity_sessions`, `system_policies`.  
+* **MCP Resources:** `xploreos://device/status`, `xploreos://apps/catalog`, `xploreos://economy/piggybank`, `xploreos://mail/quarantine`, `xploreos://mail/contacts`, `xploreos://telemetry/summary`.  
+* **MCP Tools:** `deploy_webapp`, `register_retro_game`, `set_app_visibility`, `configure_app_economy`, `adjust_piggybank_coins`, `adjust_screen_time`, `manage_mail_contact`, `moderate_quarantined_mail`, `send_parent_postcard`, `send_writing_prompt`, `send_screen_message`, `system_control`.
+
+# **10\. Monorepo Layout**
+
+* `os/Containerfile` — Fedora Atomic `bootc` OS definition for 2015 MacBook Pro  
+* `os/etc/` — `keyd`, `nftables/xploreos-sandbox.nft`, `brcmfmac.conf`, `sway`, `greetd`, `chromium/policies/managed/xploreos.json`, `xploreos-agent.service`, and `mbp2015-acpi.service`  
+* `os/runners/` — `retro-runner.sh`, `webapp-runner.sh`, `flatpak-runner.sh`, `xdg-open-sinkhole.sh`  
+* `packages/shared/` (`@xploreos/shared`) — Unified TypeScript schemas (Zod manifests, IPC payloads, economy & mail types)  
+* `packages/xploreos-agent/` (`@xploreos/agent`) — Root control daemon, Drizzle SQLite DB, CDR Mail service, Earned Play tracker, Parent REST/WS API, and Streamable HTTP MCP Server  
+* `packages/xploreos-shell/` (`@xploreos/shell`) — Tauri v2 \+ React Kids-macOS Desktop, Menu Bar, Dock, Xplore Finder, Launchpad, Quick Find, Story Writer, and Clubhouse Mail UI  
+* `packages/starter-games/` — Four bundled JumpStart-style offline HTML5 humor games  
+* `packages/parent-dashboard/` (`@xploreos/parent-dashboard`) — React LAN/Tailscale management UI for sideloading, coin rewards, and mail moderation
+
+# **11\. Tactile Icon & Micro-Interaction State System**
+
+To give a 6–7-year-old immediate physical feedback across trackpad and keyboard interactions without visual clutter, every interactive surface in `xploreos-shell` (`.xploreos-*` classes in `tactile.css`) and all bundled apps implements a deterministic 4-state mobile-game interaction model (`idle`, `hover`, `active/click`, and `focus-visible`) backed by zero-latency Web Audio synthesis (`sound-fx.ts`):
+
+| UI Surface | Idle State | Hover / Focus State | Click / Active (Pressed) State | Audio & Haptic Cue |
+| :---- | :---- | :---- | :---- | :---- |
+| **Floating macOS Dock Icons** | 54x54 rounded gold-bezel tile with subtle drop shadow and running-app amber dot | Spring neighbor magnification (`scale(1.26) translateY(-10px)`), warm golden aura halo, floating title pill | Juicy squash (`scale(0.88) translateY(3px)`), inner bevel darken, followed by a 2-bounce macOS launch hop | Soft marimba hover pop (`510Hz`); warm wooden click thunk (`250Hz`) |
+| **Desktop Drive & Folder Icons** | Right-aligned 58x58 illustrated icon (`XPLORE HD`, `MY STORIES`, `MY ART`, `JUMPSTART`) \+ parchment label pill | Slight playful tilt (`scale(1.09) rotate(-2deg)`), golden rim highlight, optional hover TTS label | Compressed bevel (`scale(0.91)`), persistent golden selection plate on single-click; zoom launch on double-click | Crisp parchment tick on hover; double-tap chime on open |
+| **macOS Window Traffic Lights** | Glossy Red, Yellow, and Green 20px gems in top-left titlebar | Group-hover across any of the 3 gems reveals crisp `x`, `-`, and `+` glyphs simultaneously inside all 3 gems | Deep inset gem press (`scale(0.84)`) with darkened border ring | Subtle glass tap |
+| **Toolbar & Action Pills (`Cmd+S`, `Read Aloud`)** | 3D raised gold button with `4px` bottom lip shadow | Brightened specular gradient \+ `translateY(-2px)` lift (`6px` bottom lip) | Physical button depression (`translateY(3px)`, bottom lip collapses to `1px`), triggered identically by mouse click or hardware `Cmd+S` / `Cmd+Z` | Mechanical keycap clack |
+| **Launchpad Holographic Game Cards** | 3D gold-trimmed card with tier badge (`+15` or `20` padlock) | Diagonal holographic foil sheen sweep, `translateY(-8px) scale(1.04)` | `translateY(4px) scale(0.96)` card press; locked `play` cards rattle horizontally (`lockedRattle`) if balance \< 20 coins | Sparkle shimmer on hover; brass chain rattle if locked, trumpet fanfare if unlocked |
+
+# **12\. Bundled Starter "JumpStart-Style" Humor Games**
+
+XploreOS ships with four offline, zero-dependency HTML5 games pre-registered in `xploreos-agent` and served from `/var/lib/xploreos/apps/<slug>/` (`http://127.0.0.1:4000/apps/<slug>/index.html`). All four games share the unified tactile hover/click icon physics, `XploreSFX` Web Audio slapstick sound effects, offline speech synthesis, and the `window.XploreOS.completeMilestone()` Earned Play bridge:
+
+1. **Frankie's Lunchbox Lab (`lunchbox-lab` — `learn` tier, `+15 Coins`):** Inspired by JumpStart 1st Grade Cafeteria; teaches addition and mental math up to 20 with wobbling ceiling-bonk sandwich stacks and cartoon burp/chomp gags.  
+2. **Professor Hoot's Silly Spell-O-Matic (`spell-o-matic` — `learn` tier, `+15 Coins`):** Inspired by JumpStart Phonics Workshop; teaches CVC/CVCE phonics and medial vowels with hilarious brass contraption misfires (barking hotdogs, tap-dancing pancake hats) and spoken read-aloud.  
+3. **Sir Clanks-a-Lot's Clockwork Quest (`clockwork-bug-bot` — `learn` tier, `+15 Coins`):** Combines analog clock setting (`3:30`) with step-by-step arrow grid sequencing and mud-puddle spring-splat slapstick gags.  
+4. **Custard Pie Patrol\! (`pie-patrol` — `play` tier, `20 Coins` per 15-minute block):** Fast 60fps keyboard/trackpad trampoline custard-pie arcade reward game validating the Earned Play unlock loop out of the box.
+
+# **13\. Clubhouse Mail Window & XploreOS Parent Control Plane Web UI (`:8443`)**
+
+## **A. Clubhouse Mail Kid Window (`packages/xploreos-shell/src/apps/ClubhouseMail.tsx`)**
+
+* **Zero Free-Text Addressing:** Left sidebar renders approved gold-framed portrait cards (`Grandma`, `Dad`, `Mom`) synced from `GET http://127.0.0.1:4000/api/kid/mail`, updating the unread count badge on the XploreOS Dock.  
+* **Sentence-Highlighted Read-Aloud & Quest Bounties:** Clicking `READ TO ME` highlights each sanitized plain-text sentence in warm yellow while speaking via offline TTS. Parent Quest postcards attach a `rewardCoins` bounty (`POST /api/kid/mail/:id/claim`) that mints coins into the Piggy Bank once claimed.  
+* **Multimodal Kid Postcard Composer:** Combines a giant 1-click emoji sticker bar, `ADD MY ART` visual picker for drawings saved in `My Art/`, and a 30-second `HOLD TO TALK` push-to-talk voice note recorder. `xploreos-agent` enforces a 3-messages-per-contact-per-hour anti-spam throttle, holding excess bursts in `pending_parent_review`.
+
+## **B. XploreOS Parent Control Plane SPA (`packages/parent-dashboard/` at `https://xploreos.local:8443`)**
+
+* **Overview & Economy Controls:** Live Piggy Bank coin balance, 1-click `+15 Chore Bonus` / `+25 Reading Bonus` / `-10 Deduct` buttons with custom spoken TTS screen announcements, `SIGCONT` frozen game resume, and a **Quest Postcard / Story Prompt** sender with coin bounties.  
+* **Drag-and-Drop App Sideloader:** Drag-and-drop `.zip` HTML5 bundle uploader (`POST /api/admin/apps/sideload-zip` unpacking offline to `/var/lib/xploreos/apps/<slug>/`), remote domain-allowlisted WebApp registrar (updating `/etc/chromium/policies/managed/xploreos.json`), and instant Launchpad shelf visibility toggles.  
+* **CDR Quarantine Moderator:** Displays held inbound/outbound mail with raw sender address and stripped-HTML/link preview (`[link hidden by Parent]`), offering 1-click `Approve & Whitelist`, `Approve Once`, `Block`, and a `Simulate Inbound Email` CDR pipeline test button.
+
+# **14\. GitHub Actions `bootc` Container & 2015 MacBook Pro USB Installer Pipeline**
+
+5. **Workflow (`.github/workflows/build-xploreos-os.yml`):**  
+   * **Job 1 (`build-bootc-container`):** Compiles `@xploreos/shared`, `@xploreos/parent-dashboard`, `@xploreos/agent`, and `@xploreos/shell`, builds `os/Containerfile` (`ghcr.io/ublue-os/base-main:41`) via Podman, runs `ostree container commit` and `bootc container lint`, and pushes `ghcr.io/<owner>/xploreos:latest`.  
+   * **Job 2 (`build-macbook-usb-iso`):** Pulls the built OCI image into rootful Podman storage and invokes `quay.io/centos-bootc/bootc-image-builder:latest` with `os/iso/config.toml` (`rootfs: ext4`, `types: iso`) to publish `install.iso` as a downloadable workflow artifact.  
+6. **2015 MacBook Pro Kickstart (`os/iso/config.toml`):**  
+   * Injects `hid_apple.fnmode=2 intel_iommu=on` kernel parameters (plus documented `radeon.modeset=0 amdgpu.modeset=0` toggle for dual-GPU 15-inch `MacBookPro11,5` units).  
+   * Automates GPT \+ EFI System Partition layout (`clearpart --all --initlabel --disklabel=gpt`, `reqpart --add-boot`), locks direct root password console login, provisions air-gapped UID 1000 (`kid`) and `wheel` (`parentadmin`), and initializes `/var/home/kid/Desk` and `/var/lib/xploreos`.  
+7. **macOS USB Flasher (`scripts/flash-xploreos-usb-macos.sh`):**  
+   * Verifies target disk is an external physical USB device (refusing `disk0`/`disk1`), flashes `install.iso` via raw `/dev/rdiskN` (`bs=4m status=progress`), and prints **Option (`⌥`)** EFI Startup Manager boot steps for the 2015 Retina MacBook Pro.

@@ -1,0 +1,18 @@
+[Unit]
+Description=XploreOS Root Control Daemon, CDR Mail Proxy & MCP Server
+After=network-online.target nftables.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/xploreos/mail.env
+Environment=XPLOREOS_DB_PATH=/var/lib/xploreos/xploreos.sqlite
+Environment=XPLOREOS_DESK_ROOT=/var/home/kid/Desk
+Environment=XPLOREOS_BACKUP_ROOT=/var/lib/xploreos/backups
+ExecStart=/usr/bin/node /usr/lib/xploreos-agent/dist/index.js
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

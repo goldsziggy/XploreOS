@@ -1,0 +1,19 @@
+{
+  "slug": "spell-o-matic",
+  "title": "SPELL-O-MATIC",
+  "subtitle": "Professor Hoot's Wacky Word Machine",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-spell-o-matic.jpg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/spell-o-matic/index.html",
+    "allowedDomains": []
+  }
+}

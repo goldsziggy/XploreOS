@@ -1,0 +1,19 @@
+{
+  "slug": "clockwork-bug-bot",
+  "title": "BUG BOT CLOCK",
+  "subtitle": "Sir Clanks-a-Lot's Time & Logic Quest",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-bug-bot-clock.jpg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/clockwork-bug-bot/index.html",
+    "allowedDomains": []
+  }
+}

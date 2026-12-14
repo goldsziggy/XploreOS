@@ -1,0 +1,14 @@
+{
+  "URLBlocklist": [
+    "*"
+  ],
+  "URLAllowlist": [
+    "http://127.0.0.1:4000/*"
+  ],
+  "DeveloperToolsAvailability": 2,
+  "DownloadRestrictions": 3,
+  "PrintingEnabled": false,
+  "BrowserSignin": 0,
+  "IncognitoModeAvailability": 1,
+  "DefaultBrowserSettingEnabled": false
+}

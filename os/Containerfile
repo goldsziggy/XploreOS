@@ -1,0 +1,28 @@
+# XploreOS Immutable OS Image for 2015 Retina MacBook Pro (MacBookPro12,1 / 11,4 / 11,5)
+FROM ghcr.io/ublue-os/base-main:41
+
+RUN rpm-ostree install \
+    sway swaybg swayidle waybar wlr-randr \
+    greetd gamescope keyd nftables \
+    mbpfan thermald powertop \
+    pipewire wireplumber alsa-utils \
+    chromium scummvm dosbox-x wine-core wine-alsa fuse-overlayfs \
+    flatpak tailscale ffmpeg nodejs sqlite && \
+    ostree container commit
+
+COPY etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf
+COPY etc/systemd/system/mbp2015-acpi.service /etc/systemd/system/mbp2015-acpi.service
+COPY etc/systemd/system/xploreos-agent.service /etc/systemd/system/xploreos-agent.service
+COPY etc/keyd/default.conf /etc/keyd/default.conf
+COPY etc/nftables/xploreos-sandbox.nft /etc/nftables/xploreos-sandbox.nft
+COPY etc/sway/config /etc/sway/config
+COPY etc/chromium/policies/managed/xploreos.json /etc/chromium/policies/managed/xploreos.json
+
+COPY runners/ /usr/local/libexec/xploreos/
+RUN chmod +x /usr/local/libexec/xploreos/*.sh && \
+    ln -sf /usr/local/libexec/xploreos/xdg-open-sinkhole.sh /usr/local/bin/xdg-open
+
+RUN sed -i 's/#NAutoVTs=6/NAutoVTs=0/' /etc/systemd/logind.conf && \
+    systemctl enable mbpfan.service thermald.service keyd.service \
+                     nftables.service tailscaled.service \
+                     mbp2015-acpi.service xploreos-agent.service greetd.service

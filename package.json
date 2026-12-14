@@ -1,0 +1,12 @@
+{
+  "name": "xploreos-monorepo",
+  "version": "0.2.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev:agent": "pnpm --filter @xploreos/agent dev",
+    "dev:shell": "pnpm --filter @xploreos/shell dev",
+    "dev:parent": "pnpm --filter @xploreos/parent-dashboard dev"
+  }
+}

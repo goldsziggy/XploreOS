@@ -1,0 +1,21 @@
+# XploreOS Locked Wayland Compositor Configuration (2015 Retina MacBook Pro)
+output * scale 2 bg /usr/share/xploreos/assets/wallpaper-parchment-desk.jpg fill
+seat * xcursor_theme Adwaita 32
+
+input type:touchpad {
+    tap enabled
+    natural_scroll enabled
+    dwt enabled
+    click_method clickfinger
+}
+
+default_border none
+default_floating_border none
+
+bindsym XF86Tools workspace number 1
+bindsym F24 workspace number 1
+bindgesture swipe:4:left workspace number 2
+bindgesture swipe:4:right workspace number 1
+
+assign [app_id="xploreos-shell"] workspace number 1
+exec /usr/local/bin/xploreos-shell

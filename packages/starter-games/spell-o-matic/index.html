@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="UTF-8" /><title>Professor Hoot's Silly Spell-O-Matic</title>
+<style>
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  body {
+    margin: 0;
+    font-family: 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
+    background: radial-gradient(circle at top, #FFF8E3 0%, #F1DCAB 100%);
+    color: #3E230B;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .game-hud {
+    height: 54px;
+    background: linear-gradient(180deg, #F8DF9D 0%, #E3B353 100%);
+    border-bottom: 3px solid #B88025;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    font-weight: 900;
+    box-shadow: 0 4px 12px rgba(74, 42, 10, 0.15);
+  }
+  .tactile-btn, .tactile-icon {
+    position: relative;
+    cursor: pointer;
+    border: 3px solid #B67F22;
+    border-radius: 16px;
+    background: linear-gradient(180deg, #FFF5D6 0%, #F3CF7A 100%);
+    color: #4A2A0A;
+    font-weight: 900;
+    font-family: inherit;
+    box-shadow: 0 5px 0 #9E6B19, 0 8px 16px rgba(60, 35, 10, 0.18);
+    transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1),
+                box-shadow 110ms ease,
+                filter 110ms ease;
+    outline: none;
+  }
+  .tactile-btn:hover, .tactile-icon:hover,
+  .tactile-btn:focus-visible, .tactile-icon:focus-visible {
+    transform: translateY(-4px) scale(1.06);
+    box-shadow: 0 9px 0 #9E6B19, 0 0 18px rgba(255, 204, 64, 0.75), 0 14px 22px rgba(60, 35, 10, 0.24);
+    filter: brightness(1.06);
+  }
+  .tactile-btn:active, .tactile-icon:active, .tactile-pressed {
+    transform: translateY(4px) scale(0.94) !important;
+    box-shadow: 0 1px 0 #9E6B19, inset 0 3px 6px rgba(80, 42, 5, 0.28) !important;
+    filter: brightness(0.95) !important;
+  }
+  .btn-green {
+    background: linear-gradient(180deg, #5CE08E 0%, #24A159 100%);
+    border-color: #16733D;
+    color: #fff;
+    box-shadow: 0 5px 0 #125E31, 0 8px 16px rgba(20, 80, 45, 0.25);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  }
+  .btn-green:hover { box-shadow: 0 9px 0 #125E31, 0 0 18px rgba(92, 224, 142, 0.75); }
+  .btn-blue {
+    background: linear-gradient(180deg, #67B8FF 0%, #2378D8 100%);
+    border-color: #17549E;
+    color: #fff;
+    box-shadow: 0 5px 0 #12437F, 0 8px 16px rgba(20, 60, 120, 0.25);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  }
+  .btn-orange {
+    background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
+    border-color: #A8520B;
+    color: #fff;
+    box-shadow: 0 5px 0 #894207;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
+  }
+  @keyframes wobble {
+    0%, 100% { transform: rotate(0deg); }
+    25% { transform: rotate(-6deg); }
+    75% { transform: rotate(6deg); }
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.4); opacity: 0; }
+    80% { transform: scale(1.12); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  .speech-bubble {
+    background: #FFFDF8;
+    border: 3px solid #C8963E;
+    border-radius: 20px;
+    padding: 12px 18px;
+    font-size: 18px;
+    font-weight: 800;
+    box-shadow: 0 6px 16px rgba(60,35,10,0.12);
+    animation: popIn 240ms ease;
+  }
+</style>
+<script>
+  const XploreSFX = (() => {
+    let ctx = null;
+    const ensure = () => {
+      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      return ctx;
+    };
+    const tone = (freq, endFreq, dur, type = 'sine', gainVal = 0.14) => {
+      try {
+        const c = ensure();
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, c.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), c.currentTime + dur);
+        g.gain.setValueAtTime(gainVal, c.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+        osc.connect(g); g.connect(c.destination);
+        osc.start(); osc.stop(c.currentTime + dur);
+      } catch {}
+    };
+    return {
+      hover: () => tone(520, 660, 0.05, 'sine', 0.055),
+      click: () => tone(260, 140, 0.08, 'triangle', 0.14),
+      boing: () => tone(180, 620, 0.28, 'sine', 0.18),
+      splat: () => tone(210, 58, 0.32, 'sawtooth', 0.16),
+      burp:  () => tone(135, 72, 0.38, 'sawtooth', 0.18),
+      win:   () => {
+        tone(523, 523, 0.12, 'triangle', 0.16);
+        setTimeout(() => tone(659, 659, 0.12, 'triangle', 0.16), 110);
+        setTimeout(() => tone(784, 1046, 0.28, 'triangle', 0.2), 220);
+      },
+      speak: (text) => {
+        try {
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            u.rate = 0.96; u.pitch = 1.12;
+            window.speechSynthesis.speak(u);
+          }
+        } catch {}
+      },
+      completeMilestone: async (gameSlug, coins = 15, label = 'Quest Complete!') => {
+        XploreSFX.win();
+        window.parent.postMessage({ type: 'XPLOREOS_MILESTONE', slug: gameSlug, coins, label }, '*');
+        try {
+          await fetch('http://127.0.0.1:4000/api/kid/milestone', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug: gameSlug, coins, label })
+          });
+        } catch {}
+      }
+    };
+  })();
+
+  window.XploreOS = { completeMilestone: XploreSFX.completeMilestone };
+
+  document.addEventListener('pointerenter', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.hover();
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.click();
+  }, true);
+</script>
+</head>
+<body>
+  <div class="game-hud">
+    <div>🦉 PROFESSOR HOOT'S SPELL-O-MATIC</div>
+    <div id="stageText">Invention 1 of 3 ⭐</div>
+    <div style="background:#2378D8;color:#fff;padding:4px 12px;border-radius:999px;">WIN = +15 🪙</div>
+  </div>
+  <main style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:space-around;padding:18px;">
+    <div style="display:flex;align-items:center;gap:14px;max-width:780px;">
+      <button class="tactile-icon" onclick="hootGiggle()" style="width:84px;height:84px;font-size:48px;border-radius:50%;">🦉</button>
+      <div id="hootBubble" class="speech-bubble">Welcome to my brass word machine!</div>
+    </div>
+    <div style="background:linear-gradient(180deg,#FDF3D1,#E9C675);border:5px solid #B57D20;border-radius:26px;padding:22px 34px;display:flex;align-items:center;gap:28px;box-shadow:0 12px 28px rgba(60,35,10,0.2);">
+      <div id="chuteEmoji" style="font-size:72px;background:#FFFDF8;border:3px solid #C8963E;border-radius:20px;width:116px;height:116px;display:grid;place-items:center;">🐸</div>
+      <div id="wordSlots" style="display:flex;gap:12px;"></div>
+    </div>
+    <div id="letterChoices" style="display:flex;gap:16px;flex-wrap:wrap;justify-content:center;"></div>
+    <button class="tactile-btn btn-blue" style="padding:10px 22px;font-size:17px;" onclick="speakPrompt()">🔊 Hear Word Clue Again</button>
+  </main>
+  <script>
+    const PUZZLES = [
+      { emoji: '🐸', word: ['F', 'R', 'O', 'G'], missingIdx: 0, clue: 'Pick the first letter in FROG! A bouncy green FROG wearing yellow boots!', options: [{ letter: 'F', ok: true }, { letter: 'B', gagEmoji: '🌭', gag: 'BROG?! PFFFT! My machine just launched a barking hotdog!' }, { letter: 'Z', gagEmoji: '🧦', gag: 'ZROG?! HONK! Out popped a dizzy smelly sock!' }] },
+      { emoji: '🚀', word: ['S', 'H', 'I', 'P'], missingIdx: 2, clue: 'Find the missing vowel in SHIP! A rocket SHIP zooming past a cheese moon!', options: [{ letter: 'A', gagEmoji: '🎩', gag: 'SHAP?! BOING! That made a tap-dancing pancake hat!' }, { letter: 'I', ok: true }, { letter: 'U', gagEmoji: '🦆', gag: 'SHUP?! QUACK! A rubber ducky just squirted my goggles!' }] },
+      { emoji: '🎂', word: ['C', 'A', 'K', 'E'], missingIdx: 0, clue: 'Complete the word CAKE! A giant birthday CAKE with pickle frosting!', options: [{ letter: 'M', gagEmoji: '🐒', gag: 'MAKE?! WHOOPS! A monkey in pajamas stole my wrench!' }, { letter: 'C', ok: true }, { letter: 'P', gagEmoji: '🥒', gag: 'PAKE?! SPLAT! That printed a flying pickle!' }] }
+    ];
+    let idx = 0;
+    function hootGiggle() { XploreSFX.boing(); document.getElementById('hootBubble').textContent = 'HOO-HOO! Careful, last Tuesday that lever turned my feathers into spaghetti!'; }
+    function speakPrompt() { XploreSFX.speak(PUZZLES[idx].clue); }
+    function renderPuzzle() {
+      const p = PUZZLES[idx];
+      document.getElementById('stageText').textContent = `Invention ${idx + 1} of ${PUZZLES.length} ⭐`;
+      document.getElementById('chuteEmoji').textContent = p.emoji;
+      document.getElementById('hootBubble').textContent = p.clue;
+      const slots = document.getElementById('wordSlots'); slots.innerHTML = '';
+      p.word.forEach((ch, i) => {
+        const box = document.createElement('div'); const isBlank = i === p.missingIdx;
+        box.id = isBlank ? 'targetSlot' : '';
+        box.style.cssText = `width:68px;height:78px;border-radius:16px;display:grid;place-items:center;font-size:40px;font-weight:900;background:${isBlank ? '#FFF3B0' : '#FFFDF9'};border:4px ${isBlank ? 'dashed #D97706' : 'solid #B67F22'};`;
+        box.textContent = isBlank ? '?' : ch; slots.appendChild(box);
+      });
+      const choices = document.getElementById('letterChoices'); choices.innerHTML = '';
+      p.options.forEach((opt) => {
+        const btn = document.createElement('button'); btn.className = 'tactile-btn';
+        btn.style.cssText = 'width:92px;height:92px;font-size:44px;display:grid;place-items:center;';
+        btn.textContent = opt.letter; btn.onclick = () => pickLetter(opt);
+        choices.appendChild(btn);
+      });
+      XploreSFX.speak(p.clue);
+    }
+    function pickLetter(opt) {
+      const p = PUZZLES[idx], slot = document.getElementById('targetSlot');
+      slot.textContent = opt.letter;
+      if (opt.ok) {
+        slot.style.background = '#86EFAC'; document.getElementById('chuteEmoji').textContent = p.emoji;
+        const fullWord = p.word.join('');
+        document.getElementById('hootBubble').textContent = `BINGO-BONGO! ${fullWord}! The Spell-O-Matic works!`;
+        XploreSFX.win(); XploreSFX.speak(`Awesome! ${fullWord}!`);
+        setTimeout(() => {
+          idx++;
+          if (idx >= PUZZLES.length) {
+            window.XploreOS.completeMilestone('spell-o-matic', 15, 'Master Word Inventor!');
+            document.getElementById('hootBubble').textContent = 'HOORAY! +15 MAGIC COINS MINTED! Reloading new inventions!';
+            idx = 0; setTimeout(renderPuzzle, 2300);
+          } else renderPuzzle();
+        }, 1700);
+      } else {
+        XploreSFX.splat(); slot.style.background = '#FCA5A5';
+        document.getElementById('chuteEmoji').textContent = opt.gagEmoji;
+        document.getElementById('hootBubble').textContent = opt.gag; XploreSFX.speak(opt.gag);
+      }
+    }
+    renderPuzzle();
+  </script>
+</body></html>
