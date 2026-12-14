@@ -22,7 +22,11 @@ case "${ENGINE}" in
     MERGED_PREFIX="/tmp/xploreos-wine-merged-${SLUG}"
     mkdir -p "${OVERLAY_WORK}" "${MERGED_PREFIX}"
     fuse-overlayfs -o "lowerdir=/var/lib/xploreos/templates/wine98-prefix,upperdir=${SAVE_DIR},workdir=${OVERLAY_WORK}" "${MERGED_PREFIX}"
-    trap 'fusermount3 -u "${MERGED_PREFIX}" || true' EXIT
-    WINEPREFIX="${MERGED_PREFIX}" exec "${GAMESCOPE_CMD[@]}" wine "${LAUNCH_EXE}"
+    trap 'fusermount3 -u "${MERGED_PREFIX}" >/dev/null 2>&1 || true' EXIT
+    WINEPREFIX="${MERGED_PREFIX}" "${GAMESCOPE_CMD[@]}" wine "${LAUNCH_EXE}"
+    ;;
+  *)
+    echo "Unsupported retro engine: ${ENGINE}" >&2
+    exit 1
     ;;
 esac

@@ -1,0 +1,11 @@
+[terminal]
+# Run locked Sway session on VT 1 (virtual consoles disabled via NAutoVTs=0 and keyd)
+vt = 1
+
+[initial_session]
+command = "sway -c /etc/sway/config"
+user = "kid"
+
+[default_session]
+command = "sway -c /etc/sway/config"
+user = "kid"

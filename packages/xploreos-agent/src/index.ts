@@ -3,104 +3,2312 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
-import { eq, sql } from 'drizzle-orm';
+import { desc, eq, gte, and, inArray, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFile } from 'node:child_process';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import {
+  SystemPoliciesSchema,
+  DeskFolderSchema,
+  type AppManifest,
+  type CoinLedgerEntry,
+  type DeskFolder,
+  type EconomyTier,
+  type MailAttachment,
+  type MailContact,
+  type PiggyBankStatus,
+  type QuarantinedMailItem,
+  type SanitizedMailCard,
+  type ShellWsEvent,
+  type SystemPolicies,
+} from '@xploreos/shared';
 import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
-import { ChrootedDeskFs } from './services/desk-fs.js';
-import { createXploreOsMcpServer, type XploreOsStateBridge } from './mcp/server.js';
-import { BUNDLED_STARTER_GAMES } from './starter-seed.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { ChrootedDeskFs, type WritableDeskFolder } from './services/desk-fs.js';
+import {
+  buildSimulatedInboundMime,
+  evaluateStage1Gate,
+  reconstructImageToWebp,
+  sanitizeInboundMime,
+  sanitizePlainTextBody,
+  transcodeAudioToOgg,
+} from './services/mail-cdr.js';
+import { MailWorker } from './services/mail-worker.js';
+import { extractZipBundleSafe, regenerateChromiumPolicy } from './services/sideloader.js';
+import {
+  createXploreOsMcpServer,
+  type DeviceStatusSnapshot,
+  type TelemetrySummarySnapshot,
+  type XploreOsStateBridge,
+} from './mcp/server.js';
+import {
+  BUNDLED_STARTER_GAMES,
+  DEFAULT_MAIL_CONTACTS,
+  DEFAULT_SYSTEM_POLICIES,
+  WELCOME_QUEST_POSTCARD,
+} from './starter-seed.js';
 
-const sqlite = new Database(process.env.XPLOREOS_DB_PATH ?? './xploreos-dev.sqlite');
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const AGENT_PKG_DIR = path.resolve(__dirname, '..');
+
+const KID_PORT = Number(process.env.XPLOREOS_KID_PORT ?? 4000);
+const ADMIN_PORT = Number(process.env.XPLOREOS_ADMIN_PORT ?? 8443);
+const DB_PATH = process.env.XPLOREOS_DB_PATH ?? './xploreos-dev.sqlite';
+const DESK_ROOT = process.env.XPLOREOS_DESK_ROOT ?? './dev-kid-desk';
+const BACKUP_ROOT = process.env.XPLOREOS_BACKUP_ROOT ?? './dev-xploreos-backups';
+const APPS_ROOT = process.env.XPLOREOS_APPS_ROOT ?? './dev-xploreos-apps';
+const MAIL_MEDIA_DIR =
+  process.env.XPLOREOS_MAIL_MEDIA_DIR ??
+  process.env.XPLOREOS_MAIL_MEDIA_ROOT ??
+  './dev-xploreos-mail-media';
+const STARTER_GAMES_DIR =
+  process.env.XPLOREOS_STARTER_GAMES_DIR ?? path.resolve(AGENT_PKG_DIR, '../starter-games');
+const PARENT_DASHBOARD_DIST =
+  process.env.XPLOREOS_PARENT_DASHBOARD_DIR ??
+  process.env.XPLOREOS_PARENT_DASHBOARD_DIST ??
+  path.resolve(AGENT_PKG_DIR, '../parent-dashboard/dist');
+const SHARED_ASSETS_DIRS = [
+  process.env.XPLOREOS_ASSETS_DIR,
+  path.resolve(AGENT_PKG_DIR, '../xploreos-shell/public/assets'),
+  '/usr/share/xploreos/assets',
+].filter((d): d is string => Boolean(d));
+
+const INITIAL_COIN_BALANCE = 45;
+
+// Ensure runtime directories exist
+await fs.mkdir(path.resolve(APPS_ROOT), { recursive: true });
+await fs.mkdir(path.resolve(MAIL_MEDIA_DIR), { recursive: true });
+
+// ===========================================================================
+// SQLite + Drizzle Initialization & Migrations
+// ===========================================================================
+const sqlite = new Database(DB_PATH);
+sqlite.pragma('journal_mode = WAL');
 const db = drizzle(sqlite, { schema });
 
 sqlite.exec(`
-  CREATE TABLE IF NOT EXISTS apps (slug TEXT PRIMARY KEY, title TEXT NOT NULL, runner TEXT NOT NULL, economy_tier TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1, earn_coins_per_15m INTEGER NOT NULL DEFAULT 0, daily_earn_cap INTEGER NOT NULL DEFAULT 60, unlock_cost_coins INTEGER NOT NULL DEFAULT 0, session_block_minutes INTEGER NOT NULL DEFAULT 15, manifest_json TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS coin_ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, delta INTEGER NOT NULL, reason_type TEXT NOT NULL, app_slug TEXT, note TEXT, created_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS mail_messages (id TEXT PRIMARY KEY, direction TEXT NOT NULL, status TEXT NOT NULL, contact_id TEXT, raw_sender_address TEXT NOT NULL, subject_plain TEXT NOT NULL, body_sanitized_plain TEXT NOT NULL, attachments_json TEXT NOT NULL DEFAULT '[]', reward_coins INTEGER NOT NULL DEFAULT 0, read_by_kid INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS apps (
+    slug TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    runner TEXT NOT NULL,
+    economy_tier TEXT NOT NULL,
+    visible INTEGER NOT NULL DEFAULT 1,
+    earn_coins_per_15m INTEGER NOT NULL DEFAULT 0,
+    daily_earn_cap INTEGER NOT NULL DEFAULT 60,
+    unlock_cost_coins INTEGER NOT NULL DEFAULT 0,
+    session_block_minutes INTEGER NOT NULL DEFAULT 15,
+    manifest_json TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS coin_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    delta INTEGER NOT NULL,
+    reason_type TEXT NOT NULL,
+    app_slug TEXT,
+    note TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS mail_contacts (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    email_address TEXT NOT NULL UNIQUE,
+    avatar_url TEXT NOT NULL,
+    always_review_inbound INTEGER NOT NULL DEFAULT 0,
+    always_review_outbound INTEGER NOT NULL DEFAULT 0,
+    max_outbound_per_hour INTEGER NOT NULL DEFAULT 3
+  );
+  CREATE TABLE IF NOT EXISTS mail_messages (
+    id TEXT PRIMARY KEY,
+    direction TEXT NOT NULL,
+    status TEXT NOT NULL,
+    contact_id TEXT,
+    raw_sender_address TEXT NOT NULL,
+    subject_plain TEXT NOT NULL,
+    body_sanitized_plain TEXT NOT NULL,
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    reward_coins INTEGER NOT NULL DEFAULT 0,
+    reward_claimed INTEGER NOT NULL DEFAULT 0,
+    quarantine_reason TEXT,
+    read_by_kid INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS activity_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    app_slug TEXT NOT NULL,
+    economy_tier TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    active_minutes INTEGER NOT NULL DEFAULT 0,
+    coins_delta INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'active'
+  );
+  CREATE TABLE IF NOT EXISTS system_policies (
+    id INTEGER PRIMARY KEY DEFAULT 1,
+    bedtime_start TEXT NOT NULL DEFAULT '20:00',
+    bedtime_end TEXT NOT NULL DEFAULT '07:00',
+    max_volume_percent INTEGER NOT NULL DEFAULT 75,
+    daily_screen_limit_minutes INTEGER NOT NULL DEFAULT 90,
+    updated_at INTEGER NOT NULL
+  );
 `);
 
-for (const g of BUNDLED_STARTER_GAMES) {
-  db.insert(schema.apps).values({
-    slug: g.slug, title: g.title, runner: g.runner, economyTier: g.economyTier, visible: true,
-    earnCoinsPer15Min: g.earnCoinsPer15Min, unlockCostCoins: g.unlockCostCoins, manifestJson: JSON.stringify(g),
-  }).onConflictDoNothing().run();
+// Safe column migration for pre-existing dev SQLite databases
+const mailCols = sqlite.prepare('PRAGMA table_info(mail_messages)').all() as Array<{ name: string }>;
+const mailColNames = new Set(mailCols.map((c) => c.name));
+if (!mailColNames.has('reward_claimed')) {
+  sqlite.exec('ALTER TABLE mail_messages ADD COLUMN reward_claimed INTEGER NOT NULL DEFAULT 0;');
+}
+if (!mailColNames.has('quarantine_reason')) {
+  sqlite.exec('ALTER TABLE mail_messages ADD COLUMN quarantine_reason TEXT;');
 }
 
+// Seed starter apps, contacts, welcome quest postcard, and default policies
+for (const g of BUNDLED_STARTER_GAMES) {
+  db.insert(schema.apps)
+    .values({
+      slug: g.slug,
+      title: g.title,
+      runner: g.runner,
+      economyTier: g.economyTier,
+      visible: g.visible,
+      earnCoinsPer15Min: g.earnCoinsPer15Min,
+      dailyEarnCap: g.dailyEarnCap,
+      unlockCostCoins: g.unlockCostCoins,
+      sessionBlockMinutes: g.sessionBlockMinutes,
+      manifestJson: JSON.stringify(g),
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
+for (const c of DEFAULT_MAIL_CONTACTS) {
+  db.insert(schema.mailContacts)
+    .values({
+      id: c.id,
+      displayName: c.displayName,
+      emailAddress: c.emailAddress.toLowerCase(),
+      avatarUrl: c.avatarUrl,
+      alwaysReviewInbound: c.alwaysReviewInbound,
+      alwaysReviewOutbound: c.alwaysReviewOutbound,
+      maxOutboundPerHour: c.maxOutboundPerHour,
+    })
+    .onConflictDoNothing()
+    .run();
+}
+
+db.insert(schema.mailMessages)
+  .values({
+    ...WELCOME_QUEST_POSTCARD,
+    createdAt: new Date(),
+  })
+  .onConflictDoNothing()
+  .run();
+
+db.insert(schema.systemPolicies)
+  .values({
+    id: 1,
+    bedtimeStart: DEFAULT_SYSTEM_POLICIES.bedtimeStart,
+    bedtimeEnd: DEFAULT_SYSTEM_POLICIES.bedtimeEnd,
+    maxVolumePercent: DEFAULT_SYSTEM_POLICIES.maxVolumePercent,
+    dailyScreenLimitMinutes: DEFAULT_SYSTEM_POLICIES.dailyScreenLimitMinutes,
+    updatedAt: new Date(),
+  })
+  .onConflictDoNothing()
+  .run();
+
+// ===========================================================================
+// Core Services
+// ===========================================================================
 const economy = new EarnedPlayEngine();
-const deskFs = new ChrootedDeskFs(process.env.XPLOREOS_DESK_ROOT ?? './dev-kid-desk', process.env.XPLOREOS_BACKUP_ROOT ?? './dev-xploreos-backups');
+economy.startSwayIpcWatcher();
+
+const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT);
 await deskFs.init();
 
-const wsClients = new Set<{ send: (payload: string) => void }>();
+const wsClients = new Set<{ send: (payload: string) => void; readyState?: number }>();
+const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
+const recentMilestones = new Map<string, number>();
+const MILESTONE_DEDUP_WINDOW_MS = 2000;
 
+// Helper functions
+function startOfTodayDate(): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+}
+
+function parseAppRow(row: typeof schema.apps.$inferSelect): AppManifest {
+  let base: Partial<AppManifest> = {};
+  try {
+    base = JSON.parse(row.manifestJson) as Partial<AppManifest>;
+  } catch {
+    base = {};
+  }
+  return {
+    slug: row.slug,
+    title: row.title,
+    subtitle: base.subtitle ?? '',
+    runner: row.runner,
+    economyTier: row.economyTier,
+    iconUrl: base.iconUrl ?? '/assets/icon-launchpad.jpg',
+    visible: row.visible,
+    earnCoinsPer15Min: row.earnCoinsPer15Min,
+    dailyEarnCap: row.dailyEarnCap,
+    maxMilestoneCoinsPerHour: base.maxMilestoneCoinsPerHour ?? 45,
+    unlockCostCoins: row.unlockCostCoins,
+    sessionBlockMinutes: row.sessionBlockMinutes,
+    ...(base.webapp ? { webapp: base.webapp } : {}),
+    ...(base.retro ? { retro: base.retro } : {}),
+    ...(base.flatpak ? { flatpak: base.flatpak } : {}),
+  };
+}
+
+function parseAttachments(jsonStr: string): MailAttachment[] {
+  try {
+    const parsed = JSON.parse(jsonStr);
+    return Array.isArray(parsed) ? (parsed as MailAttachment[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function getContactMap(): Map<string, MailContact> {
+  const rows = db.select().from(schema.mailContacts).all();
+  const map = new Map<string, MailContact>();
+  for (const r of rows) {
+    map.set(r.id, r);
+    map.set(r.emailAddress.toLowerCase(), r);
+  }
+  return map;
+}
+
+function toSanitizedMailCard(
+  row: typeof schema.mailMessages.$inferSelect,
+  contactMap: Map<string, MailContact>
+): SanitizedMailCard {
+  const contact =
+    (row.contactId ? contactMap.get(row.contactId) : undefined) ??
+    contactMap.get(row.rawSenderAddress.toLowerCase());
+  const fallbackName = row.contactId
+    ? row.contactId.charAt(0).toUpperCase() + row.contactId.slice(1)
+    : row.rawSenderAddress.split('@')[0] || 'Family';
+
+  return {
+    id: row.id,
+    direction: row.direction,
+    status: row.status as SanitizedMailCard['status'],
+    contactId: row.contactId,
+    senderName: contact?.displayName ?? fallbackName,
+    avatarUrl: contact?.avatarUrl ?? '/assets/avatar-dad.jpg',
+    subjectPlain: row.subjectPlain,
+    bodySanitizedPlain: row.bodySanitizedPlain,
+    attachments: parseAttachments(row.attachmentsJson),
+    rewardCoins: row.rewardCoins,
+    rewardClaimed: row.rewardClaimed,
+    readByKid: row.readByKid,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function toQuarantinedItem(row: typeof schema.mailMessages.$inferSelect): QuarantinedMailItem {
+  return {
+    id: row.id,
+    direction: row.direction,
+    status: row.status as QuarantinedMailItem['status'],
+    contactId: row.contactId,
+    rawSenderAddress: row.rawSenderAddress,
+    subjectPlain: row.subjectPlain,
+    bodySanitizedPlain: row.bodySanitizedPlain,
+    attachments: parseAttachments(row.attachmentsJson),
+    reason:
+      row.quarantineReason ??
+      (row.status === 'pending_parent_review'
+        ? 'Held for parent review (rate limit or outbound policy)'
+        : 'Held by CDR sender/authentication policy'),
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function getUnreadMailCount(): number {
+  const row = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(schema.mailMessages)
+    .where(
+      and(
+        eq(schema.mailMessages.direction, 'inbound'),
+        eq(schema.mailMessages.status, 'delivered'),
+        eq(schema.mailMessages.readByKid, false)
+      )
+    )
+    .get();
+  return Number(row?.count ?? 0);
+}
+
+async function ingestInboundMime(rawMimeBuffer: Buffer) {
+  const cdr = await sanitizeInboundMime(rawMimeBuffer, MAIL_MEDIA_DIR);
+  const contact =
+    db
+      .select()
+      .from(schema.mailContacts)
+      .where(eq(schema.mailContacts.emailAddress, cdr.senderEmail))
+      .get() ?? null;
+
+  const decision = evaluateStage1Gate(contact, cdr.spfOrDkimPassed);
+  const id = crypto.randomUUID();
+  const createdAt = new Date();
+
+  db.insert(schema.mailMessages)
+    .values({
+      id,
+      direction: 'inbound',
+      status: decision.status,
+      contactId: contact?.id ?? null,
+      rawSenderAddress: cdr.senderEmail,
+      subjectPlain: cdr.subjectPlain,
+      bodySanitizedPlain: cdr.bodySanitizedPlain,
+      attachmentsJson: JSON.stringify(cdr.attachments),
+      rewardCoins: 0,
+      rewardClaimed: false,
+      quarantineReason: decision.reason,
+      readByKid: false,
+      createdAt,
+    })
+    .run();
+
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+
+  const inserted = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, id)).get()!;
+  return {
+    row: inserted,
+    item: toQuarantinedItem(inserted),
+    cdr,
+    decision,
+  };
+}
+
+const mailWorker = new MailWorker(async (rawMime) => {
+  await ingestInboundMime(rawMime);
+});
+await mailWorker.start();
+
+// ===========================================================================
+// State Bridge shared by REST APIs & MCP Server
+// ===========================================================================
 const bridge: XploreOsStateBridge = {
   getPiggyBankBalance() {
-    const row = db.select({ total: sql<number>`45 + COALESCE(SUM(${schema.coinLedger.delta}), 0)` }).from(schema.coinLedger).get();
-    return row?.total ?? 45;
+    const row = db
+      .select({
+        total: sql<number>`${INITIAL_COIN_BALANCE} + COALESCE(SUM(${schema.coinLedger.delta}), 0)`,
+      })
+      .from(schema.coinLedger)
+      .get();
+    return Number(row?.total ?? INITIAL_COIN_BALANCE);
   },
-  addLedgerEntry(delta, reasonType, note) {
-    db.insert(schema.coinLedger).values({ delta, reasonType, note, createdAt: new Date() }).run();
+
+  getPiggyBankStatus(): PiggyBankStatus {
+    const balance = this.getPiggyBankBalance();
+    const today = startOfTodayDate();
+    const earnedRow = db
+      .select({
+        earned: sql<number>`COALESCE(SUM(CASE WHEN ${schema.coinLedger.delta} > 0 THEN ${schema.coinLedger.delta} ELSE 0 END), 0)`,
+      })
+      .from(schema.coinLedger)
+      .where(gte(schema.coinLedger.createdAt, today))
+      .get();
+    const dailyEarned = Number(earnedRow?.earned ?? 0);
+    const level = Math.max(1, Math.floor(Math.max(0, balance) / 50) + 1);
+    const xpProgress = Math.min(100, Math.max(0, (Math.max(0, balance) % 50) * 2));
+
+    return {
+      balance,
+      dailyEarned,
+      level,
+      xpProgress,
+      frozenSession: economy.getFrozenSession(),
+      unlockedSlugs: economy.getUnlockedSlugs(),
+    };
+  },
+
+  getRecentLedger(limit = 30): CoinLedgerEntry[] {
+    const rows = db
+      .select()
+      .from(schema.coinLedger)
+      .orderBy(desc(schema.coinLedger.id))
+      .limit(limit)
+      .all();
+    return rows.map((r) => ({
+      id: r.id,
+      delta: r.delta,
+      reasonType: r.reasonType,
+      appSlug: r.appSlug ?? null,
+      note: r.note ?? null,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  },
+
+  addLedgerEntry(delta, reasonType, note, appSlug = null) {
+    db.insert(schema.coinLedger)
+      .values({
+        delta,
+        reasonType,
+        appSlug,
+        note,
+        createdAt: new Date(),
+      })
+      .run();
     return this.getPiggyBankBalance();
   },
-  listApps() { return db.select().from(schema.apps).all(); },
-  upsertWebApp(input) {
-    db.insert(schema.apps).values({
-      slug: input.slug, title: input.title, runner: 'webapp', economyTier: input.economyTier, visible: true,
-      earnCoinsPer15Min: input.earnCoinsPer15Min, unlockCostCoins: input.unlockCostCoins, manifestJson: JSON.stringify(input),
-    }).onConflictDoUpdate({
-      target: schema.apps.slug,
-      set: { title: input.title, economyTier: input.economyTier, earnCoinsPer15Min: input.earnCoinsPer15Min, unlockCostCoins: input.unlockCostCoins, manifestJson: JSON.stringify(input) },
-    }).run();
+
+  listApps(): AppManifest[] {
+    return db.select().from(schema.apps).all().map(parseAppRow);
   },
-  setAppVisibility(slug, visible) { db.update(schema.apps).set({ visible }).where(eq(schema.apps.slug, slug)).run(); },
+
+  async upsertWebApp(input) {
+    const mode =
+      input.mode ??
+      (input.entryUrl.startsWith('http://127.0.0.1') || input.entryUrl.startsWith('/apps/') || input.entryUrl.startsWith('/games/')
+        ? 'local-bundle'
+        : 'remote-allowlist');
+    const manifest: AppManifest = {
+      slug: input.slug,
+      title: input.title,
+      subtitle: input.subtitle ?? (mode === 'remote-allowlist' ? 'Allowlisted Web App' : 'Sideloaded HTML5 App'),
+      runner: 'webapp',
+      economyTier: input.economyTier,
+      iconUrl: input.iconUrl ?? '/assets/icon-launchpad.jpg',
+      visible: true,
+      earnCoinsPer15Min: input.earnCoinsPer15Min ?? (input.economyTier === 'learn' ? 15 : 0),
+      dailyEarnCap: input.dailyEarnCap ?? (input.economyTier === 'learn' ? 60 : 0),
+      maxMilestoneCoinsPerHour: input.economyTier === 'learn' ? 45 : 0,
+      unlockCostCoins: input.unlockCostCoins ?? (input.economyTier === 'play' ? 20 : 0),
+      sessionBlockMinutes: input.sessionBlockMinutes ?? 15,
+      webapp: {
+        mode,
+        entryUrl: input.entryUrl,
+        allowedDomains: input.allowedDomains ?? [],
+      },
+    };
+
+    db.insert(schema.apps)
+      .values({
+        slug: manifest.slug,
+        title: manifest.title,
+        runner: manifest.runner,
+        economyTier: manifest.economyTier,
+        visible: manifest.visible,
+        earnCoinsPer15Min: manifest.earnCoinsPer15Min,
+        dailyEarnCap: manifest.dailyEarnCap,
+        unlockCostCoins: manifest.unlockCostCoins,
+        sessionBlockMinutes: manifest.sessionBlockMinutes,
+        manifestJson: JSON.stringify(manifest),
+      })
+      .onConflictDoUpdate({
+        target: schema.apps.slug,
+        set: {
+          title: manifest.title,
+          runner: manifest.runner,
+          economyTier: manifest.economyTier,
+          visible: manifest.visible,
+          earnCoinsPer15Min: manifest.earnCoinsPer15Min,
+          dailyEarnCap: manifest.dailyEarnCap,
+          unlockCostCoins: manifest.unlockCostCoins,
+          sessionBlockMinutes: manifest.sessionBlockMinutes,
+          manifestJson: JSON.stringify(manifest),
+        },
+      })
+      .run();
+
+    let policyPath: string | undefined;
+    if (mode === 'remote-allowlist') {
+      const policyRes = await regenerateChromiumPolicy(this.listApps());
+      policyPath = policyRes.policyPath;
+    }
+
+    return { app: manifest, policyPath };
+  },
+
+  registerRetroGame(input) {
+    const manifest: AppManifest = {
+      slug: input.slug,
+      title: input.title,
+      subtitle: input.subtitle ?? `Classic ${input.engine} Edition`,
+      runner: 'retro',
+      economyTier: input.economyTier,
+      iconUrl: input.iconUrl ?? '/assets/icon-launchpad.jpg',
+      visible: true,
+      earnCoinsPer15Min: input.earnCoinsPer15Min ?? (input.economyTier === 'learn' ? 15 : 0),
+      dailyEarnCap: input.economyTier === 'learn' ? 60 : 0,
+      maxMilestoneCoinsPerHour: input.economyTier === 'learn' ? 45 : 0,
+      unlockCostCoins: input.unlockCostCoins ?? (input.economyTier === 'play' ? 20 : 0),
+      sessionBlockMinutes: input.sessionBlockMinutes ?? 15,
+      retro: {
+        engine: input.engine,
+        mediaPath: input.mediaPath,
+        ...(input.launchExe ? { launchExe: input.launchExe } : {}),
+      },
+    };
+
+    db.insert(schema.apps)
+      .values({
+        slug: manifest.slug,
+        title: manifest.title,
+        runner: manifest.runner,
+        economyTier: manifest.economyTier,
+        visible: manifest.visible,
+        earnCoinsPer15Min: manifest.earnCoinsPer15Min,
+        dailyEarnCap: manifest.dailyEarnCap,
+        unlockCostCoins: manifest.unlockCostCoins,
+        sessionBlockMinutes: manifest.sessionBlockMinutes,
+        manifestJson: JSON.stringify(manifest),
+      })
+      .onConflictDoUpdate({
+        target: schema.apps.slug,
+        set: {
+          title: manifest.title,
+          runner: manifest.runner,
+          economyTier: manifest.economyTier,
+          visible: manifest.visible,
+          earnCoinsPer15Min: manifest.earnCoinsPer15Min,
+          dailyEarnCap: manifest.dailyEarnCap,
+          unlockCostCoins: manifest.unlockCostCoins,
+          sessionBlockMinutes: manifest.sessionBlockMinutes,
+          manifestJson: JSON.stringify(manifest),
+        },
+      })
+      .run();
+
+    return manifest;
+  },
+
+  async setAppVisibility(slug, visible) {
+    const existing = db.select().from(schema.apps).where(eq(schema.apps.slug, slug)).get();
+    if (!existing) return null;
+    const updatedManifest = { ...parseAppRow(existing), visible };
+    db.update(schema.apps)
+      .set({ visible, manifestJson: JSON.stringify(updatedManifest) })
+      .where(eq(schema.apps.slug, slug))
+      .run();
+    if (updatedManifest.runner === 'webapp' && updatedManifest.webapp?.mode === 'remote-allowlist') {
+      await regenerateChromiumPolicy(this.listApps());
+    }
+    return updatedManifest;
+  },
+
+  async configureAppEconomy(input) {
+    const existing = db.select().from(schema.apps).where(eq(schema.apps.slug, input.slug)).get();
+    if (!existing) return null;
+    const current = parseAppRow(existing);
+    const updated: AppManifest = {
+      ...current,
+      economyTier: input.economyTier ?? current.economyTier,
+      earnCoinsPer15Min: input.earnCoinsPer15Min ?? current.earnCoinsPer15Min,
+      dailyEarnCap: input.dailyEarnCap ?? current.dailyEarnCap,
+      unlockCostCoins: input.unlockCostCoins ?? current.unlockCostCoins,
+      sessionBlockMinutes: input.sessionBlockMinutes ?? current.sessionBlockMinutes,
+    };
+
+    db.update(schema.apps)
+      .set({
+        economyTier: updated.economyTier,
+        earnCoinsPer15Min: updated.earnCoinsPer15Min,
+        dailyEarnCap: updated.dailyEarnCap,
+        unlockCostCoins: updated.unlockCostCoins,
+        sessionBlockMinutes: updated.sessionBlockMinutes,
+        manifestJson: JSON.stringify(updated),
+      })
+      .where(eq(schema.apps.slug, input.slug))
+      .run();
+
+    return updated;
+  },
+
+  getPolicies(): SystemPolicies {
+    const row = db.select().from(schema.systemPolicies).where(eq(schema.systemPolicies.id, 1)).get();
+    if (!row) return { ...DEFAULT_SYSTEM_POLICIES };
+    return {
+      bedtimeStart: row.bedtimeStart,
+      bedtimeEnd: row.bedtimeEnd,
+      maxVolumePercent: row.maxVolumePercent,
+      dailyScreenLimitMinutes: row.dailyScreenLimitMinutes,
+    };
+  },
+
+  updatePolicies(patch): SystemPolicies {
+    const merged = SystemPoliciesSchema.parse({
+      ...this.getPolicies(),
+      ...patch,
+    });
+    db.insert(schema.systemPolicies)
+      .values({
+        id: 1,
+        ...merged,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: schema.systemPolicies.id,
+        set: {
+          ...merged,
+          updatedAt: new Date(),
+        },
+      })
+      .run();
+    return merged;
+  },
+
+  listContacts(): MailContact[] {
+    return db.select().from(schema.mailContacts).all();
+  },
+
+  upsertContact(input): MailContact {
+    const cleanEmail = input.emailAddress.trim().toLowerCase();
+    const id =
+      input.id?.trim() ||
+      input.displayName
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') ||
+      `contact-${crypto.randomBytes(3).toString('hex')}`;
+
+    const existing = db.select().from(schema.mailContacts).where(eq(schema.mailContacts.id, id)).get();
+    const contact: MailContact = {
+      id,
+      displayName: input.displayName.trim(),
+      emailAddress: cleanEmail,
+      avatarUrl: input.avatarUrl?.trim() || existing?.avatarUrl || '/assets/avatar-grandma.jpg',
+      alwaysReviewInbound: input.alwaysReviewInbound ?? existing?.alwaysReviewInbound ?? false,
+      alwaysReviewOutbound: input.alwaysReviewOutbound ?? existing?.alwaysReviewOutbound ?? false,
+      maxOutboundPerHour: input.maxOutboundPerHour ?? existing?.maxOutboundPerHour ?? 3,
+    };
+
+    db.insert(schema.mailContacts)
+      .values(contact)
+      .onConflictDoUpdate({
+        target: schema.mailContacts.id,
+        set: {
+          displayName: contact.displayName,
+          emailAddress: contact.emailAddress,
+          avatarUrl: contact.avatarUrl,
+          alwaysReviewInbound: contact.alwaysReviewInbound,
+          alwaysReviewOutbound: contact.alwaysReviewOutbound,
+          maxOutboundPerHour: contact.maxOutboundPerHour,
+        },
+      })
+      .run();
+
+    return contact;
+  },
+
+  deleteContact(id: string): boolean {
+    const res = db.delete(schema.mailContacts).where(eq(schema.mailContacts.id, id)).run();
+    return res.changes > 0;
+  },
+
+  listQuarantineQueue(): QuarantinedMailItem[] {
+    const rows = db
+      .select()
+      .from(schema.mailMessages)
+      .where(inArray(schema.mailMessages.status, ['quarantined', 'pending_parent_review']))
+      .orderBy(desc(schema.mailMessages.createdAt))
+      .all();
+    return rows.map(toQuarantinedItem);
+  },
+
+  async moderateQuarantinedMail(messageId, action, displayName) {
+    const msg = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, messageId)).get();
+    if (!msg) {
+      return { ok: false, status: 'not_found', message: `Message ${messageId} not found` };
+    }
+
+    if (action === 'block') {
+      db.update(schema.mailMessages)
+        .set({ status: 'blocked', quarantineReason: 'Blocked by parent' })
+        .where(eq(schema.mailMessages.id, messageId))
+        .run();
+      this.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+      return { ok: true, status: 'blocked' };
+    }
+
+    let contactId = msg.contactId;
+
+    if (action === 'approve_whitelist' && msg.direction === 'inbound') {
+      const senderEmail = msg.rawSenderAddress.toLowerCase();
+      const existingByEmail = db
+        .select()
+        .from(schema.mailContacts)
+        .where(eq(schema.mailContacts.emailAddress, senderEmail))
+        .get();
+      if (existingByEmail) {
+        contactId = existingByEmail.id;
+      } else {
+        const inferredName =
+          displayName?.trim() ||
+          senderEmail
+            .split('@')[0]
+            .replace(/[._-]+/g, ' ')
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+        const created = this.upsertContact({
+          displayName: inferredName || 'Family Friend',
+          emailAddress: senderEmail,
+          avatarUrl: '/assets/avatar-grandma.jpg',
+        });
+        contactId = created.id;
+      }
+    }
+
+    const nextStatus = msg.direction === 'outbound' ? 'sent' : 'delivered';
+    db.update(schema.mailMessages)
+      .set({
+        status: nextStatus,
+        contactId,
+        quarantineReason: null,
+      })
+      .where(eq(schema.mailMessages.id, messageId))
+      .run();
+
+    // If approving a held outbound message, dispatch via SMTP/mock mail worker
+    if (msg.direction === 'outbound') {
+      const contact = contactId
+        ? db.select().from(schema.mailContacts).where(eq(schema.mailContacts.id, contactId)).get()
+        : undefined;
+      if (contact) {
+        const attachments = parseAttachments(msg.attachmentsJson).map((att) => ({
+          filename: att.filename,
+          path: path.join(path.resolve(MAIL_MEDIA_DIR), path.basename(att.filename)),
+        }));
+        void mailWorker.sendOutboundMail({
+          toEmail: contact.emailAddress,
+          subject: msg.subjectPlain,
+          text: msg.bodySanitizedPlain,
+          attachmentPaths: attachments,
+        });
+      }
+    }
+
+    this.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+    return { ok: true, status: nextStatus };
+  },
+
   deliverParentPostcard(fromName, subject, body, rewardCoins) {
-    db.insert(schema.mailMessages).values({
-      id: crypto.randomUUID(), direction: 'inbound', status: 'delivered', contactId: fromName.toLowerCase(),
-      rawSenderAddress: 'parent@xploreos.local', subjectPlain: subject, bodySanitizedPlain: body, rewardCoins, createdAt: new Date(),
-    }).run();
+    const cleanPersona = fromName.trim() || 'Dad';
+    const matchingContact = db
+      .select()
+      .from(schema.mailContacts)
+      .all()
+      .find(
+        (c) =>
+          c.id.toLowerCase() === cleanPersona.toLowerCase() ||
+          c.displayName.toLowerCase() === cleanPersona.toLowerCase()
+      );
+    const id = crypto.randomUUID();
+    db.insert(schema.mailMessages)
+      .values({
+        id,
+        direction: 'inbound',
+        status: 'delivered',
+        contactId: matchingContact?.id ?? cleanPersona.toLowerCase(),
+        rawSenderAddress: matchingContact?.emailAddress ?? `${cleanPersona.toLowerCase()}@xploreos.local`,
+        subjectPlain: sanitizePlainTextBody(subject).slice(0, 120) || 'Parent Postcard',
+        bodySanitizedPlain: sanitizePlainTextBody(body),
+        attachmentsJson: '[]',
+        rewardCoins: Math.max(0, Math.floor(rewardCoins)),
+        rewardClaimed: false,
+        quarantineReason: null,
+        readByKid: false,
+        createdAt: new Date(),
+      })
+      .run();
+    return { id, unreadCount: getUnreadMailCount() };
   },
+
+  deliverWritingPrompt(title, prompt, rewardCoins, fromPersonaName = 'Mom') {
+    const body = `Story Writer Challenge: ${prompt}\n\nOpen Story Writer, write at least two sentences, and press Cmd+S to save your story!`;
+    return this.deliverParentPostcard(fromPersonaName, title, body, rewardCoins);
+  },
+
+  getDeviceStatus(): DeviceStatusSnapshot {
+    const workerStatus = mailWorker.getStatus();
+    return {
+      online: true,
+      hostname: os.hostname(),
+      platform: process.platform,
+      arch: process.arch,
+      uptimeSeconds: Math.floor(process.uptime()),
+      memoryRssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+      agentVersion: '0.2.0',
+      kidPort: KID_PORT,
+      adminPort: ADMIN_PORT,
+      mcpEndpoint: '/mcp',
+      mailMode: workerStatus.mode,
+      mailConnected: workerStatus.connected,
+      connectedShellClients: wsClients.size,
+      policies: this.getPolicies(),
+    };
+  },
+
+  async getTelemetrySummary(): Promise<TelemetrySummarySnapshot> {
+    const allApps = this.listApps();
+    const contacts = this.listContacts();
+    const quarantine = this.listQuarantineQueue();
+    const today = startOfTodayDate();
+
+    const ledgerToday = db
+      .select()
+      .from(schema.coinLedger)
+      .where(gte(schema.coinLedger.createdAt, today))
+      .all();
+
+    let dailyEarnedCoins = 0;
+    let dailySpentCoins = 0;
+    let storiesSavedToday = 0;
+    for (const entry of ledgerToday) {
+      if (entry.delta > 0) dailyEarnedCoins += entry.delta;
+      if (entry.delta < 0) dailySpentCoins += Math.abs(entry.delta);
+      if (entry.reasonType === 'STORY_AUTHOR_BONUS') storiesSavedToday += 1;
+    }
+
+    const deliveredCountRow = db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(schema.mailMessages)
+      .where(inArray(schema.mailMessages.status, ['delivered', 'sent']))
+      .get();
+
+    const deskFiles = await deskFs.listFiles();
+    const totalDeskStories = deskFiles.filter((f) => f.extension === '.DOC' && f.folder !== 'Trash').length;
+    const totalDeskArt = deskFiles.filter((f) => f.extension === '.PNG' && f.folder !== 'Trash').length;
+
+    const recentSessions = db
+      .select()
+      .from(schema.activitySessions)
+      .orderBy(desc(schema.activitySessions.id))
+      .limit(15)
+      .all()
+      .map((s) => ({
+        id: s.id,
+        appSlug: s.appSlug,
+        economyTier: s.economyTier,
+        startedAt: s.startedAt.toISOString(),
+        endedAt: s.endedAt ? s.endedAt.toISOString() : null,
+        activeMinutes: s.activeMinutes,
+        coinsDelta: s.coinsDelta,
+        status: s.status,
+      }));
+
+    return {
+      totalApps: allApps.length,
+      visibleApps: allApps.filter((a) => a.visible).length,
+      totalContacts: contacts.length,
+      quarantinedCount: quarantine.filter((q) => q.status === 'quarantined').length,
+      pendingReviewCount: quarantine.filter((q) => q.status === 'pending_parent_review').length,
+      totalDeliveredMail: Number(deliveredCountRow?.count ?? 0),
+      unreadMailCount: getUnreadMailCount(),
+      dailyEarnedCoins,
+      dailySpentCoins,
+      storiesSavedToday,
+      totalDeskStories,
+      totalDeskArt,
+      sinkholeBlockedCount: sinkholeLogs.length,
+      recentSessions,
+    };
+  },
+
+  async runSystemControl(action) {
+    switch (action) {
+      case 'status':
+        return { deviceStatus: this.getDeviceStatus() };
+      case 'sync_chromium_policy': {
+        const res = await regenerateChromiumPolicy(this.listApps());
+        return { chromiumPolicy: res };
+      }
+      case 'prune_backups': {
+        const pruned = await deskFs.pruneExpiredBackups();
+        return { prunedCount: pruned };
+      }
+      case 'reload_catalog': {
+        this.broadcastShellEvent({ type: 'CATALOG_UPDATED' });
+        return { appCount: this.listApps().length };
+      }
+      case 'lock_screen': {
+        const frozen = economy.freezePlaySession('desktop', 'XploreOS Session');
+        if (frozen) this.broadcastShellEvent({ type: 'PLAY_FROZEN', session: frozen });
+        this.broadcastShellEvent({
+          type: 'SCREEN_BANNER',
+          message: 'Parent Lock enabled. Take a break!',
+          speakTts: true,
+        });
+        return { locked: true };
+      }
+      case 'sleep': {
+        this.broadcastShellEvent({
+          type: 'SCREEN_BANNER',
+          message: 'Goodnight! XploreOS is going to sleep.',
+          speakTts: true,
+        });
+        if (process.platform === 'linux') {
+          execFile('systemctl', ['suspend'], (err) => {
+            if (err) console.warn('[xploreos-system] systemctl suspend failed:', err.message);
+          });
+          return { sleepRequested: true, platform: 'linux' };
+        }
+        return { sleepRequested: true, platform: process.platform, devNoOp: true };
+      }
+    }
+  },
+
   broadcastShellEvent(event) {
-    const msg = JSON.stringify(event);
-    for (const c of wsClients) c.send(msg);
+    const payload = JSON.stringify(event);
+    for (const client of wsClients) {
+      try {
+        client.send(payload);
+      } catch {
+        wsClients.delete(client);
+      }
+    }
   },
 };
 
-const mcpServer = createXploreOsMcpServer(bridge, economy);
-const kidServer = Fastify();
-await kidServer.register(cors);
+// Periodic 60-second Earned Play tick (checks play session expiration)
+const tickTimer = setInterval(() => {
+  economy.tickMinute(
+    null,
+    (delta, slug, note) => {
+      const balance = bridge.addLedgerEntry(delta, 'LEARN_ACTIVE_TIME', note, slug);
+      bridge.broadcastShellEvent({ type: 'COINS_UPDATED', balance, delta, note });
+    },
+    (frozenSession) => {
+      bridge.broadcastShellEvent({ type: 'PLAY_FROZEN', session: frozenSession });
+      economy.speakOfflineTts('Play time is paused safely in memory! Earn more coins to continue.');
+    }
+  );
+}, 60_000);
+tickTimer.unref();
+
+// ===========================================================================
+// Shared Static Helpers (MIME types, Mail Media, Multipart Parser)
+// ===========================================================================
+const MIME_BY_EXT: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const ALLOWED_MAIL_MEDIA_EXTS = new Set(['.webp', '.ogg', '.png', '.jpg', '.jpeg', '.m4a', '.webm']);
+
+async function serveMailMediaFile(filename: string): Promise<{ buffer: Buffer; contentType: string } | null> {
+  if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    return null;
+  }
+  const clean = path.basename(filename);
+  const ext = path.extname(clean).toLowerCase();
+  if (!ALLOWED_MAIL_MEDIA_EXTS.has(ext)) return null;
+  const mediaDir = path.resolve(MAIL_MEDIA_DIR);
+  const fullPath = path.resolve(mediaDir, clean);
+  if (!fullPath.startsWith(mediaDir + path.sep)) return null;
+  try {
+    const buffer = await fs.readFile(fullPath);
+    return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+  } catch {
+    return null;
+  }
+}
+
+function parseMultipartFormData(
+  bodyBuffer: Buffer,
+  contentTypeHeader: string
+): { fields: Record<string, string>; files: Array<{ fieldName: string; filename: string; data: Buffer }> } {
+  const boundaryMatch = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(contentTypeHeader);
+  if (!boundaryMatch) {
+    throw new Error('Missing multipart/form-data boundary');
+  }
+  const boundary = boundaryMatch[1] ?? boundaryMatch[2];
+  const delimiter = Buffer.from(`--${boundary}`);
+  const headerSep = Buffer.from('\r\n\r\n');
+
+  const fields: Record<string, string> = {};
+  const files: Array<{ fieldName: string; filename: string; data: Buffer }> = [];
+
+  let offset = bodyBuffer.indexOf(delimiter);
+  while (offset !== -1) {
+    const partStart = offset + delimiter.length;
+    if (bodyBuffer.subarray(partStart, partStart + 2).toString('utf8') === '--') {
+      break;
+    }
+    const nextOffset = bodyBuffer.indexOf(delimiter, partStart);
+    if (nextOffset === -1) break;
+
+    let partBodyStart = partStart;
+    if (bodyBuffer[partBodyStart] === 13 && bodyBuffer[partBodyStart + 1] === 10) {
+      partBodyStart += 2;
+    }
+    let partEnd = nextOffset;
+    if (partEnd >= 2 && bodyBuffer[partEnd - 2] === 13 && bodyBuffer[partEnd - 1] === 10) {
+      partEnd -= 2;
+    }
+
+    const partSlice = bodyBuffer.subarray(partBodyStart, partEnd);
+    const sepIdx = partSlice.indexOf(headerSep);
+    if (sepIdx !== -1) {
+      const headersRaw = partSlice.subarray(0, sepIdx).toString('utf8');
+      const data = partSlice.subarray(sepIdx + 4);
+      const dispMatch = /Content-Disposition:\s*form-data;([^\r\n]+)/i.exec(headersRaw);
+      if (dispMatch) {
+        const nameMatch = /name="([^"]+)"/i.exec(dispMatch[1]);
+        const fileMatch = /filename="([^"]*)"/i.exec(dispMatch[1]);
+        const fieldName = nameMatch?.[1] ?? 'field';
+        if (fileMatch) {
+          files.push({ fieldName, filename: fileMatch[1], data });
+        } else {
+          fields[fieldName] = data.toString('utf8');
+        }
+      }
+    }
+    offset = nextOffset;
+  }
+
+  return { fields, files };
+}
+
+// ===========================================================================
+// 1. KID LOOPBACK SERVER (127.0.0.1:4000)
+// ===========================================================================
+const kidServer = Fastify({ bodyLimit: 35 * 1024 * 1024 });
+await kidServer.register(cors, { origin: true });
 await kidServer.register(websocket);
 
 kidServer.get('/ws', { websocket: true }, (socket) => {
   wsClients.add(socket);
   socket.on('close', () => wsClients.delete(socket));
+  socket.on('error', () => wsClients.delete(socket));
 });
 
-kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>('/api/kid/milestone', async (req) => {
-  const delta = Math.min(25, Math.max(1, req.body.coins ?? 15));
-  const balance = bridge.addLedgerEntry(delta, 'LEARN_MILESTONE', `${req.body.slug}: ${req.body.label ?? 'Completed'}`);
-  bridge.broadcastShellEvent({ type: 'COINS_UPDATED', balance, delta, note: req.body.label });
-  return { ok: true, balance };
+kidServer.get('/api/kid/bootstrap', async () => {
+  const piggyBank = bridge.getPiggyBankStatus();
+  const apps = bridge.listApps().filter((a) => a.visible);
+  const policies = bridge.getPolicies();
+  return {
+    balance: piggyBank.balance,
+    piggyBank,
+    apps,
+    policies,
+    frozenSession: piggyBank.frozenSession,
+    unlockedSlugs: piggyBank.unlockedSlugs,
+    unreadMailCount: getUnreadMailCount(),
+  };
 });
 
-kidServer.post<{ Body: { folder: 'My Stories' | 'School'; filename: string; content: string } }>('/api/kid/story/save', async (req) => {
-  const savedName = await deskFs.saveStoryDoc(req.body.folder, req.body.filename, req.body.content);
-  const evalResult = economy.evaluateStoryForAuthorBonus(req.body.content);
-  let balance = bridge.getPiggyBankBalance();
-  if (evalResult.qualified) balance = bridge.addLedgerEntry(10, 'STORY_AUTHOR_BONUS', `Wrote ${savedName}`);
-  return { savedName, authorBonusAwarded: evalResult.qualified, balance };
+kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>(
+  '/api/kid/milestone',
+  async (req, reply) => {
+    const slug = String(req.body?.slug ?? '').trim();
+    if (!slug) {
+      return reply.code(400).send({ ok: false, error: 'Missing app slug' });
+    }
+    economy.recordHidActivity();
+
+    const label = req.body?.label?.trim() || 'Milestone Completed';
+    const nowMs = Date.now();
+    const dedupKey = `${slug}::${label.toLowerCase()}`;
+    const lastMs = recentMilestones.get(dedupKey);
+    if (lastMs !== undefined && nowMs - lastMs < MILESTONE_DEDUP_WINDOW_MS) {
+      return {
+        ok: true,
+        balance: bridge.getPiggyBankBalance(),
+        awarded: 0,
+        deduplicated: true,
+        rateLimited: false,
+      };
+    }
+    recentMilestones.set(dedupKey, nowMs);
+    for (const [k, ts] of recentMilestones.entries()) {
+      if (nowMs - ts > 10_000) recentMilestones.delete(k);
+    }
+
+    const app = bridge.listApps().find((a) => a.slug === slug);
+    const maxPerHour = app?.maxMilestoneCoinsPerHour ?? 45;
+    const requested = Math.min(25, Math.max(1, Number(req.body?.coins ?? 15)));
+
+    const oneHourAgo = new Date(nowMs - 60 * 60_000);
+    const recentRow = db
+      .select({
+        earned: sql<number>`COALESCE(SUM(${schema.coinLedger.delta}), 0)`,
+      })
+      .from(schema.coinLedger)
+      .where(
+        and(
+          eq(schema.coinLedger.reasonType, 'LEARN_MILESTONE'),
+          eq(schema.coinLedger.appSlug, slug),
+          gte(schema.coinLedger.createdAt, oneHourAgo)
+        )
+      )
+      .get();
+
+    const earnedInHour = Number(recentRow?.earned ?? 0);
+    const remainingBudget = Math.max(0, maxPerHour - earnedInHour);
+    const actualDelta = Math.min(requested, remainingBudget);
+
+    let balance = bridge.getPiggyBankBalance();
+
+    if (actualDelta > 0) {
+      balance = bridge.addLedgerEntry(actualDelta, 'LEARN_MILESTONE', `${slug}: ${label}`, slug);
+      db.insert(schema.activitySessions)
+        .values({
+          appSlug: slug,
+          economyTier: app?.economyTier ?? 'learn',
+          startedAt: new Date(),
+          endedAt: new Date(),
+          activeMinutes: 5,
+          coinsDelta: actualDelta,
+          status: 'completed',
+        })
+        .run();
+      bridge.broadcastShellEvent({
+        type: 'COINS_UPDATED',
+        balance,
+        delta: actualDelta,
+        note: label,
+      });
+    }
+
+    return {
+      ok: true,
+      balance,
+      awarded: actualDelta,
+      rateLimited: actualDelta === 0,
+    };
+  }
+);
+
+kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, reply) => {
+  const slug = String(req.body?.slug ?? '').trim();
+  if (!slug) {
+    return reply.code(400).send({ ok: false, error: 'Missing slug' });
+  }
+  const app = bridge.listApps().find((a) => a.slug === slug);
+  if (!app) {
+    return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  }
+
+  const unlocked = economy.getUnlockedSlugs();
+  if (unlocked.includes(slug)) {
+    return {
+      ok: true,
+      alreadyUnlocked: true,
+      balance: bridge.getPiggyBankBalance(),
+      session: economy.getActivePlaySession(),
+      unlockedSlugs: unlocked,
+    };
+  }
+
+  const cost = Math.max(0, app.unlockCostCoins || (app.economyTier === 'play' ? 20 : 0));
+  const currentBalance = bridge.getPiggyBankBalance();
+  if (currentBalance < cost) {
+    return reply.code(400).send({
+      ok: false,
+      error: `Need ${cost - currentBalance} more Magic Coins to unlock ${app.title}`,
+      needed: cost - currentBalance,
+      balance: currentBalance,
+    });
+  }
+
+  const balance =
+    cost > 0
+      ? bridge.addLedgerEntry(-cost, 'PLAY_UNLOCK', `Unlocked ${app.title}`, slug)
+      : currentBalance;
+
+  const session = economy.startPlaySession(
+    app.slug,
+    app.title,
+    cost,
+    app.sessionBlockMinutes || 15,
+    0
+  );
+
+  db.insert(schema.activitySessions)
+    .values({
+      appSlug: app.slug,
+      economyTier: app.economyTier,
+      startedAt: new Date(),
+      activeMinutes: app.sessionBlockMinutes || 15,
+      coinsDelta: -cost,
+      status: 'active',
+    })
+    .run();
+
+  if (cost > 0) {
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance,
+      delta: -cost,
+      note: `Unlocked ${app.title}`,
+    });
+  }
+
+  return {
+    ok: true,
+    balance,
+    session,
+    unlockedSlugs: economy.getUnlockedSlugs(),
+  };
 });
 
-kidServer.post<{ Body: { text: string } }>('/api/kid/tts', async (req) => { economy.speakOfflineTts(req.body.text); return { ok: true }; });
+kidServer.post<{ Body?: { slug?: string; title?: string } }>(
+  '/api/kid/play/freeze-test',
+  async (req) => {
+    const slug = req.body?.slug ?? 'pie-patrol';
+    const title = req.body?.title ?? 'PIE PATROL';
+    const session = economy.freezePlaySession(slug, title);
+    if (session) {
+      bridge.broadcastShellEvent({ type: 'PLAY_FROZEN', session });
+    }
+    return { ok: true, session };
+  }
+);
 
-const adminServer = Fastify();
-await adminServer.register(cors);
+kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content: string } }>(
+  '/api/kid/story/save',
+  async (req, reply) => {
+    try {
+      const folder: WritableDeskFolder =
+        req.body?.folder === 'School' || req.body?.folder === 'My Art'
+          ? req.body.folder
+          : 'My Stories';
+      const filename = String(req.body?.filename ?? 'MY_STORY.DOC');
+      const content = String(req.body?.content ?? '');
+
+      const savedName = await deskFs.saveStoryDoc(folder, filename, content);
+      const evalResult = economy.evaluateStoryForAuthorBonus(content);
+      let balance = bridge.getPiggyBankBalance();
+
+      if (evalResult.qualified) {
+        balance = bridge.addLedgerEntry(10, 'STORY_AUTHOR_BONUS', `Wrote ${savedName}`, 'story-writer');
+        bridge.broadcastShellEvent({
+          type: 'COINS_UPDATED',
+          balance,
+          delta: 10,
+          note: `Story Author Bonus: ${savedName}`,
+        });
+      }
+
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
+
+      return {
+        ok: true,
+        savedName,
+        folder,
+        authorBonusAwarded: evalResult.qualified,
+        wordCount: evalResult.wordCount,
+        uniqueWordCount: evalResult.uniqueWordCount,
+        sentenceCount: evalResult.sentenceCount,
+        balance,
+      };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to save story',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body: { text: string } }>('/api/kid/tts', async (req) => {
+  economy.speakOfflineTts(String(req.body?.text ?? ''));
+  return { ok: true };
+});
+
+kidServer.post<{ Body?: { url?: string; source?: string } }>('/api/kid/sinkhole', async (req) => {
+  const entry = {
+    url: String(req.body?.url ?? 'unknown'),
+    source: String(req.body?.source ?? 'xdg-open'),
+    timestamp: new Date().toISOString(),
+  };
+  sinkholeLogs.push(entry);
+  if (sinkholeLogs.length > 200) sinkholeLogs.shift();
+  console.log(`[xploreos-sinkhole] Blocked external URI: ${entry.url} (source=${entry.source})`);
+  return { ok: true, blocked: true };
+});
+
+kidServer.get<{ Querystring: { folder?: string } }>('/api/kid/files', async (req, reply) => {
+  try {
+    let folderFilter: DeskFolder | undefined;
+    if (req.query?.folder) {
+      const parsed = DeskFolderSchema.safeParse(req.query.folder);
+      if (!parsed.success) {
+        return reply.code(400).send({ ok: false, error: `Invalid folder "${req.query.folder}"` });
+      }
+      folderFilter = parsed.data;
+    }
+    const files = await deskFs.listFiles(folderFilter);
+    return { files };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to list files',
+    });
+  }
+});
+
+kidServer.post<{ Body: { folder: string; name: string } }>('/api/kid/files/trash', async (req, reply) => {
+  try {
+    const result = await deskFs.trashFile(String(req.body?.folder ?? ''), String(req.body?.name ?? ''));
+    bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'Trash' });
+    return { ok: true, ...result };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to move file to Trash',
+    });
+  }
+});
+
+kidServer.post<{ Body: { name: string; targetFolder?: WritableDeskFolder } }>(
+  '/api/kid/files/restore',
+  async (req, reply) => {
+    try {
+      const result = await deskFs.restoreFile(String(req.body?.name ?? ''), req.body?.targetFolder);
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: result.targetFolder });
+      return { ok: true, ...result };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to restore file',
+      });
+    }
+  }
+);
+
+kidServer.get<{ Params: { folder: string; name: string } }>(
+  '/desk-media/:folder/:name',
+  async (req, reply) => {
+    try {
+      const folder = decodeURIComponent(req.params.folder);
+      const name = decodeURIComponent(req.params.name);
+      const file = await deskFs.readFile(folder, name);
+      reply.header('Content-Type', file.contentType);
+      reply.header('Cache-Control', 'no-cache');
+      return reply.send(file.buffer);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Not found';
+      const code = msg.toLowerCase().includes('traversal') || msg.toLowerCase().includes('escape') ? 403 : 404;
+      return reply.code(code).send({ ok: false, error: msg });
+    }
+  }
+);
+
+async function serveAppBundleAsset(slug: string, wildcardPath: string) {
+  if (!/^[a-z0-9-]+$/.test(slug)) return null;
+  const relRaw = (wildcardPath || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!relRaw || relRaw.includes('..') || relRaw.includes('\0')) return null;
+
+  const candidateRoots = [
+    path.resolve(APPS_ROOT, slug),
+    path.resolve(STARTER_GAMES_DIR, slug),
+  ];
+
+  for (const root of candidateRoots) {
+    const target = path.resolve(root, relRaw);
+    if (!target.startsWith(root + path.sep) && target !== root) continue;
+    try {
+      const stat = await fs.stat(target);
+      const finalFile = stat.isDirectory() ? path.join(target, 'index.html') : target;
+      const buffer = await fs.readFile(finalFile);
+      const ext = path.extname(finalFile).toLowerCase();
+      return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+    } catch {
+      // try next root
+    }
+  }
+  return null;
+}
+
+kidServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) => {
+  const asset = await serveAppBundleAsset(req.params.slug, 'index.html');
+  if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
+  reply.header('Content-Type', asset.contentType);
+  return reply.send(asset.buffer);
+});
+
+kidServer.get<{ Params: { slug: string; '*': string } }>('/apps/:slug/*', async (req, reply) => {
+  const asset = await serveAppBundleAsset(req.params.slug, req.params['*'] || 'index.html');
+  if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
+  reply.header('Content-Type', asset.contentType);
+  return reply.send(asset.buffer);
+});
+
+kidServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async (req, reply) => {
+  const file = await serveMailMediaFile(req.params.filename);
+  if (!file) return reply.code(404).send({ ok: false, error: 'Mail media not found' });
+  reply.header('Content-Type', file.contentType);
+  return reply.send(file.buffer);
+});
+
+kidServer.get('/api/kid/mail', async () => {
+  const contacts = bridge.listContacts();
+  const contactMap = getContactMap();
+  const rows = db
+    .select()
+    .from(schema.mailMessages)
+    .where(inArray(schema.mailMessages.status, ['delivered', 'sent']))
+    .orderBy(desc(schema.mailMessages.createdAt))
+    .all();
+
+  const messages = rows.map((r) => toSanitizedMailCard(r, contactMap));
+  return {
+    contacts,
+    messages,
+    unreadCount: getUnreadMailCount(),
+  };
+});
+
+kidServer.post<{
+  Body: {
+    contactId: string;
+    subject?: string;
+    bodyText: string;
+    artUrl?: string;
+    artFilename?: string;
+    audioBase64?: string;
+    audioMime?: string;
+  };
+}>('/api/kid/mail/send', async (req, reply) => {
+  const contactId = String(req.body?.contactId ?? '').trim();
+  const contact = db
+    .select()
+    .from(schema.mailContacts)
+    .where(eq(schema.mailContacts.id, contactId))
+    .get();
+  if (!contact) {
+    return reply.code(400).send({ ok: false, error: 'Selected family contact is not on the allowlist' });
+  }
+
+  const bodySanitizedPlain = sanitizePlainTextBody(String(req.body?.bodyText ?? ''));
+  if (!bodySanitizedPlain && !req.body?.artUrl && !req.body?.artFilename && !req.body?.audioBase64) {
+    return reply.code(400).send({ ok: false, error: 'Postcard message cannot be empty' });
+  }
+
+  // Rolling 1-hour outbound rate-limit check per contact (default max 3/hr)
+  const oneHourAgo = new Date(Date.now() - 60 * 60_000);
+  const recentOutboundRow = db
+    .select({ count: sql<number>`COUNT(*)` })
+    .from(schema.mailMessages)
+    .where(
+      and(
+        eq(schema.mailMessages.direction, 'outbound'),
+        eq(schema.mailMessages.contactId, contact.id),
+        gte(schema.mailMessages.createdAt, oneHourAgo)
+      )
+    )
+    .get();
+
+  const sentInLastHour = Number(recentOutboundRow?.count ?? 0);
+  const maxPerHour = Math.max(1, contact.maxOutboundPerHour || 3);
+  const throttled = sentInLastHour >= maxPerHour;
+
+  let status: 'sent' | 'pending_parent_review' = 'sent';
+  let quarantineReason: string | null = null;
+  if (throttled) {
+    status = 'pending_parent_review';
+    quarantineReason = `Outbound rate limit reached (${maxPerHour} postcards per hour to ${contact.displayName})`;
+  } else if (contact.alwaysReviewOutbound) {
+    status = 'pending_parent_review';
+    quarantineReason = `Contact policy requires parent review on outbound postcards to ${contact.displayName}`;
+  }
+
+  // Process optional artwork & voice attachments through CDR
+  const attachments: MailAttachment[] = [];
+
+  const rawArtRef = req.body?.artFilename?.trim() || req.body?.artUrl?.trim();
+  if (rawArtRef) {
+    try {
+      const artName = decodeURIComponent(path.basename(rawArtRef.split('?')[0]));
+      const artFile = await deskFs.readFile('My Art', artName);
+      const webpAtt = await reconstructImageToWebp(artFile.buffer, MAIL_MEDIA_DIR);
+      if (webpAtt) attachments.push(webpAtt);
+    } catch (err) {
+      console.warn('[xploreos-mail] Skipping invalid art attachment:', err);
+    }
+  }
+
+  if (req.body?.audioBase64) {
+    try {
+      const stripped = req.body.audioBase64.includes(',')
+        ? req.body.audioBase64.slice(req.body.audioBase64.indexOf(',') + 1)
+        : req.body.audioBase64;
+      const audioBuf = Buffer.from(stripped, 'base64');
+      if (audioBuf.length > 0 && audioBuf.length <= 10 * 1024 * 1024) {
+        const mime = (req.body.audioMime ?? 'audio/webm').toLowerCase();
+        const extHint = mime.includes('mp4') || mime.includes('m4a')
+          ? 'm4a'
+          : mime.includes('ogg')
+            ? 'ogg'
+            : mime.includes('wav')
+              ? 'wav'
+              : 'webm';
+        const oggAtt = await transcodeAudioToOgg(audioBuf, MAIL_MEDIA_DIR, extHint);
+        if (oggAtt) attachments.push(oggAtt);
+      }
+    } catch (err) {
+      console.warn('[xploreos-mail] Voice attachment processing skipped:', err);
+    }
+  }
+
+  const id = crypto.randomUUID();
+  const subjectPlain =
+    sanitizePlainTextBody(req.body?.subject?.trim() || `Postcard for ${contact.displayName}`).slice(
+      0,
+      120
+    ) || `Postcard for ${contact.displayName}`;
+  const createdAt = new Date();
+
+  db.insert(schema.mailMessages)
+    .values({
+      id,
+      direction: 'outbound',
+      status,
+      contactId: contact.id,
+      rawSenderAddress: 'kid@xploreos.local',
+      subjectPlain,
+      bodySanitizedPlain: bodySanitizedPlain || 'Sent you a special postcard!',
+      attachmentsJson: JSON.stringify(attachments),
+      rewardCoins: 0,
+      rewardClaimed: false,
+      quarantineReason,
+      readByKid: true,
+      createdAt,
+    })
+    .run();
+
+  if (status === 'sent') {
+    void mailWorker.sendOutboundMail({
+      toEmail: contact.emailAddress,
+      subject: subjectPlain,
+      text: bodySanitizedPlain || 'Sent you a special postcard!',
+      attachmentPaths: attachments.map((att) => ({
+        filename: att.filename,
+        path: path.join(path.resolve(MAIL_MEDIA_DIR), path.basename(att.filename)),
+      })),
+    });
+  }
+
+  const unreadCount = getUnreadMailCount();
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+
+  const inserted = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, id)).get()!;
+  return {
+    ok: true,
+    id,
+    status,
+    heldForReview: status === 'pending_parent_review',
+    reason: quarantineReason,
+    message: toSanitizedMailCard(inserted, getContactMap()),
+  };
+});
+
+kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/read', async (req, reply) => {
+  const res = db
+    .update(schema.mailMessages)
+    .set({ readByKid: true })
+    .where(eq(schema.mailMessages.id, req.params.id))
+    .run();
+  if (res.changes === 0) {
+    return reply.code(404).send({ ok: false, error: 'Message not found' });
+  }
+  const unreadCount = getUnreadMailCount();
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  return { ok: true, unreadCount };
+});
+
+kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req, reply) => {
+  const claimTx = sqlite.transaction((msgId: string) => {
+    const msg = sqlite
+      .prepare('SELECT id, subject_plain, reward_coins, reward_claimed, status FROM mail_messages WHERE id = ?')
+      .get(msgId) as
+      | { id: string; subject_plain: string; reward_coins: number; reward_claimed: number; status: string }
+      | undefined;
+
+    if (!msg) return { found: false, claimed: false, rewardCoins: 0, subject: '' };
+    if (msg.status !== 'delivered' || msg.reward_coins <= 0 || msg.reward_claimed !== 0) {
+      return { found: true, claimed: false, rewardCoins: 0, subject: msg.subject_plain };
+    }
+
+    const update = sqlite
+      .prepare(
+        'UPDATE mail_messages SET reward_claimed = 1, read_by_kid = 1 WHERE id = ? AND reward_claimed = 0'
+      )
+      .run(msgId);
+
+    if (update.changes !== 1) {
+      return { found: true, claimed: false, rewardCoins: 0, subject: msg.subject_plain };
+    }
+
+    sqlite
+      .prepare(
+        'INSERT INTO coin_ledger (delta, reason_type, app_slug, note, created_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      .run(
+        msg.reward_coins,
+        'MAIL_QUEST_REWARD',
+        'clubhouse-mail',
+        `Quest reward: ${msg.subject_plain}`,
+        Math.floor(Date.now() / 1000)
+      );
+
+    return { found: true, claimed: true, rewardCoins: msg.reward_coins, subject: msg.subject_plain };
+  });
+
+  const result = claimTx(req.params.id);
+  if (!result.found) {
+    return reply.code(404).send({ ok: false, error: 'Postcard not found' });
+  }
+
+  const balance = bridge.getPiggyBankBalance();
+  const unreadCount = getUnreadMailCount();
+
+  if (result.claimed) {
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance,
+      delta: result.rewardCoins,
+      note: `Quest reward: ${result.subject}`,
+    });
+    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  }
+
+  return {
+    ok: true,
+    claimed: result.claimed,
+    rewardCoins: result.rewardCoins,
+    balance,
+    unreadCount,
+  };
+});
+
+// ===========================================================================
+// 2. ADMIN CONTROL PLANE & MCP SERVER (0.0.0.0:8443)
+// ===========================================================================
+const adminServer = Fastify({ bodyLimit: 35 * 1024 * 1024 });
+await adminServer.register(cors, { origin: true });
+
+// Accept raw ZIP binary and multipart/form-data cleanly with zero extra npm deps
+adminServer.addContentTypeParser(
+  ['application/zip', 'application/octet-stream', 'multipart/form-data'],
+  { parseAs: 'buffer' },
+  (_req, body, done) => {
+    done(null, body);
+  }
+);
+
+// Stateless Streamable HTTP MCP Endpoint (fresh McpServer + Transport per request!)
 adminServer.post('/mcp', async (req, reply) => {
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  reply.raw.on('close', () => transport.close());
-  await mcpServer.connect(transport);
-  await transport.handleRequest(req.raw, reply.raw, req.body);
+  // Normalize Accept header so simple JSON-RPC POST clients also succeed alongside full MCP clients
+  const currentAccept = String(req.raw.headers.accept ?? '');
+  if (!currentAccept.includes('application/json') || !currentAccept.includes('text/event-stream')) {
+    req.raw.headers.accept = 'application/json, text/event-stream';
+  }
+
+  const server = createXploreOsMcpServer(bridge, economy);
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+
+  reply.hijack();
+  reply.raw.on('close', () => {
+    void transport.close();
+    void server.close();
+  });
+
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req.raw, reply.raw, req.body);
+  } catch (err) {
+    console.error('[xploreos-mcp] Error handling MCP request:', err);
+    if (!reply.raw.headersSent) {
+      reply.raw.writeHead(500, { 'Content-Type': 'application/json' });
+      reply.raw.end(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          error: { code: -32603, message: 'Internal MCP server error' },
+          id: null,
+        })
+      );
+    }
+  }
 });
 
-await kidServer.listen({ host: '127.0.0.1', port: 4000 });
-await adminServer.listen({ host: '0.0.0.0', port: 8443 });
+adminServer.route({
+  method: ['GET', 'DELETE'],
+  url: '/mcp',
+  handler: async (_req, reply) => {
+    return reply.code(405).send({
+      jsonrpc: '2.0',
+      error: { code: -32000, message: 'Method not allowed on stateless MCP endpoint; use POST /mcp' },
+      id: null,
+    });
+  },
+});
+
+adminServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async (req, reply) => {
+  const file = await serveMailMediaFile(req.params.filename);
+  if (!file) return reply.code(404).send({ ok: false, error: 'Mail media not found' });
+  reply.header('Content-Type', file.contentType);
+  return reply.send(file.buffer);
+});
+
+adminServer.get('/api/admin/overview', async () => {
+  const piggyBank = bridge.getPiggyBankStatus();
+  return {
+    balance: piggyBank.balance,
+    piggyBank,
+    ledger: bridge.getRecentLedger(30),
+    frozenSession: economy.getFrozenSession(),
+    activePlaySession: economy.getActivePlaySession(),
+    apps: bridge.listApps(),
+    contacts: bridge.listContacts(),
+    quarantine: bridge.listQuarantineQueue(),
+    policies: bridge.getPolicies(),
+    deviceStatus: bridge.getDeviceStatus(),
+    telemetry: await bridge.getTelemetrySummary(),
+  };
+});
+
+adminServer.post<{ Body: { delta: number; note?: string; announceOnScreenTts?: boolean } }>(
+  '/api/admin/coins/adjust',
+  async (req, reply) => {
+    const delta = Number(req.body?.delta);
+    if (!Number.isInteger(delta) || delta === 0) {
+      return reply.code(400).send({ ok: false, error: 'delta must be a non-zero integer' });
+    }
+    const note = req.body?.note?.trim() || (delta > 0 ? 'Parent Bonus' : 'Parent Adjustment');
+    const announce = req.body?.announceOnScreenTts ?? true;
+
+    const balance = bridge.addLedgerEntry(delta, delta > 0 ? 'PARENT_REWARD' : 'PARENT_DEDUCT', note);
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance,
+      delta,
+      note,
+      announceTts: announce,
+    });
+
+    if (announce) {
+      const msg = delta > 0 ? `+${delta} Magic Coins! ${note}` : `${delta} Coins: ${note}`;
+      bridge.broadcastShellEvent({ type: 'SCREEN_BANNER', message: msg, speakTts: true });
+      economy.speakOfflineTts(msg);
+    }
+
+    return { ok: true, balance, delta };
+  }
+);
+
+adminServer.post<{ Body?: { bonusMinutes?: number } }>(
+  '/api/admin/economy/resume-play',
+  async (req) => {
+    const bonusMinutes = Math.max(1, Number(req.body?.bonusMinutes ?? 15));
+    const session = economy.resumePlaySession(bonusMinutes);
+    bridge.broadcastShellEvent({ type: 'PLAY_RESUMED', session });
+    return { ok: true, session, bonusMinutes };
+  }
+);
+
+adminServer.put<{ Body: Partial<SystemPolicies> }>('/api/admin/policies', async (req, reply) => {
+  try {
+    const policies = bridge.updatePolicies(req.body ?? {});
+    bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    return { ok: true, policies };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Invalid policies payload',
+    });
+  }
+});
+
+adminServer.post('/api/admin/apps/sideload-zip', async (req, reply) => {
+  try {
+    const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+    let slug = '';
+    let title = '';
+    let subtitle = '';
+    let economyTier: EconomyTier = 'learn';
+    let earnCoinsPer15Min: number | undefined;
+    let unlockCostCoins: number | undefined;
+    let zipBuffer: Buffer | null = null;
+
+    if (contentType.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+      const parsed = parseMultipartFormData(req.body, String(req.headers['content-type'] ?? ''));
+      slug = (parsed.fields.slug ?? '').trim();
+      title = (parsed.fields.title ?? '').trim();
+      subtitle = (parsed.fields.subtitle ?? '').trim();
+      if (parsed.fields.economyTier === 'learn' || parsed.fields.economyTier === 'create' || parsed.fields.economyTier === 'play') {
+        economyTier = parsed.fields.economyTier;
+      }
+      if (parsed.fields.earnCoinsPer15Min !== undefined) {
+        earnCoinsPer15Min = Number(parsed.fields.earnCoinsPer15Min);
+      }
+      if (parsed.fields.unlockCostCoins !== undefined) {
+        unlockCostCoins = Number(parsed.fields.unlockCostCoins);
+      }
+      zipBuffer = parsed.files[0]?.data ?? null;
+    } else if (
+      (contentType.includes('application/zip') || contentType.includes('application/octet-stream')) &&
+      Buffer.isBuffer(req.body)
+    ) {
+      const q = (req.query ?? {}) as Record<string, string | undefined>;
+      slug = String(q.slug ?? req.headers['x-xploreos-slug'] ?? '').trim();
+      title = String(q.title ?? req.headers['x-xploreos-title'] ?? slug).trim();
+      subtitle = String(q.subtitle ?? req.headers['x-xploreos-subtitle'] ?? '').trim();
+      const tierRaw = String(q.economyTier ?? req.headers['x-xploreos-tier'] ?? 'learn');
+      if (tierRaw === 'learn' || tierRaw === 'create' || tierRaw === 'play') economyTier = tierRaw;
+      if (q.earnCoinsPer15Min !== undefined) earnCoinsPer15Min = Number(q.earnCoinsPer15Min);
+      if (q.unlockCostCoins !== undefined) unlockCostCoins = Number(q.unlockCostCoins);
+      zipBuffer = req.body;
+    } else {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      slug = String(body.slug ?? '').trim();
+      title = String(body.title ?? '').trim();
+      subtitle = String(body.subtitle ?? '').trim();
+      if (body.economyTier === 'learn' || body.economyTier === 'create' || body.economyTier === 'play') {
+        economyTier = body.economyTier;
+      }
+      if (body.earnCoinsPer15Min !== undefined) earnCoinsPer15Min = Number(body.earnCoinsPer15Min);
+      if (body.unlockCostCoins !== undefined) unlockCostCoins = Number(body.unlockCostCoins);
+      if (typeof body.zipBase64 === 'string' && body.zipBase64.trim()) {
+        const cleanB64 = body.zipBase64.includes(',')
+          ? body.zipBase64.slice(body.zipBase64.indexOf(',') + 1)
+          : body.zipBase64;
+        zipBuffer = Buffer.from(cleanB64, 'base64');
+      }
+    }
+
+    slug = slug.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
+    if (!slug) {
+      return reply.code(400).send({ ok: false, error: 'Valid slug is required' });
+    }
+    if (!title) title = slug.replace(/-/g, ' ').toUpperCase();
+    if (!zipBuffer || zipBuffer.length === 0) {
+      return reply.code(400).send({ ok: false, error: 'ZIP payload is required' });
+    }
+
+    const extracted = await extractZipBundleSafe(zipBuffer, APPS_ROOT, slug);
+    const entryUrl = `http://127.0.0.1:${KID_PORT}/apps/${slug}/${extracted.entryFile}`;
+
+    const { app } = await bridge.upsertWebApp({
+      slug,
+      title,
+      subtitle: subtitle || 'Sideloaded Offline HTML5 Bundle',
+      economyTier,
+      mode: 'local-bundle',
+      entryUrl,
+      allowedDomains: [],
+      earnCoinsPer15Min: earnCoinsPer15Min ?? (economyTier === 'learn' ? 15 : 0),
+      unlockCostCoins: unlockCostCoins ?? (economyTier === 'play' ? 20 : 0),
+    });
+
+    bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: app.slug });
+    return {
+      ok: true,
+      app,
+      extractedFiles: extracted.extractedFiles.length,
+      extractedPaths: extracted.extractedFiles,
+      entryFile: extracted.entryFile,
+    };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to sideload ZIP bundle',
+    });
+  }
+});
+
+adminServer.post<{
+  Body: {
+    slug: string;
+    title: string;
+    subtitle?: string;
+    entryUrl: string;
+    allowedDomains?: string[];
+    economyTier?: EconomyTier;
+    iconUrl?: string;
+    earnCoinsPer15Min?: number;
+    unlockCostCoins?: number;
+  };
+}>('/api/admin/apps/webapp', async (req, reply) => {
+  const slug = String(req.body?.slug ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const title = String(req.body?.title ?? '').trim();
+  const entryUrl = String(req.body?.entryUrl ?? '').trim();
+  if (!slug || !title || !entryUrl) {
+    return reply.code(400).send({ ok: false, error: 'slug, title, and entryUrl are required' });
+  }
+
+  const economyTier: EconomyTier = req.body?.economyTier ?? 'learn';
+  const result = await bridge.upsertWebApp({
+    slug,
+    title,
+    subtitle: req.body?.subtitle,
+    economyTier,
+    mode: 'remote-allowlist',
+    entryUrl,
+    allowedDomains: Array.isArray(req.body?.allowedDomains) ? req.body.allowedDomains : [],
+    iconUrl: req.body?.iconUrl,
+    earnCoinsPer15Min: req.body?.earnCoinsPer15Min,
+    unlockCostCoins: req.body?.unlockCostCoins,
+  });
+
+  bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: result.app.slug });
+  return { ok: true, app: result.app, policyPath: result.policyPath };
+});
+
+adminServer.post<{
+  Body: {
+    slug: string;
+    title: string;
+    subtitle?: string;
+    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm';
+    mediaPath: string;
+    launchExe?: string;
+    economyTier?: EconomyTier;
+    iconUrl?: string;
+    earnCoinsPer15Min?: number;
+    unlockCostCoins?: number;
+  };
+}>('/api/admin/apps/retro', async (req, reply) => {
+  const slug = String(req.body?.slug ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-|-$/g, '');
+  const title = String(req.body?.title ?? '').trim();
+  const mediaPath = String(req.body?.mediaPath ?? '').trim();
+  const engine = req.body?.engine;
+  if (!slug || !title || !mediaPath || !['dosbox-x-win95', 'wine98', 'scummvm'].includes(engine)) {
+    return reply
+      .code(400)
+      .send({ ok: false, error: 'slug, title, mediaPath, and valid engine are required' });
+  }
+
+  const app = bridge.registerRetroGame({
+    slug,
+    title,
+    subtitle: req.body?.subtitle,
+    engine,
+    mediaPath,
+    launchExe: req.body?.launchExe,
+    economyTier: req.body?.economyTier ?? 'learn',
+    iconUrl: req.body?.iconUrl,
+    earnCoinsPer15Min: req.body?.earnCoinsPer15Min,
+    unlockCostCoins: req.body?.unlockCostCoins,
+  });
+  bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: app.slug });
+  return { ok: true, app };
+});
+
+adminServer.patch<{
+  Params: { slug: string };
+  Body: {
+    visible?: boolean;
+    economyTier?: EconomyTier;
+    earnCoinsPer15Min?: number;
+    dailyEarnCap?: number;
+    unlockCostCoins?: number;
+    sessionBlockMinutes?: number;
+  };
+}>('/api/admin/apps/:slug', async (req, reply) => {
+  const { slug } = req.params;
+  let updated: AppManifest | null = null;
+
+  if (req.body?.visible !== undefined) {
+    updated = await bridge.setAppVisibility(slug, Boolean(req.body.visible));
+    if (!updated) return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  }
+
+  if (
+    req.body?.economyTier !== undefined ||
+    req.body?.earnCoinsPer15Min !== undefined ||
+    req.body?.dailyEarnCap !== undefined ||
+    req.body?.unlockCostCoins !== undefined ||
+    req.body?.sessionBlockMinutes !== undefined
+  ) {
+    updated = await bridge.configureAppEconomy({
+      slug,
+      economyTier: req.body.economyTier,
+      earnCoinsPer15Min: req.body.earnCoinsPer15Min,
+      dailyEarnCap: req.body.dailyEarnCap,
+      unlockCostCoins: req.body.unlockCostCoins,
+      sessionBlockMinutes: req.body.sessionBlockMinutes,
+    });
+    if (!updated) return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  }
+
+  if (!updated) {
+    const existing = bridge.listApps().find((a) => a.slug === slug);
+    if (!existing) return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+    updated = existing;
+  }
+
+  bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug });
+  return { ok: true, app: updated };
+});
+
+adminServer.get('/api/admin/contacts', async () => {
+  return { contacts: bridge.listContacts() };
+});
+
+adminServer.post<{
+  Body: {
+    id?: string;
+    displayName: string;
+    emailAddress: string;
+    avatarUrl?: string;
+    alwaysReviewInbound?: boolean;
+    alwaysReviewOutbound?: boolean;
+    maxOutboundPerHour?: number;
+  };
+}>('/api/admin/contacts', async (req, reply) => {
+  try {
+    if (!req.body?.displayName?.trim() || !req.body?.emailAddress?.includes('@')) {
+      return reply.code(400).send({ ok: false, error: 'displayName and valid emailAddress required' });
+    }
+    const contact = bridge.upsertContact(req.body);
+    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+    return { ok: true, contact };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to save contact',
+    });
+  }
+});
+
+adminServer.put<{
+  Params: { id: string };
+  Body: Partial<{
+    displayName: string;
+    emailAddress: string;
+    avatarUrl: string;
+    alwaysReviewInbound: boolean;
+    alwaysReviewOutbound: boolean;
+    maxOutboundPerHour: number;
+  }>;
+}>('/api/admin/contacts/:id', async (req, reply) => {
+  const existing = bridge.listContacts().find((c) => c.id === req.params.id);
+  if (!existing) {
+    return reply.code(404).send({ ok: false, error: `Contact "${req.params.id}" not found` });
+  }
+  try {
+    const contact = bridge.upsertContact({
+      id: existing.id,
+      displayName: req.body?.displayName ?? existing.displayName,
+      emailAddress: req.body?.emailAddress ?? existing.emailAddress,
+      avatarUrl: req.body?.avatarUrl ?? existing.avatarUrl,
+      alwaysReviewInbound: req.body?.alwaysReviewInbound ?? existing.alwaysReviewInbound,
+      alwaysReviewOutbound: req.body?.alwaysReviewOutbound ?? existing.alwaysReviewOutbound,
+      maxOutboundPerHour: req.body?.maxOutboundPerHour ?? existing.maxOutboundPerHour,
+    });
+    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+    return { ok: true, contact };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update contact',
+    });
+  }
+});
+
+adminServer.delete<{ Params: { id: string } }>('/api/admin/contacts/:id', async (req, reply) => {
+  const deleted = bridge.deleteContact(req.params.id);
+  if (!deleted) {
+    return reply.code(404).send({ ok: false, error: `Contact "${req.params.id}" not found` });
+  }
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+  return { ok: true, deletedId: req.params.id };
+});
+
+adminServer.post<{
+  Body: { fromPersonaName?: string; subject: string; messageText: string; rewardCoins?: number };
+}>('/api/admin/mail/postcard', async (req, reply) => {
+  if (!req.body?.subject?.trim() || !req.body?.messageText?.trim()) {
+    return reply.code(400).send({ ok: false, error: 'subject and messageText are required' });
+  }
+  const { id, unreadCount } = bridge.deliverParentPostcard(
+    req.body.fromPersonaName ?? 'Dad',
+    req.body.subject,
+    req.body.messageText,
+    Number(req.body.rewardCoins ?? 0)
+  );
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  return { ok: true, id, unreadCount };
+});
+
+adminServer.post<{
+  Body: { title: string; prompt: string; rewardCoins?: number; fromPersonaName?: string };
+}>('/api/admin/mail/writing-prompt', async (req, reply) => {
+  if (!req.body?.title?.trim() || !req.body?.prompt?.trim()) {
+    return reply.code(400).send({ ok: false, error: 'title and prompt are required' });
+  }
+  const rewardCoins = Math.max(0, Number(req.body.rewardCoins ?? 10));
+  const { id, unreadCount } = bridge.deliverWritingPrompt(
+    req.body.title,
+    req.body.prompt,
+    rewardCoins,
+    req.body.fromPersonaName ?? 'Mom'
+  );
+  bridge.broadcastShellEvent({
+    type: 'WRITING_PROMPT',
+    title: req.body.title,
+    prompt: req.body.prompt,
+    rewardCoins,
+  });
+  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  return { ok: true, id, unreadCount };
+});
+
+adminServer.post<{
+  Params: { id: string };
+  Body: { action: 'approve_whitelist' | 'approve_once' | 'block'; displayName?: string };
+}>('/api/admin/mail/:id/moderate', async (req, reply) => {
+  const action = req.body?.action;
+  if (action !== 'approve_whitelist' && action !== 'approve_once' && action !== 'block') {
+    return reply.code(400).send({ ok: false, error: 'Invalid moderation action' });
+  }
+  const result = await bridge.moderateQuarantinedMail(req.params.id, action, req.body?.displayName);
+  if (!result.ok) {
+    return reply.code(404).send({ ok: false, error: result.message ?? 'Mail item not found' });
+  }
+  return { ok: true, id: req.params.id, status: result.status };
+});
+
+adminServer.post<{
+  Body?: {
+    from?: string;
+    subject?: string;
+    htmlBody?: string;
+    url?: string;
+    attachImage?: boolean;
+    passAuth?: boolean;
+  };
+}>('/api/admin/mail/simulate-inbound', async (req) => {
+  const rawMime = await buildSimulatedInboundMime(req.body ?? {});
+  const result = await ingestInboundMime(rawMime);
+  return {
+    ok: true,
+    id: result.item.id,
+    item: result.item,
+    cdrReport: {
+      senderEmail: result.cdr.senderEmail,
+      spfOrDkimPassed: result.cdr.spfOrDkimPassed,
+      status: result.decision.status,
+      reason: result.decision.reason,
+      attachmentsRebuilt: result.cdr.attachments.length,
+      droppedAttachments: result.cdr.droppedAttachments,
+    },
+  };
+});
+
+// Serve shared XploreOS artwork/avatar assets on :8443 if not in parent-dashboard/dist/assets
+adminServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
+  const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!rel || rel.includes('..') || rel.includes('\0')) {
+    return reply.code(403).send({ ok: false, error: 'Forbidden' });
+  }
+  const candidateRoots = [path.resolve(PARENT_DASHBOARD_DIST, 'assets'), ...SHARED_ASSETS_DIRS.map((d) => path.resolve(d))];
+  for (const root of candidateRoots) {
+    const target = path.resolve(root, rel);
+    if (!target.startsWith(root + path.sep)) continue;
+    try {
+      const data = await fs.readFile(target);
+      const ext = path.extname(target).toLowerCase();
+      reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
+      return reply.send(data);
+    } catch {
+      // try next asset directory
+    }
+  }
+  return reply.code(404).send({ ok: false, error: 'Asset not found' });
+});
+
+// Serve Parent Dashboard SPA statically from packages/parent-dashboard/dist at '/'
+adminServer.setNotFoundHandler(async (req, reply) => {
+  const urlPath = (req.url ?? '/').split('?')[0];
+  if (
+    req.method !== 'GET' ||
+    urlPath.startsWith('/api/') ||
+    urlPath.startsWith('/mcp') ||
+    urlPath.startsWith('/media/')
+  ) {
+    return reply.code(404).send({ ok: false, error: `Not found: ${req.method} ${urlPath}` });
+  }
+
+  const distRoot = path.resolve(PARENT_DASHBOARD_DIST);
+  if (!existsSync(distRoot)) {
+    return reply.code(200).type('text/html').send(
+      '<!doctype html><html><body><h1>XploreOS Parent Control Plane</h1><p>Admin API & MCP server online. Build <code>@xploreos/parent-dashboard</code> to serve the web UI here.</p></body></html>'
+    );
+  }
+
+  const requestedRel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+  if (requestedRel.includes('..') || requestedRel.includes('\0')) {
+    return reply.code(403).send({ ok: false, error: 'Forbidden' });
+  }
+
+  const candidate = path.resolve(distRoot, requestedRel);
+  const servePath =
+    candidate.startsWith(distRoot + path.sep) && existsSync(candidate) && !urlPath.endsWith('/')
+      ? candidate
+      : path.join(distRoot, 'index.html');
+
+  try {
+    const data = await fs.readFile(servePath);
+    const ext = path.extname(servePath).toLowerCase();
+    reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
+    return reply.send(data);
+  } catch {
+    return reply.code(404).send({ ok: false, error: 'Dashboard bundle not found' });
+  }
+});
+
+// ===========================================================================
+// Start Servers & Graceful Shutdown
+// ===========================================================================
+await kidServer.listen({ host: '127.0.0.1', port: KID_PORT });
+await adminServer.listen({ host: '0.0.0.0', port: ADMIN_PORT });
+
+console.log(`[xploreos-agent] Kid loopback API listening on http://127.0.0.1:${KID_PORT}`);
+console.log(`[xploreos-agent] Parent Control Plane & MCP listening on http://0.0.0.0:${ADMIN_PORT}`);
+
+async function shutdown() {
+  clearInterval(tickTimer);
+  await mailWorker.stop();
+  await kidServer.close().catch(() => {});
+  await adminServer.close().catch(() => {});
+  sqlite.close();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());

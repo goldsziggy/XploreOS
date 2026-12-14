@@ -1,251 +1,1579 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  ActivePlaySession,
+  AppManifest,
+  DeskFileEntry,
+  DeskFolder,
+  ShellWsEvent,
+  SystemPolicies,
+} from '@xploreos/shared';
 import './styles/tactile.css';
 import { MacWindow } from './components/MacWindow';
-import { TactileDockIcon, TactileDesktopIcon } from './components/TactileIcon';
-import { StoryWriter } from './apps/StoryWriter';
+import { TactileDesktopIcon, TactileDockIcon } from './components/TactileIcon';
+import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
+import { XploreFinder } from './apps/XploreFinder';
+import { ClubhouseMail } from './apps/ClubhouseMail';
+import {
+  AGENT_HTTP,
+  AGENT_WS,
+  DEFAULT_POLICIES,
+  FALLBACK_APPS,
+  FALLBACK_DESK_FILES,
+  fetchBootstrap,
+  fetchDeskDocContent,
+  fetchDeskFiles,
+  fetchKidMail,
+  postTts,
+  resolveAppEntryUrl,
+  resolveLoopbackUrl,
+  saveKidStory,
+  speakBrowserTts,
+  trashDeskFile,
+} from './utils/api';
 import { uiSfx } from './utils/sound-fx';
 
 type AppWindowId = 'finder' | 'writer' | 'mail' | 'active-game';
+type LaunchpadFilter = 'all' | 'learn' | 'create' | 'play';
 
-interface StarterGameCard {
-  slug: string; title: string; subtitle: string; tier: 'learn' | 'play';
-  badge: string; cost: number; coverImg: string; entryUrl: string; accentBg: string;
+function tierAccentBg(tier: AppManifest['economyTier']): string {
+  if (tier === 'learn') return '#1F9E59';
+  if (tier === 'create') return '#2378D8';
+  return '#6D39CC';
 }
 
-const STARTER_GAMES: StarterGameCard[] = [
-  { slug: 'lunchbox-lab', title: 'LUNCHBOX LAB', subtitle: "Frankie's Silly Cafeteria Math", tier: 'learn', badge: '+15 COINS', cost: 0, coverImg: '/assets/card-lunchbox-lab.jpg', entryUrl: '/games/lunchbox-lab/index.html', accentBg: '#1F9E59' },
-  { slug: 'spell-o-matic', title: 'SPELL-O-MATIC', subtitle: "Prof. Hoot's Wacky Word Machine", tier: 'learn', badge: '+15 COINS', cost: 0, coverImg: '/assets/card-spell-o-matic.jpg', entryUrl: '/games/spell-o-matic/index.html', accentBg: '#2378D8' },
-  { slug: 'clockwork-bug-bot', title: 'BUG BOT CLOCK', subtitle: "Sir Clanks-a-Lot's Time & Logic", tier: 'learn', badge: '+15 COINS', cost: 0, coverImg: '/assets/card-bug-bot-clock.jpg', entryUrl: '/games/clockwork-bug-bot/index.html', accentBg: '#0E9488' },
-  { slug: 'pie-patrol', title: 'PIE PATROL!', subtitle: 'Slapstick Custard Trampoline Arcade', tier: 'play', badge: '20 COINS', cost: 20, coverImg: '/assets/card-pie-patrol.jpg', entryUrl: '/games/pie-patrol/index.html', accentBg: '#6D39CC' },
-];
+function appBadgeText(app: AppManifest): string {
+  if (app.economyTier === 'play') return `${app.unlockCostCoins || 20} COINS`;
+  if (app.economyTier === 'learn') return `+${app.earnCoinsPer15Min || 15} COINS`;
+  return 'CREATE';
+}
+
+function formatClock(date: Date): string {
+  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
 
 export const App: React.FC = () => {
-  const [coins, setCoins] = useState(45);
+  // Authoritative Piggy Bank & System State
+  const [coins, setCoins] = useState<number>(45);
+  const [level, setLevel] = useState<number>(4);
+  const [xpProgress, setXpProgress] = useState<number>(62);
+  const [apps, setApps] = useState<AppManifest[]>(FALLBACK_APPS);
+  const [policies, setPolicies] = useState<SystemPolicies>(DEFAULT_POLICIES);
   const [unlockedSlugs, setUnlockedSlugs] = useState<string[]>([]);
-  const [rattlingSlug, setRattlingSlug] = useState<string | null>(null);
-  const [activeGame, setActiveGame] = useState<StarterGameCard | null>(null);
-  const [toastBanner, setToastBanner] = useState<string | null>(null);
+  const [frozenSession, setFrozenSession] = useState<ActivePlaySession | null>(null);
+  const [frozenOverlayMinimized, setFrozenOverlayMinimized] = useState<boolean>(false);
+  const [unreadMailCount, setUnreadMailCount] = useState<number>(1);
+  const [deskFiles, setDeskFiles] = useState<DeskFileEntry[]>(FALLBACK_DESK_FILES);
+  const [wsConnected, setWsConnected] = useState<boolean>(false);
+  const [clockText, setClockText] = useState<string>(() => formatClock(new Date()));
+
+  // Window & UI State
   const [openWindows, setOpenWindows] = useState<AppWindowId[]>(['writer', 'finder']);
   const [focusedWindow, setFocusedWindow] = useState<AppWindowId>('writer');
+  const [activeGame, setActiveGame] = useState<AppManifest | null>(null);
+  const [rattlingSlug, setRattlingSlug] = useState<string | null>(null);
+  const [toastBanner, setToastBanner] = useState<string | null>(null);
   const [selectedDesktopIcon, setSelectedDesktopIcon] = useState<string | null>(null);
   const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
-  const [showLaunchpad, setShowLaunchpad] = useState(false);
-  const [launchpadFilter, setLaunchpadFilter] = useState<'all' | 'learn' | 'play'>('all');
-  const [showSpotlight, setShowSpotlight] = useState(false);
-  const [spotlightQuery, setSpotlightQuery] = useState('');
+  const [trashDockDropActive, setTrashDockDropActive] = useState<boolean>(false);
 
-  useEffect(() => {
-    const onMessage = (e: MessageEvent) => {
-      if (e.data?.type === 'XPLOREOS_MILESTONE') {
-        const earned = Number(e.data.coins) || 15;
-        uiSfx.coinMintFanfare();
-        setCoins((c) => c + earned);
-        setToastBanner(`🎉 +${earned} Magic Coins! ${e.data.label ?? 'Awesome job!'}`);
-        setTimeout(() => setToastBanner(null), 3500);
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+  // Overlays & System Menus
+  const [showLaunchpad, setShowLaunchpad] = useState<boolean>(false);
+  const [launchpadFilter, setLaunchpadFilter] = useState<LaunchpadFilter>('all');
+  const [showSpotlight, setShowSpotlight] = useState<boolean>(false);
+  const [spotlightQuery, setSpotlightQuery] = useState<string>('');
+  const [showStarMenu, setShowStarMenu] = useState<boolean>(false);
+  const [activeSystemModal, setActiveSystemModal] = useState<'about' | 'sleep' | 'parent-lock' | null>(null);
+
+  // Cross-app coordination state
+  const [finderFolder, setFinderFolder] = useState<DeskFolder>('My Stories');
+  const [finderFolderNonce, setFinderFolderNonce] = useState<number>(0);
+  const [finderPreselect, setFinderPreselect] = useState<string | null>(null);
+  const [filesRefreshNonce, setFilesRefreshNonce] = useState<number>(0);
+  const [mailRefreshNonce, setMailRefreshNonce] = useState<number>(0);
+  const [externalStoryDoc, setExternalStoryDoc] = useState<ExternalStoryDoc | null>(null);
+  const [activeWritingPrompt, setActiveWritingPrompt] = useState<ActiveWritingPrompt | null>(null);
+
+  // Refs for WebSocket & milestone deduplication
+  const wsConnectedRef = useRef<boolean>(false);
+  const toastTimerRef = useRef<number | null>(null);
+  const pendingMilestoneTimerRef = useRef<number | null>(null);
+  const recentLocalCoinSyncRef = useRef<{ balance: number; at: number } | null>(null);
+
+  const showToast = useCallback((message: string, durationMs = 3600) => {
+    setToastBanner(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastBanner(null), durationMs);
   }, []);
 
+  const refreshDeskList = useCallback(async () => {
+    const { files } = await fetchDeskFiles();
+    setDeskFiles(files);
+  }, []);
+
+  const syncBootstrap = useCallback(async () => {
+    const data = await fetchBootstrap();
+    if (!data) return;
+    setCoins(data.balance);
+    if (data.piggyBank) {
+      setLevel(data.piggyBank.level);
+      setXpProgress(data.piggyBank.xpProgress);
+    }
+    if (Array.isArray(data.apps)) {
+      setApps(data.apps);
+    }
+    if (data.policies) setPolicies(data.policies);
+    setFrozenSession(data.frozenSession ?? null);
+    if (data.frozenSession) setFrozenOverlayMinimized(false);
+    setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
+    if (typeof data.unreadMailCount === 'number') setUnreadMailCount(data.unreadMailCount);
+  }, []);
+
+  // Initial bootstrap + clock timer
+  useEffect(() => {
+    syncBootstrap();
+    refreshDeskList();
+    fetchKidMail().then((m) => setUnreadMailCount(m.unreadCount));
+    const clockId = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
+    return () => window.clearInterval(clockId);
+  }, [syncBootstrap, refreshDeskList]);
+
+  const openOrFocus = useCallback((id: AppWindowId) => {
+    setShowLaunchpad(false);
+    setShowSpotlight(false);
+    setShowStarMenu(false);
+    setOpenWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setFocusedWindow(id);
+  }, []);
+
+  const openFinderAt = useCallback(
+    (folder: DeskFolder, preselectFile?: string | null) => {
+      setFinderFolder(folder);
+      setFinderPreselect(preselectFile ?? null);
+      setFinderFolderNonce((n) => n + 1);
+      openOrFocus('finder');
+    },
+    [openOrFocus]
+  );
+
+  // Live Auto-Reconnecting WebSocket to ws://127.0.0.1:4000/ws
+  useEffect(() => {
+    let ws: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let disposed = false;
+
+    const connect = () => {
+      if (disposed) return;
+      try {
+        ws = new WebSocket(AGENT_WS);
+      } catch {
+        reconnectTimer = window.setTimeout(connect, 2200);
+        return;
+      }
+
+      ws.onopen = () => {
+        wsConnectedRef.current = true;
+        setWsConnected(true);
+        syncBootstrap();
+      };
+
+      ws.onclose = () => {
+        wsConnectedRef.current = false;
+        setWsConnected(false);
+        if (!disposed) {
+          reconnectTimer = window.setTimeout(connect, 2200);
+        }
+      };
+
+      ws.onerror = () => {
+        try {
+          ws?.close();
+        } catch {
+          // ignore
+        }
+      };
+
+      ws.onmessage = (event) => {
+        let msg: ShellWsEvent;
+        try {
+          msg = JSON.parse(String(event.data)) as ShellWsEvent;
+        } catch {
+          return;
+        }
+
+        switch (msg.type) {
+          case 'COINS_UPDATED': {
+            // Cancel pending XPLOREOS_MILESTONE fallback POST since backend already minted & broadcast!
+            if (pendingMilestoneTimerRef.current !== null) {
+              window.clearTimeout(pendingMilestoneTimerRef.current);
+              pendingMilestoneTimerRef.current = null;
+            }
+            setCoins(msg.balance);
+            const computedLevel = Math.max(1, Math.floor(msg.balance / 25) + 1);
+            setLevel(computedLevel);
+            setXpProgress(Math.min(100, Math.max(8, (msg.balance % 25) * 4)));
+
+            const recent = recentLocalCoinSyncRef.current;
+            const isDuplicateLocal = recent && recent.balance === msg.balance && Date.now() - recent.at < 1200;
+            if (!isDuplicateLocal) {
+              if (msg.delta > 0) {
+                uiSfx.coinMintFanfare();
+                const bannerText = `🎉 +${msg.delta} Magic Coins! ${msg.note ?? 'Great job!'}`;
+                showToast(bannerText, 4000);
+                if (msg.announceTts) {
+                  speakBrowserTts(`Awesome! You earned ${msg.delta} Magic Coins! ${msg.note ?? ''}`);
+                }
+              } else if (msg.delta < 0) {
+                const bannerText = `🪙 ${msg.delta} Coins (${msg.note ?? 'Piggy Bank updated'})`;
+                showToast(bannerText, 3500);
+                if (msg.announceTts) {
+                  speakBrowserTts(msg.note ?? `Your piggy bank now has ${msg.balance} coins.`);
+                }
+              }
+            }
+            break;
+          }
+          case 'CATALOG_UPDATED': {
+            syncBootstrap();
+            showToast('✨ Launchpad apps updated!', 2600);
+            break;
+          }
+          case 'MAIL_UPDATED': {
+            if (typeof msg.unreadCount === 'number') {
+              setUnreadMailCount(msg.unreadCount);
+            } else {
+              fetchKidMail().then((m) => setUnreadMailCount(m.unreadCount));
+            }
+            setMailRefreshNonce((n) => n + 1);
+            break;
+          }
+          case 'PLAY_FROZEN': {
+            setFrozenSession(msg.session);
+            setFrozenOverlayMinimized(false);
+            uiSfx.lockedRattle();
+            showToast(`⏸️ ${msg.session.appTitle} is safely paused in memory!`, 4500);
+            break;
+          }
+          case 'PLAY_RESUMED': {
+            setFrozenSession(null);
+            setFrozenOverlayMinimized(false);
+            uiSfx.coinMintFanfare();
+            showToast('🎉 Play time resumed! Your game is right where you left it!', 4500);
+            syncBootstrap();
+            break;
+          }
+          case 'SCREEN_BANNER': {
+            uiSfx.coinMintFanfare();
+            showToast(`📣 ${msg.message}`, 5500);
+            if (msg.speakTts) {
+              speakBrowserTts(msg.message);
+            }
+            break;
+          }
+          case 'WRITING_PROMPT': {
+            uiSfx.coinMintFanfare();
+            setActiveWritingPrompt({
+              title: msg.title,
+              prompt: msg.prompt,
+              rewardCoins: msg.rewardCoins,
+              nonce: Date.now(),
+            });
+            openOrFocus('writer');
+            showToast(`📝 New Story Quest: ${msg.title} (+${msg.rewardCoins} Coins!)`, 4500);
+            break;
+          }
+          case 'FILES_UPDATED': {
+            setFilesRefreshNonce((n) => n + 1);
+            refreshDeskList();
+            break;
+          }
+          case 'POLICIES_UPDATED': {
+            setPolicies(msg.policies);
+            showToast('🛡️ Parent updated bedtime & volume settings.', 3000);
+            break;
+          }
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [openOrFocus, refreshDeskList, showToast, syncBootstrap]);
+
+  // Starter game XPLOREOS_MILESTONE postMessage listener (zero double-mint / zero double-count!)
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (e.data?.type !== 'XPLOREOS_MILESTONE') return;
+      const slug = String(e.data.slug ?? activeGame?.slug ?? 'starter-game');
+      const earned = Math.max(1, Number(e.data.coins) || 15);
+      const label = String(e.data.label ?? 'Awesome job!');
+
+      const forwardToBackend = async () => {
+        pendingMilestoneTimerRef.current = null;
+        try {
+          const res = await fetch(`${AGENT_HTTP}/api/kid/milestone`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug, coins: earned, label }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (typeof json.balance === 'number') {
+              recentLocalCoinSyncRef.current = { balance: json.balance, at: Date.now() };
+              setCoins(json.balance);
+            }
+            if (typeof json.awarded !== 'number' || json.awarded > 0) {
+              const awardedCoins = typeof json.awarded === 'number' ? json.awarded : earned;
+              uiSfx.coinMintFanfare();
+              showToast(`🎉 +${awardedCoins} Magic Coins! ${label}`, 3800);
+            }
+            return;
+          }
+        } catch {
+          // agent offline fallback
+        }
+        uiSfx.coinMintFanfare();
+        setCoins((c) => c + earned);
+        showToast(`🎉 +${earned} Magic Coins! ${label}`, 3800);
+      };
+
+      // If WS is live, starter games already POST /api/kid/milestone themselves;
+      // wait 600ms so if COINS_UPDATED arrives from the iframe's own fetch we don't double-mint!
+      if (pendingMilestoneTimerRef.current !== null) {
+        window.clearTimeout(pendingMilestoneTimerRef.current);
+      }
+      if (wsConnectedRef.current) {
+        pendingMilestoneTimerRef.current = window.setTimeout(forwardToBackend, 600);
+      } else {
+        forwardToBackend();
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => {
+      window.removeEventListener('message', onMessage);
+      if (pendingMilestoneTimerRef.current !== null) {
+        window.clearTimeout(pendingMilestoneTimerRef.current);
+      }
+    };
+  }, [activeGame, showToast]);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+Space (Xplore Spotlight), Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.code === 'Space') {
-        e.preventDefault(); uiSfx.clickThunk(); setShowSpotlight((s) => !s);
+        e.preventDefault();
+        uiSfx.clickThunk();
+        setShowStarMenu(false);
+        setShowSpotlight((s) => !s);
       } else if (e.key === 'Escape') {
-        setShowSpotlight(false); setShowLaunchpad(false);
+        setShowSpotlight(false);
+        setShowLaunchpad(false);
+        setShowStarMenu(false);
+        setActiveSystemModal(null);
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const openOrFocus = (id: AppWindowId) => {
-    setShowLaunchpad(false); setShowSpotlight(false);
-    setOpenWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
-    setFocusedWindow(id);
-  };
-
-  const launchStarterGame = (game: StarterGameCard) => {
-    const isLocked = game.tier === 'play' && !unlockedSlugs.includes(game.slug);
-    if (isLocked) {
-      if (coins < game.cost) {
-        uiSfx.lockedRattle();
-        setRattlingSlug(game.slug);
-        setTimeout(() => setRattlingSlug(null), 420);
-        setToastBanner(`🔒 Need ${game.cost - coins} more coins! Play a green LEARN game first!`);
-        setTimeout(() => setToastBanner(null), 3000);
+  const launchApp = useCallback(
+    async (app: AppManifest) => {
+      if (frozenSession && frozenSession.appSlug === app.slug) {
+        setFrozenOverlayMinimized(false);
+        setActiveGame(app);
+        openOrFocus('active-game');
         return;
       }
-      uiSfx.coinMintFanfare();
-      setCoins((c) => c - game.cost);
-      setUnlockedSlugs((prev) => [...prev, game.slug]);
-      setToastBanner(`🔓 Unlocked ${game.title} for 15 minutes! (-${game.cost} Coins)`);
-      setTimeout(() => setToastBanner(null), 3000);
+
+      const cost = app.unlockCostCoins || (app.economyTier === 'play' ? 20 : 0);
+      const isLocked = app.economyTier === 'play' && !unlockedSlugs.includes(app.slug);
+
+      if (isLocked) {
+        if (coins < cost) {
+          uiSfx.lockedRattle();
+          setRattlingSlug(app.slug);
+          setTimeout(() => setRattlingSlug(null), 420);
+          showToast(`🔒 Need ${cost - coins} more coins! Play a green LEARN game first!`, 3200);
+          return;
+        }
+
+        // Authoritative SQLite coin deduction via POST /api/kid/play/unlock
+        try {
+          const res = await fetch(`${AGENT_HTTP}/api/kid/play/unlock`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug: app.slug }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (typeof json.balance === 'number') {
+              recentLocalCoinSyncRef.current = { balance: json.balance, at: Date.now() };
+              setCoins(json.balance);
+            } else {
+              setCoins((c) => Math.max(0, c - cost));
+            }
+            if (Array.isArray(json.unlockedSlugs)) {
+              setUnlockedSlugs(json.unlockedSlugs);
+            } else {
+              setUnlockedSlugs((prev) => (prev.includes(app.slug) ? prev : [...prev, app.slug]));
+            }
+            uiSfx.coinMintFanfare();
+            showToast(`🔓 Unlocked ${app.title} for ${app.sessionBlockMinutes || 15} minutes! (-${cost} Coins)`, 3400);
+          } else {
+            const errJson = await res.json().catch(() => ({}));
+            if (typeof errJson.balance === 'number') setCoins(errJson.balance);
+            uiSfx.lockedRattle();
+            setRattlingSlug(app.slug);
+            setTimeout(() => setRattlingSlug(null), 420);
+            showToast(errJson.error ?? `🔒 Need ${cost} coins to unlock ${app.title}!`, 3200);
+            return;
+          }
+        } catch {
+          // Graceful offline fallback
+          uiSfx.coinMintFanfare();
+          setCoins((c) => Math.max(0, c - cost));
+          setUnlockedSlugs((prev) => (prev.includes(app.slug) ? prev : [...prev, app.slug]));
+          showToast(`🔓 Unlocked ${app.title} for 15 minutes! (-${cost} Coins)`, 3200);
+        }
+      } else {
+        uiSfx.clickThunk();
+      }
+
+      setActiveGame(app);
+      openOrFocus('active-game');
+    },
+    [coins, frozenSession, openOrFocus, showToast, unlockedSlugs]
+  );
+
+  const handleOpenDocumentInWriter = useCallback(
+    (entry: DeskFileEntry, fullContent: string) => {
+      const lines = fullContent.split(/\r?\n/);
+      const firstLine = (lines[0] ?? '').trim();
+      const hasTitleHeader = lines.length >= 2 && lines[1].trim() === '' && firstLine.length > 0 && firstLine.length <= 60;
+      const docTitle = hasTitleHeader ? firstLine : entry.name.replace(/\.doc$/i, '');
+      const docBody = hasTitleHeader ? lines.slice(2).join('\n') : fullContent;
+      const targetFolder: 'My Stories' | 'School' = entry.folder === 'School' ? 'School' : 'My Stories';
+
+      setExternalStoryDoc({
+        filename: entry.name,
+        folder: targetFolder,
+        title: docTitle,
+        body: docBody,
+        nonce: Date.now(),
+      });
+      openOrFocus('writer');
+    },
+    [openOrFocus]
+  );
+
+  const handleDockTrashDrop = async (e: React.DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setTrashDockDropActive(false);
+    const raw = e.dataTransfer.getData('application/x-xploreos-file');
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw) as { folder: DeskFolder; name: string };
+      if (!parsed.name || parsed.folder === 'Trash') return;
+      uiSfx.clickThunk();
+      const res = await trashDeskFile(parsed.folder, parsed.name);
+      if (res.ok) {
+        setFilesRefreshNonce((n) => n + 1);
+        refreshDeskList();
+      }
+      showToast(`🗑️ Moved ${parsed.name} to Trash (30-day safe backup kept!)`, 3400);
+    } catch {
+      // ignore invalid drag payload
     }
-    setActiveGame(game);
-    openOrFocus('active-game');
   };
 
+  const visibleCatalogApps = useMemo(() => apps.filter((a) => a.visible !== false), [apps]);
+
+  const spotlightResults = useMemo(() => {
+    const q = spotlightQuery.trim().toLowerCase();
+    const matchedApps = visibleCatalogApps.filter(
+      (a) =>
+        !q ||
+        a.title.toLowerCase().includes(q) ||
+        a.subtitle.toLowerCase().includes(q) ||
+        a.slug.toLowerCase().includes(q)
+    );
+    const matchedFiles = deskFiles
+      .filter((f) => f.folder !== 'Trash')
+      .filter(
+        (f) =>
+          !q ||
+          f.name.toLowerCase().includes(q) ||
+          f.folder.toLowerCase().includes(q) ||
+          (f.previewText ?? '').toLowerCase().includes(q)
+      );
+    return { matchedApps, matchedFiles };
+  }, [visibleCatalogApps, deskFiles, spotlightQuery]);
+
   const dockItems = [
-    { label: 'FINDER', img: '/assets/icon-finder.png', active: openWindows.includes('finder'), onClick: () => openOrFocus('finder') },
-    { label: 'LAUNCHPAD', img: '/assets/icon-launchpad.jpg', active: showLaunchpad || openWindows.includes('active-game'), onClick: () => setShowLaunchpad((s) => !s) },
-    { label: 'WRITER', img: '/assets/icon-story-writer.png', active: openWindows.includes('writer'), onClick: () => openOrFocus('writer') },
-    { label: 'PAINT', img: '/assets/icon-paint.jpg', active: false, onClick: () => openOrFocus('finder') },
-    { label: 'MAIL', img: '/assets/icon-clubhouse-mail.png', active: openWindows.includes('mail'), badgeCount: 1, onClick: () => openOrFocus('mail') },
+    {
+      label: 'FINDER',
+      img: '/assets/icon-finder.png',
+      active: openWindows.includes('finder'),
+      onClick: () => openOrFocus('finder'),
+    },
+    {
+      label: 'LAUNCHPAD',
+      img: '/assets/icon-launchpad.jpg',
+      active: showLaunchpad || openWindows.includes('active-game'),
+      onClick: () => {
+        setShowSpotlight(false);
+        setShowStarMenu(false);
+        setShowLaunchpad((s) => !s);
+      },
+    },
+    {
+      label: 'WRITER',
+      img: '/assets/icon-story-writer.png',
+      active: openWindows.includes('writer'),
+      onClick: () => openOrFocus('writer'),
+    },
+    {
+      label: 'PAINT',
+      img: '/assets/icon-paint.jpg',
+      active: openWindows.includes('finder') && finderFolder === 'My Art',
+      onClick: () => openFinderAt('My Art'),
+    },
+    {
+      label: 'MAIL',
+      img: '/assets/icon-clubhouse-mail.png',
+      active: openWindows.includes('mail'),
+      badgeCount: unreadMailCount,
+      onClick: () => openOrFocus('mail'),
+    },
   ];
 
-  const activeMenuTitle = showLaunchpad ? 'Launchpad' : focusedWindow === 'active-game' && activeGame ? activeGame.title : focusedWindow === 'writer' ? 'Story Writer' : 'Finder';
+  const activeMenuTitle = showLaunchpad
+    ? 'Launchpad'
+    : focusedWindow === 'active-game' && activeGame
+      ? activeGame.title
+      : focusedWindow === 'writer'
+        ? 'Story Writer'
+        : focusedWindow === 'mail'
+          ? 'Clubhouse Mail'
+          : 'Finder';
+
+  const contextMenuItems =
+    focusedWindow === 'writer'
+      ? ['File', 'Edit', 'Read Aloud', 'Help']
+      : focusedWindow === 'mail'
+        ? ['File', 'Postcards', 'Games', 'Help']
+        : ['File', 'Edit', 'View', 'Games', 'Help'];
+
+  const activeGameEntryUrl = activeGame ? resolveAppEntryUrl(activeGame) : null;
 
   return (
     <div
-      onClick={() => setSelectedDesktopIcon(null)}
-      style={{ width: '100vw', height: '100vh', backgroundImage: 'url(/assets/wallpaper-parchment-desk.jpg)', backgroundSize: 'cover', backgroundPosition: 'center', position: 'relative', overflow: 'hidden' }}
+      onClick={() => {
+        setSelectedDesktopIcon(null);
+        setShowStarMenu(false);
+      }}
+      style={{
+        width: '100vw',
+        height: '100vh',
+        backgroundImage: 'url(/assets/wallpaper-parchment-desk.jpg)',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        position: 'relative',
+        overflow: 'hidden',
+      }}
     >
-      <header style={{ height: 44, background: 'linear-gradient(180deg, rgba(254,246,222,0.97), rgba(242,222,175,0.97))', borderBottom: '3px solid #C8963E', display: 'flex', alignItems: 'center', padding: '0 16px', gap: 8, fontWeight: 800, color: '#4F2E0D', zIndex: 80, position: 'relative' }}>
-        <button className="xploreos-menu-item" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => { uiSfx.clickThunk(); setShowLaunchpad((s) => !s); }} style={{ fontSize: 19 }}>⭐</button>
-        <span style={{ fontWeight: 900, padding: '0 6px' }}>{activeMenuTitle}</span>
-        {['File', 'Edit', focusedWindow === 'writer' ? 'Read Aloud' : 'Games', 'Help'].map((m) => (
-          <button key={m} className="xploreos-menu-item" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => { uiSfx.clickThunk(); if (m === 'Games') setShowLaunchpad(true); }}>{m}</button>
-        ))}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <button className="xploreos-pill-btn" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => { uiSfx.clickThunk(); setShowLaunchpad(true); }} style={{ display: 'flex', alignItems: 'center', gap: 6, borderRadius: 999, padding: '2px 12px 2px 6px', background: 'linear-gradient(180deg, #FFE18D, #EAB340)' }}>
-            <img src="/assets/hud-piggy-coin.png" alt="Piggy Bank" style={{ height: 24 }} />
-            <span style={{ fontWeight: 900 }}>{coins}</span>
+      {/* Context-Aware Kids-macOS Top Menu Bar */}
+      <header
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          height: 44,
+          background: 'linear-gradient(180deg, rgba(254,246,222,0.97), rgba(242,222,175,0.97))',
+          borderBottom: '3px solid #C8963E',
+          display: 'flex',
+          alignItems: 'center',
+          padding: '0 16px',
+          gap: 6,
+          fontWeight: 800,
+          color: '#4F2E0D',
+          zIndex: 80,
+          position: 'relative',
+        }}
+      >
+        {/* Golden Star System Menu Button */}
+        <div style={{ position: 'relative' }}>
+          <button
+            data-testid="golden-star-menu-btn"
+            className="xploreos-menu-item"
+            aria-label="XploreOS System Menu"
+            aria-expanded={showStarMenu}
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowStarMenu((s) => !s);
+            }}
+            style={{
+              fontSize: 20,
+              background: showStarMenu ? 'rgba(217, 158, 56, 0.36)' : undefined,
+            }}
+          >
+            ⭐
           </button>
-          <div style={{ background: '#3E97F7', color: '#fff', borderRadius: 999, padding: '3px 12px', border: '2px solid #205DA8', fontSize: 13 }}>★ LVL 4</div>
-          <button className="xploreos-menu-item" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => { uiSfx.clickThunk(); setShowSpotlight((s) => !s); }} title="Quick Find (⌘ + Space)" style={{ fontSize: 18 }}>🔍</button>
+
+          {showStarMenu && (
+            <div
+              data-testid="golden-star-dropdown"
+              className="xploreos-save-sheet"
+              style={{
+                position: 'absolute',
+                top: 40,
+                left: 0,
+                width: 210,
+                background: '#FFFDF6',
+                border: '3px solid #C8963E',
+                borderRadius: 14,
+                padding: 6,
+                boxShadow: '0 16px 36px rgba(45, 25, 5, 0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+                zIndex: 110,
+              }}
+            >
+              <button
+                className="xploreos-menu-item"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowStarMenu(false);
+                  setActiveSystemModal('about');
+                }}
+                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <span>⭐</span>
+                <span>About XploreOS</span>
+              </button>
+              <button
+                className="xploreos-menu-item"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowStarMenu(false);
+                  setActiveSystemModal('sleep');
+                }}
+                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <span>🌙</span>
+                <span>Sleep</span>
+              </button>
+              <div style={{ height: 1, background: '#E5CFA0', margin: '2px 8px' }} />
+              <button
+                className="xploreos-menu-item"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowStarMenu(false);
+                  setActiveSystemModal('parent-lock');
+                }}
+                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <span>🔒</span>
+                <span>Parent Lock</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <span style={{ fontWeight: 900, padding: '0 6px', whiteSpace: 'nowrap', flexShrink: 0 }}>{activeMenuTitle}</span>
+        {contextMenuItems.map((m) => (
+          <button
+            key={m}
+            className="xploreos-menu-item"
+            style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              if (m === 'Games') setShowLaunchpad(true);
+              else if (m === 'Postcards') openOrFocus('mail');
+              else if (m === 'File') openOrFocus(focusedWindow === 'writer' ? 'writer' : 'finder');
+              else if (m === 'Read Aloud') {
+                const msg = 'Tip: Click the blue Read Aloud button in Story Writer or press Spacebar in Finder!';
+                showToast(`🔊 ${msg}`, 3600);
+                speakBrowserTts(msg);
+              } else if (m === 'Help') {
+                showToast('💡 Shortcuts: ⌘+Space Quick Find • ⌘+S Save Story • Space Quick Look!', 4200);
+              }
+            }}
+          >
+            {m}
+          </button>
+        ))}
+
+        {/* Right Status Pills */}
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0, whiteSpace: 'nowrap' }}>
+          {frozenSession && frozenOverlayMinimized && (
+            <button
+              className="xploreos-pill-btn xploreos-pill-orange"
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={() => {
+                uiSfx.clickThunk();
+                setFrozenOverlayMinimized(false);
+              }}
+              style={{ padding: '2px 10px', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
+              ⏸️ {frozenSession.appTitle} Paused
+            </button>
+          )}
+
+          <button
+            data-testid="piggy-bank-pill"
+            className="xploreos-pill-btn"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowLaunchpad(true);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              borderRadius: 999,
+              padding: '2px 12px 2px 6px',
+              background: 'linear-gradient(180deg, #FFE18D, #EAB340)',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <img src="/assets/hud-piggy-coin.png" alt="Piggy Bank" style={{ height: 24, width: 24, objectFit: 'contain' }} />
+            <span data-testid="piggy-bank-balance" style={{ fontWeight: 900 }}>
+              {coins}
+            </span>
+          </button>
+
+          <div
+            title={`XP Progress: ${xpProgress}%`}
+            style={{
+              background: 'linear-gradient(180deg, #4CA7FF, #2877D6)',
+              color: '#fff',
+              borderRadius: 999,
+              padding: '3px 11px',
+              border: '2px solid #205DA8',
+              fontSize: 12,
+              fontWeight: 900,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <span>★ LVL {level}</span>
+            <span
+              style={{
+                width: 34,
+                height: 7,
+                borderRadius: 999,
+                background: 'rgba(12, 34, 68, 0.35)',
+                overflow: 'hidden',
+                display: 'inline-block',
+              }}
+            >
+              <span
+                style={{
+                  display: 'block',
+                  height: '100%',
+                  width: `${xpProgress}%`,
+                  background: '#FFE066',
+                  borderRadius: 999,
+                }}
+              />
+            </span>
+          </div>
+
+          <span
+            title={wsConnected ? 'Connected to XploreOS Local Agent (127.0.0.1:4000)' : 'Local Preview Mode'}
+            style={{ fontSize: 15, opacity: wsConnected ? 1 : 0.55 }}
+          >
+            📶
+          </span>
+
+          <button
+            data-testid="spotlight-trigger-btn"
+            className="xploreos-menu-item"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowSpotlight((s) => !s);
+            }}
+            title="Xplore Spotlight Quick Find (⌘ + Space)"
+            style={{ fontSize: 17 }}
+          >
+            🔍
+          </button>
+
+          <span style={{ fontSize: 13, fontWeight: 900, minWidth: 66, textAlign: 'right', whiteSpace: 'nowrap', flexShrink: 0 }}>{clockText}</span>
         </div>
       </header>
 
+      {/* Screen Toast Banner */}
       {toastBanner && (
-        <div style={{ position: 'absolute', top: 56, left: '50%', transform: 'translateX(-50%)', background: '#FFFDF7', border: '4px solid #E5A93B', borderRadius: 999, padding: '10px 24px', fontWeight: 900, fontSize: 17, color: '#4A2B0A', boxShadow: '0 14px 32px rgba(45, 25, 5, 0.3)', zIndex: 95 }}>
+        <div
+          data-testid="screen-toast-banner"
+          style={{
+            position: 'absolute',
+            top: 56,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: '#FFFDF7',
+            border: '4px solid #E5A93B',
+            borderRadius: 999,
+            padding: '10px 24px',
+            fontWeight: 900,
+            fontSize: 16,
+            color: '#4A2B0A',
+            boxShadow: '0 14px 32px rgba(45, 25, 5, 0.3)',
+            zIndex: 95,
+            maxWidth: '82vw',
+            textAlign: 'center',
+          }}
+        >
           {toastBanner}
         </div>
       )}
 
-      <aside onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', right: 18, top: 60, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center' }}>
-        {['XPLORE HD', 'MY STORIES', 'MY ART', 'JUMPSTART'].map((label) => (
+      {/* Right-Aligned Desktop Icons */}
+      <aside
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'absolute',
+          right: 18,
+          top: 60,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          alignItems: 'center',
+          zIndex: 10,
+        }}
+      >
+        {(
+          [
+            { label: 'XPLORE HD', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop') },
+            { label: 'MY STORIES', img: '/assets/icon-finder.png', action: () => openFinderAt('My Stories') },
+            { label: 'MY ART', img: '/assets/icon-paint.jpg', action: () => openFinderAt('My Art') },
+            { label: 'JUMPSTART', img: '/assets/icon-launchpad.jpg', action: () => setShowLaunchpad(true) },
+          ] as const
+        ).map((item) => (
           <TactileDesktopIcon
-            key={label} label={label}
-            img={label === 'JUMPSTART' ? '/assets/icon-launchpad.jpg' : '/assets/icon-finder.png'}
-            selected={selectedDesktopIcon === label}
-            onSelect={() => setSelectedDesktopIcon(label)}
-            onOpen={() => { if (label === 'JUMPSTART') setShowLaunchpad(true); else openOrFocus('finder'); }}
+            key={item.label}
+            label={item.label}
+            img={item.img}
+            selected={selectedDesktopIcon === item.label}
+            onSelect={() => setSelectedDesktopIcon(item.label)}
+            onOpen={item.action}
           />
         ))}
       </aside>
 
+      {/* Active Game Window */}
       {openWindows.includes('active-game') && activeGame && (
         <MacWindow
-          title={`${activeGame.title} — ${activeGame.subtitle}`}
+          windowId="active-game"
+          title={`${activeGame.title}${activeGame.subtitle ? ` — ${activeGame.subtitle}` : ''}`}
           focused={focusedWindow === 'active-game'}
-          left={80} top={58} width={860} height={525} noPadding
+          left={70}
+          top={56}
+          width={880}
+          height={530}
+          noPadding
           onFocus={() => setFocusedWindow('active-game')}
           onClose={() => setOpenWindows((w) => w.filter((x) => x !== 'active-game'))}
           onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'active-game'))}
         >
-          <iframe src={activeGame.entryUrl} title={activeGame.title} style={{ width: '100%', height: '100%', border: 'none' }} />
+          {activeGameEntryUrl ? (
+            <iframe
+              src={activeGameEntryUrl}
+              title={activeGame.title}
+              style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}
+            />
+          ) : (
+            <div
+              style={{
+                height: '100%',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 14,
+                padding: 28,
+                textAlign: 'center',
+                color: '#4A2B0B',
+              }}
+            >
+              <img
+                src={resolveLoopbackUrl(activeGame.iconUrl || '/assets/icon-launchpad.jpg')}
+                alt={activeGame.title}
+                style={{ width: 120, height: 120, borderRadius: 20, objectFit: 'cover', border: '4px solid #C8963E' }}
+              />
+              <h2 style={{ margin: 0, fontSize: 24 }}>{activeGame.title}</h2>
+              <p style={{ margin: 0, maxWidth: 460, fontWeight: 700, fontSize: 15 }}>
+                {activeGame.runner === 'retro'
+                  ? `Classic JumpStart / Retro runner (${activeGame.retro?.engine ?? 'dosbox-x-win95'}) launches natively inside full-screen gamescope on your XploreOS MacBook Pro!`
+                  : activeGame.webapp?.mode === 'remote-allowlist'
+                    ? 'Allowlisted learning WebApp launches inside locked Chromium Kiosk mode backed by /etc/chromium/policies/managed/xploreos.json.'
+                    : 'This app is registered in your XploreOS catalog and launches natively on Fedora Atomic Sway.'}
+              </p>
+              <button
+                className="xploreos-pill-btn xploreos-pill-green"
+                onClick={() => setShowLaunchpad(true)}
+              >
+                ⭐ Back to Launchpad
+              </button>
+            </div>
+          )}
         </MacWindow>
       )}
 
+      {/* Story Writer Window */}
       {openWindows.includes('writer') && (
         <MacWindow
-          title="STORY WRITER" focused={focusedWindow === 'writer'} left={58} top={68} width={670} height={465}
+          windowId="writer"
+          title="STORY WRITER"
+          focused={focusedWindow === 'writer'}
+          left={34}
+          top={62}
+          width={680}
+          height={475}
           onFocus={() => setFocusedWindow('writer')}
           onClose={() => setOpenWindows((w) => w.filter((x) => x !== 'writer'))}
           onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'writer'))}
         >
           <StoryWriter
-            onSave={async (title, content) => {
-              const res = await fetch('http://127.0.0.1:4000/api/kid/story/save', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ folder: 'My Stories', filename: title, content }),
-              }).catch(() => null);
-              if (res?.ok) { const json = await res.json(); setCoins(json.balance); }
+            focused={focusedWindow === 'writer' && !showSpotlight && !showLaunchpad}
+            externalDocument={externalStoryDoc}
+            activePrompt={activeWritingPrompt}
+            artRefreshNonce={filesRefreshNonce}
+            onSave={async (folder, filename, content) => {
+              const result = await saveKidStory(folder, filename, content);
+              if (typeof result.balance === 'number') {
+                recentLocalCoinSyncRef.current = { balance: result.balance, at: Date.now() };
+                setCoins(result.balance);
+              }
+              setFilesRefreshNonce((n) => n + 1);
+              refreshDeskList();
+              return result;
             }}
             onReadAloud={(text) => {
-              fetch('http://127.0.0.1:4000/api/kid/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) }).catch(() => {});
+              postTts(text);
             }}
+            onNotify={(msg) => showToast(msg, 4200)}
           />
         </MacWindow>
       )}
 
+      {/* Chrooted Xplore Finder Window */}
       {openWindows.includes('finder') && (
         <MacWindow
-          title="MY ART — FINDER" focused={focusedWindow === 'finder'} left={752} top={114} width={360} height={370}
+          windowId="finder"
+          title={`${finderFolder.toUpperCase()} — XPLORE FINDER`}
+          focused={focusedWindow === 'finder'}
+          left={500}
+          top={86}
+          width={640}
+          height={455}
+          noPadding
           onFocus={() => setFocusedWindow('finder')}
           onClose={() => setOpenWindows((w) => w.filter((x) => x !== 'finder'))}
           onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'finder'))}
         >
-          <p style={{ marginTop: 0, fontSize: 14, fontWeight: 700, color: '#6E481B' }}>Drag drawings onto Story Writer, or launch JumpStart Games!</p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            {['ROCKET.PNG', 'CASTLE.PNG'].map((art) => (
-              <button key={art} className="xploreos-pill-btn" draggable onMouseEnter={() => uiSfx.hoverPop()} onDragStart={(e) => e.dataTransfer.setData('text/xploreos-art-url', '/assets/hud-piggy-coin.png')} style={{ background: '#FFFDF7', borderRadius: 14, padding: 14, textAlign: 'center', cursor: 'grab' }}>
-                <div style={{ fontSize: 34 }}>🎨</div>
-                <div style={{ fontSize: 13, marginTop: 6 }}>{art}</div>
-              </button>
-            ))}
-          </div>
+          <XploreFinder
+            initialFolder={finderFolder}
+            folderRequestNonce={finderFolderNonce}
+            preselectFileName={finderPreselect}
+            focused={focusedWindow === 'finder' && !showSpotlight && !showLaunchpad}
+            refreshNonce={filesRefreshNonce}
+            onFolderChange={setFinderFolder}
+            onOpenDocument={handleOpenDocumentInWriter}
+            onFilesMutated={() => {
+              setFilesRefreshNonce((n) => n + 1);
+              refreshDeskList();
+            }}
+            onNotify={(msg) => showToast(msg, 3400)}
+          />
         </MacWindow>
       )}
 
+      {/* Clubhouse Mail Kid Window */}
+      {openWindows.includes('mail') && (
+        <MacWindow
+          windowId="mail"
+          title="CLUBHOUSE MAIL"
+          focused={focusedWindow === 'mail'}
+          left={140}
+          top={60}
+          width={830}
+          height={520}
+          noPadding
+          onFocus={() => setFocusedWindow('mail')}
+          onClose={() => setOpenWindows((w) => w.filter((x) => x !== 'mail'))}
+          onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'mail'))}
+        >
+          <ClubhouseMail
+            refreshNonce={mailRefreshNonce}
+            onUnreadCountChange={setUnreadMailCount}
+            onCoinsUpdated={(newBalance) => {
+              recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
+              setCoins(newBalance);
+            }}
+            onNotify={(msg) => showToast(msg, 4000)}
+          />
+        </MacWindow>
+      )}
+
+      {/* Xplore Spotlight (⌘ + Space) */}
       {showSpotlight && (
-        <div onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', top: 92, left: '50%', transform: 'translateX(-50%)', width: 540, background: '#FDF6E2', border: '4px solid #C8963E', borderRadius: 22, padding: 18, boxShadow: '0 26px 60px rgba(36, 20, 4, 0.45)', zIndex: 90 }}>
+        <div
+          data-testid="xplore-spotlight"
+          onClick={(e) => e.stopPropagation()}
+          className="xploreos-save-sheet"
+          style={{
+            position: 'absolute',
+            top: 84,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 580,
+            maxHeight: '72vh',
+            overflow: 'auto',
+            background: '#FDF6E2',
+            border: '4px solid #C8963E',
+            borderRadius: 22,
+            padding: 18,
+            boxShadow: '0 26px 60px rgba(36, 20, 4, 0.48)',
+            zIndex: 92,
+          }}
+        >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
             <span style={{ fontSize: 22 }}>🔍</span>
-            <input autoFocus value={spotlightQuery} onChange={(e) => setSpotlightQuery(e.target.value)} placeholder="Quick Find stories, art, or JumpStart games..." style={{ flex: 1, border: 'none', background: 'transparent', fontSize: 21, fontWeight: 800, outline: 'none', color: '#3B220A' }} />
-            <span style={{ fontSize: 12, fontWeight: 900, padding: '4px 8px', borderRadius: 8, background: '#EAD096', color: '#5B3710' }}>⌘ + SPACE</span>
+            <input
+              autoFocus
+              value={spotlightQuery}
+              onChange={(e) => setSpotlightQuery(e.target.value)}
+              placeholder="Quick Find stories, art, or JumpStart games..."
+              className="xploreos-story-input"
+              style={{
+                flex: 1,
+                border: 'none',
+                background: 'transparent',
+                fontSize: 20,
+                fontWeight: 800,
+                outline: 'none',
+                color: '#3B220A',
+              }}
+            />
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 900,
+                padding: '4px 8px',
+                borderRadius: 8,
+                background: '#EAD096',
+                color: '#5B3710',
+              }}
+            >
+              ⌘ + SPACE
+            </span>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {STARTER_GAMES.filter((g) => g.title.toLowerCase().includes(spotlightQuery.toLowerCase())).map((g) => (
-              <button key={g.slug} className="xploreos-pill-btn" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => launchStarterGame(g)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', textAlign: 'left' }}>
-                <span>🎮 {g.title} — {g.subtitle}</span>
-                <span>{g.badge}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {showLaunchpad && (
-        <div onClick={() => setShowLaunchpad(false)} style={{ position: 'absolute', inset: '44px 0 98px 0', backdropFilter: 'blur(9px)', background: 'rgba(58, 35, 10, 0.42)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 18, zIndex: 75 }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 12 }}>
-            {(['all', 'learn', 'play'] as const).map((tab) => (
-              <button key={tab} className="xploreos-pill-btn" onMouseEnter={() => uiSfx.hoverPop()} onClick={() => { uiSfx.clickThunk(); setLaunchpadFilter(tab); }} style={{ padding: '8px 20px', background: launchpadFilter === tab ? '#FFE082' : '#FFF8E5' }}>
-                {tab === 'all' ? '⭐ ALL GAMES' : tab === 'learn' ? '📗 LEARN (+15 🪙)' : '🕹️ PLAY (20 🪙)'}
-              </button>
-            ))}
+          {/* Catalog Games Section */}
+          <div style={{ fontSize: 11, fontWeight: 900, color: '#8A5D20', marginBottom: 6 }}>
+            🎮 APPS & GAMES
           </div>
-          <div onClick={(e) => e.stopPropagation()} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 340px)', gap: 22 }}>
-            {STARTER_GAMES.filter((g) => launchpadFilter === 'all' || g.tier === launchpadFilter).map((card) => {
-              const isLocked = card.tier === 'play' && !unlockedSlugs.includes(card.slug);
-              return (
-                <button key={card.slug} className={`xploreos-holo-card ${rattlingSlug === card.slug ? 'xploreos-card-rattle' : ''}`} onMouseEnter={() => uiSfx.hoverPop()} onClick={() => launchStarterGame(card)} style={{ height: 195, background: card.accentBg, padding: 0, textAlign: 'left', color: '#fff' }}>
-                  <img src={card.coverImg} alt={card.title} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: isLocked ? 'brightness(0.78)' : 'none' }} />
-                  <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: '10px 14px', background: 'linear-gradient(180deg, transparent, rgba(20,10,2,0.86))', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-                    <div>
-                      <div style={{ fontSize: 18, fontWeight: 900 }}>{card.title}</div>
-                      <div style={{ fontSize: 12, opacity: 0.92 }}>{card.subtitle}</div>
-                    </div>
-                    <span style={{ background: isLocked ? '#F59E0B' : '#22C55E', padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 900 }}>
-                      {isLocked ? `🔒 ${card.cost} 🪙` : card.badge}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 14 }}>
+            {spotlightResults.matchedApps.length === 0 ? (
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#8A5D20', padding: '4px 8px' }}>
+                No matching games.
+              </div>
+            ) : (
+              spotlightResults.matchedApps.map((g) => {
+                const isLocked = g.economyTier === 'play' && !unlockedSlugs.includes(g.slug);
+                return (
+                  <button
+                    key={g.slug}
+                    className={`xploreos-pill-btn ${rattlingSlug === g.slug ? 'xploreos-card-rattle' : ''}`}
+                    onMouseEnter={() => uiSfx.hoverPop()}
+                    onClick={() => launchApp(g)}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span>
+                      🎮 {g.title}
+                      {g.subtitle ? ` — ${g.subtitle}` : ''}
                     </span>
-                  </div>
-                  {isLocked && <img src="/assets/overlay-arcade-lock.png" alt="Locked" style={{ position: 'absolute', right: 12, top: 10, width: 62, height: 62 }} />}
+                    <span
+                      style={{
+                        background: isLocked ? '#F59E0B' : '#22C55E',
+                        color: '#fff',
+                        padding: '2px 9px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                      }}
+                    >
+                      {isLocked ? `🔒 ${g.unlockCostCoins || 20} 🪙` : appBadgeText(g)}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Chrooted My Desk Stories & Artwork Section */}
+          <div style={{ fontSize: 11, fontWeight: 900, color: '#8A5D20', marginBottom: 6 }}>
+            📁 MY DESK (STORIES & ARTWORK)
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+            {spotlightResults.matchedFiles.length === 0 ? (
+              <div style={{ fontSize: 13, fontWeight: 700, color: '#8A5D20', padding: '4px 8px' }}>
+                No matching stories or drawings.
+              </div>
+            ) : (
+              spotlightResults.matchedFiles.map((file) => (
+                <button
+                  key={`${file.folder}/${file.name}`}
+                  className="xploreos-pill-btn"
+                  onMouseEnter={() => uiSfx.hoverPop()}
+                  onClick={async () => {
+                    uiSfx.clickThunk();
+                    setShowSpotlight(false);
+                    if (file.extension === '.DOC') {
+                      const content = await fetchDeskDocContent(file.folder, file.name, file.previewText);
+                      handleOpenDocumentInWriter(file, content || file.previewText || '');
+                    } else {
+                      openFinderAt(file.folder, file.name);
+                    }
+                  }}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    textAlign: 'left',
+                    background: '#FFFDF7',
+                  }}
+                >
+                  <span>
+                    {file.extension === '.DOC' ? '📖' : '🎨'} {file.name}
+                  </span>
+                  <span style={{ fontSize: 12, color: '#7D511B' }}>{file.folder}</span>
                 </button>
-              );
-            })}
+              ))
+            )}
           </div>
         </div>
       )}
 
-      <nav onClick={(e) => e.stopPropagation()} style={{ position: 'absolute', bottom: 14, left: '50%', transform: 'translateX(-50%)', background: 'rgba(253, 244, 218, 0.94)', border: '3px solid #C8963E', borderRadius: 24, padding: '8px 20px', display: 'flex', alignItems: 'center', gap: 18, boxShadow: '0 12px 30px rgba(59, 36, 12, 0.34)', zIndex: 85 }}>
+      {/* macOS Launchpad Holographic Card Grid */}
+      {showLaunchpad && (
+        <div
+          data-testid="xplore-launchpad"
+          onClick={() => setShowLaunchpad(false)}
+          style={{
+            position: 'absolute',
+            inset: '44px 0 98px 0',
+            backdropFilter: 'blur(9px)',
+            background: 'rgba(58, 35, 10, 0.44)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 18,
+            padding: 20,
+            zIndex: 75,
+          }}
+        >
+          <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {(
+              [
+                { id: 'all', label: '⭐ ALL APPS' },
+                { id: 'learn', label: '📗 LEARN (+15 🪙)' },
+                { id: 'create', label: '🎨 CREATE' },
+                { id: 'play', label: '🕹️ PLAY (20 🪙)' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                className="xploreos-pill-btn"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setLaunchpadFilter(tab.id);
+                }}
+                style={{
+                  padding: '8px 18px',
+                  background: launchpadFilter === tab.id ? '#FFE082' : '#FFF8E5',
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(280px, 340px))',
+              gap: 20,
+              maxHeight: '72vh',
+              overflowY: 'auto',
+              padding: 8,
+            }}
+          >
+            {visibleCatalogApps
+              .filter((g) => launchpadFilter === 'all' || g.economyTier === launchpadFilter)
+              .map((card) => {
+                const isLocked = card.economyTier === 'play' && !unlockedSlugs.includes(card.slug);
+                const coverSrc = resolveLoopbackUrl(card.iconUrl || '/assets/icon-launchpad.jpg');
+                return (
+                  <button
+                    key={card.slug}
+                    data-testid={`launchpad-card-${card.slug}`}
+                    className={`xploreos-holo-card ${rattlingSlug === card.slug ? 'xploreos-card-rattle' : ''}`}
+                    onMouseEnter={() => uiSfx.hoverPop()}
+                    onClick={() => launchApp(card)}
+                    style={{
+                      height: 192,
+                      background: tierAccentBg(card.economyTier),
+                      padding: 0,
+                      textAlign: 'left',
+                      color: '#fff',
+                    }}
+                  >
+                    <img
+                      src={coverSrc}
+                      alt={card.title}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        filter: isLocked ? 'brightness(0.76)' : 'none',
+                      }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        padding: '10px 14px',
+                        background: 'linear-gradient(180deg, transparent, rgba(20,10,2,0.88))',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-end',
+                        gap: 8,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 18, fontWeight: 900 }}>{card.title}</div>
+                        <div style={{ fontSize: 12, opacity: 0.92 }}>{card.subtitle || card.runner.toUpperCase()}</div>
+                      </div>
+                      <span
+                        style={{
+                          background: isLocked ? '#F59E0B' : card.economyTier === 'create' ? '#3B82F6' : '#22C55E',
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: 900,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isLocked ? `🔒 ${card.unlockCostCoins || 20} 🪙` : appBadgeText(card)}
+                      </span>
+                    </div>
+                    {isLocked && (
+                      <img
+                        src="/assets/overlay-arcade-lock.png"
+                        alt="Locked"
+                        style={{ position: 'absolute', right: 12, top: 10, width: 62, height: 62 }}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+          </div>
+        </div>
+      )}
+
+      {/* Meltdown-Free Frozen Play Overlay (SIGSTOP safe pause) */}
+      {frozenSession && !frozenOverlayMinimized && (
+        <div
+          data-testid="frozen-play-overlay"
+          style={{
+            position: 'absolute',
+            inset: '44px 0 0 0',
+            background: 'rgba(38, 22, 6, 0.62)',
+            backdropFilter: 'blur(7px)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 96,
+            padding: 20,
+          }}
+        >
+          <div
+            className="xploreos-save-sheet"
+            style={{
+              width: 500,
+              maxWidth: '92vw',
+              background: 'linear-gradient(180deg, #FFFDF6 0%, #F9EAC3 100%)',
+              border: '5px solid #D5A243',
+              borderRadius: 24,
+              padding: 26,
+              textAlign: 'center',
+              color: '#4A2B0B',
+              boxShadow: '0 26px 60px rgba(24, 12, 2, 0.5)',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 12,
+            }}
+          >
+            <img
+              src="/assets/overlay-arcade-lock.png"
+              alt="Game Safely Paused"
+              style={{ width: 92, height: 92, objectFit: 'contain' }}
+            />
+            <h2 style={{ margin: 0, fontSize: 23, fontWeight: 900 }}>
+              ✨ {frozenSession.appTitle} is Safely Paused!
+            </h2>
+            <p style={{ margin: 0, fontSize: 15, fontWeight: 700, lineHeight: 1.5, color: '#6E4615' }}>
+              Don&apos;t worry — your game is tucked safely in memory so you won&apos;t lose a single point! Earn more
+              Magic Coins in green Learn Games, or ask a Parent for bonus play time to jump right back in!
+            </p>
+            <div style={{ display: 'flex', gap: 10, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button
+                className="xploreos-pill-btn xploreos-pill-green"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setFrozenOverlayMinimized(true);
+                  setLaunchpadFilter('learn');
+                  setShowLaunchpad(true);
+                }}
+                style={{ fontSize: 15, padding: '10px 18px' }}
+              >
+                📗 Earn More Coins in Learn Games
+              </button>
+              <button
+                className="xploreos-pill-btn"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setFrozenOverlayMinimized(true);
+                }}
+                style={{ fontSize: 14, padding: '10px 14px' }}
+              >
+                Back to Desk
+              </button>
+            </div>
+            <div style={{ fontSize: 12, fontWeight: 800, color: '#8A5D20' }}>
+              ⏳ Waiting for PLAY_RESUMED from Piggy Bank or Parent Control Plane...
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Golden Star System Modals: About XploreOS / Sleep / Parent Lock */}
+      {activeSystemModal === 'about' && (
+        <div
+          onClick={() => setActiveSystemModal(null)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(42, 24, 6, 0.45)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 105,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="xploreos-save-sheet"
+            style={{
+              width: 420,
+              background: '#FFFDF6',
+              border: '4px solid #C8963E',
+              borderRadius: 22,
+              padding: 22,
+              textAlign: 'center',
+              color: '#4A2B0B',
+              boxShadow: '0 22px 50px rgba(36, 18, 4, 0.42)',
+            }}
+          >
+            <div style={{ fontSize: 44 }}>⭐</div>
+            <h2 style={{ margin: '6px 0 4px', fontSize: 22 }}>XploreOS — Kids macOS</h2>
+            <div style={{ fontSize: 13, fontWeight: 800, color: '#8A5D20', marginBottom: 14 }}>
+              Safe Explorer Appliance • Loopback Air-Gap Active
+            </div>
+            <div
+              style={{
+                background: '#FAF0D4',
+                border: '2px solid #DFC285',
+                borderRadius: 14,
+                padding: 12,
+                textAlign: 'left',
+                fontSize: 13,
+                fontWeight: 700,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div>🪙 Magic Coins: {coins} (Level {level})</div>
+              <div>🌙 Bedtime Window: {policies.bedtimeStart} – {policies.bedtimeEnd}</div>
+              <div>⏱️ Daily Screen Budget: {policies.dailyScreenLimitMinutes} min</div>
+              <div>🔊 Max Volume Ceiling: {policies.maxVolumePercent}%</div>
+              <div>🛡️ Agent Link: {wsConnected ? 'Connected (127.0.0.1:4000)' : 'Local Preview'}</div>
+            </div>
+            <button
+              className="xploreos-pill-btn xploreos-pill-green"
+              onClick={() => {
+                uiSfx.clickThunk();
+                setActiveSystemModal(null);
+              }}
+              style={{ marginTop: 14 }}
+            >
+              Awesome!
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeSystemModal === 'sleep' && (
+        <div
+          onClick={() => {
+            uiSfx.clickThunk();
+            setActiveSystemModal(null);
+          }}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'radial-gradient(circle at center, #1E294A 0%, #0D1326 100%)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#FEF3C7',
+            zIndex: 115,
+            cursor: 'pointer',
+            gap: 14,
+          }}
+        >
+          <div style={{ fontSize: 64 }}>🌙✨</div>
+          <div style={{ fontSize: 28, fontWeight: 900 }}>XploreOS is resting...</div>
+          <div style={{ fontSize: 15, opacity: 0.85 }}>Click anywhere or press Escape to wake up!</div>
+        </div>
+      )}
+
+      {activeSystemModal === 'parent-lock' && (
+        <div
+          onClick={() => setActiveSystemModal(null)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(42, 24, 6, 0.5)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 105,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="xploreos-save-sheet"
+            style={{
+              width: 430,
+              background: '#FFFDF6',
+              border: '4px solid #C8963E',
+              borderRadius: 22,
+              padding: 22,
+              textAlign: 'center',
+              color: '#4A2B0B',
+              boxShadow: '0 22px 50px rgba(36, 18, 4, 0.45)',
+            }}
+          >
+            <div style={{ fontSize: 44 }}>🔒</div>
+            <h2 style={{ margin: '6px 0 6px', fontSize: 21 }}>Parent Lock Protected</h2>
+            <p style={{ margin: '0 0 14px', fontSize: 14, fontWeight: 700, color: '#6E4615', lineHeight: 1.5 }}>
+              Settings, app sideloading, family contacts, and Piggy Bank bonuses are managed safely from the Parent
+              Control Plane on your family network (<strong>https://xploreos.local:8443</strong>).
+            </p>
+            <button
+              className="xploreos-pill-btn"
+              onClick={() => {
+                uiSfx.clickThunk();
+                setActiveSystemModal(null);
+              }}
+            >
+              Back to My Desk
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating macOS Dock */}
+      <nav
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          position: 'absolute',
+          bottom: 14,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          background: 'rgba(253, 244, 218, 0.94)',
+          border: '3px solid #C8963E',
+          borderRadius: 24,
+          padding: '8px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 18,
+          boxShadow: '0 12px 30px rgba(59, 36, 12, 0.34)',
+          zIndex: 85,
+        }}
+      >
         {dockItems.map((item, idx) => (
-          <TactileDockIcon key={item.label} label={item.label} img={item.img} active={item.active} badgeCount={item.badgeCount} isNeighbor={hoveredDockIdx !== null && Math.abs(hoveredDockIdx - idx) === 1} onHoverChange={(h) => setHoveredDockIdx(h ? idx : null)} onClick={item.onClick} />
+          <TactileDockIcon
+            key={item.label}
+            label={item.label}
+            img={item.img}
+            active={item.active}
+            badgeCount={item.badgeCount}
+            isNeighbor={hoveredDockIdx !== null && Math.abs(hoveredDockIdx - idx) === 1}
+            onHoverChange={(h) => setHoveredDockIdx(h ? idx : null)}
+            onClick={item.onClick}
+          />
         ))}
         <div style={{ width: 2, height: 48, background: '#C8963E' }} />
-        <TactileDockIcon label="TRASH" img="/assets/icon-trash.jpg" active={false} isNeighbor={hoveredDockIdx === dockItems.length - 1} onHoverChange={(h) => setHoveredDockIdx(h ? dockItems.length : null)} onClick={() => openOrFocus('finder')} />
+        <TactileDockIcon
+          label="TRASH"
+          img="/assets/icon-trash.jpg"
+          active={openWindows.includes('finder') && finderFolder === 'Trash'}
+          isDropTarget={trashDockDropActive}
+          isNeighbor={hoveredDockIdx === dockItems.length - 1}
+          onHoverChange={(h) => setHoveredDockIdx(h ? dockItems.length : null)}
+          onClick={() => openFinderAt('Trash')}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setTrashDockDropActive(true);
+          }}
+          onDragLeave={() => setTrashDockDropActive(false)}
+          onDrop={handleDockTrashDrop}
+        />
       </nav>
     </div>
   );

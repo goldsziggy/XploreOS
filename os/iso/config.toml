@@ -1,0 +1,88 @@
+# XploreOS bootc-image-builder Configuration for 2015 Retina MacBook Pro
+# Target hardware: MacBookPro12,1 (13-inch) and MacBookPro11,4 / MacBookPro11,5 (15-inch)
+#
+# Invoked via:
+#   quay.io/centos-bootc/bootc-image-builder:latest \
+#     --type iso --rootfs ext4 --local --config /config.toml <oci-image-ref>
+
+[customizations.kernel]
+# Kernel parameters for 2015 Retina MacBook Pro:
+#   hid_apple.fnmode=2 : Treat F1-F12 as standard function keys by default (Fn + key for media)
+#   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
+#
+# DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
+# Uncomment the alternate `append` line below (and comment out the default line) to disable the
+# hot discrete Radeon GPU at boot and run cool & quiet on integrated Intel Iris Pro (i915):
+# append = "hid_apple.fnmode=2 intel_iommu=on radeon.modeset=0 amdgpu.modeset=0"
+append = "hid_apple.fnmode=2 intel_iommu=on"
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Network",
+]
+
+[customizations.installer.kickstart]
+contents = """
+# XploreOS Unattended Anaconda Kickstart — 2015 Retina MacBook Pro
+text
+lang en_US.UTF-8
+keyboard us
+timezone America/New_York --utc
+
+# Automated GPT + EFI System Partition + ext4 root layout on internal SSD
+zerombr
+clearpart --all --initlabel --disklabel=gpt
+reqpart --add-boot
+part / --fstype=ext4 --grow --label=xploreos-root
+
+# Lock direct root console login (administration happens via parentadmin / LAN / Tailscale)
+rootpw --lock
+
+# Air-gapped unprivileged child account (UID 1000, auto-logged into Sway via greetd)
+user --name=kid --uid=1000 --gecos="XploreOS Explorer" --homedir=/var/home/kid --lock
+
+# Parent administrator account (wheel sudo access; password forced to rotate on first login)
+user --name=parentadmin --groups=wheel --gecos="XploreOS Parent Admin" --plaintext --password=xploreos-first-setup
+
+reboot --eject
+
+%post --erroronfail
+set -euo pipefail
+
+# Provision chrooted Xplore Finder Desk directories for UID 1000 (kid)
+mkdir -p \
+  "/var/home/kid/Desk/My Stories" \
+  "/var/home/kid/Desk/My Art" \
+  "/var/home/kid/Desk/School" \
+  "/var/home/kid/Desk/Trash" \
+  "/var/home/kid/.local/share/xploreos-saves"
+chown -R 1000:1000 /var/home/kid
+
+# Provision persistent XploreOS control plane, backups, apps, templates, and mail media directories
+mkdir -p \
+  /var/lib/xploreos/apps \
+  /var/lib/xploreos/backups \
+  /var/lib/xploreos/templates \
+  /var/lib/xploreos/mail-media \
+  /etc/xploreos
+chmod 0755 /var/lib/xploreos /var/lib/xploreos/apps /var/lib/xploreos/templates /var/lib/xploreos/mail-media
+chmod 0750 /var/lib/xploreos/backups /etc/xploreos
+
+# Seed bundled starter games into /var/lib/xploreos/apps/
+if [ -d /usr/share/xploreos/starter-games ]; then
+  for game_dir in /usr/share/xploreos/starter-games/*; do
+    [ -d "${game_dir}" ] || continue
+    slug="$(basename "${game_dir}")"
+    if [ ! -f "/var/lib/xploreos/apps/${slug}/manifest.json" ]; then
+      mkdir -p "/var/lib/xploreos/apps/${slug}"
+      cp -a "${game_dir}/." "/var/lib/xploreos/apps/${slug}/"
+    fi
+  done
+fi
+
+# Require password change on first interactive login for parentadmin
+chage -d 0 parentadmin || true
+%end
+"""

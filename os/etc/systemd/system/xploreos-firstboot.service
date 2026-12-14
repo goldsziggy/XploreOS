@@ -1,0 +1,12 @@
+[Unit]
+Description=XploreOS First-Boot Runtime Directory and Starter Games Provisioning
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=xploreos-agent.service greetd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/xploreos/first-boot-provision.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

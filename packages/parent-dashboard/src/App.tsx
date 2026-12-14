@@ -1,0 +1,205 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Cpu,
+  Info,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react';
+import {
+  DEFAULT_POLICIES,
+  fetchAdminOverview,
+  type AdminOverview,
+} from './api';
+import { PiggyBankCard } from './components/PiggyBankCard';
+import { SideloadAppsCard } from './components/SideloadAppsCard';
+import { MailQuarantineCard } from './components/MailQuarantineCard';
+
+interface ToastMessage {
+  id: number;
+  kind: 'success' | 'error' | 'info';
+  message: string;
+}
+
+const EMPTY_OVERVIEW: AdminOverview = {
+  balance: 0,
+  piggyBank: {
+    balance: 0,
+    dailyEarned: 0,
+    level: 1,
+    xpProgress: 0,
+    frozenSession: null,
+    unlockedSlugs: [],
+  },
+  ledger: [],
+  frozenSession: null,
+  apps: [],
+  contacts: [],
+  quarantine: [],
+  policies: DEFAULT_POLICIES,
+  deviceStatus: {
+    online: false,
+    hostname: 'xploreos.local',
+    adminPort: 8443,
+  },
+  telemetry: {},
+};
+
+function formatUptime(seconds?: number): string {
+  if (!seconds || seconds < 60) return 'just booted';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  return hrs > 0 ? `${hrs}h ${mins}m up` : `${mins}m up`;
+}
+
+export default function App() {
+  const [overview, setOverview] = useState<AdminOverview>(EMPTY_OVERVIEW);
+  const [connected, setConnected] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastSeqRef = useRef(1);
+
+  const pushToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
+    const id = toastSeqRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4200);
+  }, []);
+
+  const refreshOverview = useCallback(async (manual = false) => {
+    if (manual) setRefreshing(true);
+    try {
+      const data = await fetchAdminOverview();
+      setOverview(data);
+      setConnected(true);
+      setLoadError(null);
+      setLastUpdated(new Date());
+    } catch (err) {
+      setConnected(false);
+      setLoadError(err instanceof Error ? err.message : 'Unable to reach xploreos-agent on :8443');
+    } finally {
+      if (manual) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOverview(true);
+    const timer = window.setInterval(() => {
+      void refreshOverview(false);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [refreshOverview]);
+
+  const adminPort = overview.deviceStatus.adminPort ?? 8443;
+  const deviceLabel = overview.frozenSession?.frozen
+    ? `PAUSED: ${overview.frozenSession.appTitle}`
+    : `${overview.deviceStatus.hostname ?? 'xploreos.local'} · ${formatUptime(overview.deviceStatus.uptimeSeconds)}`;
+
+  return (
+    <div className="dashboard-shell">
+      {/* Top Header Banner */}
+      <header className="topbar-frame">
+        <div className="topbar-brand">
+          <Sparkles size={28} className="topbar-sparkle" />
+          <div>
+            <h1 className="topbar-title">XPLOREOS PARENT CONTROL</h1>
+            <p className="topbar-subtitle">
+              LAN / Tailscale Control Plane · Auto-syncing every 4s
+              {lastUpdated ? ` · Synced ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}
+            </p>
+          </div>
+          <Sparkles size={22} className="topbar-sparkle" />
+        </div>
+
+        <div className="topbar-status-group">
+          <div className={`mcp-pill ${connected ? 'online' : 'offline'}`} role="status">
+            <span className="pulse-dot" />
+            {connected ? `MCP ONLINE :${adminPort}` : `OFFLINE :${adminPort}`}
+          </div>
+
+          <div
+            className={`device-pill ${overview.frozenSession?.frozen ? 'frozen' : ''}`}
+            title="Live device & session telemetry"
+          >
+            <Cpu size={14} />
+            <span>{deviceLabel}</span>
+            {overview.deviceStatus.connectedShellClients !== undefined && (
+              <span style={{ opacity: 0.72 }}>
+                · {overview.deviceStatus.connectedShellClients} shell
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-gold btn-sm"
+            onClick={() => void refreshOverview(true)}
+            disabled={refreshing}
+          >
+            <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
+            Refresh
+          </button>
+        </div>
+      </header>
+
+      {loadError && (
+        <div
+          className="toast-item error"
+          style={{ marginBottom: 14, maxWidth: 'none' }}
+          role="alert"
+        >
+          <AlertCircle size={18} />
+          <span>
+            Waiting for <code>xploreos-agent</code> on port :8443 ({loadError})
+          </span>
+        </div>
+      )}
+
+      {/* Stitched Parchment 3-Card Workspace */}
+      <main className="parchment-mat">
+        <div className="cards-grid">
+          <PiggyBankCard
+            balance={overview.balance}
+            piggyBank={overview.piggyBank}
+            ledger={overview.ledger}
+            frozenSession={overview.frozenSession}
+            policies={overview.policies}
+            onRefresh={() => refreshOverview(false)}
+            onToast={pushToast}
+          />
+
+          <SideloadAppsCard
+            apps={overview.apps}
+            onRefresh={() => refreshOverview(false)}
+            onToast={pushToast}
+          />
+
+          <MailQuarantineCard
+            quarantine={overview.quarantine}
+            contacts={overview.contacts}
+            onRefresh={() => refreshOverview(false)}
+            onToast={pushToast}
+          />
+        </div>
+      </main>
+
+      {/* Live Toast Notifications */}
+      {toasts.length > 0 && (
+        <div className="toast-stack" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast-item ${t.kind}`}>
+              {t.kind === 'success' && <CheckCircle2 size={17} />}
+              {t.kind === 'error' && <AlertCircle size={17} />}
+              {t.kind === 'info' && <Info size={17} />}
+              <span>{t.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

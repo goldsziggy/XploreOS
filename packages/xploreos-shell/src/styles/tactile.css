@@ -18,13 +18,17 @@
   transition: opacity 130ms ease, transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1);
   box-shadow: 0 4px 12px rgba(60, 34, 8, 0.2);
 }
-.xploreos-dock-btn:hover, .xploreos-dock-btn:focus-visible {
+.xploreos-dock-btn:hover, .xploreos-dock-btn:focus-visible, .xploreos-dock-btn.drop-target-active {
   transform: translateY(-10px) scale(1.26); filter: brightness(1.07); z-index: 5;
 }
-.xploreos-dock-btn:hover .dock-tile, .xploreos-dock-btn:focus-visible .dock-tile {
+.xploreos-dock-btn:hover .dock-tile, .xploreos-dock-btn:focus-visible .dock-tile, .xploreos-dock-btn.drop-target-active .dock-tile {
   box-shadow: 0 0 0 3px #FFE58F, 0 0 20px rgba(255, 196, 46, 0.85), 0 12px 20px rgba(60, 34, 8, 0.32);
 }
-.xploreos-dock-btn:hover .dock-tooltip, .xploreos-dock-btn:focus-visible .dock-tooltip {
+.xploreos-dock-btn.drop-target-active .dock-tile {
+  border-color: #EF4444;
+  box-shadow: 0 0 0 4px #FCA5A5, 0 0 24px rgba(239, 68, 68, 0.8);
+}
+.xploreos-dock-btn:hover .dock-tooltip, .xploreos-dock-btn:focus-visible .dock-tooltip, .xploreos-dock-btn.drop-target-active .dock-tooltip {
   opacity: 1; transform: translateY(0) scale(1);
 }
 .xploreos-dock-btn.dock-neighbor { transform: translateY(-4px) scale(1.11); }
@@ -74,14 +78,62 @@
   box-shadow: 0 4px 0 #9D6E21; cursor: pointer;
   transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, filter 110ms ease;
 }
-.xploreos-pill-btn:hover, .xploreos-pill-btn:focus-visible {
+.xploreos-pill-btn:disabled {
+  opacity: 0.48; cursor: not-allowed; transform: none !important;
+  box-shadow: 0 2px 0 #9D6E21;
+}
+.xploreos-pill-btn:not(:disabled):hover, .xploreos-pill-btn:not(:disabled):focus-visible {
   transform: translateY(-2px) scale(1.04);
   box-shadow: 0 6px 0 #9D6E21, 0 0 14px rgba(255, 206, 74, 0.7); filter: brightness(1.05);
 }
-.xploreos-pill-btn:active, .xploreos-pill-btn.key-depressed {
+.xploreos-pill-btn:not(:disabled):active, .xploreos-pill-btn.key-depressed {
   transform: translateY(3px) scale(0.95) !important;
   box-shadow: 0 1px 0 #9D6E21, inset 0 2px 4px rgba(65, 35, 5, 0.25) !important; filter: brightness(0.94);
 }
+
+.xploreos-pill-blue {
+  background: linear-gradient(180deg, #5BB6FF 0%, #1F7AE0 100%);
+  border-color: #1656A3; color: #fff;
+  box-shadow: 0 4px 0 #124585;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.xploreos-pill-blue:not(:disabled):hover, .xploreos-pill-blue:not(:disabled):focus-visible {
+  box-shadow: 0 6px 0 #124585, 0 0 16px rgba(91, 182, 255, 0.7);
+}
+.xploreos-pill-blue:not(:disabled):active { box-shadow: 0 1px 0 #124585 !important; }
+
+.xploreos-pill-orange {
+  background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
+  border-color: #A8520B; color: #fff;
+  box-shadow: 0 4px 0 #894207;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.xploreos-pill-orange:not(:disabled):hover, .xploreos-pill-orange:not(:disabled):focus-visible {
+  box-shadow: 0 6px 0 #894207, 0 0 16px rgba(255, 184, 92, 0.75);
+}
+.xploreos-pill-orange:not(:disabled):active { box-shadow: 0 1px 0 #894207 !important; }
+
+.xploreos-pill-green {
+  background: linear-gradient(180deg, #5EE08E 0%, #229B53 100%);
+  border-color: #156E39; color: #fff;
+  box-shadow: 0 4px 0 #11582D;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.xploreos-pill-green:not(:disabled):hover, .xploreos-pill-green:not(:disabled):focus-visible {
+  box-shadow: 0 6px 0 #11582D, 0 0 16px rgba(94, 224, 142, 0.75);
+}
+.xploreos-pill-green:not(:disabled):active { box-shadow: 0 1px 0 #11582D !important; }
+
+.xploreos-pill-danger {
+  background: linear-gradient(180deg, #FF8E88 0%, #DC3F37 100%);
+  border-color: #9E241E; color: #fff;
+  box-shadow: 0 4px 0 #7E1B16;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
+}
+.xploreos-pill-danger:not(:disabled):hover, .xploreos-pill-danger:not(:disabled):focus-visible {
+  box-shadow: 0 6px 0 #7E1B16, 0 0 16px rgba(255, 120, 114, 0.75);
+}
+.xploreos-pill-danger:not(:disabled):active { box-shadow: 0 1px 0 #7E1B16 !important; }
 
 .xploreos-menu-item {
   border: none; background: transparent; padding: 4px 10px; border-radius: 8px;
@@ -117,3 +169,67 @@
   80% { transform: translateX(6px); }
 }
 .xploreos-card-rattle { animation: lockedRattle 380ms ease; }
+
+/* Finder File Cards & Sidebar */
+.xploreos-finder-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 12px 10px; border-radius: 16px; border: 2px solid transparent;
+  background: rgba(255, 253, 246, 0.85); cursor: pointer; outline: none;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 120ms ease, background 120ms ease, box-shadow 140ms ease;
+}
+.xploreos-finder-card:hover, .xploreos-finder-card:focus-visible {
+  transform: translateY(-3px) scale(1.04);
+  border-color: #D5A243; background: #FFFDF6;
+  box-shadow: 0 8px 18px rgba(74, 43, 11, 0.16), 0 0 12px rgba(255, 212, 94, 0.5);
+}
+.xploreos-finder-card.selected {
+  background: linear-gradient(180deg, #FFF5CC 0%, #FBE29D 100%);
+  border-color: #C88A1E;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.45), 0 6px 14px rgba(74, 43, 11, 0.18);
+}
+.xploreos-finder-card:active { transform: translateY(1px) scale(0.96); }
+
+/* Clubhouse Mail Gold Portrait Card */
+.xploreos-contact-card {
+  position: relative; width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 9px 11px; border-radius: 16px; border: 3px solid #D5A243;
+  background: linear-gradient(135deg, #FFFDF7 0%, #EEF6FF 50%, #FDEFF7 100%);
+  box-shadow: 0 4px 0 #A87622, 0 6px 14px rgba(59, 36, 12, 0.16);
+  cursor: pointer; outline: none; text-align: left;
+  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 130ms ease, filter 120ms ease;
+}
+.xploreos-contact-card:hover, .xploreos-contact-card:focus-visible {
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 6px 0 #A87622, 0 0 18px rgba(255, 214, 92, 0.85);
+  filter: brightness(1.04);
+}
+.xploreos-contact-card.selected {
+  border-color: #E5A93B;
+  background: linear-gradient(135deg, #FFF9DA 0%, #DFF3FF 55%, #FFE8F4 100%);
+  box-shadow: 0 0 0 3px #FFE58F, 0 5px 0 #9D6E21, 0 0 22px rgba(255, 198, 52, 0.9);
+}
+.xploreos-contact-card:active {
+  transform: translateY(2px) scale(0.96) !important;
+  box-shadow: 0 1px 0 #A87622 !important;
+}
+
+/* Story Writer Caret & Save Sheet animation */
+.xploreos-story-input {
+  caret-color: #D97706;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@keyframes sheetSlideDown {
+  from { opacity: 0; transform: translateY(-16px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.xploreos-save-sheet {
+  animation: sheetSlideDown 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes pulseGold {
+  0%, 100% { box-shadow: 0 4px 0 #9D6E21, 0 0 10px rgba(255, 212, 64, 0.55); }
+  50% { box-shadow: 0 4px 0 #9D6E21, 0 0 22px rgba(255, 212, 64, 0.95); }
+}
+.xploreos-quest-glow {
+  animation: pulseGold 1.8s ease-in-out infinite;
+}

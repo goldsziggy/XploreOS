@@ -1,0 +1,493 @@
+import type {
+  ActivePlaySession,
+  AppManifest,
+  CoinLedgerEntry,
+  EconomyTier,
+  MailAttachment,
+  MailContact,
+  PiggyBankStatus,
+  QuarantinedMailItem,
+  SystemPolicies,
+} from '@xploreos/shared';
+
+export interface DeviceStatus {
+  online: boolean;
+  hostname?: string;
+  platform?: string;
+  uptimeSeconds?: number;
+  adminPort?: number;
+  kidPort?: number;
+  mcpEndpoint?: string;
+  mailMode?: string;
+  connectedShellClients?: number;
+}
+
+export interface TelemetrySummary {
+  totalApps?: number;
+  visibleApps?: number;
+  totalContacts?: number;
+  quarantinedCount?: number;
+  pendingReviewCount?: number;
+  totalDeliveredMail?: number;
+  dailyEarnedCoins?: number;
+  storiesSavedToday?: number;
+}
+
+export interface AdminOverview {
+  balance: number;
+  piggyBank: PiggyBankStatus;
+  ledger: CoinLedgerEntry[];
+  frozenSession: ActivePlaySession | null;
+  apps: AppManifest[];
+  contacts: MailContact[];
+  quarantine: QuarantinedMailItem[];
+  policies: SystemPolicies;
+  deviceStatus: DeviceStatus;
+  telemetry: TelemetrySummary;
+}
+
+export const DEFAULT_POLICIES: SystemPolicies = {
+  bedtimeStart: '20:00',
+  bedtimeEnd: '07:00',
+  maxVolumePercent: 75,
+  dailyScreenLimitMinutes: 90,
+};
+
+function asArray<T>(val: unknown): T[] {
+  return Array.isArray(val) ? (val as T[]) : [];
+}
+
+function normalizeAttachments(raw: unknown): MailAttachment[] {
+  if (Array.isArray(raw)) {
+    return raw.filter(
+      (item): item is MailAttachment =>
+        Boolean(item) && typeof item === 'object' && 'localUrl' in item
+    );
+  }
+  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as MailAttachment[]) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function normalizeApp(raw: Record<string, unknown>): AppManifest {
+  let manifestObj: Record<string, unknown> = {};
+  if (typeof raw.manifestJson === 'string') {
+    try {
+      manifestObj = JSON.parse(raw.manifestJson) as Record<string, unknown>;
+    } catch {
+      manifestObj = {};
+    }
+  }
+
+  return {
+    slug: String(raw.slug ?? manifestObj.slug ?? ''),
+    title: String(raw.title ?? manifestObj.title ?? raw.slug ?? 'Untitled App'),
+    subtitle: String(raw.subtitle ?? manifestObj.subtitle ?? ''),
+    runner: (raw.runner ?? manifestObj.runner ?? 'webapp') as AppManifest['runner'],
+    economyTier: (raw.economyTier ??
+      raw.economy_tier ??
+      manifestObj.economyTier ??
+      'learn') as EconomyTier,
+    iconUrl: String(raw.iconUrl ?? manifestObj.iconUrl ?? ''),
+    visible: Boolean(raw.visible ?? manifestObj.visible ?? true),
+    earnCoinsPer15Min: Number(
+      raw.earnCoinsPer15Min ?? raw.earn_coins_per_15m ?? manifestObj.earnCoinsPer15Min ?? 0
+    ),
+    dailyEarnCap: Number(raw.dailyEarnCap ?? raw.daily_earn_cap ?? manifestObj.dailyEarnCap ?? 60),
+    maxMilestoneCoinsPerHour: Number(
+      raw.maxMilestoneCoinsPerHour ?? manifestObj.maxMilestoneCoinsPerHour ?? 45
+    ),
+    unlockCostCoins: Number(
+      raw.unlockCostCoins ?? raw.unlock_cost_coins ?? manifestObj.unlockCostCoins ?? 0
+    ),
+    sessionBlockMinutes: Number(
+      raw.sessionBlockMinutes ?? raw.session_block_minutes ?? manifestObj.sessionBlockMinutes ?? 15
+    ),
+    webapp: (raw.webapp ?? manifestObj.webapp) as AppManifest['webapp'],
+    retro: (raw.retro ?? manifestObj.retro) as AppManifest['retro'],
+    flatpak: (raw.flatpak ?? manifestObj.flatpak) as AppManifest['flatpak'],
+  };
+}
+
+function normalizeQuarantineItem(raw: Record<string, unknown>): QuarantinedMailItem {
+  return {
+    id: String(raw.id ?? ''),
+    direction: (raw.direction === 'outbound' ? 'outbound' : 'inbound') as 'inbound' | 'outbound',
+    status: String(raw.status ?? 'quarantined') as QuarantinedMailItem['status'],
+    contactId: raw.contactId != null ? String(raw.contactId) : null,
+    rawSenderAddress: String(raw.rawSenderAddress ?? raw.raw_sender_address ?? 'unknown@sender'),
+    subjectPlain: String(raw.subjectPlain ?? raw.subject_plain ?? '(No Subject)'),
+    bodySanitizedPlain: String(raw.bodySanitizedPlain ?? raw.body_sanitized_plain ?? ''),
+    attachments: normalizeAttachments(raw.attachments ?? raw.attachmentsJson ?? raw.attachments_json),
+    reason: String(raw.reason ?? raw.quarantineReason ?? raw.quarantine_reason ?? 'Held by CDR policy'),
+    createdAt: String(raw.createdAt ?? raw.created_at ?? new Date().toISOString()),
+  };
+}
+
+function normalizeLedger(raw: Record<string, unknown>): CoinLedgerEntry {
+  return {
+    id: Number(raw.id ?? 0),
+    delta: Number(raw.delta ?? 0),
+    reasonType: String(raw.reasonType ?? raw.reason_type ?? 'ADJUSTMENT'),
+    appSlug: raw.appSlug != null ? String(raw.appSlug) : raw.app_slug != null ? String(raw.app_slug) : null,
+    note: raw.note != null ? String(raw.note) : null,
+    createdAt: String(raw.createdAt ?? raw.created_at ?? new Date().toISOString()),
+  };
+}
+
+function normalizeContact(raw: Record<string, unknown>): MailContact {
+  return {
+    id: String(raw.id ?? ''),
+    displayName: String(raw.displayName ?? raw.display_name ?? 'Family'),
+    emailAddress: String(raw.emailAddress ?? raw.email_address ?? ''),
+    avatarUrl: String(raw.avatarUrl ?? raw.avatar_url ?? ''),
+    alwaysReviewInbound: Boolean(raw.alwaysReviewInbound ?? raw.always_review_inbound ?? false),
+    alwaysReviewOutbound: Boolean(raw.alwaysReviewOutbound ?? raw.always_review_outbound ?? false),
+    maxOutboundPerHour: Number(raw.maxOutboundPerHour ?? raw.max_outbound_per_hour ?? 3),
+  };
+}
+
+async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const res = await fetch(path, { ...init, headers });
+  const text = await res.text();
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = { message: text };
+    }
+  }
+
+  if (!res.ok) {
+    let errMsg = `HTTP ${res.status} ${res.statusText}`;
+    if (parsed && typeof parsed === 'object') {
+      const rec = parsed as Record<string, unknown>;
+      if (typeof rec.error === 'string' && rec.error.trim()) {
+        errMsg = rec.error;
+      } else if (typeof rec.message === 'string' && rec.message.trim()) {
+        errMsg = rec.message;
+      }
+    }
+    throw new Error(errMsg);
+  }
+
+  return (parsed ?? {}) as T;
+}
+
+export async function fetchAdminOverview(): Promise<AdminOverview> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/overview');
+
+  const rawPiggy = (raw.piggyBank ?? raw.economy ?? {}) as Record<string, unknown>;
+  const balance = Number(raw.balance ?? rawPiggy.balance ?? 0);
+  const frozenSession = (raw.frozenSession ??
+    rawPiggy.frozenSession ??
+    raw.activePlaySession ??
+    raw.activeSession ??
+    null) as ActivePlaySession | null;
+
+  const piggyBank: PiggyBankStatus = {
+    balance,
+    dailyEarned: Number(rawPiggy.dailyEarned ?? raw.dailyEarned ?? 0),
+    level: Number(rawPiggy.level ?? Math.max(1, Math.floor(balance / 50) + 1)),
+    xpProgress: Number(rawPiggy.xpProgress ?? (Math.max(0, balance) % 50) * 2),
+    frozenSession,
+    unlockedSlugs: asArray<string>(rawPiggy.unlockedSlugs ?? raw.unlockedSlugs),
+  };
+
+  const appsRaw = asArray<Record<string, unknown>>(raw.apps ?? raw.catalog);
+  const ledgerRaw = asArray<Record<string, unknown>>(raw.ledger ?? raw.coinLedger ?? raw.recentLedger);
+  const contactsRaw = asArray<Record<string, unknown>>(raw.contacts ?? raw.mailContacts);
+  const quarantineRaw = asArray<Record<string, unknown>>(
+    raw.quarantine ?? raw.quarantineQueue ?? raw.quarantinedMail
+  );
+
+  const rawPolicies = (raw.policies ?? raw.systemPolicies ?? {}) as Record<string, unknown>;
+  const policies: SystemPolicies = {
+    bedtimeStart: String(rawPolicies.bedtimeStart ?? DEFAULT_POLICIES.bedtimeStart),
+    bedtimeEnd: String(rawPolicies.bedtimeEnd ?? DEFAULT_POLICIES.bedtimeEnd),
+    maxVolumePercent: Number(rawPolicies.maxVolumePercent ?? DEFAULT_POLICIES.maxVolumePercent),
+    dailyScreenLimitMinutes: Number(
+      rawPolicies.dailyScreenLimitMinutes ?? DEFAULT_POLICIES.dailyScreenLimitMinutes
+    ),
+  };
+
+  const rawDevice = (raw.deviceStatus ?? raw.device ?? {}) as Record<string, unknown>;
+  const deviceStatus: DeviceStatus = {
+    online: rawDevice.online !== undefined ? Boolean(rawDevice.online) : true,
+    hostname: rawDevice.hostname ? String(rawDevice.hostname) : 'xploreos.local',
+    platform: rawDevice.platform ? String(rawDevice.platform) : undefined,
+    uptimeSeconds: rawDevice.uptimeSeconds !== undefined ? Number(rawDevice.uptimeSeconds) : undefined,
+    adminPort: rawDevice.adminPort !== undefined ? Number(rawDevice.adminPort) : 8443,
+    kidPort: rawDevice.kidPort !== undefined ? Number(rawDevice.kidPort) : 4000,
+    mcpEndpoint: rawDevice.mcpEndpoint ? String(rawDevice.mcpEndpoint) : '/mcp',
+    mailMode: rawDevice.mailMode ? String(rawDevice.mailMode) : undefined,
+    connectedShellClients:
+      rawDevice.connectedShellClients !== undefined
+        ? Number(rawDevice.connectedShellClients)
+        : undefined,
+  };
+
+  const rawTelemetry = (raw.telemetry ?? raw.telemetrySummary ?? {}) as Record<string, unknown>;
+  const apps = appsRaw.map(normalizeApp);
+  const contacts = contactsRaw.map(normalizeContact);
+  const quarantine = quarantineRaw.map(normalizeQuarantineItem);
+
+  const telemetry: TelemetrySummary = {
+    totalApps: Number(rawTelemetry.totalApps ?? apps.length),
+    visibleApps: Number(rawTelemetry.visibleApps ?? apps.filter((a) => a.visible).length),
+    totalContacts: Number(rawTelemetry.totalContacts ?? contacts.length),
+    quarantinedCount: Number(
+      rawTelemetry.quarantinedCount ?? quarantine.filter((q) => q.status === 'quarantined').length
+    ),
+    pendingReviewCount: Number(
+      rawTelemetry.pendingReviewCount ??
+        quarantine.filter((q) => q.status === 'pending_parent_review').length
+    ),
+    totalDeliveredMail:
+      rawTelemetry.totalDeliveredMail !== undefined
+        ? Number(rawTelemetry.totalDeliveredMail)
+        : undefined,
+    dailyEarnedCoins: Number(rawTelemetry.dailyEarnedCoins ?? piggyBank.dailyEarned),
+    storiesSavedToday:
+      rawTelemetry.storiesSavedToday !== undefined
+        ? Number(rawTelemetry.storiesSavedToday)
+        : undefined,
+  };
+
+  return {
+    balance,
+    piggyBank,
+    ledger: ledgerRaw.map(normalizeLedger),
+    frozenSession,
+    apps,
+    contacts,
+    quarantine,
+    policies,
+    deviceStatus,
+    telemetry,
+  };
+}
+
+export async function adjustCoins(payload: {
+  delta: number;
+  note: string;
+  announceOnScreenTts?: boolean;
+}) {
+  return apiRequest<{ ok?: boolean; balance?: number }>('/api/admin/coins/adjust', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resumePausedPlay(bonusMinutes: number) {
+  return apiRequest<{ ok?: boolean; session?: ActivePlaySession | null }>(
+    '/api/admin/economy/resume-play',
+    {
+      method: 'POST',
+      body: JSON.stringify({ bonusMinutes }),
+    }
+  );
+}
+
+export async function updatePolicies(policies: SystemPolicies) {
+  return apiRequest<{ ok?: boolean; policies?: SystemPolicies }>('/api/admin/policies', {
+    method: 'PUT',
+    body: JSON.stringify(policies),
+  });
+}
+
+export async function sendParentPostcard(payload: {
+  fromPersonaName: string;
+  subject: string;
+  messageText: string;
+  rewardCoins: number;
+}) {
+  return apiRequest<{ ok?: boolean; id?: string }>('/api/admin/mail/postcard', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sendWritingPrompt(payload: {
+  title: string;
+  prompt: string;
+  rewardCoins: number;
+}) {
+  return apiRequest<{ ok?: boolean; id?: string }>('/api/admin/mail/writing-prompt', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function sideloadZipBundle(payload: {
+  slug: string;
+  title: string;
+  economyTier: EconomyTier;
+  earnCoinsPer15Min: number;
+  unlockCostCoins: number;
+  zipBase64: string;
+  filename?: string;
+}) {
+  return apiRequest<{ ok?: boolean; app?: AppManifest; extractedFiles?: number }>(
+    '/api/admin/apps/sideload-zip',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function registerWebApp(payload: {
+  slug: string;
+  title: string;
+  entryUrl: string;
+  allowedDomains: string[];
+  economyTier: EconomyTier;
+  earnCoinsPer15Min?: number;
+  unlockCostCoins?: number;
+}) {
+  return apiRequest<{ ok?: boolean; app?: AppManifest; policyPath?: string }>(
+    '/api/admin/apps/webapp',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function registerRetroApp(payload: {
+  slug: string;
+  title: string;
+  engine: 'dosbox-x-win95' | 'wine98' | 'scummvm';
+  mediaPath: string;
+  launchExe?: string;
+  economyTier: EconomyTier;
+  earnCoinsPer15Min?: number;
+  unlockCostCoins?: number;
+}) {
+  return apiRequest<{ ok?: boolean; app?: AppManifest }>('/api/admin/apps/retro', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function patchApp(
+  slug: string,
+  patch: Partial<{
+    visible: boolean;
+    economyTier: EconomyTier;
+    earnCoinsPer15Min: number;
+    dailyEarnCap: number;
+    unlockCostCoins: number;
+    sessionBlockMinutes: number;
+  }>
+) {
+  return apiRequest<{ ok?: boolean; app?: AppManifest }>(
+    `/api/admin/apps/${encodeURIComponent(slug)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  );
+}
+
+export async function simulateInboundEmail(payload?: {
+  from?: string;
+  subject?: string;
+  url?: string;
+  htmlBody?: string;
+  attachImage?: boolean;
+}) {
+  return apiRequest<{ ok?: boolean; item?: QuarantinedMailItem; id?: string }>(
+    '/api/admin/mail/simulate-inbound',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload ?? {}),
+    }
+  );
+}
+
+export async function moderateMailItem(
+  id: string,
+  payload: {
+    action: 'approve_whitelist' | 'approve_once' | 'block';
+    displayName?: string;
+  }
+) {
+  return apiRequest<{ ok?: boolean; status?: string }>(
+    `/api/admin/mail/${encodeURIComponent(id)}/moderate`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function createContact(payload: {
+  id?: string;
+  displayName: string;
+  emailAddress: string;
+  avatarUrl: string;
+  alwaysReviewInbound: boolean;
+  alwaysReviewOutbound: boolean;
+  maxOutboundPerHour: number;
+}) {
+  return apiRequest<{ ok?: boolean; contact?: MailContact }>('/api/admin/contacts', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateContact(
+  id: string,
+  payload: Partial<{
+    displayName: string;
+    emailAddress: string;
+    avatarUrl: string;
+    alwaysReviewInbound: boolean;
+    alwaysReviewOutbound: boolean;
+    maxOutboundPerHour: number;
+  }>
+) {
+  return apiRequest<{ ok?: boolean; contact?: MailContact }>(
+    `/api/admin/contacts/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function deleteContact(id: string) {
+  return apiRequest<{ ok?: boolean }>(`/api/admin/contacts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Failed to encode file as base64'));
+        return;
+      }
+      const commaIdx = reader.result.indexOf(',');
+      resolve(commaIdx >= 0 ? reader.result.slice(commaIdx + 1) : reader.result);
+    };
+    reader.onerror = () => reject(reader.error ?? new Error('File read failed'));
+    reader.readAsDataURL(file);
+  });
+}

@@ -18,4 +18,5 @@ bindgesture swipe:4:left workspace number 2
 bindgesture swipe:4:right workspace number 1
 
 assign [app_id="xploreos-shell"] workspace number 1
+for_window [app_id="xploreos-shell"] fullscreen enable
 exec /usr/local/bin/xploreos-shell

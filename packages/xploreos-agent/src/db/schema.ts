@@ -42,6 +42,28 @@ export const mailMessages = sqliteTable('mail_messages', {
   bodySanitizedPlain: text('body_sanitized_plain').notNull(),
   attachmentsJson: text('attachments_json').default('[]').notNull(),
   rewardCoins: integer('reward_coins').default(0).notNull(),
+  rewardClaimed: integer('reward_claimed', { mode: 'boolean' }).default(false).notNull(),
+  quarantineReason: text('quarantine_reason'),
   readByKid: integer('read_by_kid', { mode: 'boolean' }).default(false).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});
+
+export const activitySessions = sqliteTable('activity_sessions', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  appSlug: text('app_slug').notNull(),
+  economyTier: text('economy_tier').notNull(),
+  startedAt: integer('started_at', { mode: 'timestamp' }).notNull(),
+  endedAt: integer('ended_at', { mode: 'timestamp' }),
+  activeMinutes: integer('active_minutes').default(0).notNull(),
+  coinsDelta: integer('coins_delta').default(0).notNull(),
+  status: text('status').default('active').notNull(),
+});
+
+export const systemPolicies = sqliteTable('system_policies', {
+  id: integer('id').primaryKey().default(1),
+  bedtimeStart: text('bedtime_start').default('20:00').notNull(),
+  bedtimeEnd: text('bedtime_end').default('07:00').notNull(),
+  maxVolumePercent: integer('max_volume_percent').default(75).notNull(),
+  dailyScreenLimitMinutes: integer('daily_screen_limit_minutes').default(90).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });

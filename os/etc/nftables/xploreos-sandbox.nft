@@ -1,4 +1,7 @@
 #!/usr/sbin/nft -f
+table inet xploreos_wall
+delete table inet xploreos_wall
+
 table inet xploreos_wall {
   chain output {
     type filter hook output priority 0; policy accept;

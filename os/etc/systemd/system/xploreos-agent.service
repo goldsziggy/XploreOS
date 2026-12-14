@@ -1,15 +1,23 @@
 [Unit]
 Description=XploreOS Root Control Daemon, CDR Mail Proxy & MCP Server
-After=network-online.target nftables.service
-Wants=network-online.target
+After=network-online.target nftables.service xploreos-firstboot.service
+Wants=network-online.target xploreos-firstboot.service
 
 [Service]
 Type=simple
 User=root
+WorkingDirectory=/usr/lib/xploreos-agent
 EnvironmentFile=-/etc/xploreos/mail.env
+Environment=NODE_ENV=production
 Environment=XPLOREOS_DB_PATH=/var/lib/xploreos/xploreos.sqlite
 Environment=XPLOREOS_DESK_ROOT=/var/home/kid/Desk
 Environment=XPLOREOS_BACKUP_ROOT=/var/lib/xploreos/backups
+Environment=XPLOREOS_APPS_ROOT=/var/lib/xploreos/apps
+Environment=XPLOREOS_MAIL_MEDIA_DIR=/var/lib/xploreos/mail-media
+Environment=XPLOREOS_STARTER_GAMES_DIR=/usr/share/xploreos/starter-games
+Environment=XPLOREOS_ASSETS_DIR=/usr/share/xploreos/assets
+Environment=XPLOREOS_PARENT_DASHBOARD_DIR=/usr/lib/xploreos-agent/parent-dashboard/dist
+Environment=XPLOREOS_CHROMIUM_POLICY_PATH=/etc/chromium/policies/managed/xploreos.json
 ExecStart=/usr/bin/node /usr/lib/xploreos-agent/dist/index.js
 Restart=always
 RestartSec=2

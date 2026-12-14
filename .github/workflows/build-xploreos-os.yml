@@ -1,0 +1,161 @@
+name: Build XploreOS bootc Image & 2015 MacBook Pro USB ISO
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-bootc-container:
+    name: Build & Lint XploreOS bootc OCI Container
+    runs-on: ubuntu-latest
+    outputs:
+      image_name: ${{ steps.meta.outputs.image_name }}
+      image_sha_ref: ${{ steps.meta.outputs.image_sha_ref }}
+      image_latest_ref: ${{ steps.meta.outputs.image_latest_ref }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Podman and Linux Tauri v2 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            podman \
+            build-essential \
+            pkg-config \
+            libssl-dev \
+            libgtk-3-dev \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Install monorepo dependencies and build all packages
+        run: |
+          pnpm install
+          pnpm -r build
+
+      - name: Stage standalone production xploreos-agent bundle
+        run: |
+          rm -rf build/xploreos-agent
+          pnpm --filter @xploreos/agent --prod deploy build/xploreos-agent
+
+      - name: Build native Tauri v2 xploreos-shell binary
+        run: |
+          cargo build --release --manifest-path packages/xploreos-shell/src-tauri/Cargo.toml
+          ls -lh packages/xploreos-shell/src-tauri/target/release/xploreos-shell
+
+      - name: Compute lowercase GHCR image tags
+        id: meta
+        run: |
+          OWNER_LOWER="${GITHUB_REPOSITORY_OWNER,,}"
+          IMAGE_NAME="ghcr.io/${OWNER_LOWER}/xploreos"
+          echo "image_name=${IMAGE_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "image_sha_ref=${IMAGE_NAME}:${GITHUB_SHA}" >> "${GITHUB_OUTPUT}"
+          echo "image_latest_ref=${IMAGE_NAME}:latest" >> "${GITHUB_OUTPUT}"
+
+      - name: Build XploreOS bootc OCI container with Podman
+        run: |
+          podman build \
+            -f os/Containerfile \
+            --build-arg AGENT_DIR=build/xploreos-agent \
+            --build-arg SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell \
+            -t "${{ steps.meta.outputs.image_latest_ref }}" \
+            -t "${{ steps.meta.outputs.image_sha_ref }}" \
+            .
+
+      - name: Verify bootc container lint
+        run: |
+          podman run --rm "${{ steps.meta.outputs.image_sha_ref }}" bootc container lint
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push OCI container tags to GHCR
+        if: github.event_name != 'pull_request'
+        run: |
+          podman push "${{ steps.meta.outputs.image_sha_ref }}"
+          podman push "${{ steps.meta.outputs.image_latest_ref }}"
+
+  build-macbook-usb-iso:
+    name: Build 2015 MacBook Pro USB Installer ISO
+    runs-on: ubuntu-latest
+    needs: build-bootc-container
+    if: github.event_name != 'pull_request'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for bootc-image-builder
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h
+
+      - name: Install Podman
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman
+
+      - name: Log in to GHCR and pull OCI image into rootful Podman storage
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman pull "${{ needs.build-bootc-container.outputs.image_sha_ref }}"
+
+      - name: Generate bootable installer ISO via bootc-image-builder
+        run: |
+          mkdir -p output
+          sudo podman run \
+            --rm \
+            --privileged \
+            --pull=newer \
+            --security-opt label=type:unconfined_t \
+            -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
+            -v "$(pwd)/output:/output" \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            quay.io/centos-bootc/bootc-image-builder:latest \
+            --type iso \
+            --rootfs ext4 \
+            --local \
+            --config /config.toml \
+            "${{ needs.build-bootc-container.outputs.image_sha_ref }}"
+
+      - name: Finalize ISO permissions and SHA-256 checksum
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" output
+          test -f output/bootiso/install.iso
+          sha256sum output/bootiso/install.iso > output/bootiso/install.iso.sha256
+          ls -lh output/bootiso/
+
+      - name: Upload XploreOS 2015 MacBook Pro Installer ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xploreos-mbp2015-install-iso
+          path: |
+            output/bootiso/install.iso
+            output/bootiso/install.iso.sha256
+          if-no-files-found: error
+          retention-days: 14
