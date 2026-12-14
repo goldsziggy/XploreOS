@@ -2,6 +2,8 @@ import type {
   AppManifest,
   DeskFileEntry,
   DeskFolder,
+  GrokbotKidState,
+  GrokbotStarterPrompt,
   KidBootstrapResponse,
   MailContact,
   SanitizedMailCard,
@@ -19,6 +21,20 @@ export const DEFAULT_POLICIES: SystemPolicies = {
 };
 
 export const FALLBACK_APPS: AppManifest[] = [
+  {
+    slug: 'grokbot-pal',
+    title: 'SPARKY AI BUDDY',
+    subtitle: 'Your Safe Explorer Helper',
+    runner: 'builtin',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-grokbot-pal.jpg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 30,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+  },
   {
     slug: 'lunchbox-lab',
     title: 'LUNCHBOX LAB',
@@ -328,6 +344,176 @@ export async function fetchKidMail(): Promise<KidMailResponse> {
       unreadCount: FALLBACK_MESSAGES.filter((m) => m.direction === 'inbound' && !m.readByKid).length,
       offline: true,
     };
+  }
+}
+
+export const DEFAULT_GROKBOT_STARTERS: GrokbotStarterPrompt[] = [
+  {
+    id: 'space-mission',
+    emoji: '🚀',
+    title: 'Space Mission',
+    prompt: 'Take me on a fun space mission to the moon and tell me one amazing space fact!',
+    accent: '#2563EB',
+  },
+  {
+    id: 'dino-mystery',
+    emoji: '🦕',
+    title: 'Dino Mystery',
+    prompt: 'Give me a silly dinosaur mystery clue to solve!',
+    accent: '#16A34A',
+  },
+  {
+    id: 'story-starter',
+    emoji: '📖',
+    title: 'Story Starter',
+    prompt: 'Help me start a magical adventure story I can finish in Story Writer!',
+    accent: '#D97706',
+  },
+  {
+    id: 'math-riddle',
+    emoji: '🧮',
+    title: 'Fun Math Riddle',
+    prompt: 'Give me a fun age 6 math riddle with friendly animals!',
+    accent: '#7C3AED',
+  },
+  {
+    id: 'show-my-art',
+    emoji: '🎨',
+    title: 'Show My Art',
+    prompt: 'I want to show you one of my drawings from My Art!',
+    accent: '#EA580C',
+  },
+];
+
+export const FALLBACK_GROKBOT_STATE: GrokbotKidState = {
+  enabled: true,
+  mode: 'mock',
+  displayName: 'Sparky',
+  avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+  economyTier: 'learn',
+  remainingThisHour: 20,
+  maxMessagesPerHour: 20,
+  isThinking: false,
+  bedtimeLocked: false,
+  messages: [
+    {
+      id: 'welcome-sparky-1',
+      role: 'bot',
+      textSanitized:
+        "Hi Explorer! I'm Sparky, your safe curiosity buddy! Ask me about space rockets, silly dinosaurs, fun math riddles, or let's dream up a story together!",
+      attachments: [],
+      suggestedReplies: [
+        'Tell me a silly dino joke!',
+        'Help me start a space story!',
+        'Give me a fun math puzzle!',
+      ],
+      status: 'complete',
+      coinsAwarded: 0,
+      createdAt: new Date().toISOString(),
+    },
+  ],
+  suggestedReplies: [
+    'Tell me a silly dino joke!',
+    'Help me start a space story!',
+    'Give me a fun math puzzle!',
+  ],
+  starterPrompts: DEFAULT_GROKBOT_STARTERS,
+};
+
+function normalizeGrokbotState(raw: Partial<GrokbotKidState> | null | undefined): GrokbotKidState {
+  const base = FALLBACK_GROKBOT_STATE;
+  if (!raw || typeof raw !== 'object') return base;
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : base.enabled,
+    mode: raw.mode === 'live' ? 'live' : 'mock',
+    displayName: typeof raw.displayName === 'string' && raw.displayName.trim() ? raw.displayName : base.displayName,
+    avatarUrl: typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim() ? raw.avatarUrl : base.avatarUrl,
+    economyTier: raw.economyTier === 'create' ? 'create' : 'learn',
+    remainingThisHour: typeof raw.remainingThisHour === 'number' ? Math.max(0, raw.remainingThisHour) : base.remainingThisHour,
+    maxMessagesPerHour: typeof raw.maxMessagesPerHour === 'number' && raw.maxMessagesPerHour > 0 ? raw.maxMessagesPerHour : base.maxMessagesPerHour,
+    isThinking: Boolean(raw.isThinking),
+    bedtimeLocked: Boolean(raw.bedtimeLocked),
+    messages: Array.isArray(raw.messages) ? raw.messages : base.messages,
+    suggestedReplies: Array.isArray(raw.suggestedReplies) ? raw.suggestedReplies : base.suggestedReplies,
+    starterPrompts:
+      Array.isArray(raw.starterPrompts) && raw.starterPrompts.length > 0 ? raw.starterPrompts : DEFAULT_GROKBOT_STARTERS,
+  };
+}
+
+export async function fetchGrokbotState(): Promise<{ state: GrokbotKidState; offline: boolean }> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/state`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as Partial<GrokbotKidState>;
+    return { state: normalizeGrokbotState(data), offline: false };
+  } catch {
+    return { state: FALLBACK_GROKBOT_STATE, offline: true };
+  }
+}
+
+export interface GrokbotSendResult {
+  ok: boolean;
+  state?: GrokbotKidState;
+  coinsAwarded?: number;
+  balance?: number;
+  error?: string;
+  offline?: boolean;
+}
+
+export async function sendGrokbotMessage(payload: {
+  text: string;
+  artUrl?: string;
+  artName?: string;
+}): Promise<GrokbotSendResult> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Could not reach Sparky (HTTP ${res.status})`,
+        state: json.state ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>) : undefined,
+        offline: false,
+      };
+    }
+    const inlineState =
+      json.state && typeof json.state === 'object'
+        ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>)
+        : Array.isArray(json.messages)
+          ? normalizeGrokbotState(json as Partial<GrokbotKidState>)
+          : undefined;
+    return {
+      ok: true,
+      state: inlineState,
+      coinsAwarded: typeof json.coinsAwarded === 'number' ? json.coinsAwarded : undefined,
+      balance: typeof json.balance === 'number' ? json.balance : undefined,
+      offline: false,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function interruptGrokbotRun(): Promise<{ ok: boolean; state?: GrokbotKidState; offline?: boolean }> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/interrupt`, {
+      method: 'POST',
+    });
+    if (!res.ok) return { ok: false, offline: false };
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const inlineState =
+      json.state && typeof json.state === 'object'
+        ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>)
+        : Array.isArray(json.messages)
+          ? normalizeGrokbotState(json as Partial<GrokbotKidState>)
+          : undefined;
+    return { ok: true, state: inlineState, offline: false };
+  } catch {
+    return { ok: false, offline: true };
   }
 }
 

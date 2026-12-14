@@ -39,6 +39,10 @@ import {
   transcodeAudioToOgg,
 } from './services/mail-cdr.js';
 import { MailWorker } from './services/mail-worker.js';
+import {
+  GrokbotBridgeService,
+  type GrokbotConfigUpdateInput,
+} from './services/grokbot-bridge.js';
 import { extractZipBundleSafe, regenerateChromiumPolicy } from './services/sideloader.js';
 import {
   createXploreOsMcpServer,
@@ -67,6 +71,8 @@ const MAIL_MEDIA_DIR =
   process.env.XPLOREOS_MAIL_MEDIA_DIR ??
   process.env.XPLOREOS_MAIL_MEDIA_ROOT ??
   './dev-xploreos-mail-media';
+const GROKBOT_MEDIA_DIR =
+  process.env.XPLOREOS_GROKBOT_MEDIA_DIR ?? './dev-xploreos-grokbot-media';
 const STARTER_GAMES_DIR =
   process.env.XPLOREOS_STARTER_GAMES_DIR ?? path.resolve(AGENT_PKG_DIR, '../starter-games');
 const PARENT_DASHBOARD_DIST =
@@ -84,6 +90,7 @@ const INITIAL_COIN_BALANCE = 45;
 // Ensure runtime directories exist
 await fs.mkdir(path.resolve(APPS_ROOT), { recursive: true });
 await fs.mkdir(path.resolve(MAIL_MEDIA_DIR), { recursive: true });
+await fs.mkdir(path.resolve(GROKBOT_MEDIA_DIR), { recursive: true });
 
 // ===========================================================================
 // SQLite + Drizzle Initialization & Migrations
@@ -154,6 +161,34 @@ sqlite.exec(`
     max_volume_percent INTEGER NOT NULL DEFAULT 75,
     daily_screen_limit_minutes INTEGER NOT NULL DEFAULT 90,
     updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS grokbot_config (
+    id TEXT PRIMARY KEY DEFAULT 'default',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    mode TEXT NOT NULL DEFAULT 'mock',
+    allowed_agent_id TEXT NOT NULL DEFAULT 'bot-sparky-tutor',
+    display_name TEXT NOT NULL DEFAULT 'Sparky',
+    avatar_url TEXT NOT NULL DEFAULT '/assets/avatar-grokbot-pal.jpg',
+    economy_tier TEXT NOT NULL DEFAULT 'learn',
+    max_messages_per_hour INTEGER NOT NULL DEFAULT 20,
+    earn_coins_per_quest INTEGER NOT NULL DEFAULT 5,
+    api_base TEXT NOT NULL DEFAULT 'https://api2.cursor.sh',
+    access_token TEXT NOT NULL DEFAULT '',
+    refresh_token TEXT NOT NULL DEFAULT '',
+    cloud_hardening_json TEXT NOT NULL DEFAULT '{"noVaultPayments":false,"noPersonalConnectors":false,"noLocalExec":false,"kidSafePrompt":false}',
+    last_error TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS grokbot_messages (
+    id TEXT PRIMARY KEY,
+    remote_entry_id TEXT,
+    role TEXT NOT NULL,
+    text_sanitized TEXT NOT NULL,
+    attachments_json TEXT NOT NULL DEFAULT '[]',
+    suggested_replies_json TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL DEFAULT 'complete',
+    coins_awarded INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
   );
 `);
 
@@ -959,6 +994,18 @@ const bridge: XploreOsStateBridge = {
     }
   },
 
+  getGrokbotConfig() {
+    return grokbotBridge.getPublicConfig();
+  },
+
+  async updateGrokbotConfig(input) {
+    return grokbotBridge.updateConfig(input);
+  },
+
+  getGrokbotTranscript(limit = 60) {
+    return grokbotBridge.getMessages(limit);
+  },
+
   broadcastShellEvent(event) {
     const payload = JSON.stringify(event);
     for (const client of wsClients) {
@@ -970,6 +1017,18 @@ const bridge: XploreOsStateBridge = {
     }
   },
 };
+
+const grokbotBridge = new GrokbotBridgeService({
+  db,
+  mediaDir: GROKBOT_MEDIA_DIR,
+  getPolicies: () => bridge.getPolicies(),
+  getPiggyBankBalance: () => bridge.getPiggyBankBalance(),
+  addLedgerEntry: (delta, reasonType, note, appSlug = null) =>
+    bridge.addLedgerEntry(delta, reasonType, note, appSlug),
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  readKidArtFile: (artName) => deskFs.readFile('My Art', artName),
+});
+await grokbotBridge.init();
 
 // Periodic 60-second Earned Play tick (checks play session expiration)
 const tickTimer = setInterval(() => {
@@ -1024,6 +1083,28 @@ async function serveMailMediaFile(filename: string): Promise<{ buffer: Buffer; c
   const ext = path.extname(clean).toLowerCase();
   if (!ALLOWED_MAIL_MEDIA_EXTS.has(ext)) return null;
   const mediaDir = path.resolve(MAIL_MEDIA_DIR);
+  const fullPath = path.resolve(mediaDir, clean);
+  if (!fullPath.startsWith(mediaDir + path.sep)) return null;
+  try {
+    const buffer = await fs.readFile(fullPath);
+    return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+  } catch {
+    return null;
+  }
+}
+
+const ALLOWED_GROKBOT_MEDIA_EXTS = new Set(['.webp', '.ogg']);
+
+async function serveGrokbotMediaFile(
+  filename: string
+): Promise<{ buffer: Buffer; contentType: string } | null> {
+  if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    return null;
+  }
+  const clean = path.basename(filename);
+  const ext = path.extname(clean).toLowerCase();
+  if (!ALLOWED_GROKBOT_MEDIA_EXTS.has(ext)) return null;
+  const mediaDir = path.resolve(GROKBOT_MEDIA_DIR);
   const fullPath = path.resolve(mediaDir, clean);
   if (!fullPath.startsWith(mediaDir + path.sep)) return null;
   try {
@@ -1115,7 +1196,46 @@ kidServer.get('/api/kid/bootstrap', async () => {
     frozenSession: piggyBank.frozenSession,
     unlockedSlugs: piggyBank.unlockedSlugs,
     unreadMailCount: getUnreadMailCount(),
+    grokbot: grokbotBridge.getBootstrapSummary(),
   };
+});
+
+kidServer.get('/api/kid/grokbot/state', async () => {
+  return grokbotBridge.getKidState();
+});
+
+kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string } }>(
+  '/api/kid/grokbot/send',
+  async (req, reply) => {
+    try {
+      economy.recordHidActivity();
+      // Strictly ignore any client-provided agentId; single-bot pinning is server-side only!
+      const result = await grokbotBridge.sendKidMessage({
+        text: typeof req.body?.text === 'string' ? req.body.text : '',
+        artUrl: typeof req.body?.artUrl === 'string' ? req.body.artUrl : undefined,
+        artName: typeof req.body?.artName === 'string' ? req.body.artName : undefined,
+      });
+      return result;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to send message right now',
+        state: grokbotBridge.getKidState(),
+      });
+    }
+  }
+);
+
+kidServer.post('/api/kid/grokbot/interrupt', async () => {
+  const res = await grokbotBridge.interruptRun();
+  return { ok: true, ...res };
+});
+
+kidServer.get<{ Params: { filename: string } }>('/media/grokbot/:filename', async (req, reply) => {
+  const file = await serveGrokbotMediaFile(req.params.filename);
+  if (!file) return reply.code(404).send({ ok: false, error: 'Buddy media not found' });
+  reply.header('Content-Type', file.contentType);
+  return reply.send(file.buffer);
 });
 
 kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>(
@@ -1776,6 +1896,13 @@ adminServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async
   return reply.send(file.buffer);
 });
 
+adminServer.get<{ Params: { filename: string } }>('/media/grokbot/:filename', async (req, reply) => {
+  const file = await serveGrokbotMediaFile(req.params.filename);
+  if (!file) return reply.code(404).send({ ok: false, error: 'Buddy media not found' });
+  reply.header('Content-Type', file.contentType);
+  return reply.send(file.buffer);
+});
+
 adminServer.get('/api/admin/overview', async () => {
   const piggyBank = bridge.getPiggyBankStatus();
   return {
@@ -1790,6 +1917,58 @@ adminServer.get('/api/admin/overview', async () => {
     policies: bridge.getPolicies(),
     deviceStatus: bridge.getDeviceStatus(),
     telemetry: await bridge.getTelemetrySummary(),
+    grokbot: grokbotBridge.getOverviewSummary(),
+  };
+});
+
+adminServer.get('/api/admin/grokbot/config', async () => {
+  return { ok: true, config: grokbotBridge.getPublicConfig() };
+});
+
+adminServer.put<{ Body: GrokbotConfigUpdateInput }>('/api/admin/grokbot/config', async (req, reply) => {
+  try {
+    const config = await grokbotBridge.updateConfig(req.body ?? {});
+    return { ok: true, config };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update AI Buddy config',
+    });
+  }
+});
+
+adminServer.post('/api/admin/grokbot/agents', async (_req, reply) => {
+  try {
+    const result = await grokbotBridge.listParentAgents();
+    return { ok: true, ...result };
+  } catch (err) {
+    const cfg = grokbotBridge.getPublicConfig();
+    return reply.code(400).send({
+      ok: false,
+      mode: cfg.mode,
+      allowedAgentId: cfg.allowedAgentId,
+      agents: [],
+      error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot agents',
+    });
+  }
+});
+
+adminServer.get<{ Querystring: { limit?: string } }>('/api/admin/grokbot/transcript', async (req) => {
+  const limit = req.query?.limit ? Number(req.query.limit) : 100;
+  const messages = grokbotBridge.getMessages(Number.isFinite(limit) ? limit : 100);
+  return {
+    ok: true,
+    messages,
+    messageCount: grokbotBridge.getMessageCount(),
+  };
+});
+
+adminServer.delete('/api/admin/grokbot/transcript', async () => {
+  const res = grokbotBridge.clearTranscript();
+  return {
+    ok: true,
+    deleted: res.deletedCount,
+    messages: res.messages,
   };
 });
 

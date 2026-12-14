@@ -198,8 +198,100 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('POLICIES_UPDATED'),
     policies: SystemPoliciesSchema,
   }),
+  z.object({
+    type: z.literal('GROKBOT_UPDATED'),
+    isThinking: z.boolean().optional(),
+    latestMessageId: z.string().optional(),
+    coinsAwarded: z.number().int().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
+
+export const GrokbotAttachmentSchema = z.object({
+  type: z.enum(['image', 'audio']),
+  filename: z.string(),
+  localUrl: z.string(),
+  caption: z.string().optional(),
+});
+export type GrokbotAttachment = z.infer<typeof GrokbotAttachmentSchema>;
+
+export const GrokbotCloudHardeningSchema = z.object({
+  noVaultPayments: z.boolean(),
+  noPersonalConnectors: z.boolean(),
+  noLocalExec: z.boolean(),
+  kidSafePrompt: z.boolean(),
+});
+export type GrokbotCloudHardening = z.infer<typeof GrokbotCloudHardeningSchema>;
+
+export const GrokbotConfigSchema = z.object({
+  enabled: z.boolean(),
+  mode: z.enum(['live', 'mock']),
+  allowedAgentId: z.string(),
+  displayName: z.string(),
+  avatarUrl: z.string(),
+  economyTier: z.enum(['learn', 'create']),
+  maxMessagesPerHour: z.number().int().positive(),
+  earnCoinsPerQuest: z.number().int().nonnegative(),
+  hasCredentials: z.boolean(),
+  connectionStatus: z.enum(['connected', 'mock', 'unconfigured', 'error']),
+  lastError: z.string().nullable().optional(),
+  cloudHardeningChecklist: GrokbotCloudHardeningSchema,
+});
+export type GrokbotConfig = z.infer<typeof GrokbotConfigSchema>;
+
+export const GrokbotRemoteAgentSchema = z.object({
+  agentId: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  avatarUrl: z.string().optional(),
+  status: z.string().optional(),
+});
+export type GrokbotRemoteAgent = z.infer<typeof GrokbotRemoteAgentSchema>;
+
+export const GrokbotMessageSchema = z.object({
+  id: z.string(),
+  role: z.enum(['kid', 'bot']),
+  textSanitized: z.string(),
+  attachments: z.array(GrokbotAttachmentSchema).default([]),
+  suggestedReplies: z.array(z.string()).default([]),
+  status: z.enum(['sent', 'streaming', 'complete', 'interrupted', 'error']),
+  coinsAwarded: z.number().int().nonnegative().default(0),
+  createdAt: z.string(),
+});
+export type GrokbotMessage = z.infer<typeof GrokbotMessageSchema>;
+
+export const GrokbotStarterPromptSchema = z.object({
+  id: z.string(),
+  emoji: z.string(),
+  title: z.string(),
+  prompt: z.string(),
+  accent: z.string(),
+});
+export type GrokbotStarterPrompt = z.infer<typeof GrokbotStarterPromptSchema>;
+
+export const GrokbotKidStateSchema = z.object({
+  enabled: z.boolean(),
+  mode: z.enum(['live', 'mock']),
+  displayName: z.string(),
+  avatarUrl: z.string(),
+  economyTier: z.enum(['learn', 'create']),
+  remainingThisHour: z.number().int().nonnegative(),
+  maxMessagesPerHour: z.number().int().positive(),
+  isThinking: z.boolean(),
+  bedtimeLocked: z.boolean(),
+  messages: z.array(GrokbotMessageSchema),
+  suggestedReplies: z.array(z.string()),
+  starterPrompts: z.array(GrokbotStarterPromptSchema),
+});
+export type GrokbotKidState = z.infer<typeof GrokbotKidStateSchema>;
+
+export const GrokbotBootstrapSummarySchema = z.object({
+  enabled: z.boolean(),
+  displayName: z.string(),
+  avatarUrl: z.string(),
+  mode: z.enum(['live', 'mock']),
+});
+export type GrokbotBootstrapSummary = z.infer<typeof GrokbotBootstrapSummarySchema>;
 
 export const KidBootstrapResponseSchema = z.object({
   balance: z.number().int(),
@@ -209,5 +301,6 @@ export const KidBootstrapResponseSchema = z.object({
   frozenSession: ActivePlaySessionSchema.nullable(),
   unlockedSlugs: z.array(z.string()),
   unreadMailCount: z.number().int().nonnegative(),
+  grokbot: GrokbotBootstrapSummarySchema.optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;

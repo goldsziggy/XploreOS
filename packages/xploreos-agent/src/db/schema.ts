@@ -67,3 +67,37 @@ export const systemPolicies = sqliteTable('system_policies', {
   dailyScreenLimitMinutes: integer('daily_screen_limit_minutes').default(90).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
+
+export const grokbotConfig = sqliteTable('grokbot_config', {
+  id: text('id').primaryKey().default('default'),
+  enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
+  mode: text('mode', { enum: ['live', 'mock'] }).default('mock').notNull(),
+  allowedAgentId: text('allowed_agent_id').default('bot-sparky-tutor').notNull(),
+  displayName: text('display_name').default('Sparky').notNull(),
+  avatarUrl: text('avatar_url').default('/assets/avatar-grokbot-pal.jpg').notNull(),
+  economyTier: text('economy_tier', { enum: ['learn', 'create'] }).default('learn').notNull(),
+  maxMessagesPerHour: integer('max_messages_per_hour').default(20).notNull(),
+  earnCoinsPerQuest: integer('earn_coins_per_quest').default(5).notNull(),
+  apiBase: text('api_base').default('https://api2.cursor.sh').notNull(),
+  accessToken: text('access_token').default('').notNull(),
+  refreshToken: text('refresh_token').default('').notNull(),
+  cloudHardeningJson: text('cloud_hardening_json')
+    .default('{"noVaultPayments":false,"noPersonalConnectors":false,"noLocalExec":false,"kidSafePrompt":false}')
+    .notNull(),
+  lastError: text('last_error'),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+});
+
+export const grokbotMessages = sqliteTable('grokbot_messages', {
+  id: text('id').primaryKey(),
+  remoteEntryId: text('remote_entry_id'),
+  role: text('role', { enum: ['kid', 'bot'] }).notNull(),
+  textSanitized: text('text_sanitized').notNull(),
+  attachmentsJson: text('attachments_json').default('[]').notNull(),
+  suggestedRepliesJson: text('suggested_replies_json').default('[]').notNull(),
+  status: text('status', { enum: ['sent', 'streaming', 'complete', 'interrupted', 'error'] })
+    .default('complete')
+    .notNull(),
+  coinsAwarded: integer('coins_awarded').default(0).notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+});

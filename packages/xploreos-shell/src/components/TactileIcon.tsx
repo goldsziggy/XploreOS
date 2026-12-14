@@ -8,6 +8,7 @@ export const TactileDockIcon: React.FC<{
   isNeighbor: boolean;
   badgeCount?: number;
   isDropTarget?: boolean;
+  extraClassName?: string;
   onHoverChange: (hovering: boolean) => void;
   onClick: () => void;
   onDragOver?: (e: React.DragEvent<HTMLButtonElement>) => void;
@@ -20,6 +21,7 @@ export const TactileDockIcon: React.FC<{
   isNeighbor,
   badgeCount,
   isDropTarget = false,
+  extraClassName,
   onHoverChange,
   onClick,
   onDragOver,
@@ -29,7 +31,8 @@ export const TactileDockIcon: React.FC<{
   const [bouncing, setBouncing] = useState(false);
   return (
     <button
-      className={`xploreos-dock-btn ${isNeighbor ? 'dock-neighbor' : ''} ${bouncing ? 'xploreos-dock-bouncing' : ''} ${isDropTarget ? 'drop-target-active' : ''}`}
+      data-testid={`dock-icon-${label.toLowerCase().replace(/\s+/g, '-')}`}
+      className={`xploreos-dock-btn ${isNeighbor ? 'dock-neighbor' : ''} ${bouncing ? 'xploreos-dock-bouncing' : ''} ${isDropTarget ? 'drop-target-active' : ''} ${extraClassName ?? ''}`}
       onMouseEnter={() => {
         uiSfx.hoverPop();
         onHoverChange(true);
@@ -70,7 +73,7 @@ export const TactileDockIcon: React.FC<{
           {badgeCount}
         </span>
       ) : null}
-      <span style={{ fontSize: 11, fontWeight: 900, color: '#4E2D0C', marginTop: 4 }}>{label}</span>
+      <span style={{ fontSize: 11, fontWeight: 900, color: '#4E2D0C', marginTop: 4, whiteSpace: 'nowrap' }}>{label}</span>
       <span
         style={{
           width: 6,
@@ -92,6 +95,7 @@ export const TactileDesktopIcon: React.FC<{
   onOpen: () => void;
 }> = ({ label, img, selected, onSelect, onOpen }) => (
   <button
+    data-testid={`desktop-icon-${label.toLowerCase().replace(/\s+/g, '-')}`}
     className={`xploreos-desktop-icon ${selected ? 'selected' : ''}`}
     onMouseEnter={() => uiSfx.hoverPop()}
     onClick={() => {
@@ -103,7 +107,7 @@ export const TactileDesktopIcon: React.FC<{
       onOpen();
     }}
   >
-    <img src={img} alt={label} draggable={false} style={{ width: 58, height: 58, borderRadius: 14, pointerEvents: 'none' }} />
+    <img src={img} alt={label} draggable={false} style={{ width: 58, height: 58, borderRadius: 14, pointerEvents: 'none', objectFit: 'cover' }} />
     <span
       style={{
         marginTop: 5,
@@ -114,6 +118,7 @@ export const TactileDesktopIcon: React.FC<{
         padding: '2px 8px',
         borderRadius: 8,
         border: '1px solid rgba(200,150,62,0.5)',
+        whiteSpace: 'nowrap',
       }}
     >
       {label}

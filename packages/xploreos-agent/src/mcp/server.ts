@@ -4,6 +4,9 @@ import type {
   ActivePlaySession,
   AppManifest,
   CoinLedgerEntry,
+  GrokbotCloudHardening,
+  GrokbotConfig,
+  GrokbotMessage,
   MailContact,
   PiggyBankStatus,
   QuarantinedMailItem,
@@ -133,6 +136,19 @@ export interface XploreOsStateBridge {
   runSystemControl: (
     action: 'status' | 'sleep' | 'lock_screen' | 'sync_chromium_policy' | 'prune_backups' | 'reload_catalog'
   ) => Promise<Record<string, unknown>>;
+  getGrokbotConfig: () => GrokbotConfig;
+  updateGrokbotConfig: (input: {
+    enabled?: boolean;
+    mode?: 'live' | 'mock';
+    allowedAgentId?: string;
+    displayName?: string;
+    avatarUrl?: string;
+    economyTier?: 'learn' | 'create';
+    maxMessagesPerHour?: number;
+    earnCoinsPerQuest?: number;
+    cloudHardeningChecklist?: Partial<GrokbotCloudHardening>;
+  }) => Promise<GrokbotConfig>;
+  getGrokbotTranscript: (limit?: number) => GrokbotMessage[];
   broadcastShellEvent: (event: ShellWsEvent) => void;
 }
 
@@ -143,7 +159,7 @@ export function createXploreOsMcpServer(
   const mcp = new McpServer({ name: 'xploreos-control-plane', version: '0.2.0' });
 
   // =========================================================================
-  // 6 MCP RESOURCES (xploreos://*)
+  // 7 MCP RESOURCES (xploreos://*)
   // =========================================================================
 
   mcp.resource('device-status', 'xploreos://device/status', async (uri) => ({
@@ -213,8 +229,29 @@ export function createXploreOsMcpServer(
     ],
   }));
 
+  mcp.resource('grokbot-transcript', 'xploreos://grokbot/transcript', async (uri) => {
+    const messages = bridge.getGrokbotTranscript(60);
+    return {
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            {
+              config: bridge.getGrokbotConfig(),
+              messageCount: messages.length,
+              messages,
+            },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  });
+
   // =========================================================================
-  // 12 MCP TOOLS
+  // 15 MCP TOOLS
   // =========================================================================
 
   // 1. deploy_webapp
@@ -622,6 +659,89 @@ export function createXploreOsMcpServer(
       const result = await bridge.runSystemControl(action);
       return {
         content: [{ type: 'text', text: JSON.stringify({ action, ...result }, null, 2) }],
+      };
+    }
+  );
+
+  // 13. configure_grokbot_buddy
+  mcp.tool(
+    'configure_grokbot_buddy',
+    'Configure the single-bot Grok Bot AI Buddy pinned for the child (mode, allowedAgentId, displayName, economyTier, hourly cap, curiosity coin bonus, and cloud hardening checklist)',
+    {
+      enabled: z.boolean().optional(),
+      mode: z.enum(['live', 'mock']).optional(),
+      allowedAgentId: z.string().min(1).max(128).optional(),
+      displayName: z.string().min(1).max(48).optional(),
+      avatarUrl: z.string().min(1).optional(),
+      economyTier: z.enum(['learn', 'create']).optional(),
+      maxMessagesPerHour: z.number().int().positive().max(120).optional(),
+      earnCoinsPerQuest: z.number().int().nonnegative().max(25).optional(),
+      cloudHardeningChecklist: z
+        .object({
+          noVaultPayments: z.boolean().optional(),
+          noPersonalConnectors: z.boolean().optional(),
+          noLocalExec: z.boolean().optional(),
+          kidSafePrompt: z.boolean().optional(),
+        })
+        .optional(),
+    },
+    async (input) => {
+      const updated = await bridge.updateGrokbotConfig(input);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ ok: true, config: updated }, null, 2),
+          },
+        ],
+      };
+    }
+  );
+
+  // 14. get_grokbot_transcript
+  mcp.tool(
+    'get_grokbot_transcript',
+    'Read the CDR-sanitized conversation transcript and current single-bot configuration for the child AI Buddy',
+    {
+      limit: z.number().int().positive().max(200).default(40),
+    },
+    async ({ limit }) => {
+      const messages = bridge.getGrokbotTranscript(limit);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify(
+              {
+                config: bridge.getGrokbotConfig(),
+                messageCount: messages.length,
+                messages,
+              },
+              null,
+              2
+            ),
+          },
+        ],
+      };
+    }
+  );
+
+  // 15. set_grokbot_enabled
+  mcp.tool(
+    'set_grokbot_enabled',
+    'Instantly enable or pause the child AI Buddy on XploreOS',
+    {
+      enabled: z.boolean(),
+    },
+    async ({ enabled }) => {
+      const updated = await bridge.updateGrokbotConfig({ enabled });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `AI Buddy "${updated.displayName}" is now ${updated.enabled ? 'ENABLED' : 'PAUSED'} (mode=${updated.mode}, pinned=${updated.allowedAgentId}).`,
+          },
+        ],
       };
     }
   );

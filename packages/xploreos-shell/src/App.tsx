@@ -13,6 +13,7 @@ import { TactileDesktopIcon, TactileDockIcon } from './components/TactileIcon';
 import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
 import { XploreFinder } from './apps/XploreFinder';
 import { ClubhouseMail } from './apps/ClubhouseMail';
+import { GrokbotPal } from './apps/GrokbotPal';
 import {
   AGENT_HTTP,
   AGENT_WS,
@@ -32,7 +33,7 @@ import {
 } from './utils/api';
 import { uiSfx } from './utils/sound-fx';
 
-type AppWindowId = 'finder' | 'writer' | 'mail' | 'active-game';
+type AppWindowId = 'finder' | 'writer' | 'mail' | 'grokbot' | 'active-game';
 type LaunchpadFilter = 'all' | 'learn' | 'create' | 'play';
 
 function tierAccentBg(tier: AppManifest['economyTier']): string {
@@ -42,6 +43,7 @@ function tierAccentBg(tier: AppManifest['economyTier']): string {
 }
 
 function appBadgeText(app: AppManifest): string {
+  if (app.slug === 'grokbot-pal') return '✨ AI BUDDY';
   if (app.economyTier === 'play') return `${app.unlockCostCoins || 20} COINS`;
   if (app.economyTier === 'learn') return `+${app.earnCoinsPer15Min || 15} COINS`;
   return 'CREATE';
@@ -49,6 +51,11 @@ function appBadgeText(app: AppManifest): string {
 
 function formatClock(date: Date): string {
   return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatBuddyTitle(name: string): string {
+  const clean = (name || 'Sparky').trim();
+  return /ai\s*buddy/i.test(clean) ? clean : `${clean} AI Buddy`;
 }
 
 export const App: React.FC = () => {
@@ -66,9 +73,13 @@ export const App: React.FC = () => {
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [clockText, setClockText] = useState<string>(() => formatClock(new Date()));
 
-  // Window & UI State
-  const [openWindows, setOpenWindows] = useState<AppWindowId[]>(['writer', 'finder']);
-  const [focusedWindow, setFocusedWindow] = useState<AppWindowId>('writer');
+  // Window & UI State (Sparky AI Buddy center-stage with Story Writer & Finder ready beside it)
+  const [openWindows, setOpenWindows] = useState<AppWindowId[]>(['writer', 'finder', 'grokbot']);
+  const [focusedWindow, setFocusedWindow] = useState<AppWindowId>('grokbot');
+  const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Sparky');
+  const [grokbotEnabled, setGrokbotEnabled] = useState<boolean>(true);
+  const [grokbotRefreshNonce, setGrokbotRefreshNonce] = useState<number>(0);
+  const [grokbotCelebrationNonce, setGrokbotCelebrationNonce] = useState<number>(0);
   const [activeGame, setActiveGame] = useState<AppManifest | null>(null);
   const [rattlingSlug, setRattlingSlug] = useState<string | null>(null);
   const [toastBanner, setToastBanner] = useState<string | null>(null);
@@ -98,6 +109,8 @@ export const App: React.FC = () => {
   const toastTimerRef = useRef<number | null>(null);
   const pendingMilestoneTimerRef = useRef<number | null>(null);
   const recentLocalCoinSyncRef = useRef<{ balance: number; at: number } | null>(null);
+  const lastFanfareAtRef = useRef<number>(0);
+  const grokbotDisplayNameRef = useRef<string>('Sparky');
 
   const showToast = useCallback((message: string, durationMs = 3600) => {
     setToastBanner(message);
@@ -126,6 +139,13 @@ export const App: React.FC = () => {
     if (data.frozenSession) setFrozenOverlayMinimized(false);
     setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
     if (typeof data.unreadMailCount === 'number') setUnreadMailCount(data.unreadMailCount);
+    if (data.grokbot) {
+      setGrokbotEnabled(data.grokbot.enabled);
+      if (data.grokbot.displayName) {
+        setGrokbotDisplayName(data.grokbot.displayName);
+        grokbotDisplayNameRef.current = data.grokbot.displayName;
+      }
+    }
   }, []);
 
   // Initial bootstrap + clock timer
@@ -216,6 +236,7 @@ export const App: React.FC = () => {
             const isDuplicateLocal = recent && recent.balance === msg.balance && Date.now() - recent.at < 1200;
             if (!isDuplicateLocal) {
               if (msg.delta > 0) {
+                lastFanfareAtRef.current = Date.now();
                 uiSfx.coinMintFanfare();
                 const bannerText = `🎉 +${msg.delta} Magic Coins! ${msg.note ?? 'Great job!'}`;
                 showToast(bannerText, 4000);
@@ -289,6 +310,21 @@ export const App: React.FC = () => {
           case 'POLICIES_UPDATED': {
             setPolicies(msg.policies);
             showToast('🛡️ Parent updated bedtime & volume settings.', 3000);
+            break;
+          }
+          case 'GROKBOT_UPDATED': {
+            setGrokbotRefreshNonce((n) => n + 1);
+            if (typeof msg.coinsAwarded === 'number' && msg.coinsAwarded > 0) {
+              setGrokbotCelebrationNonce((n) => n + 1);
+              if (Date.now() - lastFanfareAtRef.current > 900) {
+                lastFanfareAtRef.current = Date.now();
+                uiSfx.coinMintFanfare();
+                showToast(
+                  `✨ +${msg.coinsAwarded} Magic Coins! Curiosity Bonus with ${grokbotDisplayNameRef.current}!`,
+                  3800
+                );
+              }
+            }
             break;
           }
         }
@@ -386,6 +422,12 @@ export const App: React.FC = () => {
 
   const launchApp = useCallback(
     async (app: AppManifest) => {
+      if (app.slug === 'grokbot-pal') {
+        uiSfx.clickThunk();
+        openOrFocus('grokbot');
+        return;
+      }
+
       if (frozenSession && frozenSession.appSlug === app.slug) {
         setFrozenOverlayMinimized(false);
         setActiveGame(app);
@@ -474,6 +516,49 @@ export const App: React.FC = () => {
     [openOrFocus]
   );
 
+  const handleBuddyInfoChange = useCallback(
+    (info: { enabled: boolean; displayName: string; avatarUrl: string; bedtimeLocked: boolean }) => {
+      setGrokbotEnabled(info.enabled && !info.bedtimeLocked);
+      if (info.displayName) {
+        setGrokbotDisplayName(info.displayName);
+        grokbotDisplayNameRef.current = info.displayName;
+      }
+    },
+    []
+  );
+
+  const handleSendToStoryWriter = useCallback(
+    (draftText: string, suggestedTitle: string) => {
+      const cleanTitle = (suggestedTitle || `${grokbotDisplayNameRef.current.toUpperCase()}'S STORY`).trim();
+      const safeSlug =
+        cleanTitle
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 28) || 'SPARKY_STORY';
+
+      setExternalStoryDoc({
+        filename: `${safeSlug}.DOC`,
+        folder: 'My Stories',
+        title: cleanTitle,
+        body: draftText,
+        nonce: Date.now(),
+      });
+      setActiveWritingPrompt({
+        title: cleanTitle,
+        prompt: `Inspired by ${grokbotDisplayNameRef.current}! Add your own sentences and press ⌘+S to earn +10 Magic Coins!`,
+        rewardCoins: 10,
+        nonce: Date.now(),
+      });
+      openOrFocus('writer');
+      showToast(
+        `📖 Sent ${grokbotDisplayNameRef.current}'s idea to Story Writer! Finish the story & press ⌘+S for +10 Coins!`,
+        4500
+      );
+    },
+    [openOrFocus, showToast]
+  );
+
   const handleDockTrashDrop = async (e: React.DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
     setTrashDockDropActive(false);
@@ -494,17 +579,47 @@ export const App: React.FC = () => {
     }
   };
 
-  const visibleCatalogApps = useMemo(() => apps.filter((a) => a.visible !== false), [apps]);
+  const visibleCatalogApps = useMemo(() => {
+    const visible = apps.filter((a) => a.visible !== false);
+    if (visible.some((a) => a.slug === 'grokbot-pal')) return visible;
+    return [
+      {
+        slug: 'grokbot-pal',
+        title: `${grokbotDisplayName.toUpperCase()} AI BUDDY`,
+        subtitle: 'Your Safe Explorer Helper',
+        runner: 'builtin' as const,
+        economyTier: 'learn' as const,
+        iconUrl: '/assets/card-grokbot-pal.jpg',
+        visible: true,
+        earnCoinsPer15Min: 15,
+        dailyEarnCap: 60,
+        maxMilestoneCoinsPerHour: 30,
+        unlockCostCoins: 0,
+        sessionBlockMinutes: 15,
+      },
+      ...visible,
+    ];
+  }, [apps, grokbotDisplayName]);
 
   const spotlightResults = useMemo(() => {
     const q = spotlightQuery.trim().toLowerCase();
-    const matchedApps = visibleCatalogApps.filter(
-      (a) =>
-        !q ||
+    const buddyKeywords = ['sparky', 'ai', 'buddy', 'grok', 'bot', grokbotDisplayName.toLowerCase()];
+    const matchesBuddyQuery = Boolean(q) && buddyKeywords.some((kw) => kw.includes(q) || q.includes(kw));
+
+    const matchedApps = visibleCatalogApps.filter((a) => {
+      if (!q) return true;
+      if (a.slug === 'grokbot-pal' && matchesBuddyQuery) return true;
+      return (
         a.title.toLowerCase().includes(q) ||
         a.subtitle.toLowerCase().includes(q) ||
         a.slug.toLowerCase().includes(q)
-    );
+      );
+    });
+
+    if (matchesBuddyQuery) {
+      matchedApps.sort((a, b) => (a.slug === 'grokbot-pal' ? -1 : b.slug === 'grokbot-pal' ? 1 : 0));
+    }
+
     const matchedFiles = deskFiles
       .filter((f) => f.folder !== 'Trash')
       .filter(
@@ -515,9 +630,16 @@ export const App: React.FC = () => {
           (f.previewText ?? '').toLowerCase().includes(q)
       );
     return { matchedApps, matchedFiles };
-  }, [visibleCatalogApps, deskFiles, spotlightQuery]);
+  }, [visibleCatalogApps, deskFiles, spotlightQuery, grokbotDisplayName]);
 
-  const dockItems = [
+  const dockItems: Array<{
+    label: string;
+    img: string;
+    active: boolean;
+    badgeCount?: number;
+    extraClassName?: string;
+    onClick: () => void;
+  }> = [
     {
       label: 'FINDER',
       img: '/assets/icon-finder.png',
@@ -533,6 +655,13 @@ export const App: React.FC = () => {
         setShowStarMenu(false);
         setShowLaunchpad((s) => !s);
       },
+    },
+    {
+      label: 'AI BUDDY',
+      img: '/assets/icon-grokbot-pal.png',
+      active: openWindows.includes('grokbot'),
+      extraClassName: grokbotEnabled ? 'xploreos-dock-buddy-glow' : undefined,
+      onClick: () => openOrFocus('grokbot'),
     },
     {
       label: 'WRITER',
@@ -559,18 +688,22 @@ export const App: React.FC = () => {
     ? 'Launchpad'
     : focusedWindow === 'active-game' && activeGame
       ? activeGame.title
-      : focusedWindow === 'writer'
-        ? 'Story Writer'
-        : focusedWindow === 'mail'
-          ? 'Clubhouse Mail'
-          : 'Finder';
+      : focusedWindow === 'grokbot'
+        ? formatBuddyTitle(grokbotDisplayName)
+        : focusedWindow === 'writer'
+          ? 'Story Writer'
+          : focusedWindow === 'mail'
+            ? 'Clubhouse Mail'
+            : 'Finder';
 
   const contextMenuItems =
     focusedWindow === 'writer'
       ? ['File', 'Edit', 'Read Aloud', 'Help']
-      : focusedWindow === 'mail'
-        ? ['File', 'Postcards', 'Games', 'Help']
-        : ['File', 'Edit', 'View', 'Games', 'Help'];
+      : focusedWindow === 'grokbot'
+        ? ['File', 'Read Aloud', 'Games', 'Help']
+        : focusedWindow === 'mail'
+          ? ['File', 'Postcards', 'Games', 'Help']
+          : ['File', 'Edit', 'View', 'Games', 'Help'];
 
   const activeGameEntryUrl = activeGame ? resolveAppEntryUrl(activeGame) : null;
 
@@ -704,7 +837,8 @@ export const App: React.FC = () => {
               else if (m === 'Postcards') openOrFocus('mail');
               else if (m === 'File') openOrFocus(focusedWindow === 'writer' ? 'writer' : 'finder');
               else if (m === 'Read Aloud') {
-                const msg = 'Tip: Click the blue Read Aloud button in Story Writer or press Spacebar in Finder!';
+                const msg =
+                  'Tip: Click READ TO ME on Sparky replies, Read Aloud in Story Writer, or press Spacebar in Finder!';
                 showToast(`🔊 ${msg}`, 3600);
                 speakBrowserTts(msg);
               } else if (m === 'Help') {
@@ -731,6 +865,26 @@ export const App: React.FC = () => {
               ⏸️ {frozenSession.appTitle} Paused
             </button>
           )}
+
+          <button
+            data-testid="topbar-ai-buddy-pill"
+            className="xploreos-pill-btn xploreos-topbar-buddy-pill"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              openOrFocus('grokbot');
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+            title={`Open ${grokbotDisplayName} AI Buddy`}
+          >
+            <span>✨ AI Buddy</span>
+          </button>
 
           <button
             data-testid="piggy-bank-pill"
@@ -865,6 +1019,7 @@ export const App: React.FC = () => {
         {(
           [
             { label: 'XPLORE HD', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop') },
+            { label: 'AI BUDDY', img: '/assets/icon-grokbot-pal.png', action: () => openOrFocus('grokbot') },
             { label: 'MY STORIES', img: '/assets/icon-finder.png', action: () => openFinderAt('My Stories') },
             { label: 'MY ART', img: '/assets/icon-paint.jpg', action: () => openFinderAt('My Art') },
             { label: 'JUMPSTART', img: '/assets/icon-launchpad.jpg', action: () => setShowLaunchpad(true) },
@@ -1009,6 +1164,38 @@ export const App: React.FC = () => {
         </MacWindow>
       )}
 
+      {/* Sparky AI Buddy Center-Stage Window */}
+      {openWindows.includes('grokbot') && (
+        <MacWindow
+          windowId="grokbot"
+          title={`✨ ${formatBuddyTitle(grokbotDisplayName).toUpperCase()}`}
+          focused={focusedWindow === 'grokbot'}
+          left={210}
+          top={52}
+          width={760}
+          height={555}
+          noPadding
+          onFocus={() => setFocusedWindow('grokbot')}
+          onClose={() => setOpenWindows((w) => w.filter((x) => x !== 'grokbot'))}
+          onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'grokbot'))}
+        >
+          <GrokbotPal
+            refreshNonce={grokbotRefreshNonce}
+            celebrationNonce={grokbotCelebrationNonce}
+            focused={focusedWindow === 'grokbot' && !showSpotlight && !showLaunchpad}
+            artRefreshNonce={filesRefreshNonce}
+            onBuddyInfoChange={handleBuddyInfoChange}
+            onCoinsUpdated={(newBalance) => {
+              recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
+              lastFanfareAtRef.current = Date.now();
+              setCoins(newBalance);
+            }}
+            onSendToStoryWriter={handleSendToStoryWriter}
+            onNotify={(msg) => showToast(msg, 4200)}
+          />
+        </MacWindow>
+      )}
+
       {/* Clubhouse Mail Kid Window */}
       {openWindows.includes('mail') && (
         <MacWindow
@@ -1064,7 +1251,7 @@ export const App: React.FC = () => {
               autoFocus
               value={spotlightQuery}
               onChange={(e) => setSpotlightQuery(e.target.value)}
-              placeholder="Quick Find stories, art, or JumpStart games..."
+              placeholder="Quick Find Sparky AI Buddy, stories, art, or JumpStart games..."
               className="xploreos-story-input"
               style={{
                 flex: 1,
@@ -1116,7 +1303,7 @@ export const App: React.FC = () => {
                     }}
                   >
                     <span>
-                      🎮 {g.title}
+                      {g.slug === 'grokbot-pal' ? '✨' : '🎮'} {g.title}
                       {g.subtitle ? ` — ${g.subtitle}` : ''}
                     </span>
                     <span
@@ -1553,6 +1740,7 @@ export const App: React.FC = () => {
             img={item.img}
             active={item.active}
             badgeCount={item.badgeCount}
+            extraClassName={item.extraClassName}
             isNeighbor={hoveredDockIdx !== null && Math.abs(hoveredDockIdx - idx) === 1}
             onHoverChange={(h) => setHoveredDockIdx(h ? idx : null)}
             onClick={item.onClick}

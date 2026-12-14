@@ -8,10 +8,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  DEFAULT_GROKBOT_CONFIG,
   DEFAULT_POLICIES,
   fetchAdminOverview,
   type AdminOverview,
 } from './api';
+import { GrokbotCard } from './components/GrokbotCard';
 import { PiggyBankCard } from './components/PiggyBankCard';
 import { SideloadAppsCard } from './components/SideloadAppsCard';
 import { MailQuarantineCard } from './components/MailQuarantineCard';
@@ -44,6 +46,11 @@ const EMPTY_OVERVIEW: AdminOverview = {
     adminPort: 8443,
   },
   telemetry: {},
+  grokbot: {
+    config: DEFAULT_GROKBOT_CONFIG,
+    messageCount: 0,
+    recentMessages: [],
+  },
 };
 
 function formatUptime(seconds?: number): string {
@@ -159,8 +166,17 @@ export default function App() {
         </div>
       )}
 
-      {/* Stitched Parchment 3-Card Workspace */}
+      {/* Stitched Parchment Workspace: Featured Grok Bot Buddy + 3-Card Core Grid */}
       <main className="parchment-mat">
+        <div className="grokbot-featured-wrap">
+          <GrokbotCard
+            grokbot={overview.grokbot}
+            connected={connected}
+            onRefresh={() => refreshOverview(false)}
+            onToast={pushToast}
+          />
+        </div>
+
         <div className="cards-grid">
           <PiggyBankCard
             balance={overview.balance}

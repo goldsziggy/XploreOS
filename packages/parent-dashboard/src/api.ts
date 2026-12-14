@@ -3,6 +3,11 @@ import type {
   AppManifest,
   CoinLedgerEntry,
   EconomyTier,
+  GrokbotAttachment,
+  GrokbotCloudHardening,
+  GrokbotConfig,
+  GrokbotMessage,
+  GrokbotRemoteAgent,
   MailAttachment,
   MailContact,
   PiggyBankStatus,
@@ -33,6 +38,27 @@ export interface TelemetrySummary {
   storiesSavedToday?: number;
 }
 
+export interface GrokbotOverviewSummary {
+  config: GrokbotConfig;
+  messageCount: number;
+  recentMessages: GrokbotMessage[];
+}
+
+export interface GrokbotConfigUpdatePayload {
+  enabled?: boolean;
+  mode?: 'live' | 'mock';
+  allowedAgentId?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  economyTier?: 'learn' | 'create';
+  maxMessagesPerHour?: number;
+  earnCoinsPerQuest?: number;
+  cloudHardeningChecklist?: GrokbotCloudHardening;
+  accessToken?: string;
+  refreshToken?: string;
+  clearCredentials?: boolean;
+}
+
 export interface AdminOverview {
   balance: number;
   piggyBank: PiggyBankStatus;
@@ -44,6 +70,7 @@ export interface AdminOverview {
   policies: SystemPolicies;
   deviceStatus: DeviceStatus;
   telemetry: TelemetrySummary;
+  grokbot: GrokbotOverviewSummary;
 }
 
 export const DEFAULT_POLICIES: SystemPolicies = {
@@ -51,6 +78,28 @@ export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeEnd: '07:00',
   maxVolumePercent: 75,
   dailyScreenLimitMinutes: 90,
+};
+
+export const DEFAULT_GROKBOT_HARDENING: GrokbotCloudHardening = {
+  noVaultPayments: false,
+  noPersonalConnectors: false,
+  noLocalExec: false,
+  kidSafePrompt: false,
+};
+
+export const DEFAULT_GROKBOT_CONFIG: GrokbotConfig = {
+  enabled: true,
+  mode: 'mock',
+  allowedAgentId: 'bot-sparky-tutor',
+  displayName: 'Sparky',
+  avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+  economyTier: 'learn',
+  maxMessagesPerHour: 20,
+  earnCoinsPerQuest: 5,
+  hasCredentials: false,
+  connectionStatus: 'mock',
+  lastError: null,
+  cloudHardeningChecklist: { ...DEFAULT_GROKBOT_HARDENING },
 };
 
 function asArray<T>(val: unknown): T[] {
@@ -150,6 +199,139 @@ function normalizeContact(raw: Record<string, unknown>): MailContact {
     alwaysReviewInbound: Boolean(raw.alwaysReviewInbound ?? raw.always_review_inbound ?? false),
     alwaysReviewOutbound: Boolean(raw.alwaysReviewOutbound ?? raw.always_review_outbound ?? false),
     maxOutboundPerHour: Number(raw.maxOutboundPerHour ?? raw.max_outbound_per_hour ?? 3),
+  };
+}
+
+function normalizeGrokbotHardening(raw: unknown): GrokbotCloudHardening {
+  let obj: Record<string, unknown> = {};
+  if (typeof raw === 'string' && raw.trim().startsWith('{')) {
+    try {
+      obj = JSON.parse(raw) as Record<string, unknown>;
+    } catch {
+      obj = {};
+    }
+  } else if (raw && typeof raw === 'object') {
+    obj = raw as Record<string, unknown>;
+  }
+  return {
+    noVaultPayments: Boolean(obj.noVaultPayments ?? false),
+    noPersonalConnectors: Boolean(obj.noPersonalConnectors ?? false),
+    noLocalExec: Boolean(obj.noLocalExec ?? false),
+    kidSafePrompt: Boolean(obj.kidSafePrompt ?? false),
+  };
+}
+
+function normalizeGrokbotConfig(rawInput: unknown): GrokbotConfig {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const mode = raw.mode === 'live' ? 'live' : 'mock';
+  const economyTier = raw.economyTier === 'create' ? 'create' : 'learn';
+  const rawStatus = String(raw.connectionStatus ?? (mode === 'mock' ? 'mock' : 'unconfigured'));
+  const connectionStatus: GrokbotConfig['connectionStatus'] =
+    rawStatus === 'connected' ||
+    rawStatus === 'mock' ||
+    rawStatus === 'unconfigured' ||
+    rawStatus === 'error'
+      ? rawStatus
+      : mode === 'mock'
+        ? 'mock'
+        : 'unconfigured';
+
+  return {
+    enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : DEFAULT_GROKBOT_CONFIG.enabled,
+    mode,
+    allowedAgentId: String(raw.allowedAgentId ?? raw.allowed_agent_id ?? DEFAULT_GROKBOT_CONFIG.allowedAgentId),
+    displayName: String(raw.displayName ?? raw.display_name ?? DEFAULT_GROKBOT_CONFIG.displayName),
+    avatarUrl: String(raw.avatarUrl ?? raw.avatar_url ?? DEFAULT_GROKBOT_CONFIG.avatarUrl),
+    economyTier,
+    maxMessagesPerHour: Math.max(
+      1,
+      Number(raw.maxMessagesPerHour ?? raw.max_messages_per_hour ?? DEFAULT_GROKBOT_CONFIG.maxMessagesPerHour)
+    ),
+    earnCoinsPerQuest: Math.max(
+      0,
+      Number(raw.earnCoinsPerQuest ?? raw.earn_coins_per_quest ?? DEFAULT_GROKBOT_CONFIG.earnCoinsPerQuest)
+    ),
+    hasCredentials: Boolean(raw.hasCredentials ?? raw.has_credentials ?? false),
+    connectionStatus,
+    lastError:
+      raw.lastError != null
+        ? String(raw.lastError)
+        : raw.last_error != null
+          ? String(raw.last_error)
+          : null,
+    cloudHardeningChecklist: normalizeGrokbotHardening(
+      raw.cloudHardeningChecklist ?? raw.cloud_hardening_checklist
+    ),
+  };
+}
+
+function normalizeGrokbotAttachments(raw: unknown): GrokbotAttachment[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      list = [];
+    }
+  }
+  return list
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .filter((item) => typeof item.localUrl === 'string' && item.localUrl.length > 0)
+    .map((item) => ({
+      type: item.type === 'audio' ? 'audio' : 'image',
+      filename: String(item.filename ?? 'attachment.webp'),
+      localUrl: String(item.localUrl),
+      caption: item.caption != null ? String(item.caption) : undefined,
+    }));
+}
+
+function normalizeGrokbotMessage(raw: Record<string, unknown>): GrokbotMessage {
+  const rawStatus = String(raw.status ?? 'complete');
+  const status: GrokbotMessage['status'] =
+    rawStatus === 'sent' ||
+    rawStatus === 'streaming' ||
+    rawStatus === 'complete' ||
+    rawStatus === 'interrupted' ||
+    rawStatus === 'error'
+      ? rawStatus
+      : 'complete';
+
+  let suggestedReplies: string[] = [];
+  const rawSuggested = raw.suggestedReplies ?? raw.suggested_replies;
+  if (Array.isArray(rawSuggested)) {
+    suggestedReplies = rawSuggested.map((s) => String(s)).filter(Boolean);
+  } else if (typeof rawSuggested === 'string' && rawSuggested.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(rawSuggested);
+      if (Array.isArray(parsed)) suggestedReplies = parsed.map((s) => String(s)).filter(Boolean);
+    } catch {
+      suggestedReplies = [];
+    }
+  }
+
+  return {
+    id: String(raw.id ?? ''),
+    role: raw.role === 'kid' ? 'kid' : 'bot',
+    textSanitized: String(raw.textSanitized ?? raw.text_sanitized ?? ''),
+    attachments: normalizeGrokbotAttachments(raw.attachments ?? raw.attachmentsJson ?? raw.attachments_json),
+    suggestedReplies,
+    status,
+    coinsAwarded: Math.max(0, Number(raw.coinsAwarded ?? raw.coins_awarded ?? 0)),
+    createdAt: String(raw.createdAt ?? raw.created_at ?? new Date().toISOString()),
+  };
+}
+
+function normalizeGrokbotAgent(raw: Record<string, unknown>): GrokbotRemoteAgent {
+  return {
+    agentId: String(raw.agentId ?? raw.agent_id ?? raw.id ?? ''),
+    name: String(raw.name ?? raw.displayName ?? raw.agentId ?? 'Grok Bot'),
+    description: String(raw.description ?? ''),
+    avatarUrl: raw.avatarUrl ? String(raw.avatarUrl) : undefined,
+    status: raw.status ? String(raw.status) : undefined,
   };
 }
 
@@ -266,6 +448,16 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
         : undefined,
   };
 
+  const rawGrokbot = (raw.grokbot ?? {}) as Record<string, unknown>;
+  const grokbotRecent = asArray<Record<string, unknown>>(
+    rawGrokbot.recentMessages ?? rawGrokbot.messages
+  ).map(normalizeGrokbotMessage);
+  const grokbot: GrokbotOverviewSummary = {
+    config: normalizeGrokbotConfig(rawGrokbot.config ?? rawGrokbot),
+    messageCount: Number(rawGrokbot.messageCount ?? grokbotRecent.length),
+    recentMessages: grokbotRecent,
+  };
+
   return {
     balance,
     piggyBank,
@@ -277,6 +469,7 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
     policies,
     deviceStatus,
     telemetry,
+    grokbot,
   };
 }
 
@@ -474,6 +667,74 @@ export async function deleteContact(id: string) {
   return apiRequest<{ ok?: boolean }>(`/api/admin/contacts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export async function getGrokbotConfig(): Promise<GrokbotConfig> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/config');
+  return normalizeGrokbotConfig(raw.config ?? raw);
+}
+
+export async function updateGrokbotConfig(
+  payload: GrokbotConfigUpdatePayload
+): Promise<{ ok: boolean; config: GrokbotConfig }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    config: normalizeGrokbotConfig(raw.config ?? raw),
+  };
+}
+
+export async function fetchParentGrokbotAgents(): Promise<{
+  ok: boolean;
+  mode: 'live' | 'mock';
+  allowedAgentId: string;
+  agents: GrokbotRemoteAgent[];
+  error?: string;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/agents', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  const listRaw = Array.isArray(raw)
+    ? (raw as Record<string, unknown>[])
+    : asArray<Record<string, unknown>>(raw.agents);
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    mode: raw.mode === 'live' ? 'live' : 'mock',
+    allowedAgentId: String(raw.allowedAgentId ?? ''),
+    agents: listRaw.map(normalizeGrokbotAgent).filter((a) => a.agentId.length > 0),
+    error: typeof raw.error === 'string' && raw.error ? raw.error : undefined,
+  };
+}
+
+export async function getGrokbotTranscript(): Promise<{
+  ok: boolean;
+  messages: GrokbotMessage[];
+  messageCount: number;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/transcript');
+  const listRaw = Array.isArray(raw)
+    ? (raw as Record<string, unknown>[])
+    : asArray<Record<string, unknown>>(raw.messages ?? raw.transcript);
+  const messages = listRaw.map(normalizeGrokbotMessage);
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    messages,
+    messageCount: Number(raw.messageCount ?? messages.length),
+  };
+}
+
+export async function clearGrokbotTranscript(): Promise<{ ok: boolean; deleted?: number }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/transcript', {
+    method: 'DELETE',
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    deleted: raw.deleted !== undefined ? Number(raw.deleted) : undefined,
+  };
 }
 
 export function fileToBase64(file: File): Promise<string> {

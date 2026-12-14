@@ -1,0 +1,1625 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import sharp from 'sharp';
+import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
+import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
+import type {
+  GrokbotAttachment,
+  GrokbotBootstrapSummary,
+  GrokbotCloudHardening,
+  GrokbotConfig,
+  GrokbotKidState,
+  GrokbotMessage,
+  GrokbotRemoteAgent,
+  GrokbotStarterPrompt,
+  ShellWsEvent,
+  SystemPolicies,
+} from '@xploreos/shared';
+import * as schema from '../db/schema.js';
+import { scrubUrlsAndDomains, stripHtmlToPlainText } from './mail-cdr.js';
+
+const DEFAULT_API_BASE = 'https://api2.cursor.sh';
+const DEFAULT_DISPLAY_NAME = 'Sparky';
+const DEFAULT_AVATAR_URL = '/assets/avatar-grokbot-pal.jpg';
+const DEFAULT_AGENT_ID = 'bot-sparky-tutor';
+const MAX_CURIOSITY_COINS_PER_HOUR = 30;
+const MOCK_THINKING_MS = 350;
+
+// Strict RPC allowlist: ONLY chat, transcript, suggested replies, attachment reads, and parent-only agent listing.
+// Vault, VirtualCard, Connectors, Settings, LocalExec, and Draft/Email sending RPCs are NEVER permitted.
+const ALLOWED_LIVE_RPCS = new Set([
+  'ListGrokBotAgents',
+  'ListGrokBotTranscriptEntries',
+  'SendGrokBotUserMessage',
+  'WatchGrokBotTranscripts',
+  'InterruptGrokBotAgentRun',
+  'SuggestGrokBotReplies',
+  'ResolveGrokBotAttachmentReads',
+]);
+
+const ALLOWED_IMAGE_MIMES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+
+const BLOCKED_ATTACHMENT_EXTS = new Set([
+  '.pdf',
+  '.zip',
+  '.rar',
+  '.7z',
+  '.tar',
+  '.gz',
+  '.svg',
+  '.html',
+  '.htm',
+  '.xhtml',
+  '.exe',
+  '.msi',
+  '.bat',
+  '.cmd',
+  '.sh',
+  '.ps1',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.dmg',
+  '.pkg',
+  '.apk',
+  '.docm',
+  '.xlsm',
+]);
+
+export const DEFAULT_CLOUD_HARDENING: GrokbotCloudHardening = {
+  noVaultPayments: false,
+  noPersonalConnectors: false,
+  noLocalExec: false,
+  kidSafePrompt: false,
+};
+
+export const GROKBOT_STARTER_PROMPTS: GrokbotStarterPrompt[] = [
+  {
+    id: 'space-mission',
+    emoji: '🚀',
+    title: 'Space Mission',
+    prompt: 'Take me on a fun space mission to Saturn!',
+    accent: '#3B82F6',
+  },
+  {
+    id: 'dino-mystery',
+    emoji: '🦕',
+    title: 'Dino Mystery',
+    prompt: 'Tell me a cool mystery about a friendly dinosaur!',
+    accent: '#16A34A',
+  },
+  {
+    id: 'story-starter',
+    emoji: '📖',
+    title: 'Story Starter',
+    prompt: 'Help me start an awesome adventure story about a brave explorer!',
+    accent: '#D97706',
+  },
+  {
+    id: 'math-riddle',
+    emoji: '🧮',
+    title: 'Fun Math Riddle',
+    prompt: 'Give me a silly fun math puzzle for a 6 year old!',
+    accent: '#8B5CF6',
+  },
+  {
+    id: 'art-idea',
+    emoji: '🎨',
+    title: 'Art Adventure',
+    prompt: 'Give me a super fun idea for a drawing to paint in My Art!',
+    accent: '#EC4899',
+  },
+];
+
+const DEFAULT_WELCOME_SUGGESTIONS = [
+  'Tell me a silly dino joke!',
+  'Help me start a space story!',
+  'Give me a fun math puzzle!',
+];
+
+const MOCK_PARENT_AGENTS: GrokbotRemoteAgent[] = [
+  {
+    agentId: 'bot-sparky-tutor',
+    name: 'Sparky the Explorer Bot',
+    description:
+      'Kid-safe age 6–7 explorer tutor for space, dinosaurs, math puzzles, and story ideas. Vault, connectors, and local-exec disabled.',
+    avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+    status: 'ready',
+  },
+  {
+    agentId: 'bot-work-inbox',
+    name: 'Parent Work & Email Bot',
+    description:
+      'Connected to work Gmail, Calendar, and Slack channels. Keep hidden & blocked from child.',
+    status: 'ready',
+  },
+  {
+    agentId: 'bot-finance-vault',
+    name: 'Household Budget & Bills Bot',
+    description:
+      'Connected to 1Password vault and household bill payments. Keep hidden & blocked from child.',
+    status: 'ready',
+  },
+];
+
+export interface GrokbotBridgeDeps {
+  db: BetterSQLite3Database<typeof schema>;
+  mediaDir: string;
+  envFilePath?: string;
+  getPolicies: () => SystemPolicies;
+  getPiggyBankBalance: () => number;
+  addLedgerEntry: (delta: number, reasonType: string, note: string, appSlug?: string | null) => number;
+  broadcastShellEvent: (event: ShellWsEvent) => void;
+  readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
+}
+
+export interface GrokbotConfigUpdateInput {
+  enabled?: boolean;
+  mode?: 'live' | 'mock';
+  allowedAgentId?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  economyTier?: 'learn' | 'create';
+  maxMessagesPerHour?: number;
+  earnCoinsPerQuest?: number;
+  apiBase?: string;
+  accessToken?: string;
+  refreshToken?: string;
+  clearCredentials?: boolean;
+  cloudHardeningChecklist?: Partial<GrokbotCloudHardening>;
+}
+
+export interface GrokbotSendInput {
+  text?: string;
+  artUrl?: string;
+  artName?: string;
+}
+
+export interface GrokbotSendResult {
+  ok: true;
+  kidMessage: GrokbotMessage;
+  botMessage: GrokbotMessage;
+  coinsAwarded: number;
+  balance: number;
+  state: GrokbotKidState;
+}
+
+interface EnvCredentials {
+  accessToken?: string;
+  refreshToken?: string;
+  allowedAgentId?: string;
+  displayName?: string;
+  avatarUrl?: string;
+  apiBase?: string;
+  mode?: 'live' | 'mock';
+}
+
+export function sanitizeGrokbotText(rawText: string, maxLength = 2000): string {
+  const input = String(rawText ?? '');
+  // Convert markdown links [label](https://...) before HTML/URL scrubbing so raw URLs never slip through
+  const withoutMarkdownLinks = input.replace(
+    /\[([^\]]+)\]\(\s*(?:https?:|mailto:|www\.|\/\/)[^)]+\)/gi,
+    '$1 [link hidden by Parent]'
+  );
+  const withoutHtml = /<[a-z!/][^>]*>/i.test(withoutMarkdownLinks)
+    ? stripHtmlToPlainText(withoutMarkdownLinks)
+    : withoutMarkdownLinks;
+  return scrubUrlsAndDomains(withoutHtml).slice(0, maxLength).trim();
+}
+
+export function sanitizeSuggestedReplies(items: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of items) {
+    const sanitized = sanitizeGrokbotText(item, 90).replace(/\s+/g, ' ').trim();
+    if (!sanitized || sanitized.includes('[link hidden by Parent]')) continue;
+    const key = sanitized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(sanitized);
+    if (clean.length >= 3) break;
+  }
+  return clean;
+}
+
+function parseMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || h < 0 || h > 23 || m < 0 || m > 59) return -1;
+  return h * 60 + m;
+}
+
+export function isBedtimeLockedNow(policies: SystemPolicies, now = new Date()): boolean {
+  if (process.env.XPLOREOS_IGNORE_BEDTIME === '1') return false;
+  const start = parseMinutes(policies.bedtimeStart);
+  const end = parseMinutes(policies.bedtimeEnd);
+  if (start < 0 || end < 0 || start === end) return false;
+  const cur = now.getHours() * 60 + now.getMinutes();
+  if (start > end) {
+    return cur >= start || cur < end;
+  }
+  return cur >= start && cur < end;
+}
+
+export function evaluateCuriosityQuestion(text: string): { qualified: boolean; wordCount: number } {
+  const cleaned = text.trim();
+  if (cleaned.length < 10) return { qualified: false, wordCount: 0 };
+
+  const tokens = cleaned
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const realWords = tokens.filter((w) => {
+    const lettersOnly = w.replace(/[^a-z]/g, '');
+    if (/^\d+$/.test(w)) return true;
+    if (lettersOnly.length < 2) return w === 'a' || w === 'i';
+    // Reject single-character mashing like "aaaaaa" or "zzzzz"
+    if (/^(.)\1{2,}$/.test(lettersOnly)) return false;
+    if (/(.)\1{3,}/.test(lettersOnly)) return false;
+    // Reject obvious keyboard mash sequences
+    if (/^(asdf|qwer|zxcv|hjkl|yuio|jkl;)+/i.test(lettersOnly)) return false;
+    // Must contain at least one vowel or 'y' (for words >= 4 letters) to filter random consonant mash
+    if (lettersOnly.length >= 4 && !/[aeiouy]/.test(lettersOnly)) return false;
+    return true;
+  });
+
+  const uniqueReal = new Set(realWords.filter((w) => w.length >= 2));
+  const qualified = realWords.length >= 3 && uniqueReal.size >= 2;
+  return { qualified, wordCount: realWords.length };
+}
+
+function parseEnvContent(raw: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const eqIdx = trimmed.indexOf('=');
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    let val = trimmed.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    result[key] = val;
+  }
+  return result;
+}
+
+function parseJsonArray<T>(raw: string): T[] {
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseCloudHardening(raw: string): GrokbotCloudHardening {
+  try {
+    const parsed = JSON.parse(raw) as Partial<GrokbotCloudHardening>;
+    return {
+      noVaultPayments: Boolean(parsed.noVaultPayments),
+      noPersonalConnectors: Boolean(parsed.noPersonalConnectors),
+      noLocalExec: Boolean(parsed.noLocalExec),
+      kidSafePrompt: Boolean(parsed.kidSafePrompt),
+    };
+  } catch {
+    return { ...DEFAULT_CLOUD_HARDENING };
+  }
+}
+
+function normalizeApiBase(raw?: string): string {
+  const trimmed = (raw ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed) return DEFAULT_API_BASE;
+  if (!/^https?:\/\//i.test(trimmed)) return DEFAULT_API_BASE;
+  return trimmed;
+}
+
+function decodeTranscriptBody(entry: Record<string, unknown>): {
+  role: 'kid' | 'bot' | null;
+  text: string;
+  attachmentPaths: string[];
+  entryId: string;
+} {
+  const entryKind = String(entry.entryKind ?? entry.entry_kind ?? '').toLowerCase();
+  const entryId = String(entry.entryId ?? entry.entry_id ?? entry.seq ?? crypto.randomUUID());
+  let bodyRaw = '';
+
+  if (typeof entry.body === 'string' && entry.body.length > 0) {
+    try {
+      const decoded = Buffer.from(entry.body, 'base64').toString('utf8');
+      // Use decoded base64 if it looks like JSON or readable UTF-8
+      if (decoded.trim().startsWith('{') || decoded.trim().startsWith('[') || /^[\x09\x0a\x0d\x20-\x7e\u00a0-\uffff]+$/.test(decoded)) {
+        bodyRaw = decoded;
+      } else {
+        bodyRaw = entry.body;
+      }
+    } catch {
+      bodyRaw = entry.body;
+    }
+  } else if (entry.body && typeof entry.body === 'object') {
+    bodyRaw = JSON.stringify(entry.body);
+  }
+
+  let text = '';
+  let parsedRole: 'kid' | 'bot' | null = null;
+  const attachmentPaths: string[] = [];
+
+  if (bodyRaw.trim().startsWith('{')) {
+    try {
+      const obj = JSON.parse(bodyRaw) as Record<string, unknown>;
+      const rawRole = String(obj.role ?? obj.authorRole ?? obj.sender ?? obj.type ?? '').toLowerCase();
+      if (rawRole.includes('user') || rawRole.includes('human') || rawRole === 'kid') {
+        parsedRole = 'kid';
+      } else if (rawRole.includes('assistant') || rawRole.includes('bot') || rawRole.includes('agent')) {
+        parsedRole = 'bot';
+      }
+
+      if (typeof obj.text === 'string') {
+        text = obj.text;
+      } else if (typeof obj.content === 'string') {
+        text = obj.content;
+      } else if (typeof obj.message === 'string') {
+        text = obj.message;
+      } else if (Array.isArray(obj.content)) {
+        text = obj.content
+          .map((part) => {
+            if (typeof part === 'string') return part;
+            if (part && typeof part === 'object') {
+              const p = part as Record<string, unknown>;
+              if (typeof p.text === 'string') return p.text;
+            }
+            return '';
+          })
+          .filter(Boolean)
+          .join('\n');
+      } else if (Array.isArray(obj.blocks)) {
+        text = obj.blocks
+          .map((b) => (b && typeof b === 'object' && typeof (b as Record<string, unknown>).text === 'string'
+            ? String((b as Record<string, unknown>).text)
+            : ''))
+          .filter(Boolean)
+          .join('\n');
+      }
+
+      const rawAtts = obj.attachmentPaths ?? obj.attachment_paths ?? obj.attachments;
+      if (Array.isArray(rawAtts)) {
+        for (const a of rawAtts) {
+          if (typeof a === 'string' && a.trim()) {
+            attachmentPaths.push(a.trim());
+          } else if (a && typeof a === 'object') {
+            const pathVal = (a as Record<string, unknown>).path ?? (a as Record<string, unknown>).attachmentPath;
+            if (typeof pathVal === 'string' && pathVal.trim()) {
+              attachmentPaths.push(pathVal.trim());
+            }
+          }
+        }
+      }
+    } catch {
+      text = bodyRaw;
+    }
+  } else {
+    text = bodyRaw;
+  }
+
+  if (!parsedRole) {
+    if (entryKind.includes('user') || entryKind.includes('human')) {
+      parsedRole = 'kid';
+    } else if (
+      entryKind.includes('assistant') ||
+      entryKind.includes('bot') ||
+      entryKind.includes('agent') ||
+      entryKind.includes('reply') ||
+      entryKind.includes('response')
+    ) {
+      parsedRole = 'bot';
+    }
+  }
+
+  return { role: parsedRole, text, attachmentPaths, entryId };
+}
+
+export class GrokbotBridgeService {
+  private readonly db: BetterSQLite3Database<typeof schema>;
+  private readonly mediaDir: string;
+  private readonly envFilePath: string;
+  private readonly getPolicies: () => SystemPolicies;
+  private readonly getPiggyBankBalance: () => number;
+  private readonly addLedgerEntry: (
+    delta: number,
+    reasonType: string,
+    note: string,
+    appSlug?: string | null
+  ) => number;
+  private readonly broadcastShellEvent: (event: ShellWsEvent) => void;
+  private readonly readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
+
+  private isThinking = false;
+  private activeAbortController: AbortController | null = null;
+  private mockTurnCounter = 0;
+
+  constructor(deps: GrokbotBridgeDeps) {
+    this.db = deps.db;
+    this.mediaDir = path.resolve(deps.mediaDir);
+    this.envFilePath = deps.envFilePath ?? process.env.XPLOREOS_GROKBOT_ENV ?? '/etc/xploreos/grokbot.env';
+    this.getPolicies = deps.getPolicies;
+    this.getPiggyBankBalance = deps.getPiggyBankBalance;
+    this.addLedgerEntry = deps.addLedgerEntry;
+    this.broadcastShellEvent = deps.broadcastShellEvent;
+    this.readKidArtFile = deps.readKidArtFile;
+  }
+
+  async init(): Promise<void> {
+    await fs.mkdir(this.mediaDir, { recursive: true });
+    const envCreds = await this.loadEnvCredentials();
+    const existing = this.getConfigRow();
+
+    if (!existing) {
+      const hasEnvCreds = Boolean(envCreds.accessToken || envCreds.refreshToken);
+      const initialMode: 'live' | 'mock' =
+        envCreds.mode ?? (hasEnvCreds && envCreds.allowedAgentId ? 'live' : 'mock');
+
+      this.db
+        .insert(schema.grokbotConfig)
+        .values({
+          id: 'default',
+          enabled: true,
+          mode: initialMode,
+          allowedAgentId: envCreds.allowedAgentId || DEFAULT_AGENT_ID,
+          displayName: envCreds.displayName || DEFAULT_DISPLAY_NAME,
+          avatarUrl: envCreds.avatarUrl || DEFAULT_AVATAR_URL,
+          economyTier: 'learn',
+          maxMessagesPerHour: 20,
+          earnCoinsPerQuest: 5,
+          apiBase: normalizeApiBase(envCreds.apiBase),
+          accessToken: envCreds.accessToken ?? '',
+          refreshToken: envCreds.refreshToken ?? '',
+          cloudHardeningJson: JSON.stringify(DEFAULT_CLOUD_HARDENING),
+          lastError: null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoNothing()
+        .run();
+    } else if (!existing.accessToken && !existing.refreshToken && (envCreds.accessToken || envCreds.refreshToken)) {
+      this.db
+        .update(schema.grokbotConfig)
+        .set({
+          accessToken: envCreds.accessToken ?? '',
+          refreshToken: envCreds.refreshToken ?? '',
+          ...(envCreds.allowedAgentId ? { allowedAgentId: envCreds.allowedAgentId } : {}),
+          ...(envCreds.apiBase ? { apiBase: normalizeApiBase(envCreds.apiBase) } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.grokbotConfig.id, 'default'))
+        .run();
+    }
+
+    this.ensureWelcomeGreeting();
+  }
+
+  private async loadEnvCredentials(): Promise<EnvCredentials> {
+    let fileVars: Record<string, string> = {};
+    if (this.envFilePath && existsSync(this.envFilePath)) {
+      try {
+        const raw = await fs.readFile(this.envFilePath, 'utf8');
+        fileVars = parseEnvContent(raw);
+      } catch {
+        // Ignore unreadable env file in unprivileged/dev environments
+      }
+    }
+
+    const pick = (key: string): string | undefined => {
+      const fromProc = process.env[key]?.trim();
+      if (fromProc) return fromProc;
+      const fromFile = fileVars[key]?.trim();
+      if (fromFile) return fromFile;
+      return undefined;
+    };
+
+    const rawMode = pick('GROKBOT_MODE');
+    return {
+      accessToken: pick('GROKBOT_ACCESS_TOKEN'),
+      refreshToken: pick('GROKBOT_REFRESH_TOKEN'),
+      allowedAgentId: pick('GROKBOT_ALLOWED_AGENT_ID'),
+      displayName: pick('GROKBOT_DISPLAY_NAME'),
+      avatarUrl: pick('GROKBOT_AVATAR_URL'),
+      apiBase: pick('GROKBOT_API_BASE'),
+      mode: rawMode === 'live' || rawMode === 'mock' ? rawMode : undefined,
+    };
+  }
+
+  private async persistEnvFileBestEffort(row: typeof schema.grokbotConfig.$inferSelect): Promise<void> {
+    if (!this.envFilePath) return;
+    // Only write if explicitly configured via XPLOREOS_GROKBOT_ENV or parent dir already exists on Linux
+    const explicitPath = Boolean(process.env.XPLOREOS_GROKBOT_ENV);
+    const parentDir = path.dirname(this.envFilePath);
+    if (!explicitPath && !existsSync(parentDir)) return;
+
+    try {
+      await fs.mkdir(parentDir, { recursive: true });
+      const lines = [
+        '# Managed by xploreos-agent (root-only credentials for single-bot Grok Bot bridge)',
+        `GROKBOT_MODE=${row.mode}`,
+        `GROKBOT_API_BASE=${row.apiBase}`,
+        `GROKBOT_ALLOWED_AGENT_ID=${row.allowedAgentId}`,
+        `GROKBOT_DISPLAY_NAME=${JSON.stringify(row.displayName)}`,
+        `GROKBOT_AVATAR_URL=${row.avatarUrl}`,
+        `GROKBOT_ACCESS_TOKEN=${row.accessToken}`,
+        `GROKBOT_REFRESH_TOKEN=${row.refreshToken}`,
+        '',
+      ];
+      await fs.writeFile(this.envFilePath, lines.join('\n'), { encoding: 'utf8', mode: 0o600 });
+      await fs.chmod(this.envFilePath, 0o600).catch(() => {});
+    } catch {
+      // Best-effort only: SQLite holds the authoritative state in dev/unprivileged setups
+    }
+  }
+
+  private getConfigRow(): typeof schema.grokbotConfig.$inferSelect | undefined {
+    return this.db
+      .select()
+      .from(schema.grokbotConfig)
+      .where(eq(schema.grokbotConfig.id, 'default'))
+      .get();
+  }
+
+  private requireConfigRow(): typeof schema.grokbotConfig.$inferSelect {
+    const row = this.getConfigRow();
+    if (row) return row;
+    const now = new Date();
+    const fallback: typeof schema.grokbotConfig.$inferInsert = {
+      id: 'default',
+      enabled: true,
+      mode: 'mock',
+      allowedAgentId: DEFAULT_AGENT_ID,
+      displayName: DEFAULT_DISPLAY_NAME,
+      avatarUrl: DEFAULT_AVATAR_URL,
+      economyTier: 'learn',
+      maxMessagesPerHour: 20,
+      earnCoinsPerQuest: 5,
+      apiBase: DEFAULT_API_BASE,
+      accessToken: '',
+      refreshToken: '',
+      cloudHardeningJson: JSON.stringify(DEFAULT_CLOUD_HARDENING),
+      lastError: null,
+      updatedAt: now,
+    };
+    this.db.insert(schema.grokbotConfig).values(fallback).onConflictDoNothing().run();
+    return this.getConfigRow()!;
+  }
+
+  private ensureWelcomeGreeting(): void {
+    const countRow = this.db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(schema.grokbotMessages)
+      .get();
+    if (Number(countRow?.count ?? 0) > 0) return;
+
+    const cfg = this.requireConfigRow();
+    const buddyName = cfg.displayName.trim() || DEFAULT_DISPLAY_NAME;
+    this.db
+      .insert(schema.grokbotMessages)
+      .values({
+        id: `welcome-${crypto.randomUUID().slice(0, 8)}`,
+        remoteEntryId: null,
+        role: 'bot',
+        textSanitized: `Hi Explorer! I'm ${buddyName}, your safe adventure helper! Ask me about space rockets, dinosaurs, silly math puzzles, or let's dream up a brand-new story together!`,
+        attachmentsJson: '[]',
+        suggestedRepliesJson: JSON.stringify(DEFAULT_WELCOME_SUGGESTIONS),
+        status: 'complete',
+        coinsAwarded: 0,
+        createdAt: new Date(),
+      })
+      .run();
+  }
+
+  getPublicConfig(): GrokbotConfig {
+    const row = this.requireConfigRow();
+    const hasCredentials = Boolean(row.accessToken.trim() || row.refreshToken.trim());
+    let connectionStatus: GrokbotConfig['connectionStatus'];
+    if (row.mode === 'mock') {
+      connectionStatus = 'mock';
+    } else if (!hasCredentials) {
+      connectionStatus = 'unconfigured';
+    } else if (row.lastError) {
+      connectionStatus = 'error';
+    } else {
+      connectionStatus = 'connected';
+    }
+
+    return {
+      enabled: row.enabled,
+      mode: row.mode,
+      allowedAgentId: row.allowedAgentId,
+      displayName: row.displayName,
+      avatarUrl: row.avatarUrl,
+      economyTier: row.economyTier,
+      maxMessagesPerHour: row.maxMessagesPerHour,
+      earnCoinsPerQuest: row.earnCoinsPerQuest,
+      hasCredentials,
+      connectionStatus,
+      lastError: row.lastError ?? null,
+      cloudHardeningChecklist: parseCloudHardening(row.cloudHardeningJson),
+    };
+  }
+
+  getBootstrapSummary(): GrokbotBootstrapSummary {
+    const cfg = this.getPublicConfig();
+    return {
+      enabled: cfg.enabled,
+      displayName: cfg.displayName,
+      avatarUrl: cfg.avatarUrl,
+      mode: cfg.mode,
+    };
+  }
+
+  async updateConfig(input: GrokbotConfigUpdateInput): Promise<GrokbotConfig> {
+    const current = this.requireConfigRow();
+    const currentHardening = parseCloudHardening(current.cloudHardeningJson);
+    const nextHardening: GrokbotCloudHardening = input.cloudHardeningChecklist
+      ? {
+          noVaultPayments: input.cloudHardeningChecklist.noVaultPayments ?? currentHardening.noVaultPayments,
+          noPersonalConnectors:
+            input.cloudHardeningChecklist.noPersonalConnectors ?? currentHardening.noPersonalConnectors,
+          noLocalExec: input.cloudHardeningChecklist.noLocalExec ?? currentHardening.noLocalExec,
+          kidSafePrompt: input.cloudHardeningChecklist.kidSafePrompt ?? currentHardening.kidSafePrompt,
+        }
+      : currentHardening;
+
+    let nextAccessToken = current.accessToken;
+    let nextRefreshToken = current.refreshToken;
+    let nextMode = input.mode ?? current.mode;
+    let nextLastError = current.lastError;
+
+    if (input.clearCredentials) {
+      nextAccessToken = '';
+      nextRefreshToken = '';
+      nextLastError = null;
+      if (!input.mode) nextMode = 'mock';
+    } else {
+      if (typeof input.accessToken === 'string' && input.accessToken.trim().length > 0) {
+        nextAccessToken = input.accessToken.trim();
+        nextLastError = null;
+      }
+      if (typeof input.refreshToken === 'string' && input.refreshToken.trim().length > 0) {
+        nextRefreshToken = input.refreshToken.trim();
+        nextLastError = null;
+      }
+    }
+
+    if (nextMode === 'mock') {
+      nextLastError = null;
+    }
+
+    const nextDisplayName =
+      typeof input.displayName === 'string' && input.displayName.trim().length > 0
+        ? sanitizeGrokbotText(input.displayName, 48) || current.displayName
+        : current.displayName;
+    const nextAllowedAgentId =
+      typeof input.allowedAgentId === 'string' && input.allowedAgentId.trim().length > 0
+        ? input.allowedAgentId.trim().slice(0, 128)
+        : current.allowedAgentId;
+    const nextAvatarUrl =
+      typeof input.avatarUrl === 'string' && input.avatarUrl.trim().length > 0
+        ? input.avatarUrl.trim()
+        : current.avatarUrl;
+    const nextMaxMessagesPerHour =
+      input.maxMessagesPerHour !== undefined && Number.isFinite(Number(input.maxMessagesPerHour))
+        ? Math.min(120, Math.max(1, Math.floor(Number(input.maxMessagesPerHour))))
+        : current.maxMessagesPerHour;
+    const nextEarnCoinsPerQuest =
+      input.earnCoinsPerQuest !== undefined && Number.isFinite(Number(input.earnCoinsPerQuest))
+        ? Math.min(25, Math.max(0, Math.floor(Number(input.earnCoinsPerQuest))))
+        : current.earnCoinsPerQuest;
+
+    this.db
+      .update(schema.grokbotConfig)
+      .set({
+        enabled: input.enabled ?? current.enabled,
+        mode: nextMode,
+        allowedAgentId: nextAllowedAgentId,
+        displayName: nextDisplayName,
+        avatarUrl: nextAvatarUrl,
+        economyTier: input.economyTier ?? current.economyTier,
+        maxMessagesPerHour: nextMaxMessagesPerHour,
+        earnCoinsPerQuest: nextEarnCoinsPerQuest,
+        apiBase: input.apiBase ? normalizeApiBase(input.apiBase) : current.apiBase,
+        accessToken: nextAccessToken,
+        refreshToken: nextRefreshToken,
+        cloudHardeningJson: JSON.stringify(nextHardening),
+        lastError: nextLastError,
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.grokbotConfig.id, 'default'))
+      .run();
+
+    const updatedRow = this.requireConfigRow();
+    await this.persistEnvFileBestEffort(updatedRow);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+    return this.getPublicConfig();
+  }
+
+  private toMessage(row: typeof schema.grokbotMessages.$inferSelect): GrokbotMessage {
+    return {
+      id: row.id,
+      role: row.role,
+      textSanitized: row.textSanitized,
+      attachments: parseJsonArray<GrokbotAttachment>(row.attachmentsJson),
+      suggestedReplies: parseJsonArray<string>(row.suggestedRepliesJson),
+      status: row.status,
+      coinsAwarded: row.coinsAwarded,
+      createdAt: row.createdAt.toISOString(),
+    };
+  }
+
+  getMessages(limit = 60): GrokbotMessage[] {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const rows = this.db
+      .select()
+      .from(schema.grokbotMessages)
+      .orderBy(desc(schema.grokbotMessages.createdAt), desc(schema.grokbotMessages.id))
+      .limit(safeLimit)
+      .all();
+    rows.reverse();
+    return rows.map((r) => this.toMessage(r));
+  }
+
+  getMessageCount(): number {
+    const row = this.db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(schema.grokbotMessages)
+      .get();
+    return Number(row?.count ?? 0);
+  }
+
+  getRemainingThisHour(): number {
+    const cfg = this.requireConfigRow();
+    const oneHourAgo = new Date(Date.now() - 60 * 60_000);
+    const row = this.db
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(schema.grokbotMessages)
+      .where(and(eq(schema.grokbotMessages.role, 'kid'), gte(schema.grokbotMessages.createdAt, oneHourAgo)))
+      .get();
+    const used = Number(row?.count ?? 0);
+    return Math.max(0, cfg.maxMessagesPerHour - used);
+  }
+
+  getKidState(): GrokbotKidState {
+    const cfg = this.getPublicConfig();
+    const messages = this.getMessages(60);
+    const latestBot = [...messages].reverse().find((m) => m.role === 'bot');
+    const suggestedReplies =
+      latestBot && latestBot.suggestedReplies.length > 0
+        ? latestBot.suggestedReplies
+        : DEFAULT_WELCOME_SUGGESTIONS;
+
+    return {
+      enabled: cfg.enabled,
+      mode: cfg.mode,
+      displayName: cfg.displayName,
+      avatarUrl: cfg.avatarUrl,
+      economyTier: cfg.economyTier,
+      remainingThisHour: this.getRemainingThisHour(),
+      maxMessagesPerHour: cfg.maxMessagesPerHour,
+      isThinking: this.isThinking,
+      bedtimeLocked: isBedtimeLockedNow(this.getPolicies()),
+      messages,
+      suggestedReplies,
+      starterPrompts: GROKBOT_STARTER_PROMPTS,
+    };
+  }
+
+  getOverviewSummary() {
+    return {
+      config: this.getPublicConfig(),
+      messageCount: this.getMessageCount(),
+      recentMessages: this.getMessages(20),
+    };
+  }
+
+  clearTranscript(): { deletedCount: number; messages: GrokbotMessage[] } {
+    const before = this.getMessageCount();
+    this.db.delete(schema.grokbotMessages).run();
+    this.ensureWelcomeGreeting();
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false });
+    return { deletedCount: before, messages: this.getMessages(60) };
+  }
+
+  // =========================================================================
+  // Connect-RPC Transport (Strict Allowlist + OAuth Refresh on 401)
+  // =========================================================================
+
+  private async refreshAccessToken(row: typeof schema.grokbotConfig.$inferSelect): Promise<string | null> {
+    const refreshToken = row.refreshToken.trim();
+    if (!refreshToken) return null;
+
+    const url = `${normalizeApiBase(row.apiBase)}/oauth/token`;
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (!resp.ok) {
+        return null;
+      }
+      const data = (await resp.json()) as Record<string, unknown>;
+      const newAccess = typeof data.access_token === 'string' ? data.access_token.trim() : '';
+      const newRefresh = typeof data.refresh_token === 'string' ? data.refresh_token.trim() : refreshToken;
+      if (!newAccess) return null;
+
+      this.db
+        .update(schema.grokbotConfig)
+        .set({
+          accessToken: newAccess,
+          refreshToken: newRefresh,
+          lastError: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.grokbotConfig.id, 'default'))
+        .run();
+
+      await this.persistEnvFileBestEffort(this.requireConfigRow());
+      return newAccess;
+    } catch {
+      return null;
+    }
+  }
+
+  private async callConnectRpc<TResp>(
+    method: string,
+    payload: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<TResp> {
+    if (!ALLOWED_LIVE_RPCS.has(method)) {
+      throw new Error(`RPC method "${method}" is blocked by XploreOS GrokBot allowlist`);
+    }
+
+    let row = this.requireConfigRow();
+    let token = row.accessToken.trim();
+    if (!token && row.refreshToken.trim()) {
+      const refreshed = await this.refreshAccessToken(row);
+      if (refreshed) {
+        token = refreshed;
+        row = this.requireConfigRow();
+      }
+    }
+    if (!token) {
+      throw new Error('Grok Bot credentials are not configured on this XploreOS appliance');
+    }
+
+    const endpoint = `${normalizeApiBase(row.apiBase)}/aiserver.v1.GrokBotService/${method}`;
+    const execute = async (bearer: string) =>
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Connect-Protocol-Version': '1',
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify(payload),
+        signal: signal ?? AbortSignal.timeout(25_000),
+      });
+
+    let resp = await execute(token);
+    if (resp.status === 401 && row.refreshToken.trim()) {
+      const refreshed = await this.refreshAccessToken(row);
+      if (refreshed) {
+        resp = await execute(refreshed);
+      }
+    }
+
+    if (!resp.ok) {
+      const detail = await resp.text().catch(() => '');
+      const errMsg = `GrokBotService/${method} failed (HTTP ${resp.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`;
+      this.recordLastError(errMsg);
+      throw new Error(errMsg);
+    }
+
+    this.recordLastError(null);
+    return (await resp.json()) as TResp;
+  }
+
+  private recordLastError(errMsg: string | null): void {
+    this.db
+      .update(schema.grokbotConfig)
+      .set({ lastError: errMsg, updatedAt: new Date() })
+      .where(eq(schema.grokbotConfig.id, 'default'))
+      .run();
+  }
+
+  // =========================================================================
+  // PARENT-ONLY Operation: List All Account Bots (Strictly :8443 / MCP)
+  // =========================================================================
+
+  async listParentAgents(): Promise<{ mode: 'live' | 'mock'; agents: GrokbotRemoteAgent[]; allowedAgentId: string }> {
+    const row = this.requireConfigRow();
+
+    if (row.mode === 'mock') {
+      return {
+        mode: 'mock',
+        agents: MOCK_PARENT_AGENTS,
+        allowedAgentId: row.allowedAgentId,
+      };
+    }
+
+    const resp = await this.callConnectRpc<{ agents?: Array<Record<string, unknown>> }>('ListGrokBotAgents', {
+      includeTeamAgents: false,
+    });
+
+    const agents: GrokbotRemoteAgent[] = [];
+    for (const raw of resp.agents ?? []) {
+      const agentId = String(raw.agentId ?? raw.agent_id ?? raw.id ?? raw.legacyAgentId ?? raw.legacy_agent_id ?? '').trim();
+      if (!agentId) continue;
+      const name = String(raw.name ?? raw.title ?? agentId).trim();
+      const description = String(raw.description ?? raw.publicDescription ?? raw.public_description ?? raw.subtitle ?? '').trim();
+      const avatarUrl = typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim() ? raw.avatarUrl.trim() : undefined;
+      agents.push({
+        agentId,
+        name,
+        description,
+        ...(avatarUrl ? { avatarUrl } : {}),
+        status: 'ready',
+      });
+    }
+
+    return {
+      mode: 'live',
+      agents,
+      allowedAgentId: row.allowedAgentId,
+    };
+  }
+
+  // =========================================================================
+  // Media CDR Reconstruction (.webp only, EXIF-stripped, hard drop unsafe)
+  // =========================================================================
+
+  private async reconstructImageAttachment(
+    inputBuffer: Buffer,
+    caption?: string
+  ): Promise<GrokbotAttachment | null> {
+    await fs.mkdir(this.mediaDir, { recursive: true });
+    const filename = `${crypto.randomUUID()}.webp`;
+    const outPath = path.join(this.mediaDir, filename);
+    try {
+      await sharp(inputBuffer)
+        .rotate()
+        .resize({ width: 1280, height: 1280, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 86 })
+        .toFile(outPath);
+      return {
+        type: 'image',
+        filename,
+        localUrl: `/media/grokbot/${filename}`,
+        ...(caption ? { caption: sanitizeGrokbotText(caption, 100) } : {}),
+      };
+    } catch {
+      await fs.unlink(outPath).catch(() => {});
+      return null;
+    }
+  }
+
+  async resolveAndSanitizeRemoteAttachments(
+    paths: string[],
+    signal?: AbortSignal
+  ): Promise<GrokbotAttachment[]> {
+    const cleanPaths = paths.filter((p) => typeof p === 'string' && p.trim().length > 0).slice(0, 4);
+    if (cleanPaths.length === 0) return [];
+
+    // Hard single-bot pinning: ALWAYS use server-side allowedAgentId
+    const cfg = this.requireConfigRow();
+    const allowedAgentId = cfg.allowedAgentId;
+    if (!allowedAgentId) return [];
+
+    try {
+      const resp = await this.callConnectRpc<{ reads?: Array<Record<string, unknown>> }>(
+        'ResolveGrokBotAttachmentReads',
+        { agentId: allowedAgentId, paths: cleanPaths },
+        signal
+      );
+
+      const safeAttachments: GrokbotAttachment[] = [];
+      for (const read of resp.reads ?? []) {
+        const url = typeof read.url === 'string' ? read.url.trim() : '';
+        const contentType = String(read.contentType ?? read.content_type ?? '').toLowerCase().split(';')[0].trim();
+        const remotePath = String(read.path ?? '');
+        const ext = path.extname(remotePath).toLowerCase();
+
+        // Hard drop PDFs, ZIPs, SVGs, HTML, binaries, and non-image content types
+        if (
+          !url ||
+          !ALLOWED_IMAGE_MIMES.has(contentType) ||
+          contentType === 'image/svg+xml' ||
+          BLOCKED_ATTACHMENT_EXTS.has(ext)
+        ) {
+          continue;
+        }
+
+        const dl = await fetch(url, { signal: signal ?? AbortSignal.timeout(12_000) });
+        if (!dl.ok) continue;
+        const arrBuf = await dl.arrayBuffer();
+        if (arrBuf.byteLength === 0 || arrBuf.byteLength > 10 * 1024 * 1024) continue;
+
+        const rebuilt = await this.reconstructImageAttachment(
+          Buffer.from(arrBuf),
+          path.basename(remotePath, ext) || undefined
+        );
+        if (rebuilt) safeAttachments.push(rebuilt);
+      }
+      return safeAttachments;
+    } catch {
+      return [];
+    }
+  }
+
+  // =========================================================================
+  // Kid Operations (Strictly Pinned to Server-Side allowedAgentId!)
+  // =========================================================================
+
+  async sendKidMessage(input: GrokbotSendInput): Promise<GrokbotSendResult> {
+    const cfg = this.requireConfigRow();
+
+    if (!cfg.enabled) {
+      throw new Error(`${cfg.displayName} is taking a nap right now! Ask a Parent to wake them up.`);
+    }
+    if (isBedtimeLockedNow(this.getPolicies())) {
+      throw new Error(`${cfg.displayName} is sleeping for bedtime! See you tomorrow morning!`);
+    }
+    if (this.getRemainingThisHour() <= 0) {
+      throw new Error(
+        `You asked ${cfg.maxMessagesPerHour} awesome questions this hour! Take a little play break and come back soon!`
+      );
+    }
+
+    const rawText = String(input.text ?? '').trim();
+    const artNameRaw = input.artName?.trim() || (input.artUrl ? decodeURIComponent(path.basename(input.artUrl.split('?')[0])) : '');
+
+    if (!rawText && !artNameRaw) {
+      throw new Error('Say something or pick a drawing to share!');
+    }
+
+    const kidAttachments: GrokbotAttachment[] = [];
+    let attachedArtLabel = '';
+    if (artNameRaw && this.readKidArtFile) {
+      try {
+        const cleanArt = path.basename(artNameRaw);
+        const artFile = await this.readKidArtFile(cleanArt);
+        const rebuilt = await this.reconstructImageAttachment(artFile.buffer, cleanArt);
+        if (rebuilt) {
+          kidAttachments.push(rebuilt);
+          attachedArtLabel = cleanArt;
+        }
+      } catch {
+        // Ignore invalid art selection rather than crashing the message
+      }
+    }
+
+    const kidTextSanitized =
+      sanitizeGrokbotText(rawText, 600) ||
+      (attachedArtLabel ? `Look at my drawing ${attachedArtLabel}!` : 'Hi!');
+
+    const kidMsgId = crypto.randomUUID();
+    const kidCreatedAt = new Date();
+    this.db
+      .insert(schema.grokbotMessages)
+      .values({
+        id: kidMsgId,
+        remoteEntryId: null,
+        role: 'kid',
+        textSanitized: kidTextSanitized,
+        attachmentsJson: JSON.stringify(kidAttachments),
+        suggestedRepliesJson: '[]',
+        status: 'sent',
+        coinsAwarded: 0,
+        createdAt: kidCreatedAt,
+      })
+      .run();
+
+    const kidMessage = this.toMessage(
+      this.db.select().from(schema.grokbotMessages).where(eq(schema.grokbotMessages.id, kidMsgId)).get()!
+    );
+
+    // Abort any overlapping previous run before starting this turn
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+    }
+    const controller = new AbortController();
+    this.activeAbortController = controller;
+    this.isThinking = true;
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: true, latestMessageId: kidMsgId });
+
+    let rawBotText = '';
+    let rawSuggestions: string[] = [];
+    let botAttachments: GrokbotAttachment[] = [];
+    let status: GrokbotMessage['status'] = 'complete';
+
+    try {
+      if (cfg.mode === 'live') {
+        const liveResult = await this.runLiveTurn(
+          cfg,
+          rawText || kidTextSanitized,
+          attachedArtLabel,
+          controller.signal
+        );
+        rawBotText = liveResult.text;
+        rawSuggestions = liveResult.suggestedReplies;
+        botAttachments = liveResult.attachments;
+        status = liveResult.interrupted ? 'interrupted' : 'complete';
+      } else {
+        const mockResult = await this.runMockTurn(
+          cfg.displayName,
+          rawText || kidTextSanitized,
+          attachedArtLabel,
+          controller.signal
+        );
+        rawBotText = mockResult.text;
+        rawSuggestions = mockResult.suggestedReplies;
+        status = mockResult.interrupted ? 'interrupted' : 'complete';
+      }
+    } catch (err) {
+      if (controller.signal.aborted) {
+        status = 'interrupted';
+        rawBotText = `Okay Explorer, I stopped right there! What should we explore next?`;
+        rawSuggestions = ['Tell me a silly dino joke!', 'Help me start a space story!', 'Give me a fun math puzzle!'];
+      } else {
+        status = 'error';
+        const reason = err instanceof Error ? err.message : 'Connection hiccup';
+        this.recordLastError(reason);
+        rawBotText = `Oops! ${cfg.displayName} had a little radio static trying to reach basecamp. Try asking again in a moment!`;
+        rawSuggestions = ['Try again!', 'Tell me a story!', 'Give me a math riddle!'];
+      }
+    } finally {
+      if (this.activeAbortController === controller) {
+        this.activeAbortController = null;
+      }
+      this.isThinking = false;
+    }
+
+    // Full CDR sanitization on EVERY bot reply & suggested reply!
+    const textSanitized = sanitizeGrokbotText(rawBotText) || `Hi Explorer! Let's keep exploring together!`;
+    const suggestedReplies = sanitizeSuggestedReplies(
+      rawSuggestions.length > 0 ? rawSuggestions : DEFAULT_WELCOME_SUGGESTIONS
+    );
+
+    // Award Curiosity Coins (+5 default, capped at 30/hr, anti-mash checked)
+    let coinsAwarded = 0;
+    let balance = this.getPiggyBankBalance();
+    if (status === 'complete' && cfg.earnCoinsPerQuest > 0) {
+      const evalRes = evaluateCuriosityQuestion(rawText || kidTextSanitized);
+      if (evalRes.qualified || attachedArtLabel) {
+        const oneHourAgo = new Date(Date.now() - 60 * 60_000);
+        const earnedRow = this.db
+          .select({ earned: sql<number>`COALESCE(SUM(${schema.coinLedger.delta}), 0)` })
+          .from(schema.coinLedger)
+          .where(
+            and(
+              eq(schema.coinLedger.reasonType, 'GROKBOT_CURIOSITY_BONUS'),
+              gte(schema.coinLedger.createdAt, oneHourAgo)
+            )
+          )
+          .get();
+        const earnedThisHour = Number(earnedRow?.earned ?? 0);
+        const remainingBudget = Math.max(0, MAX_CURIOSITY_COINS_PER_HOUR - earnedThisHour);
+        const delta = Math.min(cfg.earnCoinsPerQuest, remainingBudget);
+        if (delta > 0) {
+          coinsAwarded = delta;
+          balance = this.addLedgerEntry(
+            delta,
+            'GROKBOT_CURIOSITY_BONUS',
+            `Curious explorer question with ${cfg.displayName}`,
+            'grokbot-pal'
+          );
+          this.broadcastShellEvent({
+            type: 'COINS_UPDATED',
+            balance,
+            delta,
+            note: `Curiosity Bonus with ${cfg.displayName}!`,
+          });
+        }
+      }
+    }
+
+    const botMsgId = crypto.randomUUID();
+    const botCreatedAt = new Date(Math.max(Date.now(), kidCreatedAt.getTime() + 1));
+    this.db
+      .insert(schema.grokbotMessages)
+      .values({
+        id: botMsgId,
+        remoteEntryId: null,
+        role: 'bot',
+        textSanitized,
+        attachmentsJson: JSON.stringify(botAttachments),
+        suggestedRepliesJson: JSON.stringify(suggestedReplies),
+        status,
+        coinsAwarded,
+        createdAt: botCreatedAt,
+      })
+      .run();
+
+    const botMessage = this.toMessage(
+      this.db.select().from(schema.grokbotMessages).where(eq(schema.grokbotMessages.id, botMsgId)).get()!
+    );
+
+    this.broadcastShellEvent({
+      type: 'GROKBOT_UPDATED',
+      isThinking: false,
+      latestMessageId: botMsgId,
+      ...(coinsAwarded > 0 ? { coinsAwarded } : {}),
+    });
+
+    return {
+      ok: true,
+      kidMessage,
+      botMessage,
+      coinsAwarded,
+      balance,
+      state: this.getKidState(),
+    };
+  }
+
+  async interruptRun(): Promise<{ interrupted: boolean; state: GrokbotKidState }> {
+    const wasThinking = this.isThinking || Boolean(this.activeAbortController);
+    if (this.activeAbortController) {
+      this.activeAbortController.abort();
+      this.activeAbortController = null;
+    }
+    this.isThinking = false;
+
+    const cfg = this.requireConfigRow();
+    if (cfg.mode === 'live' && cfg.allowedAgentId && (cfg.accessToken || cfg.refreshToken)) {
+      await this.callConnectRpc('InterruptGrokBotAgentRun', {
+        agentId: cfg.allowedAgentId,
+        reason: 'kid_stop_button',
+      }).catch(() => {});
+    }
+
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false });
+    return { interrupted: wasThinking, state: this.getKidState() };
+  }
+
+  async refreshTranscript(): Promise<GrokbotMessage[]> {
+    const cfg = this.requireConfigRow();
+    if (cfg.mode !== 'live' || !cfg.allowedAgentId || (!cfg.accessToken && !cfg.refreshToken)) {
+      return this.getMessages(60);
+    }
+
+    const resp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
+      'ListGrokBotTranscriptEntries',
+      {
+        agentId: cfg.allowedAgentId,
+        limit: 30,
+        sessionId: '',
+      }
+    );
+
+    const existingRemoteIds = new Set(
+      this.db
+        .select({ remoteEntryId: schema.grokbotMessages.remoteEntryId })
+        .from(schema.grokbotMessages)
+        .all()
+        .map((r) => r.remoteEntryId)
+        .filter((id): id is string => Boolean(id))
+    );
+
+    for (const rawEntry of resp.entries ?? []) {
+      const decoded = decodeTranscriptBody(rawEntry);
+      if (!decoded.role || !decoded.text.trim()) continue;
+      if (existingRemoteIds.has(decoded.entryId)) continue;
+      const sanitized = sanitizeGrokbotText(decoded.text);
+      if (!sanitized) continue;
+      const attachments =
+        decoded.attachmentPaths.length > 0
+          ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths)
+          : [];
+      this.db
+        .insert(schema.grokbotMessages)
+        .values({
+          id: crypto.randomUUID(),
+          remoteEntryId: decoded.entryId,
+          role: decoded.role,
+          textSanitized: sanitized,
+          attachmentsJson: JSON.stringify(attachments),
+          suggestedRepliesJson: '[]',
+          status: 'complete',
+          coinsAwarded: 0,
+          createdAt: new Date(),
+        })
+        .run();
+      existingRemoteIds.add(decoded.entryId);
+    }
+
+    return this.getMessages(60);
+  }
+
+  private async fetchSuggestedRepliesLive(
+    latestBotText: string,
+    signal?: AbortSignal
+  ): Promise<string[]> {
+    const recent = this.getMessages(6);
+    try {
+      const resp = await this.callConnectRpc<{
+        suggestions?: Array<{ label?: string; prompt?: string }>;
+      }>(
+        'SuggestGrokBotReplies',
+        {
+          subject: { kind: 1, text: latestBotText.slice(0, 500) },
+          context: recent.map((m) => ({
+            role: m.role === 'kid' ? 1 : 2,
+            text: m.textSanitized.slice(0, 300),
+          })),
+        },
+        signal
+      );
+
+      return sanitizeSuggestedReplies(
+        (resp.suggestions ?? [])
+          .map((s) => (s.prompt?.trim() || s.label?.trim() || ''))
+          .filter(Boolean)
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private async runLiveTurn(
+    cfg: typeof schema.grokbotConfig.$inferSelect,
+    userText: string,
+    attachedArtLabel: string,
+    signal: AbortSignal
+  ): Promise<{
+    text: string;
+    suggestedReplies: string[];
+    attachments: GrokbotAttachment[];
+    interrupted: boolean;
+  }> {
+    const allowedAgentId = cfg.allowedAgentId.trim();
+    if (!allowedAgentId) {
+      throw new Error('No child buddy agent has been pinned by a Parent yet');
+    }
+
+    // Snapshot latest remote entry IDs before sending so we detect the new bot reply cleanly
+    const beforeResp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
+      'ListGrokBotTranscriptEntries',
+      { agentId: allowedAgentId, limit: 20, sessionId: '' },
+      signal
+    ).catch(() => ({ entries: [] }));
+
+    const seenEntryIds = new Set<string>(
+      (beforeResp.entries ?? []).map((e) => decodeTranscriptBody(e).entryId)
+    );
+
+    const promptText = attachedArtLabel
+      ? `${userText}\n[Child attached drawing: ${attachedArtLabel}]`
+      : userText;
+
+    await this.callConnectRpc(
+      'SendGrokBotUserMessage',
+      {
+        agentId: allowedAgentId,
+        messageId: crypto.randomUUID(),
+        text: promptText,
+        sentAtMs: String(Date.now()),
+        sessionId: '',
+      },
+      signal
+    );
+
+    // Poll ListGrokBotTranscriptEntries (fast & resilient across Connect-RPC unary JSON) up to 25s
+    const deadline = Date.now() + 25_000;
+    while (Date.now() < deadline) {
+      if (signal.aborted) {
+        return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+      }
+      await sleepWithSignal(700, signal);
+      if (signal.aborted) {
+        return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+      }
+
+      const poll = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
+        'ListGrokBotTranscriptEntries',
+        { agentId: allowedAgentId, limit: 20, sessionId: '' },
+        signal
+      );
+
+      for (const rawEntry of [...(poll.entries ?? [])].reverse()) {
+        const decoded = decodeTranscriptBody(rawEntry);
+        if (decoded.role === 'bot' && decoded.text.trim() && !seenEntryIds.has(decoded.entryId)) {
+          const attachments =
+            decoded.attachmentPaths.length > 0
+              ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, signal)
+              : [];
+          const suggestions = await this.fetchSuggestedRepliesLive(decoded.text, signal);
+          return {
+            text: decoded.text,
+            suggestedReplies: suggestions.length > 0 ? suggestions : DEFAULT_WELCOME_SUGGESTIONS,
+            attachments,
+            interrupted: false,
+          };
+        }
+      }
+    }
+
+    throw new Error('Timed out waiting for pinned Grok Bot reply');
+  }
+
+  private async runMockTurn(
+    buddyName: string,
+    rawText: string,
+    attachedArtLabel: string,
+    signal: AbortSignal
+  ): Promise<{ text: string; suggestedReplies: string[]; interrupted: boolean }> {
+    await sleepWithSignal(MOCK_THINKING_MS, signal);
+    if (signal.aborted) {
+      return { text: '', suggestedReplies: [], interrupted: true };
+    }
+
+    const lower = rawText.toLowerCase();
+    this.mockTurnCounter += 1;
+
+    // Deliberate CDR scrubbing demo when the message mentions links/websites or includes a URL/test marker
+    if (
+      /https?:\/\/|www\.|\.(com|org|net)|cdr|link|website|url/i.test(rawText)
+    ) {
+      return {
+        text: `Great question! I spotted a neat museum guide at https://kids-museum.example.com/explore-gallery and <a href="https://space-videos.example.org/watch">Space Videos</a>, so XploreOS keeps all outside links safely tucked away while I explain it right here! Ask me any space, dinosaur, or science question and I'll tell you all about it right inside our safe clubhouse!`,
+        suggestedReplies: [
+          'Tell me a fun Saturn fact!',
+          'Tell me a silly dino joke!',
+          'Give me a fun math puzzle!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (attachedArtLabel) {
+      return {
+        text: `WHOA, look at your awesome artwork (${attachedArtLabel})! I love the bold shapes and bright colors you chose! Want to turn your drawing into a storybook adventure? Start with: "One sunny morning, my painted hero leaped right off the page and discovered a secret golden map!"`,
+        suggestedReplies: [
+          'What happens next in the story?',
+          'Give me another drawing idea!',
+          'Tell me a funny art riddle!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(dino|t-?rex|triceratops|stego|fossil|jurassic|raptor)/i.test(lower)) {
+      if (lower.includes('joke')) {
+        return {
+          text: `Hahaha, here's a silly dino joke for you! What do you call a dinosaur who is sleeping? A DINO-SNORE! Fun dino fact too: a Stegosaurus had a brain about the size of a walnut, even though it was as big as a school bus!`,
+          suggestedReplies: [
+            'Tell me another dino fact!',
+            'Start a dinosaur adventure story!',
+            'How big was a T-Rex tooth?',
+          ],
+          interrupted: false,
+        };
+      }
+      return {
+        text: `Roar-some dinosaur mystery! Scientists discovered that some dinosaurs like Velociraptors actually had colorful feathers, almost like giant sparkly birds! Imagine walking through a prehistoric jungle and finding a glowing dinosaur footprint beside a volcano. What kind of dinosaur left it?`,
+        suggestedReplies: [
+          'A friendly baby Triceratops!',
+          'Tell me a silly dino joke!',
+          'Help me write a dino story!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(space|rocket|saturn|mars|moon|planet|astronaut|star|galaxy|jupiter)/i.test(lower)) {
+      return {
+        text: `3... 2... 1... BLAST OFF! Welcome aboard our Explorer Rocket headed straight for Saturn! Did you know Saturn's dazzling rings are made of billions of sparkling ice cubes and moon-rocks, and Saturn is so light it could float in a giant bathtub? What should we name our spaceship?`,
+        suggestedReplies: [
+          'Call it the Star Hopper!',
+          'What is on Mars?',
+          'Help me start a space story!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(math|puzzle|riddle|number|plus|minus|add|count|multiply)/i.test(lower)) {
+      const puzzles = [
+        `Ooh, brain-boost time! Captain Sparky packed 4 crunchy apples and 5 juicy strawberries for a rocket picnic. If a friendly space squirrel brings 3 more berries, how many snacks are in the lunchbox altogether?`,
+        `Ready for a silly dino math riddle? Three Triceratops friends walk into a meadow. Each Triceratops has 3 big horns on its head! How many shiny dino horns can you count in total?`,
+      ];
+      return {
+        text: puzzles[this.mockTurnCounter % puzzles.length],
+        suggestedReplies: ['The answer is 12!', 'The answer is 9!', 'Give me another math puzzle!'],
+        interrupted: false,
+      };
+    }
+
+    if (/(12|9|twelve|nine)/i.test(lower) && lower.length < 35) {
+      return {
+        text: `WOOHOO! Super math detective thinking! You cracked the puzzle like a true XploreOS Explorer! Want another number challenge, or should we launch into a story adventure next?`,
+        suggestedReplies: [
+          'Give me a harder math puzzle!',
+          'Help me start a space story!',
+          'Tell me a silly dino joke!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(spell|word|rhyme|letter|alphabet|read)/i.test(lower)) {
+      return {
+        text: `Word Wizard challenge! Can you think of two fun words that rhyme with STAR (like CAR and JAR)? Here's a cool spelling trick for EXPLORER: EX - PLOR - ER! Clap each beat as you say it out loud!`,
+        suggestedReplies: [
+          'STAR rhymes with FAR and GUITAR!',
+          'Give me a rhyming game!',
+          'Help me start a story!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(story|adventure|dragon|pirate|unicorn|castle|wizard|magic|hero|quest)/i.test(lower)) {
+      return {
+        text: `Ooh, let's build an unforgettable story! Try starting your Story Writer page with this: "Deep inside the Whispering Treehouse, a tiny golden compass began to spin and glow. Suddenly, a friendly baby dragon peeked through the window holding a twinkling star key!" Tap USE IN STORY to write what happens next!`,
+        suggestedReplies: [
+          'What does the star key unlock?',
+          'Add a funny robot sidekick!',
+          'Give me a space story idea!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    if (/(art|draw|paint|color|sketch|picture)/i.test(lower)) {
+      return {
+        text: `Awesome art quest! Open Paint Studio and try drawing a Rainbow Rocket-Ship Turtle flying past a cheesy yellow moon! Give your turtle shiny astronaut boots and colorful polka-dot stars around it, then tap ADD ART to show me!`,
+        suggestedReplies: [
+          'Give me a dinosaur drawing idea!',
+          'Help me write a story about my art!',
+          'Tell me a silly joke!',
+        ],
+        interrupted: false,
+      };
+    }
+
+    return {
+      text: `That is such a super curious question! ${buddyName} loves exploring big ideas with you. Did you know sea otters hold hands while they float asleep so they never drift apart? Tell me if you want a space mission, a dinosaur mystery, a fun math riddle, or a brand-new story starter!`,
+      suggestedReplies: [
+        'Take me on a space mission!',
+        'Tell me a silly dino joke!',
+        'Help me start a story!',
+      ],
+      interrupted: false,
+    };
+  }
+}
+
+function sleepWithSignal(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}

@@ -2,6 +2,20 @@ import type { AppManifest, MailContact, SystemPolicies } from '@xploreos/shared'
 
 export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   {
+    slug: 'grokbot-pal',
+    title: 'SPARKY AI BUDDY',
+    subtitle: 'Your Safe Explorer Helper',
+    runner: 'builtin',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-grokbot-pal.jpg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+  },
+  {
     slug: 'lunchbox-lab',
     title: 'LUNCHBOX LAB',
     subtitle: "Frankie's Silly Cafeteria Math",
