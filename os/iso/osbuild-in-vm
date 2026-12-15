@@ -7,20 +7,31 @@
 set -euo pipefail
 
 args=()
-prev=""
+pending_invm=0
 for arg in "$@"; do
-  if [[ "${prev}" == "--in-vm" && "${arg}" == "image" ]]; then
-    args+=(
-      --in-vm build
-      --in-vm anaconda-tree
-      --in-vm bootiso-tree
-      --in-vm bootiso
-    )
-    prev=""
+  if [[ "${pending_invm}" == 1 ]]; then
+    pending_invm=0
+    if [[ "${arg}" == "image" ]]; then
+      args+=(
+        --in-vm build
+        --in-vm anaconda-tree
+        --in-vm bootiso-tree
+        --in-vm bootiso
+      )
+    else
+      args+=(--in-vm "${arg}")
+    fi
+    continue
+  fi
+  if [[ "${arg}" == "--in-vm" ]]; then
+    pending_invm=1
     continue
   fi
   args+=("${arg}")
-  prev="${arg}"
 done
+if [[ "${pending_invm}" == 1 ]]; then
+  echo "osbuild-in-vm: --in-vm was not followed by a pipeline id" >&2
+  exit 2
+fi
 
 exec /usr/bin/osbuild "${args[@]}"
