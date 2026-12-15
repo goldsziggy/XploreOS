@@ -154,11 +154,19 @@ jobs:
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
           mkdir -p output
-          sudo podman run \
+          # osbuild mounts /dev inside a nested builder. Rootful Podman on
+          # GitHub-hosted Ubuntu denies that mount. Docker's privileged mode
+          # allows it. The image itself still comes from the Podman store via
+          # --local and the containers-storage mount.
+          sudo modprobe loop || true
+          sudo docker run \
             --rm \
             --privileged \
-            --pull=newer \
-            --security-opt label=type:unconfined_t \
+            --pull=always \
+            --security-opt label=disable \
+            --security-opt seccomp=unconfined \
+            --cgroupns=host \
+            -v /dev:/dev \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
             -v "$(pwd)/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
