@@ -20,6 +20,7 @@ export const coinLedger = sqliteTable('coin_ledger', {
   appSlug: text('app_slug'),
   note: text('note'),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  profileId: text('profile_id').notNull().default('child-explorer'),
 });
 
 export const mailContacts = sqliteTable('mail_contacts', {
@@ -46,6 +47,7 @@ export const mailMessages = sqliteTable('mail_messages', {
   quarantineReason: text('quarantine_reason'),
   readByKid: integer('read_by_kid', { mode: 'boolean' }).default(false).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  profileId: text('profile_id').notNull().default('child-explorer'),
 });
 
 export const activitySessions = sqliteTable('activity_sessions', {
@@ -57,6 +59,7 @@ export const activitySessions = sqliteTable('activity_sessions', {
   activeMinutes: integer('active_minutes').default(0).notNull(),
   coinsDelta: integer('coins_delta').default(0).notNull(),
   status: text('status').default('active').notNull(),
+  profileId: text('profile_id').notNull().default('child-explorer'),
 });
 
 export const systemPolicies = sqliteTable('system_policies', {
@@ -66,6 +69,7 @@ export const systemPolicies = sqliteTable('system_policies', {
   maxVolumePercent: integer('max_volume_percent').default(75).notNull(),
   dailyScreenLimitMinutes: integer('daily_screen_limit_minutes').default(90).notNull(),
   parentPin: text('parent_pin').default('1234').notNull(),
+  pinMustChange: integer('pin_must_change', { mode: 'boolean' }).default(true).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
 
@@ -101,4 +105,5 @@ export const grokbotMessages = sqliteTable('grokbot_messages', {
     .notNull(),
   coinsAwarded: integer('coins_awarded').default(0).notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  profileId: text('profile_id').notNull().default('child-explorer'),
 });

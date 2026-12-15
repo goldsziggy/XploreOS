@@ -10,10 +10,10 @@ import {
   type DeviceControlsState,
   type WifiNetwork,
 } from '@xploreos/shared';
+import { DEFAULT_PARENT_PIN, validateNewParentPin } from './admin-auth.js';
 
 const execFileAsync = promisify(execFile);
 
-const DEFAULT_PARENT_PIN = '1234';
 const MIN_BRIGHTNESS_PERCENT = 15;
 const MAX_BRIGHTNESS_PERCENT = 100;
 
@@ -157,6 +157,11 @@ export class SystemControlsService {
     if (!policyColNames.has('parent_pin')) {
       this.sqlite.exec(
         `ALTER TABLE system_policies ADD COLUMN parent_pin TEXT NOT NULL DEFAULT '${DEFAULT_PARENT_PIN}';`
+      );
+    }
+    if (!policyColNames.has('pin_must_change')) {
+      this.sqlite.exec(
+        `ALTER TABLE system_policies ADD COLUMN pin_must_change INTEGER NOT NULL DEFAULT 1;`
       );
     }
 
@@ -458,7 +463,7 @@ export class SystemControlsService {
       wifiSsid: this.wifiEnabled && this.wifiConnected ? this.wifiSsid : null,
       wifiSignal: this.wifiEnabled && this.wifiConnected ? clampInt(this.wifiSignal, 0, 100) : 0,
       lanIp,
-      adminUrl: `http://${lanIp}:${this.adminPort}`,
+      adminUrl: `https://${lanIp}:${this.adminPort}`,
       mode: this.mode,
       pinProtected: true,
     });
@@ -802,35 +807,42 @@ export class SystemControlsService {
     return raw && /^\d{4,8}$/.test(raw) ? raw : DEFAULT_PARENT_PIN;
   }
 
+  mustChangePin(): boolean {
+    const row = this.sqlite
+      .prepare('SELECT parent_pin, pin_must_change FROM system_policies WHERE id = 1')
+      .get() as { parent_pin?: string; pin_must_change?: number } | undefined;
+    if (!row) return true;
+    if (row.pin_must_change === 0 && row.parent_pin && row.parent_pin !== DEFAULT_PARENT_PIN) return false;
+    return !row.parent_pin || row.parent_pin === DEFAULT_PARENT_PIN || row.pin_must_change !== 0;
+  }
+
   verifyPin(pin: unknown): boolean {
+    if (this.mustChangePin()) return false;
     if (typeof pin !== 'string') return false;
     const candidate = pin.trim();
-    if (!candidate) return false;
+    if (!candidate || candidate === DEFAULT_PARENT_PIN) return false;
     const stored = this.getStoredPin();
+    if (stored === DEFAULT_PARENT_PIN) return false;
     const a = sha256Buffer(candidate);
     const b = sha256Buffer(stored);
     return crypto.timingSafeEqual(a, b);
   }
 
   setPin(newPin: unknown): { ok: boolean; error?: string } {
-    if (typeof newPin !== 'string') {
-      return { ok: false, error: 'PIN must be a 4 to 8 digit string' };
-    }
-    const clean = newPin.trim();
-    if (!/^\d{4,8}$/.test(clean)) {
-      return { ok: false, error: 'PIN must be 4 to 8 numeric digits' };
-    }
+    const validated = validateNewParentPin(newPin);
+    if (!validated.ok) return validated;
+    const clean = validated.pin;
 
     const nowSec = Math.floor(Date.now() / 1000);
     const updated = this.sqlite
-      .prepare('UPDATE system_policies SET parent_pin = ?, updated_at = ? WHERE id = 1')
+      .prepare('UPDATE system_policies SET parent_pin = ?, pin_must_change = 0, updated_at = ? WHERE id = 1')
       .run(clean, nowSec);
 
     if (updated.changes === 0) {
       this.sqlite
         .prepare(
-          `INSERT INTO system_policies (id, bedtime_start, bedtime_end, max_volume_percent, daily_screen_limit_minutes, parent_pin, updated_at)
-           VALUES (1, '20:00', '07:00', 75, 90, ?, ?)`
+          `INSERT INTO system_policies (id, bedtime_start, bedtime_end, max_volume_percent, daily_screen_limit_minutes, parent_pin, pin_must_change, updated_at)
+           VALUES (1, '20:00', '07:00', 75, 90, ?, 0, ?)`
         )
         .run(clean, nowSec);
     }

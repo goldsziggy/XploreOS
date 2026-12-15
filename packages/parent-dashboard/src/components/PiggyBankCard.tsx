@@ -487,40 +487,9 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
           />
         </label>
 
-        <label className="field-label" style={{ marginBottom: 10 }}>
-          <span>
-            Daily Screen Time Limit: <strong>{policyForm.dailyScreenLimitMinutes} min</strong>
-          </span>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <input
-              type="range"
-              className="range-slider"
-              min={15}
-              max={360}
-              step={5}
-              value={policyForm.dailyScreenLimitMinutes}
-              onChange={(e) => {
-                setPolicyDirty(true);
-                setPolicyForm((p) => ({ ...p, dailyScreenLimitMinutes: Number(e.target.value) }));
-              }}
-            />
-            <input
-              type="number"
-              className="field-input"
-              style={{ width: 72, flexShrink: 0 }}
-              min={10}
-              max={480}
-              value={policyForm.dailyScreenLimitMinutes}
-              onChange={(e) => {
-                setPolicyDirty(true);
-                setPolicyForm((p) => ({
-                  ...p,
-                  dailyScreenLimitMinutes: Math.max(10, Math.min(480, Number(e.target.value) || 60)),
-                }));
-              }}
-            />
-          </div>
-        </label>
+        <p style={{ margin: '0 0 10px', fontSize: 14, fontWeight: 700 }}>
+          Daily minutes are set per child. There is no device-wide cap.
+        </p>
 
         <button type="submit" className="btn btn-cream btn-sm btn-block" disabled={policyBusy}>
           <ShieldCheck size={14} />

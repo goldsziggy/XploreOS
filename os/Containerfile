@@ -4,13 +4,17 @@
 #     --build-arg AGENT_DIR=build/xploreos-agent \
 #     --build-arg SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell \
 #     -t ghcr.io/<owner>/xploreos:latest .
-FROM ghcr.io/ublue-os/base-main:41
+#
+# Base: Universal Blue base-main, Fedora 45. Tag 41 is no longer published.
+# 45-20261211 is the current Fedora 45 build (same digest as tags 45 and latest
+# on 2026-12-15). The date tag is pinned; `latest` and bare `45` keep moving.
+FROM ghcr.io/ublue-os/base-main:45-20261211
 
 ARG AGENT_DIR=packages/xploreos-agent
 ARG SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell
 
 # 1. Install core runtime packages & 2015 MacBook Pro hardware support
-#    Guard optional RPMs that vary across Fedora 41 / RPM Fusion / ublue repos.
+#    Guard optional RPMs that vary across Fedora 45 / RPM Fusion / ublue repos.
 RUN set -eu; \
     dnf5 install -y --setopt=install_weak_deps=False \
       sway swaybg swayidle wlr-randr \
@@ -23,7 +27,7 @@ RUN set -eu; \
     for optional_pkg in brightnessctl NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
-          || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 41 repos; skipping."; true; }; \
+          || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 45 repos; skipping."; true; }; \
       fi; \
     done; \
     dnf5 clean all; \
@@ -76,4 +80,6 @@ RUN set -eu; \
       fi; \
     done; \
     rm -rf /tmp/* /var/tmp/* /var/cache/* /var/lib/xploreos; \
-    ostree container commit
+    # Current bootc images (Fedora 45 / bootc 1.17) are checked with
+    # `bootc container lint`. `ostree container commit` was the Fedora 41 finalizer.
+    bootc container lint

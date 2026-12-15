@@ -448,8 +448,8 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   const clampedVolume = Math.min(controls.volumePercent, controls.maxVolumePercent);
   const effectiveVolumeDisplay = controls.muted ? 0 : clampedVolume;
   const parentDashLanUrl = controls.lanIp
-    ? `http://${controls.lanIp}:8443`
-    : controls.adminUrl || 'http://127.0.0.1:8443';
+    ? `https://${controls.lanIp}:8443`
+    : controls.adminUrl || 'https://127.0.0.1:8443';
 
   return (
     <div
@@ -907,7 +907,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
               {controls.mode === 'mock' && (
                 <div style={{ fontSize: 11, fontWeight: 800, color: '#8A5D20', textAlign: 'center' }}>
-                  Preview mode · Default PIN: 1234
+                  The Parent PIN is checked by XploreOS on this Mac.
                 </div>
               )}
             </form>

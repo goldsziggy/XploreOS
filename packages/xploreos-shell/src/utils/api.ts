@@ -1,5 +1,6 @@
 import type {
   AppManifest,
+  ChildProfile,
   DeskFileEntry,
   DeskFolder,
   DeviceControlsState,
@@ -7,13 +8,28 @@ import type {
   GrokbotStarterPrompt,
   KidBootstrapResponse,
   MailContact,
+  PickerProfile,
   SanitizedMailCard,
+  ScreenTimeGrantKind,
+  ScreenTimeStatus,
   SystemPolicies,
   WifiNetwork,
 } from '@xploreos/shared';
 
 export const AGENT_HTTP = 'http://127.0.0.1:4000';
 export const AGENT_WS = 'ws://127.0.0.1:4000/ws';
+
+let shellProfileId: string | null = null;
+
+export function setShellProfileId(profileId: string | null): void {
+  shellProfileId = profileId;
+}
+
+export function agentFetch(input: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  if (shellProfileId) headers.set('x-xplore-profile', shellProfileId);
+  return fetch(input, { ...init, headers });
+}
 
 export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeStart: '20:00',
@@ -223,7 +239,7 @@ export function resolveAppEntryUrl(app: AppManifest): string | null {
 export async function postTts(text: string): Promise<void> {
   if (!text.trim()) return;
   try {
-    await fetch(`${AGENT_HTTP}/api/kid/tts`, {
+    await agentFetch(`${AGENT_HTTP}/api/kid/tts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -257,7 +273,7 @@ export function stopBrowserTts(): void {
 
 export async function fetchBootstrap(): Promise<KidBootstrapResponse | null> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/bootstrap`);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/bootstrap`);
     if (!res.ok) return null;
     return (await res.json()) as KidBootstrapResponse;
   } catch {
@@ -268,7 +284,7 @@ export async function fetchBootstrap(): Promise<KidBootstrapResponse | null> {
 export async function fetchDeskFiles(folder?: DeskFolder): Promise<{ files: DeskFileEntry[]; offline: boolean }> {
   try {
     const qs = folder && folder !== 'Desktop' ? `?folder=${encodeURIComponent(folder)}` : '';
-    const res = await fetch(`${AGENT_HTTP}/api/kid/files${qs}`);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const files: DeskFileEntry[] = Array.isArray(data) ? data : (data.files ?? []);
@@ -284,7 +300,7 @@ export async function fetchDeskFiles(folder?: DeskFolder): Promise<{ files: Desk
 
 export async function fetchDeskDocContent(folder: DeskFolder, name: string, fallbackText?: string): Promise<string> {
   try {
-    const res = await fetch(
+    const res = await agentFetch(
       `${AGENT_HTTP}/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -296,7 +312,7 @@ export async function fetchDeskDocContent(folder: DeskFolder, name: string, fall
 
 export async function trashDeskFile(folder: DeskFolder, name: string): Promise<{ ok: boolean }> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/files/trash`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/trash`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder, name }),
@@ -309,7 +325,7 @@ export async function trashDeskFile(folder: DeskFolder, name: string): Promise<{
 
 export async function restoreDeskFile(name: string, targetFolder?: DeskFolder): Promise<{ ok: boolean }> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/files/restore`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/restore`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(targetFolder ? { name, targetFolder } : { name }),
@@ -329,7 +345,7 @@ export interface KidMailResponse {
 
 export async function fetchKidMail(): Promise<KidMailResponse> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/mail`);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/mail`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Partial<KidMailResponse>;
     const contacts = Array.isArray(data.contacts) ? data.contacts : FALLBACK_CONTACTS;
@@ -444,7 +460,7 @@ function normalizeGrokbotState(raw: Partial<GrokbotKidState> | null | undefined)
 
 export async function fetchGrokbotState(): Promise<{ state: GrokbotKidState; offline: boolean }> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/state`);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/state`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Partial<GrokbotKidState>;
     return { state: normalizeGrokbotState(data), offline: false };
@@ -468,7 +484,7 @@ export async function sendGrokbotMessage(payload: {
   artName?: string;
 }): Promise<GrokbotSendResult> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -502,7 +518,7 @@ export async function sendGrokbotMessage(payload: {
 
 export async function interruptGrokbotRun(): Promise<{ ok: boolean; state?: GrokbotKidState; offline?: boolean }> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/grokbot/interrupt`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/interrupt`, {
       method: 'POST',
     });
     if (!res.ok) return { ok: false, offline: false };
@@ -536,7 +552,7 @@ export async function saveKidStory(
   const cleanName = filename.trim() || 'MY_STORY';
   const normalized = cleanName.toUpperCase().endsWith('.DOC') ? cleanName.toUpperCase() : `${cleanName.toUpperCase()}.DOC`;
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/story/save`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/story/save`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder, filename: normalized, content }),
@@ -649,7 +665,7 @@ function extractControlsPayload(json: Record<string, unknown>): DeviceControlsSt
 
 export async function fetchDeviceControls(): Promise<{ controls: DeviceControlsState; offline: boolean }> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls`);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Record<string, unknown>;
     const controls = extractControlsPayload(data) ?? FALLBACK_DEVICE_CONTROLS;
@@ -673,7 +689,7 @@ export async function updateVolumeControl(payload: {
   muted?: boolean;
 }): Promise<DeviceControlMutationResult> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/volume`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/volume`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -702,7 +718,7 @@ export async function updateBrightnessControl(payload: {
   keyboardBacklightPercent?: number;
 }): Promise<DeviceControlMutationResult> {
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/brightness`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/brightness`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -728,7 +744,7 @@ export async function updateBrightnessControl(payload: {
 export async function verifyParentPin(pin: string): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
   const cleanPin = pin.trim();
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/parent-unlock`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/parent-unlock`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: cleanPin }),
@@ -743,10 +759,7 @@ export async function verifyParentPin(pin: string): Promise<{ ok: boolean; error
     }
     return { ok: true, offline: false };
   } catch {
-    if (cleanPin === '1234') {
-      return { ok: true, offline: true };
-    }
-    return { ok: false, error: 'Incorrect PIN (local preview default is 1234).', offline: true };
+    return { ok: false, error: 'XploreOS could not check the Parent PIN.', offline: true };
   }
 }
 
@@ -755,7 +768,7 @@ export async function scanWifiNetworks(
 ): Promise<{ ok: boolean; networks: WifiNetwork[]; error?: string; unauthorized?: boolean; offline?: boolean }> {
   const cleanPin = pin.trim();
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/scan`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/scan`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: cleanPin }),
@@ -790,9 +803,6 @@ export async function scanWifiNetworks(
       .filter((n) => n.ssid.length > 0);
     return { ok: true, networks, offline: false };
   } catch {
-    if (cleanPin === '1234') {
-      return { ok: true, networks: FALLBACK_WIFI_NETWORKS, offline: true };
-    }
     return { ok: false, networks: [], unauthorized: true, error: 'Parent PIN required.', offline: true };
   }
 }
@@ -808,7 +818,7 @@ export async function connectWifiNetwork(
     if (password && password.length > 0) {
       body.password = password;
     }
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/connect`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -842,7 +852,7 @@ export async function connectWifiNetwork(
 export async function toggleWifiRadio(pin: string, enabled: boolean): Promise<DeviceControlMutationResult> {
   const cleanPin = pin.trim();
   try {
-    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/toggle`, {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/toggle`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: cleanPin, enabled }),
@@ -870,5 +880,171 @@ export async function toggleWifiRadio(pin: string, enabled: boolean): Promise<De
     };
   } catch {
     return { ok: false, offline: true };
+  }
+}
+
+export interface ParentUnlockResult {
+  ok: boolean;
+  token?: string;
+  mustChangePin?: boolean;
+  error?: string;
+}
+
+async function readJson(res: Response): Promise<Record<string, unknown>> {
+  return (await res.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+export async function fetchPickerProfiles(): Promise<{
+  profiles: PickerProfile[];
+  mustChangePin: boolean;
+  offline: boolean;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/profiles`);
+    const json = await readJson(res);
+    const profiles = Array.isArray(json.profiles) ? (json.profiles as PickerProfile[]) : [];
+    return { profiles, mustChangePin: Boolean(json.mustChangePin), offline: false };
+  } catch {
+    return { profiles: [], mustChangePin: false, offline: true };
+  }
+}
+
+export async function selectChildSession(profileId: string): Promise<{ ok: boolean; screenTime?: ScreenTimeStatus }> {
+  setShellProfileId(profileId);
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileId }),
+    });
+    const json = await readJson(res);
+    return { ok: res.ok && json.ok !== false, screenTime: json.screenTime as ScreenTimeStatus | undefined };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function postPresence(visible: boolean): Promise<ScreenTimeStatus | null> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/presence`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ visible }),
+    });
+    const json = await readJson(res);
+    return (json.screenTime as ScreenTimeStatus | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function unlockParent(pin: string): Promise<ParentUnlockResult> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/parent/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin }),
+    });
+    const json = await readJson(res);
+    if (res.status === 409 || json.mustChangePin) {
+      return { ok: false, mustChangePin: true, error: 'Choose a new Parent PIN' };
+    }
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Incorrect Parent PIN' };
+    }
+    return { ok: true, token: String(json.token ?? '') };
+  } catch {
+    return { ok: false, error: 'XploreOS could not check the Parent PIN.' };
+  }
+}
+
+export async function setFirstParentPin(newPin: string): Promise<ParentUnlockResult> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/parent/pin/first-run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newPin }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not save the Parent PIN' };
+    }
+    return { ok: true, token: String(json.token ?? '') };
+  } catch {
+    return { ok: false, error: 'XploreOS could not save the Parent PIN.' };
+  }
+}
+
+export async function extendChildTime(
+  token: string,
+  profileId: string,
+  kind: ScreenTimeGrantKind,
+  source: 'shell_override' | 'parent_mode' = 'shell_override'
+): Promise<{ ok: boolean; error?: string; screenTime?: ScreenTimeStatus; clamped?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/parent/children/${encodeURIComponent(profileId)}/extend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-parent-token': token },
+      body: JSON.stringify({ token, kind, source }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not add minutes' };
+    }
+    return { ok: true, screenTime: json.screenTime as ScreenTimeStatus | undefined, clamped: Boolean(json.clamped) };
+  } catch {
+    return { ok: false, error: 'XploreOS could not add minutes.' };
+  }
+}
+
+export interface ParentOverview {
+  children: Array<ChildProfile & { screenTime?: ScreenTimeStatus; balance?: number }>;
+  apps: AppManifest[];
+  quarantine: Array<{ id: string; subjectPlain: string; reason: string; childName?: string; status: string }>;
+  policies: SystemPolicies;
+}
+
+export async function fetchParentOverview(token: string): Promise<ParentOverview | null> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/parent/overview`, {
+      headers: { 'x-parent-token': token },
+    });
+    if (!res.ok) return null;
+    const json = await readJson(res);
+    return {
+      children: Array.isArray(json.children) ? (json.children as ParentOverview['children']) : [],
+      apps: Array.isArray(json.apps) ? (json.apps as AppManifest[]) : [],
+      quarantine: Array.isArray(json.quarantine) ? (json.quarantine as ParentOverview['quarantine']) : [],
+      policies: (json.policies as SystemPolicies) ?? {
+        bedtimeStart: '20:00',
+        bedtimeEnd: '07:00',
+        maxVolumePercent: 75,
+        dailyScreenLimitMinutes: 90,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function parentJson(
+  token: string,
+  path: string,
+  method: string,
+  body?: unknown
+): Promise<{ ok: boolean; error?: string; json: Record<string, unknown> }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'x-parent-token': token },
+      body: body === undefined ? undefined : JSON.stringify({ ...(body as object), token }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Request failed', json };
+    }
+    return { ok: true, json };
+  } catch {
+    return { ok: false, error: 'XploreOS could not save that.', json: {} };
   }
 }

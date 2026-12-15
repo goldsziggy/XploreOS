@@ -1,5 +1,6 @@
 import type {
   ActivePlaySession,
+  AgeTheme,
   AppManifest,
   CoinLedgerEntry,
   DeviceControlsState,
@@ -73,6 +74,27 @@ export interface AdminOverview {
   deviceControls?: DeviceControlsState;
   telemetry: TelemetrySummary;
   grokbot: GrokbotOverviewSummary;
+  activeProfileId?: string;
+  children?: DashboardChild[];
+}
+
+export interface DashboardChild {
+  id: string;
+  displayName: string;
+  avatarUrl: string;
+  theme: AgeTheme;
+  dailyLimitMinutes: number;
+  appsRestricted: boolean;
+  allowedAppSlugs: string[];
+  balance?: number;
+  screenTime?: {
+    remainingMinutes: number;
+    usedAwakeMinutes: number;
+    extensionMinutes: number;
+    limitMinutes: number;
+    bedtimeActive: boolean;
+    timeUp: boolean;
+  };
 }
 
 export const DEFAULT_POLICIES: SystemPolicies = {
@@ -446,13 +468,39 @@ function extractControlsFromResponse(raw: Record<string, unknown>): DeviceContro
   return candidate && typeof candidate === 'object' ? normalizeDeviceControls(candidate) : undefined;
 }
 
+export class AdminAuthError extends Error {
+  code: 'AUTH_REQUIRED' | 'PIN_CHANGE_REQUIRED';
+  constructor(message: string, code: 'AUTH_REQUIRED' | 'PIN_CHANGE_REQUIRED') {
+    super(message);
+    this.code = code;
+  }
+}
+
+let dashboardToken: string | null = null;
+try {
+  dashboardToken = sessionStorage.getItem('xploreos.dashboardToken');
+} catch {
+  dashboardToken = null;
+}
+
+export function setDashboardToken(token: string | null): void {
+  dashboardToken = token;
+  try {
+    if (token) sessionStorage.setItem('xploreos.dashboardToken', token);
+    else sessionStorage.removeItem('xploreos.dashboardToken');
+  } catch {
+    // Ignore storage failures in private modes.
+  }
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
+  if (dashboardToken) headers.set('Authorization', `Bearer ${dashboardToken}`);
 
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(path, { ...init, headers, credentials: 'include' });
   const text = await res.text();
   let parsed: unknown = null;
   if (text) {
@@ -464,6 +512,13 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
+    if (res.status === 401) {
+      setDashboardToken(null);
+      throw new AdminAuthError('Parent sign-in required', 'AUTH_REQUIRED');
+    }
+    if (res.status === 409) {
+      throw new AdminAuthError('Choose a new Parent PIN', 'PIN_CHANGE_REQUIRED');
+    }
     let errMsg = `HTTP ${res.status} ${res.statusText}`;
     if (parsed && typeof parsed === 'object') {
       const rec = parsed as Record<string, unknown>;
@@ -479,8 +534,30 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   return (parsed ?? {}) as T;
 }
 
-export async function fetchAdminOverview(): Promise<AdminOverview> {
-  const raw = await apiRequest<Record<string, unknown>>('/api/admin/overview');
+export async function fetchAuthStatus(): Promise<{ mustChangePin: boolean }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/auth/status');
+  return { mustChangePin: Boolean(raw.mustChangePin) };
+}
+
+export async function loginDashboard(pin: string): Promise<void> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/session', {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  });
+  if (typeof raw.token === 'string') setDashboardToken(raw.token);
+}
+
+export async function saveFirstParentPin(newPin: string): Promise<void> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/pin/first-run', {
+    method: 'POST',
+    body: JSON.stringify({ newPin }),
+  });
+  if (typeof raw.token === 'string') setDashboardToken(raw.token);
+}
+
+export async function fetchAdminOverview(profileId?: string): Promise<AdminOverview> {
+  const query = profileId ? `?profileId=${encodeURIComponent(profileId)}` : '';
+  const raw = await apiRequest<Record<string, unknown>>(`/api/admin/overview${query}`);
 
   const rawPiggy = (raw.piggyBank ?? raw.economy ?? {}) as Record<string, unknown>;
   const balance = Number(raw.balance ?? rawPiggy.balance ?? 0);
@@ -588,13 +665,33 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
     deviceControls,
     telemetry,
     grokbot,
+    activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
+    children: asArray<DashboardChild>(raw.children),
   };
+}
+
+export async function updateDashboardChild(
+  id: string,
+  patch: { theme?: AgeTheme; dailyLimitMinutes?: number; displayName?: string; avatarUrl?: string }
+) {
+  return apiRequest<{ ok?: boolean }>(`/api/admin/children/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function extendDashboardChild(id: string, kind: 'plus_15' | 'plus_30' | 'plus_60' | 'until_bedtime') {
+  return apiRequest<{ ok?: boolean }>(`/api/admin/children/${encodeURIComponent(id)}/extend`, {
+    method: 'POST',
+    body: JSON.stringify({ kind }),
+  });
 }
 
 export async function adjustCoins(payload: {
   delta: number;
   note: string;
   announceOnScreenTts?: boolean;
+  profileId?: string;
 }) {
   return apiRequest<{ ok?: boolean; balance?: number }>('/api/admin/coins/adjust', {
     method: 'POST',

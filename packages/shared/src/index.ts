@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ChildProfileSchema, ScreenTimeStatusSchema } from './profiles.js';
 
 export const EconomyTierSchema = z.enum(['learn', 'create', 'play']);
 export type EconomyTier = z.infer<typeof EconomyTierSchema>;
@@ -114,6 +115,8 @@ export const QuarantinedMailItemSchema = z.object({
   attachments: z.array(MailAttachmentSchema).default([]),
   reason: z.string(),
   createdAt: z.string(),
+  profileId: z.string().optional(),
+  childName: z.string().optional(),
 });
 export type QuarantinedMailItem = z.infer<typeof QuarantinedMailItemSchema>;
 
@@ -187,6 +190,7 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     delta: z.number().int(),
     note: z.string().optional(),
     announceTts: z.boolean().optional(),
+    profileId: z.string().optional(),
   }),
   z.object({
     type: z.literal('CATALOG_UPDATED'),
@@ -232,6 +236,13 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('DEVICE_CONTROLS_UPDATED'),
     controls: DeviceControlsStateSchema,
+  }),
+  z.object({
+    type: z.literal('SCREEN_TIME'),
+    profileId: z.string(),
+    timeUp: z.boolean(),
+    bedtimeActive: z.boolean(),
+    remainingMinutes: z.number().int().nonnegative(),
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
@@ -332,5 +343,11 @@ export const KidBootstrapResponseSchema = z.object({
   unreadMailCount: z.number().int().nonnegative(),
   grokbot: GrokbotBootstrapSummarySchema.optional(),
   deviceControls: DeviceControlsStateSchema.optional(),
+  mustChangePin: z.boolean().optional(),
+  profile: ChildProfileSchema.optional(),
+  screenTime: ScreenTimeStatusSchema.optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
+
+export * from './themes.js';
+export * from './profiles.js';

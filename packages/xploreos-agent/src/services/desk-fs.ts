@@ -80,12 +80,27 @@ const WELCOME_STORY_TEXT = `My First Space Adventure!
 Today Captain Frankie built a bright yellow rocket ship in the sunny backyard. We zoomed past the cheese moon and waved hello to a friendly green dinosaur. When we landed home, Grandma had warm cinnamon cookies waiting for us!`;
 
 export class ChrootedDeskFs {
-  private readonly resolvedDeskRoot: string;
-  private readonly resolvedBackupRoot: string;
+  private readonly baseDeskRoot: string;
+  private readonly baseBackupRoot: string;
+  private resolvedDeskRoot: string;
+  private resolvedBackupRoot: string;
+  private activeProfileId = 'child-explorer';
 
   constructor(deskRoot: string, backupRoot: string) {
-    this.resolvedDeskRoot = path.resolve(deskRoot);
-    this.resolvedBackupRoot = path.resolve(backupRoot);
+    this.baseDeskRoot = path.resolve(deskRoot);
+    this.baseBackupRoot = path.resolve(backupRoot);
+    this.resolvedDeskRoot = path.join(this.baseDeskRoot, this.activeProfileId);
+    this.resolvedBackupRoot = path.join(this.baseBackupRoot, this.activeProfileId);
+  }
+
+  /** Point the chroot at one child's art, stories, and trash. */
+  setActiveProfile(profileId: string): void {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(profileId)) {
+      throw new Error('Invalid profile id');
+    }
+    this.activeProfileId = profileId;
+    this.resolvedDeskRoot = path.join(this.baseDeskRoot, profileId);
+    this.resolvedBackupRoot = path.join(this.baseBackupRoot, profileId);
   }
 
   async init(): Promise<void> {

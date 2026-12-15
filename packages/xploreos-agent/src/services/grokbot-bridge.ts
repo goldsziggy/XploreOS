@@ -449,6 +449,13 @@ export class GrokbotBridgeService {
   private isThinking = false;
   private activeAbortController: AbortController | null = null;
   private mockTurnCounter = 0;
+  private activeProfileId = 'child-explorer';
+
+  setActiveProfile(profileId: string): void {
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(profileId)) return;
+    this.activeProfileId = profileId;
+    this.ensureWelcomeGreeting();
+  }
 
   constructor(deps: GrokbotBridgeDeps) {
     this.db = deps.db;
@@ -604,6 +611,7 @@ export class GrokbotBridgeService {
     const countRow = this.db
       .select({ count: sql<number>`COUNT(*)` })
       .from(schema.grokbotMessages)
+      .where(eq(schema.grokbotMessages.profileId, this.activeProfileId))
       .get();
     if (Number(countRow?.count ?? 0) > 0) return;
 
@@ -612,7 +620,7 @@ export class GrokbotBridgeService {
     this.db
       .insert(schema.grokbotMessages)
       .values({
-        id: `welcome-${crypto.randomUUID().slice(0, 8)}`,
+        id: `welcome-${this.activeProfileId}-${crypto.randomUUID().slice(0, 8)}`,
         remoteEntryId: null,
         role: 'bot',
         textSanitized: `Hi Explorer! I'm ${buddyName}, your safe adventure helper! Ask me about space rockets, dinosaurs, silly math puzzles, or let's dream up a brand-new story together!`,
@@ -621,6 +629,7 @@ export class GrokbotBridgeService {
         status: 'complete',
         coinsAwarded: 0,
         createdAt: new Date(),
+        profileId: this.activeProfileId,
       })
       .run();
   }
@@ -764,11 +773,12 @@ export class GrokbotBridgeService {
     };
   }
 
-  getMessages(limit = 60): GrokbotMessage[] {
+  getMessages(limit = 60, profileId = this.activeProfileId): GrokbotMessage[] {
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
     const rows = this.db
       .select()
       .from(schema.grokbotMessages)
+      .where(eq(schema.grokbotMessages.profileId, profileId))
       .orderBy(desc(schema.grokbotMessages.createdAt), desc(schema.grokbotMessages.id))
       .limit(safeLimit)
       .all();
@@ -776,10 +786,11 @@ export class GrokbotBridgeService {
     return rows.map((r) => this.toMessage(r));
   }
 
-  getMessageCount(): number {
+  getMessageCount(profileId = this.activeProfileId): number {
     const row = this.db
       .select({ count: sql<number>`COUNT(*)` })
       .from(schema.grokbotMessages)
+      .where(eq(schema.grokbotMessages.profileId, profileId))
       .get();
     return Number(row?.count ?? 0);
   }
@@ -790,7 +801,13 @@ export class GrokbotBridgeService {
     const row = this.db
       .select({ count: sql<number>`COUNT(*)` })
       .from(schema.grokbotMessages)
-      .where(and(eq(schema.grokbotMessages.role, 'kid'), gte(schema.grokbotMessages.createdAt, oneHourAgo)))
+      .where(
+        and(
+          eq(schema.grokbotMessages.role, 'kid'),
+          eq(schema.grokbotMessages.profileId, this.activeProfileId),
+          gte(schema.grokbotMessages.createdAt, oneHourAgo)
+        )
+      )
       .get();
     const used = Number(row?.count ?? 0);
     return Math.max(0, cfg.maxMessagesPerHour - used);
@@ -821,17 +838,17 @@ export class GrokbotBridgeService {
     };
   }
 
-  getOverviewSummary() {
+  getOverviewSummary(profileId = this.activeProfileId) {
     return {
       config: this.getPublicConfig(),
-      messageCount: this.getMessageCount(),
-      recentMessages: this.getMessages(20),
+      messageCount: this.getMessageCount(profileId),
+      recentMessages: this.getMessages(20, profileId),
     };
   }
 
   clearTranscript(): { deletedCount: number; messages: GrokbotMessage[] } {
     const before = this.getMessageCount();
-    this.db.delete(schema.grokbotMessages).run();
+    this.db.delete(schema.grokbotMessages).where(eq(schema.grokbotMessages.profileId, this.activeProfileId)).run();
     this.ensureWelcomeGreeting();
     this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false });
     return { deletedCount: before, messages: this.getMessages(60) };
@@ -1131,6 +1148,7 @@ export class GrokbotBridgeService {
         status: 'sent',
         coinsAwarded: 0,
         createdAt: kidCreatedAt,
+        profileId: this.activeProfileId,
       })
       .run();
 
@@ -1213,6 +1231,7 @@ export class GrokbotBridgeService {
           .where(
             and(
               eq(schema.coinLedger.reasonType, 'GROKBOT_CURIOSITY_BONUS'),
+              eq(schema.coinLedger.profileId, this.activeProfileId),
               gte(schema.coinLedger.createdAt, oneHourAgo)
             )
           )
@@ -1252,6 +1271,7 @@ export class GrokbotBridgeService {
         status,
         coinsAwarded,
         createdAt: botCreatedAt,
+        profileId: this.activeProfileId,
       })
       .run();
 
@@ -1315,6 +1335,7 @@ export class GrokbotBridgeService {
       this.db
         .select({ remoteEntryId: schema.grokbotMessages.remoteEntryId })
         .from(schema.grokbotMessages)
+        .where(eq(schema.grokbotMessages.profileId, this.activeProfileId))
         .all()
         .map((r) => r.remoteEntryId)
         .filter((id): id is string => Boolean(id))
@@ -1342,6 +1363,7 @@ export class GrokbotBridgeService {
           status: 'complete',
           coinsAwarded: 0,
           createdAt: new Date(),
+          profileId: this.activeProfileId,
         })
         .run();
       existingRemoteIds.add(decoded.entryId);

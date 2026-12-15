@@ -8,11 +8,16 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  AdminAuthError,
   DEFAULT_GROKBOT_CONFIG,
   DEFAULT_POLICIES,
   fetchAdminOverview,
+  fetchAuthStatus,
+  loginDashboard,
+  saveFirstParentPin,
   type AdminOverview,
 } from './api';
+import { ChildThemeCard } from './components/ChildThemeCard';
 import { DeviceControlsStrip } from './components/DeviceControlsStrip';
 import { GrokbotCard } from './components/GrokbotCard';
 import { PiggyBankCard } from './components/PiggyBankCard';
@@ -69,6 +74,11 @@ export default function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const toastSeqRef = useRef(1);
+  const [authMode, setAuthMode] = useState<'loading' | 'pin' | 'first-run' | 'ready'>('loading');
+  const [pin, setPin] = useState('');
+  const [pinAgain, setPinAgain] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [selectedChildId, setSelectedChildId] = useState('');
 
   const pushToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
     const id = toastSeqRef.current++;
@@ -78,15 +88,22 @@ export default function App() {
     }, 4200);
   }, []);
 
-  const refreshOverview = useCallback(async (manual = false) => {
+  const refreshOverview = useCallback(async (manual = false, profileId?: string) => {
     if (manual) setRefreshing(true);
     try {
-      const data = await fetchAdminOverview();
+      const data = await fetchAdminOverview(profileId);
       setOverview(data);
       setConnected(true);
       setLoadError(null);
       setLastUpdated(new Date());
+      setAuthMode('ready');
+      setSelectedChildId((current) => current || data.activeProfileId || data.children?.[0]?.id || '');
     } catch (err) {
+      if (err instanceof AdminAuthError) {
+        setAuthMode(err.code === 'PIN_CHANGE_REQUIRED' ? 'first-run' : 'pin');
+        setConnected(false);
+        return;
+      }
       setConnected(false);
       setLoadError(err instanceof Error ? err.message : 'Unable to reach xploreos-agent on :8443');
     } finally {
@@ -95,12 +112,89 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshOverview(true);
+    void fetchAuthStatus()
+      .then((status) => {
+        if (status.mustChangePin) {
+          setAuthMode('first-run');
+          return;
+        }
+        void refreshOverview(true);
+      })
+      .catch(() => setAuthMode('pin'));
+  }, [refreshOverview]);
+
+  useEffect(() => {
+    if (authMode !== 'ready') return;
     const timer = window.setInterval(() => {
-      void refreshOverview(false);
+      void refreshOverview(false, selectedChildId || undefined);
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [refreshOverview]);
+  }, [authMode, refreshOverview, selectedChildId]);
+
+  if (authMode === 'loading' || authMode === 'pin' || authMode === 'first-run') {
+    return (
+      <div className="auth-gate">
+        <form
+          className="auth-card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setAuthError(null);
+            if (authMode === 'first-run') {
+              if (pin !== pinAgain) {
+                setAuthError('Those PINs do not match.');
+                return;
+              }
+              void saveFirstParentPin(pin)
+                .then(() => refreshOverview(true))
+                .catch((err: unknown) => setAuthError(err instanceof Error ? err.message : 'Could not save the PIN'));
+              return;
+            }
+            void loginDashboard(pin)
+              .then(() => refreshOverview(true))
+              .catch((err: unknown) => {
+                if (err instanceof AdminAuthError && err.code === 'PIN_CHANGE_REQUIRED') {
+                  setAuthMode('first-run');
+                  return;
+                }
+                setAuthError(err instanceof Error ? err.message : 'Incorrect Parent PIN');
+              });
+          }}
+        >
+          <h1>XploreOS Parent</h1>
+          <p>
+            {authMode === 'first-run'
+              ? 'Choose a new Parent PIN. 1234 is not allowed.'
+              : authMode === 'loading'
+                ? 'Checking the Mac…'
+                : 'Enter the Parent PIN to open the dashboard.'}
+          </p>
+          {authMode !== 'loading' ? (
+            <>
+              <input
+                value={pin}
+                inputMode="numeric"
+                autoComplete="new-password"
+                aria-label="Parent PIN"
+                onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 8))}
+              />
+              {authMode === 'first-run' ? (
+                <input
+                  value={pinAgain}
+                  inputMode="numeric"
+                  aria-label="Parent PIN again"
+                  onChange={(event) => setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                />
+              ) : null}
+              {authError ? <p role="alert">{authError}</p> : null}
+              <button type="submit" className="btn btn-gold">
+                {authMode === 'first-run' ? 'Save PIN' : 'Sign in'}
+              </button>
+            </>
+          ) : null}
+        </form>
+      </div>
+    );
+  }
 
   const adminPort = overview.deviceStatus.adminPort ?? 8443;
   const deviceLabel = overview.frozenSession?.frozen
@@ -145,7 +239,7 @@ export default function App() {
           <button
             type="button"
             className="btn btn-gold btn-sm"
-            onClick={() => void refreshOverview(true)}
+            onClick={() => void refreshOverview(true, selectedChildId || undefined)}
             disabled={refreshing}
           >
             <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
@@ -180,6 +274,17 @@ export default function App() {
       />
 
       {/* Stitched Parchment Workspace: Featured Grok Bot Buddy + 3-Card Core Grid */}
+      <ChildThemeCard
+        childrenProfiles={overview.children ?? []}
+        selectedId={selectedChildId}
+        onSelect={(id) => {
+          setSelectedChildId(id);
+          void refreshOverview(false, id);
+        }}
+        onChanged={() => void refreshOverview(false, selectedChildId || undefined)}
+        onToast={pushToast}
+      />
+
       <main className="parchment-mat">
         <div className="grokbot-featured-wrap">
           <GrokbotCard
