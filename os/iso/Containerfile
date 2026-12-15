@@ -40,10 +40,14 @@ RUN set -eu; \
     test -n "${kver}"; \
     test -f /usr/share/lorax/templates.d/99-generic/runtime-postinstall.tmpl; \
     test -x /usr/libexec/anaconda/run-anaconda; \
-    efi_src="$(find /usr/lib/efi -type d -name EFI -print -quit)"; \
-    test -n "${efi_src}"; \
-    mkdir -p /boot/efi; \
-    cp -a "${efi_src}" /boot/efi/; \
+    test -f /usr/share/grub/unicode.pf2; \
+    # osbuild's grub2.iso stage copies these from /boot/efi/EFI/fedora.
+    mkdir -p /boot/efi/EFI/fedora; \
+    for efi_name in shimx64.efi mmx64.efi gcdx64.efi; do \
+      efi_file="$(find /usr /boot -name "${efi_name}" -print -quit)"; \
+      test -n "${efi_file}"; \
+      cp -a "${efi_file}" "/boot/efi/EFI/fedora/${efi_name}"; \
+    done; \
     DRACUT_NO_XATTR=1 dracut --force --no-hostonly --zstd --reproducible --add anaconda \
       "/usr/lib/modules/${kver}/initramfs.img" "${kver}"; \
     test -f "/usr/lib/modules/${kver}/initramfs.img"
