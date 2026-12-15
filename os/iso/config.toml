@@ -1,20 +1,15 @@
 # XploreOS bootc-image-builder Configuration for 2015 Retina MacBook Pro
 # Target hardware: MacBookPro12,1 (13-inch) and MacBookPro11,4 / MacBookPro11,5 (15-inch)
 #
-# Invoked via:
-#   ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8 \
-#     build --in-vm --blueprint /config.toml --bootc-default-fs ext4 bootc-installer
-
-[customizations.kernel]
-# Kernel parameters for 2015 Retina MacBook Pro:
-#   hid_apple.fnmode=2 : Treat F1-F12 as standard function keys by default (Fn + key for media)
-#   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
+# Invoked via image-builder-cli (pinned digest) as:
+#   build --in-vm --blueprint /config.toml --bootc-default-fs ext4 \
+#     --bootc-ref localhost/xploreos-installer:iso \
+#     --bootc-installer-payload-ref <xploreos image> \
+#     bootc-installer
 #
-# DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
-# Uncomment the alternate `append` line below (and comment out the default line) to disable the
-# hot discrete Radeon GPU at boot and run cool & quiet on integrated Intel Iris Pro (i915):
-# append = "hid_apple.fnmode=2 intel_iommu=on radeon.modeset=0 amdgpu.modeset=0"
-append = "hid_apple.fnmode=2 intel_iommu=on"
+# bootc-installer rejects customizations.kernel.append when this file also
+# supplies kickstart contents. The Mac kernel arguments live on the kickstart
+# bootloader line instead, which Anaconda writes onto the installed system.
 
 [customizations.installer.modules]
 enable = [
@@ -27,6 +22,16 @@ enable = [
 contents = """
 # XploreOS Unattended Anaconda Kickstart — 2015 Retina MacBook Pro
 text
+
+# Kernel parameters for 2015 Retina MacBook Pro:
+#   hid_apple.fnmode=2 : Treat F1-F12 as standard function keys by default (Fn + key for media)
+#   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
+#
+# DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
+# Add `radeon.modeset=0 amdgpu.modeset=0` to disable the hot discrete Radeon
+# and run on integrated Intel Iris Pro (i915).
+bootloader --append="hid_apple.fnmode=2 intel_iommu=on"
+
 lang en_US.UTF-8
 keyboard us
 timezone America/New_York --utc
