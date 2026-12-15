@@ -154,10 +154,11 @@ jobs:
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
           mkdir -p output
-          # osbuild mounts /dev inside a nested builder. Rootful Podman on
-          # GitHub-hosted Ubuntu denies that mount. Docker's privileged mode
-          # allows it. The image itself still comes from the Podman store via
-          # --local and the containers-storage mount.
+          # osbuild bind-mounts /dev, /proc, and /sys inside its build runner.
+          # GitHub-hosted Ubuntu blocks that for nested user namespaces unless
+          # this restriction is turned off. The image still comes from the
+          # Podman store via --local and the containers-storage mount.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           sudo modprobe loop || true
           sudo docker run \
             --rm \
