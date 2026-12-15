@@ -65,6 +65,13 @@ export interface GuideLines {
   subjects?: Partial<Record<Subject, string[]>>;
 }
 
+export interface GuideVoiceClip {
+  file: string;
+  template: string;
+  spoken: string;
+  duration?: number;
+}
+
 export interface GuidePack {
   id: GuideId;
   name: string;
@@ -72,6 +79,8 @@ export interface GuidePack {
   catchphrase: string;
   portrait: string;
   sprites: { sheet: string; atlas: string };
+  /** Recorded lines. `manifest` is voices.json: line id -> clip. */
+  voices?: { manifest: string };
   themes: Record<AgeTheme, { presence: string; voice: string; panel: string }>;
   lines: GuideLines;
 }

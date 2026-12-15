@@ -158,6 +158,8 @@ export const App: React.FC = () => {
 
   // Quick Settings & Device Controls State
   const [deviceControls, setDeviceControls] = useState<DeviceControlsState>(FALLBACK_DEVICE_CONTROLS);
+  const deviceControlsRef = useRef(deviceControls);
+  deviceControlsRef.current = deviceControls;
   const [showControlCenter, setShowControlCenter] = useState<boolean>(false);
   const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi'>('default');
   const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
@@ -696,6 +698,14 @@ export const App: React.FC = () => {
       const requestId = data.requestId;
       const source = event.source;
       const child = activeChildRef.current;
+      const gameAudio = () => {
+        const controls = deviceControlsRef.current;
+        return {
+          volumePercent: controls.volumePercent,
+          muted: Boolean(controls.muted) || controls.volumePercent === 0,
+          osApplied: controls.mode === 'linux',
+        };
+      };
       const fallbackContext = () => ({
         displayName: child?.displayName ?? 'Explorer',
         theme: child?.theme ?? 'explorers',
@@ -710,12 +720,15 @@ export const App: React.FC = () => {
         minutesLeft: screenTime?.remainingMinutes ?? 30,
         verses: [],
         earnedStickers: [],
+        audio: gameAudio(),
       });
       if (data.type === 'XPLOREOS_READY') {
         void agentFetch(`${AGENT_HTTP}/api/kid/context`)
           .then(async (res) => {
             const json = res.ok ? await res.json() : null;
-            reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: json?.context ?? fallbackContext() });
+            const context = json?.context ?? fallbackContext();
+            context.audio = gameAudio();
+            reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context });
           })
           .catch(() => reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: fallbackContext() }));
         return;
@@ -780,13 +793,29 @@ export const App: React.FC = () => {
       }
       if (data.type === 'XPLOREOS_SPEAK') {
         const text = String(data.text ?? '');
+        const audio = gameAudio();
+        if (audio.muted) return;
         void postTts(text);
-        speakBrowserTts(text);
+        speakBrowserTts(text, audio.osApplied ? 1 : audio.volumePercent / 100);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [apps, coins, launchApp, screenTime?.remainingMinutes, showToast]);
+
+  useEffect(() => {
+    const frame = gameFrameRef.current?.contentWindow;
+    if (!frame) return;
+    const controls = deviceControls;
+    frame.postMessage({
+      type: 'XPLOREOS_AUDIO',
+      audio: {
+        volumePercent: controls.volumePercent,
+        muted: Boolean(controls.muted) || controls.volumePercent === 0,
+        osApplied: controls.mode === 'linux',
+      },
+    }, '*');
+  }, [deviceControls]);
 
   const handleOpenDocumentInWriter = useCallback(
     (entry: DeskFileEntry, fullContent: string) => {

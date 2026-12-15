@@ -1,6 +1,7 @@
 import { sdk } from '/games/_sdk/xploreos-sdk.js';
 import { matchMacShortcut } from '/games/_sdk/shortcuts.js';
-import { applyTheme, chips, esc, guideHtml, keyboardHtml, loadGuide, shellHtml, stars } from '/games/_sdk/ui.js';
+import { applyTheme, bindGuideStages, chips, cycleMs, esc, guideHtml, keyboardHtml, loadGuide, presentGuideLine, setGuideListener, setGuidePose, shellHtml, stars } from '/games/_sdk/ui.js';
+import { fillTemplate, lineSpec } from '/games/_sdk/guide-pack.js';
 
 const CUES = {
   a: ['🍎', 'apple'], b: ['🚌', 'bus'], c: ['🐱', 'cat'], d: ['🐶', 'dog'], e: ['🥚', 'egg'],
@@ -53,8 +54,16 @@ function grade() {
   return state.ctx?.gradeBySubject?.typing === '1' || state.ctx?.gradeBySubject?.typing === '2' ? '1' : 'K';
 }
 
-function say(text) {
-  if (state.ctx?.readAloud !== false) sdk.speak(text);
+function basePose() {
+  if (state.screen === 'garden' || state.screen === 'wagon' || state.screen === 'shortcuts') return 'think';
+  if (state.screen === 'result') return 'cheer';
+  return 'idle';
+}
+
+function say(text, line) {
+  if (state.ctx?.readAloud === false || !text) return Promise.resolve();
+  const pose = line?.pose || (line?.bucket === 'cheer' ? 'cheer' : 'talk');
+  return presentGuideLine(state.guide, { id: line?.id || '', text, pose, restore: basePose() });
 }
 
 function freshGarden() {
@@ -130,8 +139,10 @@ async function finishRound(stageId) {
   else if (!result?.mashed && result?.awarded) state.ctx.coins += result.awarded;
   await sdk.save('meadow', { stage: state.stage, at: Date.now() });
   state.screen = 'result';
+  setGuidePose('cheer');
   paint();
-  say(state.guide?.pack.catchphrase || 'Nice work.');
+  const cheer = state.guide ? lineSpec(state.guide.pack, 'cheer', 0) : null;
+  await say(cheer?.template || state.guide?.pack.catchphrase || 'Nice work.', { id: cheer?.id || '', bucket: 'cheer', pose: 'cheer' });
 }
 
 function onGardenKey(key) {
@@ -355,6 +366,7 @@ function paint() {
           : paintHome();
   const title = state.screen === 'wagon' ? 'Keyboard Barn: Word Wagon' : state.screen === 'garden' ? 'Keyboard Barn: Key Garden' : 'Keyboard Meadow';
   app.innerHTML = shellHtml(title, chips(state.ctx), body);
+  bindGuideStages(app);
   const board = document.getElementById('board');
   board?.focus();
 }
@@ -379,6 +391,7 @@ function begin(screen) {
     state.roundStarted = Date.now();
     state.attempts = [];
   }
+  setGuidePose(screen === 'garden' || screen === 'wagon' || screen === 'shortcuts' ? 'think' : 'idle');
   paint();
   if (screen === 'garden') {
     const target = state.targets[0];
@@ -439,10 +452,17 @@ async function boot() {
   state.ctx = ctx;
   applyTheme(ctx);
   state.guide = await loadGuide(ctx.guideId, 'wave');
+  setGuideListener(state.guide, ctx.displayName);
   const saved = await sdk.load('meadow');
   if (saved && saved.stage) state.stage = saved.stage;
   if (state.screen === 'garden' || state.screen === 'wagon' || state.screen === 'shortcuts') begin(state.screen);
-  else paint();
+  else {
+    setGuidePose('wave');
+    paint();
+    await new Promise((resolve) => window.setTimeout(resolve, cycleMs(state.guide, 'wave')));
+    const greet = lineSpec(state.guide.pack, 'greet', 0);
+    await say(fillTemplate(greet.template, { name: ctx.displayName || '', place: 'Keyboard Barn' }), { id: greet.id, bucket: 'greet' });
+  }
 }
 
 void boot();

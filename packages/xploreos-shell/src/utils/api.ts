@@ -299,13 +299,16 @@ export async function postTts(text: string): Promise<void> {
   }
 }
 
-export function speakBrowserTts(text: string): void {
+export function speakBrowserTts(text: string, volume = 1): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
+  const gain = Math.max(0, Math.min(1, volume));
+  if (!(gain > 0)) return;
   try {
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.rate = 0.94;
     u.pitch = 1.08;
+    u.volume = gain;
     window.speechSynthesis.speak(u);
   } catch {
     // Ignore speech synthesis errors in headless browsers

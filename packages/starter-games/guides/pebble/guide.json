@@ -5,7 +5,7 @@
   "catchphrase": "Slow and steady, one step at a time.",
   "portrait": "portrait.jpg",
   "sprites": {
-    "sheet": "sprites.png",
+    "sheet": "sheet.png",
     "atlas": "atlas.json"
   },
   "themes": {
@@ -105,5 +105,8 @@
         "Shortcuts, when you want them, not before."
       ]
     }
+  },
+  "voices": {
+    "manifest": "voices/voices.json"
   }
 }

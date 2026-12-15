@@ -5,7 +5,7 @@
   "catchphrase": "Ooh, look closer!",
   "portrait": "portrait.jpg",
   "sprites": {
-    "sheet": "sprites.png",
+    "sheet": "sheet.png",
     "atlas": "atlas.json"
   },
   "themes": {
@@ -105,5 +105,8 @@
         "A shortcut is a small door."
       ]
     }
+  },
+  "voices": {
+    "manifest": "voices/voices.json"
   }
 }

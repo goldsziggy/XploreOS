@@ -6,6 +6,31 @@
 
 const DEMO_VERSES_FLAG = 'demoVerse';
 
+let audioSettings = { volumePercent: 100, muted: false, osApplied: false };
+let speakImpl = () => Promise.resolve();
+
+export function outputGain() {
+  if (audioSettings.muted || !(Number(audioSettings.volumePercent) > 0)) return 0;
+  if (audioSettings.osApplied) return 1;
+  return Math.max(0, Math.min(1, Number(audioSettings.volumePercent) / 100));
+}
+
+export function applyAudioSettings(next) {
+  if (!next || typeof next !== 'object') return;
+  audioSettings = {
+    volumePercent: Number.isFinite(Number(next.volumePercent)) ? Number(next.volumePercent) : audioSettings.volumePercent,
+    muted: Boolean(next.muted) || Number(next.volumePercent) === 0,
+    osApplied: Boolean(next.osApplied),
+  };
+  if (audioSettings.muted && typeof window !== 'undefined' && window.speechSynthesis) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+export function speak(text) {
+  return speakImpl(text);
+}
+
 function demoContext() {
   const params = new URLSearchParams(location.search);
   const theme = params.get('theme') === 'little' || params.get('theme') === 'adventurers' ? params.get('theme') : 'explorers';
@@ -27,6 +52,7 @@ function demoContext() {
     gradeBySubject: grades,
     readAloud: theme !== 'adventurers',
     reducedMotion: params.get('motion') === 'reduce',
+    audio: { volumePercent: 100, muted: false, osApplied: false },
     showWpm: params.get('wpm') === 'live' || params.get('wpm') === 'best' ? params.get('wpm') : 'off',
     guideId: ['tumble', 'wren', 'juniper', 'bramble', 'pebble'].includes(params.get('guide') || '') ? params.get('guide') : 'tumble',
     stageStart: params.get('stage') || 'K0',
@@ -60,6 +86,10 @@ export function installSdk() {
     const resolve = data.requestId ? waiters.get(data.requestId) : null;
     if (!resolve) return;
     waiters.delete(data.requestId);
+    if (data.type === 'XPLOREOS_AUDIO') {
+      applyAudioSettings(data.audio);
+      return;
+    }
     if (data.type === 'XPLOREOS_CONTEXT') resolve(data.context);
     else resolve(data.result ?? data);
   });
@@ -79,9 +109,9 @@ export function installSdk() {
   }
 
   async function ready() {
-    if (alone) return demoContext();
-    const context = await ask('XPLOREOS_READY', {});
-    return context || demoContext();
+    const context = alone ? demoContext() : (await ask('XPLOREOS_READY', {})) || demoContext();
+    applyAudioSettings(context.audio);
+    return context;
   }
 
   async function report(round, fromFlush) {
@@ -137,21 +167,39 @@ export function installSdk() {
     return result ? result.value : null;
   }
 
-  function speak(text) {
+  function speakLine(text) {
     const line = String(text || '');
-    if (!line) return;
+    const gain = outputGain();
+    if (!line || !(gain > 0)) return Promise.resolve();
     if (!alone) window.parent.postMessage({ type: 'XPLOREOS_SPEAK', text: line }, '*');
-    if ('speechSynthesis' in window) {
+    return new Promise((resolve) => {
+      if (!('speechSynthesis' in window)) {
+        window.setTimeout(resolve, Math.min(2500, 350 + line.length * 40));
+        return;
+      }
       try {
         const utter = new SpeechSynthesisUtterance(line);
         utter.rate = 0.92;
+        utter.volume = gain;
+        let settled = false;
+        let timer = 0;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        };
+        timer = window.setTimeout(done, Math.min(8000, 500 + line.length * 70));
+        utter.onend = done;
+        utter.onerror = done;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utter);
       } catch {
-        /* local speech is optional */
+        resolve();
       }
-    }
+    });
   }
+  speakImpl = speakLine;
 
   function launch(slug) {
     if (alone) {
@@ -183,7 +231,7 @@ export function installSdk() {
     pending = null;
   });
 
-  const api = { ready, report, queue, save, load, speak, launch, setGuide, requestRecital, completeMilestone };
+  const api = { ready, report, queue, save, load, speak: speakLine, launch, setGuide, requestRecital, completeMilestone, outputGain };
   window.XploreOS = api;
   return api;
 }
