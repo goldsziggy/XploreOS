@@ -176,20 +176,13 @@ jobs:
           owner="${payload_ref#ghcr.io/}"
           owner="${owner%%/*}"
           installer_ref="ghcr.io/${owner}/xploreos-installer:${GITHUB_SHA}"
-          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          authfile="${PWD}/output/registry-auth.json"
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login --authfile "${authfile}" ghcr.io -u "${{ github.actor }}" --password-stdin
           sudo podman tag localhost/xploreos-installer:iso "${installer_ref}"
-          sudo podman push "${installer_ref}"
-          sudo podman push "${payload_ref}"
-          authfile=""
-          for candidate in /root/.config/containers/auth.json /run/containers/auth.json; do
-            if sudo test -s "${candidate}"; then
-              authfile="${candidate}"
-              break
-            fi
-          done
-          test -n "${authfile}"
-          sudo cp "${authfile}" output/registry-auth.json
-          sudo chown "$(id -u):$(id -g)" output/registry-auth.json
+          sudo podman push --authfile "${authfile}" "${installer_ref}"
+          sudo podman push --authfile "${authfile}" "${payload_ref}"
+          sudo chown "$(id -u):$(id -g)" "${authfile}"
+          test -s "${authfile}"
           echo "installer_ref=${installer_ref}" >> "${GITHUB_OUTPUT}"
 
       - name: Generate bootable installer ISO via bootc-image-builder
