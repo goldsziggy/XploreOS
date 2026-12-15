@@ -24,6 +24,7 @@ RUN set -eu; \
       grub2-tools \
       shim-x64 \
       efibootmgr \
+      biosdevname \
       dosfstools \
       squashfs-tools \
       xorriso \
