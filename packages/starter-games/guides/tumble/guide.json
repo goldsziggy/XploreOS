@@ -1,0 +1,109 @@
+{
+  "id": "tumble",
+  "name": "Tumble",
+  "creature": "Badger",
+  "catchphrase": "Onward, explorer!",
+  "portrait": "portrait.jpg",
+  "sprites": {
+    "sheet": "sprites.png",
+    "atlas": "atlas.json"
+  },
+  "themes": {
+    "little": {
+      "presence": "large",
+      "voice": "always",
+      "panel": "spoken"
+    },
+    "explorers": {
+      "presence": "bubble",
+      "voice": "spoken",
+      "panel": "speech"
+    },
+    "adventurers": {
+      "presence": "tips",
+      "voice": "on-request",
+      "panel": "tips"
+    }
+  },
+  "lines": {
+    "greet": [
+      "Hi {name}. Onward, explorer!",
+      "The trail is ready when you are.",
+      "Map satchel packed. Where shall we walk?",
+      "I saved you a spot on the path.",
+      "One step, then the next. That is the whole trick.",
+      "Good to see you. The valley kept your place."
+    ],
+    "cheer": [
+      "That one is planted. Onward!",
+      "You found it. I knew the trail would hold.",
+      "Look at that. Steady feet.",
+      "We can mark this spot on the map.",
+      "Beautiful work. The path got clearer.",
+      "I am cheering with both paws."
+    ],
+    "hint": [
+      "The glowing key is the next step.",
+      "Look at the picture, then find the matching key.",
+      "Take your time. The bumps on F and J can guide your hands.",
+      "Try the key that is lit. Nothing is lost if it is not that one.",
+      "Listen once more, then choose.",
+      "We can look at it a different way."
+    ],
+    "think": [
+      "Hmm. Let me check the map.",
+      "I am thinking with you.",
+      "Not sure yet? That is allowed.",
+      "Let us look closer before we step."
+    ],
+    "timeup": [
+      "Time for a rest. I will wait right here.",
+      "The trail will keep. Go stretch.",
+      "We can pick this up after a break."
+    ],
+    "mistake": [
+      "Not that one. The glowing key is next.",
+      "Easy miss. The trail is still here.",
+      "We just learned something. Try the lit key.",
+      "No scolding on this path. Have another look."
+    ],
+    "comingSoon": [
+      "{place} is still being built. We will visit when the path is ready.",
+      "That door is closed for now. The open places are ready today.",
+      "Coming soon. I will wave when it opens."
+    ],
+    "places": {
+      "verse": "Let us light the lantern. Listen first, then climb one word at a time.",
+      "tower": "The tower is coming soon. We will climb when the stairs are in.",
+      "tree": "Shh, listen. What sound do you hear first?",
+      "mill": "The mill needs the right number of scoops. Can you help me count?",
+      "cottage": "Postcard Cottage is coming soon. We will write when the desk is set.",
+      "lab": "Creek Lab is coming soon. We will test ideas when the creek is ready.",
+      "nook": "Story Nook is coming soon. I will read with you when the cushions arrive.",
+      "barn": "Fingers find the letter, then we plant it.",
+      "wagon": "Look at the stickers you earned by learning. They are not for sale."
+    },
+    "subjects": {
+      "math": [
+        "Count the scoops, then we check the ten-frame.",
+        "Make ten if you can.",
+        "Add the two groups."
+      ],
+      "reading": [
+        "Listen for the first sound.",
+        "Which picture rhymes?",
+        "Hear the blend, then point."
+      ],
+      "bible": [
+        "A grown-up typed this one. Nothing else is hidden in the game.",
+        "Listen, then we will try the words.",
+        "Say it to a grown-up when you are ready."
+      ],
+      "typing": [
+        "Find the glowing key.",
+        "Load the wagon one letter at a time.",
+        "Shortcuts are just trails your fingers already know."
+      ]
+    }
+  }
+}

@@ -11,6 +11,8 @@
   "maxMilestoneCoinsPerHour": 0,
   "unlockCostCoins": 20,
   "sessionBlockMinutes": 15,
+  "subjects": [],
+  "gradePacks": [],
   "webapp": {
     "mode": "local-bundle",
     "entryUrl": "/games/pie-patrol/index.html",

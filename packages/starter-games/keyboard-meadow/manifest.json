@@ -1,0 +1,21 @@
+{
+  "slug": "keyboard-meadow",
+  "title": "KEYBOARD MEADOW",
+  "subtitle": "Key Garden, Word Wagon, and Mac shortcuts",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-keyboard-meadow.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["typing"],
+  "gradePacks": ["K", "1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/keyboard-meadow/index.html",
+    "allowedDomains": []
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "id": "wren",
+  "name": "Wren",
+  "creature": "Songbird",
+  "catchphrase": "Ooh, look closer!",
+  "portrait": "portrait.jpg",
+  "sprites": {
+    "sheet": "sprites.png",
+    "atlas": "atlas.json"
+  },
+  "themes": {
+    "little": {
+      "presence": "large",
+      "voice": "always",
+      "panel": "spoken"
+    },
+    "explorers": {
+      "presence": "bubble",
+      "voice": "spoken",
+      "panel": "speech"
+    },
+    "adventurers": {
+      "presence": "tips",
+      "voice": "on-request",
+      "panel": "tips"
+    }
+  },
+  "lines": {
+    "greet": [
+      "Ooh, look closer! Hello {name}.",
+      "I brought the magnifying glass.",
+      "Something small is waiting. Want to see?",
+      "I heard a new sound by the tree.",
+      "Quiet feet. Curious eyes. That is us.",
+      "Hi. I saved you the best perch."
+    ],
+    "cheer": [
+      "Ooh, look closer! You noticed it.",
+      "That was a bright little find.",
+      "I could whistle about that.",
+      "You saw the small thing. I love that.",
+      "Yes. That one matches.",
+      "A tiny cheer from a tiny bird."
+    ],
+    "hint": [
+      "What do you notice first?",
+      "Listen again. Which picture fits the sound?",
+      "The glowing key is a clue, not a race.",
+      "Look at the shape, then the sound.",
+      "I can say it one more time.",
+      "Which one feels like the start of the word?"
+    ],
+    "think": [
+      "Hmm. Let me tilt my head.",
+      "I am looking closer too.",
+      "We do not have to know yet.",
+      "Curious is a good place to stand."
+    ],
+    "timeup": [
+      "Rest your eyes. I will keep watch.",
+      "Even scouts take a perch break.",
+      "The sounds will still be here."
+    ],
+    "mistake": [
+      "Not that one. What else do you notice?",
+      "A miss is just another look.",
+      "I still like the question.",
+      "Let us listen one more time."
+    ],
+    "comingSoon": [
+      "{place} is still a nest. We will visit when it is ready.",
+      "That spot is quiet for now.",
+      "Coming soon. I will chirp when it opens."
+    ],
+    "places": {
+      "verse": "We will listen to the words your family typed, one small piece at a time.",
+      "tower": "Compass Tower is coming soon.",
+      "tree": "Shh. What sound do you hear first?",
+      "mill": "How many do you see? We can count together.",
+      "cottage": "Postcard Cottage is coming soon.",
+      "lab": "Creek Lab is coming soon. We will guess, then test.",
+      "nook": "Story Nook is coming soon.",
+      "barn": "Find the letter that matches the picture.",
+      "wagon": "These stickers came from learning, not from coins."
+    },
+    "subjects": {
+      "math": [
+        "Count what you see.",
+        "How many more make ten?",
+        "Put the two groups together."
+      ],
+      "reading": [
+        "Say the sound with me.",
+        "Which picture rhymes?",
+        "Listen for the blend."
+      ],
+      "bible": [
+        "These words were typed by a grown-up.",
+        "Fill the missing piece.",
+        "When you can say it, ask a grown-up to listen."
+      ],
+      "typing": [
+        "The glowing key is the one.",
+        "One letter, then the next.",
+        "A shortcut is a small door."
+      ]
+    }
+  }
+}

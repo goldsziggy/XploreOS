@@ -598,6 +598,7 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
                         <span className={`tier-pill tier-${app.economyTier}`}>
                           {app.economyTier}
                         </span>
+                        <span className="runner-badge">{(app.subjects && app.subjects.length > 0 ? app.subjects.join(', ') : '—')}</span>
                         <span className="runner-badge">{app.runner}</span>
                         <span
                           style={{

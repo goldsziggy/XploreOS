@@ -60,7 +60,11 @@ import {
   DEFAULT_MAIL_CONTACTS,
   DEFAULT_SYSTEM_POLICIES,
   WELCOME_QUEST_POSTCARD,
+  syncBundledManifests,
 } from './starter-seed.js';
+import { ensureLearningSchema, type PayResult } from './services/learning-store.js';
+import { registerLearningRoutes } from './services/learning-routes.js';
+import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
   createChild,
@@ -241,6 +245,7 @@ if (!mailColNames.has('quarantine_reason')) {
 }
 
 ensureProfileWorld(sqlite);
+ensureLearningSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -262,6 +267,7 @@ for (const g of BUNDLED_STARTER_GAMES) {
     .onConflictDoNothing()
     .run();
 }
+syncBundledManifests(sqlite);
 
 for (const c of DEFAULT_MAIL_CONTACTS) {
   db.insert(schema.mailContacts)
@@ -389,6 +395,8 @@ function parseAppRow(row: typeof schema.apps.$inferSelect): AppManifest {
     ...(base.webapp ? { webapp: base.webapp } : {}),
     ...(base.retro ? { retro: base.retro } : {}),
     ...(base.flatpak ? { flatpak: base.flatpak } : {}),
+    ...(base.subjects ? { subjects: base.subjects } : {}),
+    ...(base.gradePacks ? { gradePacks: base.gradePacks } : {}),
   };
 }
 
@@ -2090,6 +2098,31 @@ async function serveAppBundleAsset(slug: string, wildcardPath: string) {
   return null;
 }
 
+async function serveStarterFile(relRaw: string) {
+  const rel = (relRaw || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!rel || rel.includes('..') || rel.includes('\0')) return null;
+  const root = path.resolve(STARTER_GAMES_DIR);
+  const target = path.resolve(root, rel);
+  if (!target.startsWith(root + path.sep)) return null;
+  try {
+    const stat = await fs.stat(target);
+    const finalFile = stat.isDirectory() ? path.join(target, 'index.html') : target;
+    const buffer = await fs.readFile(finalFile);
+    const ext = path.extname(finalFile).toLowerCase();
+    return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+  } catch {
+    return null;
+  }
+}
+
+kidServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) => {
+  const asset = await serveStarterFile(req.params['*'] || 'index.html');
+  if (!asset) return reply.code(404).send({ ok: false, error: 'Game file not found' });
+  reply.header('Content-Type', asset.contentType);
+  reply.header('Cache-Control', 'no-cache');
+  return reply.send(asset.buffer);
+});
+
 kidServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) => {
   const asset = await serveAppBundleAsset(req.params.slug, 'index.html');
   if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
@@ -2420,6 +2453,56 @@ adminServer.addHook('onRequest', async (req, reply) => {
   if (!verifySessionToken(token, adminSessionSecret)) {
     return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
   }
+});
+
+function payLearnCoins(profileId: string, slug: string, coins: number, label: string): PayResult {
+  return withEconomyChild(profileId, () => {
+    const app = bridge.listApps().find((item) => item.slug === slug);
+    const maxPerHour = app?.maxMilestoneCoinsPerHour ?? 45;
+    const oneHourAgo = new Date(Date.now() - 60 * 60_000);
+    const recentRow = db
+      .select({ earned: sql<number>`COALESCE(SUM(${schema.coinLedger.delta}), 0)` })
+      .from(schema.coinLedger)
+      .where(
+        and(
+          eq(schema.coinLedger.reasonType, 'LEARN_MILESTONE'),
+          eq(schema.coinLedger.profileId, profileId),
+          eq(schema.coinLedger.appSlug, slug),
+          gte(schema.coinLedger.createdAt, oneHourAgo)
+        )
+      )
+      .get();
+    const budget = clampMilestoneRequest(coins, Number(recentRow?.earned ?? 0), maxPerHour);
+    let balance = bridge.getPiggyBankBalance();
+    if (budget.awarded > 0) {
+      balance = bridge.addLedgerEntry(budget.awarded, 'LEARN_MILESTONE', `${slug}: ${label}`, slug);
+      bridge.broadcastShellEvent({
+        type: 'COINS_UPDATED',
+        balance,
+        delta: budget.awarded,
+        note: label,
+        profileId,
+      });
+    }
+    return { awarded: budget.awarded, balance, rateLimited: budget.rateLimited };
+  });
+}
+
+registerLearningRoutes({
+  kid: kidServer,
+  admin: adminServer,
+  sqlite,
+  sessionChild: () => sessionChildId,
+  getChild: (id) => getChild(sqlite, id),
+  isChild: (id) => isChildId(sqlite, id),
+  allowed: (profileId, slug) => appAllowed(sqlite, profileId, slug),
+  minutesLeft: (profileId) => {
+    const policies = bridge.getPolicies();
+    return screenTime.status(profileId, policies.bedtimeStart, policies.bedtimeEnd).remainingMinutes;
+  },
+  coins: (profileId) => withEconomyChild(profileId, () => bridge.getPiggyBankBalance()),
+  pay: payLearnCoins,
+  requireParent,
 });
 
 function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {

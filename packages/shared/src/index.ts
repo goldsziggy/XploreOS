@@ -20,6 +20,10 @@ export const AppManifestSchema = z.object({
   maxMilestoneCoinsPerHour: z.number().int().nonnegative().default(45),
   unlockCostCoins: z.number().int().nonnegative().default(0),
   sessionBlockMinutes: z.number().int().positive().default(15),
+  /** School subjects this app reports. Optional so older manifests still parse. */
+  subjects: z.array(z.enum(['math', 'reading', 'writing', 'bible', 'science', 'logic', 'typing'])).optional(),
+  /** Grade packs bundled with the app. Content is chosen per child, not from age theme. */
+  gradePacks: z.array(z.enum(['K', '1', '2'])).optional(),
   webapp: z
     .object({
       mode: z.enum(['local-bundle', 'remote-allowlist']),
@@ -351,3 +355,4 @@ export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 
 export * from './themes.js';
 export * from './profiles.js';
+export * from './games.js';

@@ -1,4 +1,5 @@
 import type { AppManifest, MailContact, SystemPolicies } from '@xploreos/shared';
+import type { SqlDb } from './services/screen-time.js';
 
 export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   {
@@ -28,6 +29,8 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     maxMilestoneCoinsPerHour: 45,
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
+    subjects: ['math'],
+    gradePacks: ['K', '1'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/lunchbox-lab/index.html',
@@ -47,6 +50,8 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     maxMilestoneCoinsPerHour: 45,
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
+    subjects: ['reading'],
+    gradePacks: ['K', '1'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/spell-o-matic/index.html',
@@ -66,6 +71,8 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     maxMilestoneCoinsPerHour: 45,
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
+    subjects: ['logic', 'math'],
+    gradePacks: ['K', '1'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/clockwork-bug-bot/index.html',
@@ -85,13 +92,105 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     maxMilestoneCoinsPerHour: 0,
     unlockCostCoins: 20,
     sessionBlockMinutes: 15,
+    subjects: [],
+    gradePacks: [],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/pie-patrol/index.html',
       allowedDomains: [],
     },
   },
+  {
+    slug: 'keyboard-meadow',
+    title: 'KEYBOARD MEADOW',
+    subtitle: 'Key Garden, Word Wagon, and Mac shortcuts',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-keyboard-meadow.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['typing'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/keyboard-meadow/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'greenhollow',
+    title: 'GREENHOLLOW VALLEY',
+    subtitle: 'An original valley of learning places',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-greenhollow.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['math', 'reading', 'bible', 'typing'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/greenhollow/index.html',
+      allowedDomains: [],
+    },
+  },
 ];
+
+/** Add subject tags to apps that were seeded before this field existed, and insert any new bundled game. */
+export function syncBundledManifests(sqlite: SqlDb): void {
+  for (const game of BUNDLED_STARTER_GAMES) {
+    const row = sqlite.prepare('SELECT manifest_json FROM apps WHERE slug = ?').get(game.slug) as
+      | { manifest_json: string }
+      | undefined;
+    if (!row) {
+      sqlite
+        .prepare(
+          `INSERT INTO apps
+            (slug, title, runner, economy_tier, visible, earn_coins_per_15m, daily_earn_cap, unlock_cost_coins, session_block_minutes, manifest_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          game.slug,
+          game.title,
+          game.runner,
+          game.economyTier,
+          game.visible ? 1 : 0,
+          game.earnCoinsPer15Min,
+          game.dailyEarnCap,
+          game.unlockCostCoins,
+          game.sessionBlockMinutes,
+          JSON.stringify(game)
+        );
+      continue;
+    }
+    let manifest: Record<string, unknown> = {};
+    try {
+      manifest = JSON.parse(row.manifest_json) as Record<string, unknown>;
+    } catch {
+      manifest = {};
+    }
+    let changed = false;
+    if (game.subjects && !('subjects' in manifest)) {
+      manifest.subjects = game.subjects;
+      changed = true;
+    }
+    if (game.gradePacks && !('gradePacks' in manifest)) {
+      manifest.gradePacks = game.gradePacks;
+      changed = true;
+    }
+    if (changed) {
+      sqlite.prepare('UPDATE apps SET manifest_json = ? WHERE slug = ?').run(JSON.stringify(manifest), game.slug);
+    }
+  }
+}
 
 export const DEFAULT_MAIL_CONTACTS: MailContact[] = [
   {

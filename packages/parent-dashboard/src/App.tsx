@@ -23,6 +23,7 @@ import { GrokbotCard } from './components/GrokbotCard';
 import { PiggyBankCard } from './components/PiggyBankCard';
 import { SideloadAppsCard } from './components/SideloadAppsCard';
 import { MailQuarantineCard } from './components/MailQuarantineCard';
+import { TypingSkillsCard } from './components/TypingSkillsCard';
 
 interface ToastMessage {
   id: number;
@@ -294,6 +295,8 @@ export default function App() {
             onToast={pushToast}
           />
         </div>
+
+        <TypingSkillsCard profileId={selectedChildId} onToast={pushToast} />
 
         <div className="cards-grid">
           <PiggyBankCard

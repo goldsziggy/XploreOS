@@ -12,7 +12,7 @@ import type {
   ShellWsEvent,
   SystemPolicies,
 } from '@xploreos/shared';
-import { themeCssVars } from '@xploreos/shared';
+import { THEME_TOKENS, themeCssVars } from '@xploreos/shared';
 import './styles/tactile.css';
 import './styles/themes.css';
 import { MacWindow } from './components/MacWindow';
@@ -588,6 +588,9 @@ export const App: React.FC = () => {
   // Global keyboard shortcuts: Cmd/Ctrl+Space (Xplore Spotlight), Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      const gameFocused = document.activeElement instanceof HTMLIFrameElement;
+      const macChord = (e.metaKey || e.ctrlKey) && !e.altKey && ['c', 'v', 'z', 's'].includes(e.key.toLowerCase());
+      if (gameFocused && (macChord || e.key === 'Tab' || e.key.startsWith('Arrow'))) return;
       if ((e.metaKey || e.ctrlKey) && e.code === 'Space') {
         e.preventDefault();
         uiSfx.clickThunk();
@@ -680,6 +683,110 @@ export const App: React.FC = () => {
     },
     [coins, frozenSession, openOrFocus, showToast, unlockedSlugs]
   );
+
+  const gameFrameRef = useRef<HTMLIFrameElement | null>(null);
+
+  useEffect(() => {
+    const reply = (source: MessageEventSource | null, message: unknown) => {
+      if (source && 'postMessage' in source) source.postMessage(message, { targetOrigin: '*' });
+    };
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; requestId?: string; round?: { game?: string }; key?: string; value?: unknown; slug?: string; guideId?: string; verseId?: string; text?: string; game?: string } | null;
+      if (!data || typeof data.type !== 'string' || !data.type.startsWith('XPLOREOS_') || data.type === 'XPLOREOS_MILESTONE') return;
+      const requestId = data.requestId;
+      const source = event.source;
+      const child = activeChildRef.current;
+      const fallbackContext = () => ({
+        displayName: child?.displayName ?? 'Explorer',
+        theme: child?.theme ?? 'explorers',
+        tokens: THEME_TOKENS[child?.theme ?? 'explorers'],
+        gradeBySubject: { math: 'K', reading: 'K', writing: 'K', bible: 'K', science: 'K', logic: 'K', typing: 'K' },
+        readAloud: true,
+        reducedMotion: false,
+        showWpm: 'off',
+        guideId: 'tumble',
+        stageStart: 'K0',
+        coins,
+        minutesLeft: screenTime?.remainingMinutes ?? 30,
+        verses: [],
+        earnedStickers: [],
+      });
+      if (data.type === 'XPLOREOS_READY') {
+        void agentFetch(`${AGENT_HTTP}/api/kid/context`)
+          .then(async (res) => {
+            const json = res.ok ? await res.json() : null;
+            reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: json?.context ?? fallbackContext() });
+          })
+          .catch(() => reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: fallbackContext() }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_REPORT') {
+        void agentFetch(`${AGENT_HTTP}/api/kid/results`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data.round ?? {}),
+        })
+          .then(async (res) => {
+            const json = await res.json().catch(() => ({ ok: false }));
+            if (typeof json.balance === 'number') setCoins(json.balance);
+            if (json.awarded > 0) {
+              uiSfx.coinMintFanfare();
+              showToast(`+${json.awarded} Magic Coins`, 2800);
+            }
+            reply(source, { type: 'XPLOREOS_RESULT', requestId, result: json });
+          })
+          .catch(() => reply(source, { type: 'XPLOREOS_RESULT', requestId, result: { ok: false, awarded: 0, awards: [] } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_SAVE') {
+        const slug = String(data.game ?? data.round?.game ?? 'greenhollow');
+        void agentFetch(`${AGENT_HTTP}/api/kid/save/${encodeURIComponent(slug)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: data.key, value: data.value }),
+        }).finally(() => reply(source, { type: 'XPLOREOS_SAVED', requestId, result: { ok: true } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_LOAD') {
+        const slug = String(data.game ?? 'greenhollow');
+        void agentFetch(`${AGENT_HTTP}/api/kid/save/${encodeURIComponent(slug)}?key=${encodeURIComponent(String(data.key ?? 'main'))}`)
+          .then(async (res) => reply(source, { type: 'XPLOREOS_LOADED', requestId, result: res.ok ? await res.json() : { value: null } }))
+          .catch(() => reply(source, { type: 'XPLOREOS_LOADED', requestId, result: { value: null } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_LAUNCH' && data.slug) {
+        const target = apps.find((item) => item.slug === data.slug);
+        if (target) void launchApp(target);
+        reply(source, { type: 'XPLOREOS_LAUNCHED', requestId, result: { ok: Boolean(target) } });
+        return;
+      }
+      if (data.type === 'XPLOREOS_GUIDE') {
+        void agentFetch(`${AGENT_HTTP}/api/kid/guide`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ guideId: data.guideId }),
+        }).finally(() => reply(source, { type: 'XPLOREOS_GUIDE_SET', requestId, result: { ok: true, guideId: data.guideId } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_RECITAL') {
+        void agentFetch(`${AGENT_HTTP}/api/kid/recital`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ verseId: data.verseId }),
+        })
+          .then(async (res) => reply(source, { type: 'XPLOREOS_RECITAL_FILED', requestId, result: res.ok ? await res.json() : { ok: false } }))
+          .catch(() => reply(source, { type: 'XPLOREOS_RECITAL_FILED', requestId, result: { ok: false } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_SPEAK') {
+        const text = String(data.text ?? '');
+        void postTts(text);
+        speakBrowserTts(text);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [apps, coins, launchApp, screenTime?.remainingMinutes, showToast]);
 
   const handleOpenDocumentInWriter = useCallback(
     (entry: DeskFileEntry, fullContent: string) => {
@@ -915,6 +1022,26 @@ export const App: React.FC = () => {
   }, [deviceControls.brightnessPercent, deviceControls.mode]);
 
   const enterChild = (profile: PickerProfile) => {
+    void (async () => {
+    const frame = gameFrameRef.current?.contentWindow;
+    if (frame) {
+      const requestId = `switch-${Date.now()}`;
+      await new Promise<void>((resolve) => {
+        const onFlush = (event: MessageEvent) => {
+          const data = event.data as { type?: string; requestId?: string } | null;
+          if (data?.type === 'XPLOREOS_FLUSHED' && data.requestId === requestId) {
+            window.removeEventListener('message', onFlush);
+            resolve();
+          }
+        };
+        window.addEventListener('message', onFlush);
+        frame.postMessage({ type: 'XPLOREOS_FLUSH', requestId }, '*');
+        window.setTimeout(() => {
+          window.removeEventListener('message', onFlush);
+          resolve();
+        }, 800);
+      });
+    }
     setShellProfileId(profile.id);
     setActiveChild(profile);
     setPhase('desk');
@@ -924,6 +1051,7 @@ export const App: React.FC = () => {
     setOpenWindows([]);
     setShowMap(false);
     void selectChildSession(profile.id);
+    })();
   };
 
   const mapPlaces: MapPlace[] = [
@@ -1483,6 +1611,7 @@ export const App: React.FC = () => {
         >
           {activeGameEntryUrl ? (
             <iframe
+              ref={gameFrameRef}
               src={activeGameEntryUrl}
               title={activeGame.title}
               style={{ width: '100%', height: '100%', border: 'none', display: 'block' }}

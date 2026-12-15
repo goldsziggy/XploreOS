@@ -198,6 +198,8 @@ function normalizeApp(raw: Record<string, unknown>): AppManifest {
     sessionBlockMinutes: Number(
       raw.sessionBlockMinutes ?? raw.session_block_minutes ?? manifestObj.sessionBlockMinutes ?? 15
     ),
+    subjects: (raw.subjects ?? manifestObj.subjects) as AppManifest['subjects'],
+    gradePacks: (raw.gradePacks ?? manifestObj.gradePacks) as AppManifest['gradePacks'],
     webapp: (raw.webapp ?? manifestObj.webapp) as AppManifest['webapp'],
     retro: (raw.retro ?? manifestObj.retro) as AppManifest['retro'],
     flatpak: (raw.flatpak ?? manifestObj.flatpak) as AppManifest['flatpak'],
@@ -493,7 +495,7 @@ export function setDashboardToken(token: string | null): void {
   }
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
