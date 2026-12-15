@@ -160,11 +160,11 @@ jobs:
           # has to provide /dev/kvm (present on ubuntu-latest since 2024).
           # Ubuntu's qemu-kvm name is a virtual package with no candidate.
           #
-          # :latest of bootc-image-builder after 2026-10-13 is an image-builder
-          # compatibility wrapper that rejects --in-vm. image-builder-cli
-          # 93.0.0 still runs osbuild inside KVM (--in-vm) and still emits
-          # bootiso/install.iso from an anaconda-iso build. The source image
-          # is already in the mounted Podman store, so it is not pulled.
+          # :latest of bootc-image-builder after 2026-10-13 rejects --in-vm.
+          # image-builder-cli 93.0.0 still runs osbuild inside KVM (--in-vm)
+          # and writes bootiso/install.iso. For a bootc source, the image
+          # type is bootc-installer; anaconda-iso is refused. The source
+          # image is already in the mounted Podman store, so it is not pulled.
           bib_image="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8"
           if ! test -c /dev/kvm; then
             echo "::error::No /dev/kvm on this runner. image-builder --in-vm cannot run osbuild here."
@@ -189,7 +189,7 @@ jobs:
             --output-dir /output \
             --bootc-ref "${{ needs.build-bootc-container.outputs.image_sha_ref }}" \
             --bootc-default-fs ext4 \
-            anaconda-iso
+            bootc-installer
 
       - name: Finalize ISO permissions and SHA-256 checksum
         run: |

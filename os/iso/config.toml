@@ -3,7 +3,7 @@
 #
 # Invoked via:
 #   ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8 \
-#     build --in-vm --blueprint /config.toml --bootc-default-fs ext4 anaconda-iso
+#     build --in-vm --blueprint /config.toml --bootc-default-fs ext4 bootc-installer
 
 [customizations.kernel]
 # Kernel parameters for 2015 Retina MacBook Pro:
