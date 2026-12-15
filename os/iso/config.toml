@@ -1,9 +1,10 @@
 # XploreOS bootc-image-builder Configuration for 2015 Retina MacBook Pro
 # Target hardware: MacBookPro12,1 (13-inch) and MacBookPro11,4 / MacBookPro11,5 (15-inch)
 #
-# Invoked via image-builder-cli (pinned digest) as:
-#   build --in-vm --blueprint /config.toml --bootc-default-fs ext4 \
-#     --bootc-ref localhost/xploreos-installer:iso \
+# Invoked via image-builder-cli (pinned digest), inside the KVM guest
+# started by os/iso/launch-builder-vm.sh:
+#   build --blueprint /config.toml --bootc-default-fs ext4 \
+#     --bootc-ref <ghcr installer image> \
 #     --bootc-installer-payload-ref <xploreos image> \
 #     bootc-installer
 #

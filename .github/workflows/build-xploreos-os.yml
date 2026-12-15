@@ -187,52 +187,19 @@ jobs:
 
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
-          mkdir -p output
-          # osbuild stages that assemble the ISO bind-mount /dev. Hosted
-          # runners reject that mount from a nested container. --in-vm runs
-          # those stages under KVM. QEMU is inside the builder image; the
-          # runner only has to provide /dev/kvm (present on ubuntu-latest
-          # since 2024). Ubuntu's qemu-kvm name is a virtual package with no
-          # candidate.
-          #
-          # :latest of bootc-image-builder after 2026-10-13 rejects --in-vm.
-          # image-builder-cli 93.0.0 accepts it, but only for a pipeline named
-          # "image". bootc-installer has anaconda-tree, bootiso-tree, and
-          # bootiso instead, and its build pipeline cannot run in a VM.
-          # os/iso/osbuild-in-vm rewrites the request. anaconda-iso is refused
-          # for a bootc source. The images are pulled (--bootc-pull-container)
-          # so osbuild does not bind-mount the runner's Podman store.
-          bib_image="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8"
-          payload_ref="${{ needs.build-bootc-container.outputs.image_sha_ref }}"
-          if ! test -c /dev/kvm; then
-            echo "::error::No /dev/kvm on this runner. image-builder --in-vm cannot run osbuild here."
-            ls -l /dev/kvm || true
-            exit 1
-          fi
-          ls -l /dev/kvm
-          sudo podman pull "${bib_image}"
-          sudo podman run \
-            --rm \
-            --privileged \
-            --pull=never \
-            --device /dev/kvm \
-            --security-opt label=type:unconfined_t \
-            -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
-            -v "$(pwd)/os/iso/osbuild-in-vm:/opt/xploreos/osbuild:ro" \
-            -v "$(pwd)/output:/output" \
-            -v "$(pwd)/output/registry-auth.json:/root/.config/containers/auth.json:ro" \
-            -v /var/lib/containers/storage:/var/lib/containers/storage \
-            -e PATH=/opt/xploreos:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-            "${bib_image}" \
-            build \
-            --in-vm \
-            --blueprint /config.toml \
-            --output-dir /output \
-            --bootc-pull-container \
-            --bootc-ref "${{ steps.publish.outputs.installer_ref }}" \
-            --bootc-installer-payload-ref "${payload_ref}" \
-            --bootc-default-fs ext4 \
-            bootc-installer
+          # osbuild bind-mounts the Podman store and calls setgroups while
+          # deploying the bootc container. Hosted runners reject both, and
+          # image-builder cannot move that build pipeline into its --in-vm
+          # guest (the pipeline root is the host). Run image-builder in our
+          # own KVM guest instead. /dev/kvm is present on ubuntu-latest.
+          # bootc-image-builder:latest rejects --in-vm; anaconda-iso is refused
+          # for a bootc source. The pinned image-builder-cli builds
+          # bootc-installer from the published images.
+          chmod 755 os/iso/launch-builder-vm.sh os/iso/build-inside-vm.sh
+          INSTALLER_REF="${{ steps.publish.outputs.installer_ref }}" \
+          PAYLOAD_REF="${{ needs.build-bootc-container.outputs.image_sha_ref }}" \
+          BIB_IMAGE="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8" \
+            bash os/iso/launch-builder-vm.sh
 
       - name: Finalize ISO permissions and SHA-256 checksum
         run: |
