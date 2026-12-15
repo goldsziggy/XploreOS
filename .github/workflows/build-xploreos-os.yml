@@ -89,6 +89,24 @@ jobs:
         run: |
           podman run --rm "${{ steps.meta.outputs.image_sha_ref }}" bootc container lint
 
+      - name: Export bootc image for the installer job
+        run: |
+          # The image is already stored by Podman. Drop the Rust and Node
+          # trees so the tarball fits beside it on the runner disk.
+          rm -rf packages/xploreos-shell/src-tauri/target node_modules
+          mkdir -p output
+          podman save -o output/xploreos-bootc.tar "${{ steps.meta.outputs.image_sha_ref }}"
+          ls -lh output/xploreos-bootc.tar
+
+      - name: Upload bootc image
+        uses: actions/upload-artifact@v4
+        with:
+          name: xploreos-bootc-image
+          path: output/xploreos-bootc.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
         run: |
@@ -104,7 +122,6 @@ jobs:
     name: Build 2015 MacBook Pro USB Installer ISO
     runs-on: ubuntu-latest
     needs: build-bootc-container
-    if: github.event_name != 'pull_request'
 
     steps:
       - name: Checkout repository
@@ -120,10 +137,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
 
-      - name: Log in to GHCR and pull OCI image into rootful Podman storage
+      - name: Download the bootc image built by the previous job
+        uses: actions/download-artifact@v4
+        with:
+          name: xploreos-bootc-image
+          path: image
+
+      - name: Load the bootc image into rootful Podman storage
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman pull "${{ needs.build-bootc-container.outputs.image_sha_ref }}"
+          sudo podman load -i image/xploreos-bootc.tar
+          sudo podman image inspect "${{ needs.build-bootc-container.outputs.image_sha_ref }}" >/dev/null
+          # The tarball is a second full copy. Drop it before the ISO build.
+          rm -f image/xploreos-bootc.tar
+          df -h
 
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |

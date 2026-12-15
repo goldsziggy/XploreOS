@@ -14,7 +14,7 @@ XploreOS transforms a dedicated 2015 Retina MacBook Pro into a tamper-proof, ad-
 
 # **2\. Base OS & 2015 MacBook Pro Hardware Layer**
 
-Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declaratively as an OCI bootable container image (`Containerfile`) built on **Universal Blue (`ublue-os/base-main` / Fedora Atomic `bootc`)** via GitHub Actions (`ghcr.io/<owner>/xploreos:latest`).
+Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declaratively as an OCI bootable container image (`Containerfile`) built on **Universal Blue (`ghcr.io/ublue-os/base-main:45-20261211`, Fedora 45 Atomic `bootc`)** via GitHub Actions (`ghcr.io/<owner>/xploreos:latest`). Tag `41` is no longer published. The date tag is pinned; `latest` and bare `45` float.
 
 * **Immutable Root (`/usr`):** Mounted strictly read-only. A child cannot corrupt OS binaries or system configs. OS updates stage atomically in the background (`bootc upgrade`) with automatic GRUB rollback.  
 * **Retina HiDPI & Classic 4:3 Scaling:** Wayland output runs at integer scale `2` (1280x800 logical on 13-inch 2560x1600; 1440x900 logical on 15-inch 2880x1800) for razor-sharp UI typography. Classic 640x480 games run inside `gamescope -f -W 2560 -H 1600 -w 640 -h 480 --scaler integer`.  
@@ -138,8 +138,8 @@ XploreOS ships with four offline, zero-dependency HTML5 games pre-registered in 
 # **14\. GitHub Actions `bootc` Container & 2015 MacBook Pro USB Installer Pipeline**
 
 5. **Workflow (`.github/workflows/build-xploreos-os.yml`):**  
-   * **Job 1 (`build-bootc-container`):** Compiles `@xploreos/shared`, `@xploreos/parent-dashboard`, `@xploreos/agent`, and `@xploreos/shell`, builds `os/Containerfile` (`ghcr.io/ublue-os/base-main:41`) via Podman, runs `ostree container commit` and `bootc container lint`, and pushes `ghcr.io/<owner>/xploreos:latest`.  
-   * **Job 2 (`build-macbook-usb-iso`):** Pulls the built OCI image into rootful Podman storage and invokes `quay.io/centos-bootc/bootc-image-builder:latest` with `os/iso/config.toml` (`rootfs: ext4`, `types: iso`) to publish `install.iso` as a downloadable workflow artifact.  
+   * **Job 1 (`build-bootc-container`):** Compiles `@xploreos/shared`, `@xploreos/parent-dashboard`, `@xploreos/agent`, and `@xploreos/shell`, builds `os/Containerfile` (`ghcr.io/ublue-os/base-main:45-20261211`, Fedora 45) via Podman, runs `bootc container lint`, and pushes `ghcr.io/<owner>/xploreos:latest`.  
+   * **Job 2 (`build-macbook-usb-iso`):** Loads the built OCI image into rootful Podman storage and invokes `quay.io/centos-bootc/bootc-image-builder:latest` with `os/iso/config.toml` (`rootfs: ext4`, `types: iso`) to publish `install.iso` as a downloadable workflow artifact.  
 6. **2015 MacBook Pro Kickstart (`os/iso/config.toml`):**  
    * Injects `hid_apple.fnmode=2 intel_iommu=on` kernel parameters (plus documented `radeon.modeset=0 amdgpu.modeset=0` toggle for dual-GPU 15-inch `MacBookPro11,5` units).  
    * Automates GPT \+ EFI System Partition layout (`clearpart --all --initlabel --disklabel=gpt`, `reqpart --add-boot`), locks direct root password console login, provisions air-gapped UID 1000 (`kid`) and `wheel` (`parentadmin`), and initializes `/var/home/kid/Desk` and `/var/lib/xploreos`.  
