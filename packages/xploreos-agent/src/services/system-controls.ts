@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import type Database from 'better-sqlite3';
 import {
   DeviceControlsStateSchema,
+  adminUrlFor,
   type DeviceControlsState,
   type WifiNetwork,
 } from '@xploreos/shared';
@@ -463,7 +464,7 @@ export class SystemControlsService {
       wifiSsid: this.wifiEnabled && this.wifiConnected ? this.wifiSsid : null,
       wifiSignal: this.wifiEnabled && this.wifiConnected ? clampInt(this.wifiSignal, 0, 100) : 0,
       lanIp,
-      adminUrl: `https://${lanIp}:${this.adminPort}`,
+      adminUrl: adminUrlFor(lanIp, this.adminPort),
       mode: this.mode,
       pinProtected: true,
     });
