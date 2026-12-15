@@ -104,6 +104,10 @@ export interface XploreOsStateBridge {
   }) => Promise<AppManifest | null>;
   getPolicies: () => SystemPolicies;
   updatePolicies: (patch: Partial<SystemPolicies>) => SystemPolicies;
+  setChildDailyLimit: (
+    profileId: string | undefined,
+    minutes: number
+  ) => { ok: boolean; error?: string; childName?: string; minutes?: number };
   listContacts: () => MailContact[];
   upsertContact: (input: {
     id?: string;
@@ -422,7 +426,7 @@ export function createXploreOsMcpServer(
   // 6. adjust_screen_time
   mcp.tool(
     'adjust_screen_time',
-    'Resume a SIGSTOP-frozen play session with bonus minutes, freeze an active session, or update bedtime/daily screen time policies',
+    'Resume a SIGSTOP-frozen play session with bonus minutes, freeze an active session, or update bedtime and volume. dailyScreenLimitMinutes applies to one child (profileId, or the signed-in child) and is not a device-wide cap.',
     {
       action: z.enum(['resume_play', 'freeze_play', 'set_policies']),
       bonusMinutes: z.number().int().positive().max(120).optional(),
@@ -430,6 +434,7 @@ export function createXploreOsMcpServer(
       bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
       maxVolumePercent: z.number().int().min(0).max(100).optional(),
       dailyScreenLimitMinutes: z.number().int().min(10).max(480).optional(),
+      profileId: z.string().optional(),
     },
     async (input) => {
       if (input.action === 'resume_play') {
@@ -467,20 +472,24 @@ export function createXploreOsMcpServer(
         ...(input.bedtimeStart ? { bedtimeStart: input.bedtimeStart } : {}),
         ...(input.bedtimeEnd ? { bedtimeEnd: input.bedtimeEnd } : {}),
         ...(input.maxVolumePercent !== undefined ? { maxVolumePercent: input.maxVolumePercent } : {}),
-        ...(input.dailyScreenLimitMinutes !== undefined
-          ? { dailyScreenLimitMinutes: input.dailyScreenLimitMinutes }
-          : {}),
       });
       bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
       if (input.maxVolumePercent !== undefined) {
         const controls = await bridge.enforceMaxVolume(policies.maxVolumePercent);
         bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
       }
+      let childNote = '';
+      if (input.dailyScreenLimitMinutes !== undefined) {
+        const childLimit = bridge.setChildDailyLimit(input.profileId, input.dailyScreenLimitMinutes);
+        childNote = childLimit.ok
+          ? ` ${childLimit.childName}'s daily limit is ${childLimit.minutes}m (this child only).`
+          : ` Child limit was not saved: ${childLimit.error ?? 'unknown error'}.`;
+      }
       return {
         content: [
           {
             type: 'text',
-            text: `Updated screen time policies: bedtime ${policies.bedtimeStart}-${policies.bedtimeEnd}, maxVolume=${policies.maxVolumePercent}%, dailyLimit=${policies.dailyScreenLimitMinutes}m.`,
+            text: `Updated device policies: bedtime ${policies.bedtimeStart}-${policies.bedtimeEnd}, maxVolume=${policies.maxVolumePercent}%.${childNote}`,
           },
         ],
       };

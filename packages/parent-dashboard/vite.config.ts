@@ -8,20 +8,24 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8443',
-        changeOrigin: true,
+        target: 'https://127.0.0.1:8443',
+        changeOrigin: false,
+        secure: false,
       },
       '/media': {
-        target: 'http://127.0.0.1:8443',
-        changeOrigin: true,
+        target: 'https://127.0.0.1:8443',
+        changeOrigin: false,
+        secure: false,
       },
       '/mcp': {
-        target: 'http://127.0.0.1:8443',
-        changeOrigin: true,
+        target: 'https://127.0.0.1:8443',
+        changeOrigin: false,
+        secure: false,
       },
       '/assets': {
-        target: 'http://127.0.0.1:8443',
-        changeOrigin: true,
+        target: 'https://127.0.0.1:8443',
+        changeOrigin: false,
+        secure: false,
       },
     },
   },

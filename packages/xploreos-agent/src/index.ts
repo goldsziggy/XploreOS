@@ -1,4 +1,4 @@
-import Fastify from 'fastify';
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Database from 'better-sqlite3';
@@ -27,6 +27,9 @@ import {
   type SanitizedMailCard,
   type ShellWsEvent,
   type SystemPolicies,
+  type ChildProfile,
+  type ScreenTimeGrantKind,
+  type ScreenTimeGrantSource,
 } from '@xploreos/shared';
 import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
@@ -58,6 +61,33 @@ import {
   DEFAULT_SYSTEM_POLICIES,
   WELCOME_QUEST_POSTCARD,
 } from './starter-seed.js';
+import {
+  appAllowed,
+  createChild,
+  ensureProfileWorld,
+  getChild,
+  isChildId,
+  listChildren,
+  listPickerProfiles,
+  migrateLegacyDeskIntoProfile,
+  readActiveChild,
+  rememberActiveChild,
+  setAllowedApps,
+  updateChild,
+} from './services/profiles.js';
+import { ScreenTimeStore } from './services/screen-time.js';
+import {
+  SESSION_COOKIE,
+  adminPathNeedsAuth,
+  createPinAttemptGuard,
+  createSessionToken,
+  evaluateAdminCors,
+  evaluateKidCors,
+  readBearerToken,
+  readCookie,
+  verifySessionToken,
+} from './services/admin-auth.js';
+import { loadOrCreateSessionSecret, loadOrCreateTls } from './services/tls.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -120,7 +150,8 @@ sqlite.exec(`
     reason_type TEXT NOT NULL,
     app_slug TEXT,
     note TEXT,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    profile_id TEXT NOT NULL DEFAULT 'child-explorer'
   );
   CREATE TABLE IF NOT EXISTS mail_contacts (
     id TEXT PRIMARY KEY,
@@ -144,7 +175,8 @@ sqlite.exec(`
     reward_claimed INTEGER NOT NULL DEFAULT 0,
     quarantine_reason TEXT,
     read_by_kid INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    profile_id TEXT NOT NULL DEFAULT 'child-explorer'
   );
   CREATE TABLE IF NOT EXISTS activity_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -154,7 +186,8 @@ sqlite.exec(`
     ended_at INTEGER,
     active_minutes INTEGER NOT NULL DEFAULT 0,
     coins_delta INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'active'
+    status TEXT NOT NULL DEFAULT 'active',
+    profile_id TEXT NOT NULL DEFAULT 'child-explorer'
   );
   CREATE TABLE IF NOT EXISTS system_policies (
     id INTEGER PRIMARY KEY DEFAULT 1,
@@ -163,6 +196,7 @@ sqlite.exec(`
     max_volume_percent INTEGER NOT NULL DEFAULT 75,
     daily_screen_limit_minutes INTEGER NOT NULL DEFAULT 90,
     parent_pin TEXT NOT NULL DEFAULT '1234',
+    pin_must_change INTEGER NOT NULL DEFAULT 1,
     updated_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS grokbot_config (
@@ -191,7 +225,8 @@ sqlite.exec(`
     suggested_replies_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'complete',
     coins_awarded INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    profile_id TEXT NOT NULL DEFAULT 'child-explorer'
   );
 `);
 
@@ -204,6 +239,10 @@ if (!mailColNames.has('reward_claimed')) {
 if (!mailColNames.has('quarantine_reason')) {
   sqlite.exec('ALTER TABLE mail_messages ADD COLUMN quarantine_reason TEXT;');
 }
+
+ensureProfileWorld(sqlite);
+const screenTime = new ScreenTimeStore(sqlite);
+screenTime.ensureSchema();
 
 // Seed starter apps, contacts, welcome quest postcard, and default policies
 for (const g of BUNDLED_STARTER_GAMES) {
@@ -266,7 +305,55 @@ const economy = new EarnedPlayEngine();
 economy.startSwayIpcWatcher();
 
 const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT);
+await migrateLegacyDeskIntoProfile(DESK_ROOT, readActiveChild(sqlite));
+let sessionChildId = readActiveChild(sqlite);
+let economyChildId = sessionChildId;
+deskFs.setActiveProfile(sessionChildId);
 await deskFs.init();
+let bindGrokbotProfile: (profileId: string) => void = () => {};
+
+const parentSessionTokens = new Map<string, number>();
+const pinAttempts = createPinAttemptGuard();
+
+function bindChildSession(profileId: string): void {
+  if (!isChildId(sqlite, profileId) || profileId === sessionChildId) return;
+  sessionChildId = profileId;
+  economyChildId = profileId;
+  rememberActiveChild(sqlite, profileId);
+  deskFs.setActiveProfile(profileId);
+  void deskFs.init();
+  bindGrokbotProfile(profileId);
+}
+
+function issueParentToken(): string {
+  const token = crypto.randomBytes(32).toString('hex');
+  parentSessionTokens.set(token, Date.now() + 15 * 60_000);
+  return token;
+}
+
+function parentTokenOk(token: unknown): boolean {
+  if (typeof token !== 'string' || token.length < 16) return false;
+  const exp = parentSessionTokens.get(token);
+  if (!exp || exp < Date.now()) {
+    parentSessionTokens.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function revokeParentTokens(): void {
+  parentSessionTokens.clear();
+}
+
+function withEconomyChild<T>(profileId: string, fn: () => T): T {
+  const prev = economyChildId;
+  economyChildId = profileId;
+  try {
+    return fn();
+  } finally {
+    economyChildId = prev;
+  }
+}
 
 const wsClients = new Set<{ send: (payload: string) => void; readyState?: number }>();
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
@@ -368,15 +455,18 @@ function toQuarantinedItem(row: typeof schema.mailMessages.$inferSelect): Quaran
         ? 'Held for parent review (rate limit or outbound policy)'
         : 'Held by CDR sender/authentication policy'),
     createdAt: row.createdAt.toISOString(),
+    profileId: row.profileId,
+    childName: getChild(sqlite, row.profileId)?.displayName,
   };
 }
 
-function getUnreadMailCount(): number {
+function getUnreadMailCount(profileId = sessionChildId): number {
   const row = db
     .select({ count: sql<number>`COUNT(*)` })
     .from(schema.mailMessages)
     .where(
       and(
+        eq(schema.mailMessages.profileId, profileId),
         eq(schema.mailMessages.direction, 'inbound'),
         eq(schema.mailMessages.status, 'delivered'),
         eq(schema.mailMessages.readByKid, false)
@@ -414,6 +504,7 @@ async function ingestInboundMime(rawMimeBuffer: Buffer) {
       quarantineReason: decision.reason,
       readByKid: false,
       createdAt,
+      profileId: sessionChildId,
     })
     .run();
 
@@ -443,6 +534,7 @@ const bridge: XploreOsStateBridge = {
         total: sql<number>`${INITIAL_COIN_BALANCE} + COALESCE(SUM(${schema.coinLedger.delta}), 0)`,
       })
       .from(schema.coinLedger)
+      .where(eq(schema.coinLedger.profileId, economyChildId))
       .get();
     return Number(row?.total ?? INITIAL_COIN_BALANCE);
   },
@@ -455,7 +547,7 @@ const bridge: XploreOsStateBridge = {
         earned: sql<number>`COALESCE(SUM(CASE WHEN ${schema.coinLedger.delta} > 0 THEN ${schema.coinLedger.delta} ELSE 0 END), 0)`,
       })
       .from(schema.coinLedger)
-      .where(gte(schema.coinLedger.createdAt, today))
+      .where(and(eq(schema.coinLedger.profileId, economyChildId), gte(schema.coinLedger.createdAt, today)))
       .get();
     const dailyEarned = Number(earnedRow?.earned ?? 0);
     const level = Math.max(1, Math.floor(Math.max(0, balance) / 50) + 1);
@@ -475,6 +567,7 @@ const bridge: XploreOsStateBridge = {
     const rows = db
       .select()
       .from(schema.coinLedger)
+      .where(eq(schema.coinLedger.profileId, economyChildId))
       .orderBy(desc(schema.coinLedger.id))
       .limit(limit)
       .all();
@@ -496,6 +589,7 @@ const bridge: XploreOsStateBridge = {
         appSlug,
         note,
         createdAt: new Date(),
+        profileId: economyChildId,
       })
       .run();
     return this.getPiggyBankBalance();
@@ -697,6 +791,18 @@ const bridge: XploreOsStateBridge = {
     return merged;
   },
 
+  setChildDailyLimit(profileId, minutes) {
+    const id = profileId && isChildId(sqlite, profileId) ? profileId : sessionChildId;
+    const updated = updateChild(sqlite, id, { dailyLimitMinutes: minutes });
+    if (!updated.ok) return { ok: false as const, error: updated.error };
+    if (id === sessionChildId) broadcastScreenTime(id);
+    return {
+      ok: true as const,
+      childName: updated.child.displayName,
+      minutes: updated.child.dailyLimitMinutes,
+    };
+  },
+
   listContacts(): MailContact[] {
     return db.select().from(schema.mailContacts).all();
   },
@@ -858,9 +964,10 @@ const bridge: XploreOsStateBridge = {
         quarantineReason: null,
         readByKid: false,
         createdAt: new Date(),
+        profileId: economyChildId,
       })
       .run();
-    return { id, unreadCount: getUnreadMailCount() };
+    return { id, unreadCount: getUnreadMailCount(economyChildId) };
   },
 
   deliverWritingPrompt(title, prompt, rewardCoins, fromPersonaName = 'Mom') {
@@ -898,7 +1005,7 @@ const bridge: XploreOsStateBridge = {
     const ledgerToday = db
       .select()
       .from(schema.coinLedger)
-      .where(gte(schema.coinLedger.createdAt, today))
+      .where(and(eq(schema.coinLedger.profileId, economyChildId), gte(schema.coinLedger.createdAt, today)))
       .all();
 
     let dailyEarnedCoins = 0;
@@ -1063,6 +1170,8 @@ const grokbotBridge = new GrokbotBridgeService({
   readKidArtFile: (artName) => deskFs.readFile('My Art', artName),
 });
 await grokbotBridge.init();
+bindGrokbotProfile = (profileId: string) => grokbotBridge.setActiveProfile(profileId);
+grokbotBridge.setActiveProfile(sessionChildId);
 
 const systemControls = new SystemControlsService({
   sqlite,
@@ -1262,8 +1371,22 @@ function parseMultipartFormData(
 // 1. KID LOOPBACK SERVER (127.0.0.1:4000)
 // ===========================================================================
 const kidServer = Fastify({ bodyLimit: 35 * 1024 * 1024 });
-await kidServer.register(cors, { origin: true });
+const kidCorsExtra = (process.env.XPLOREOS_KID_CORS_ORIGINS ?? '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+await kidServer.register(cors, {
+  origin: (origin, cb) => {
+    cb(null, evaluateKidCors(origin, kidCorsExtra));
+  },
+});
 await kidServer.register(websocket);
+
+kidServer.addHook('onRequest', async (req) => {
+  const header = req.headers['x-xplore-profile'];
+  const profileId = Array.isArray(header) ? header[0] : header;
+  if (profileId && isChildId(sqlite, profileId)) bindChildSession(profileId);
+});
 
 kidServer.get('/ws', { websocket: true }, (socket) => {
   wsClients.add(socket);
@@ -1271,9 +1394,54 @@ kidServer.get('/ws', { websocket: true }, (socket) => {
   socket.on('error', () => wsClients.delete(socket));
 });
 
+function kidScreenTime(profileId = sessionChildId) {
+  const policies = bridge.getPolicies();
+  return screenTime.status(profileId, policies.bedtimeStart, policies.bedtimeEnd);
+}
+
+function broadcastScreenTime(profileId = sessionChildId): void {
+  const status = kidScreenTime(profileId);
+  bridge.broadcastShellEvent({
+    type: 'SCREEN_TIME',
+    profileId,
+    timeUp: status.timeUp,
+    bedtimeActive: status.bedtimeActive,
+    remainingMinutes: status.remainingMinutes,
+  });
+}
+
+kidServer.get('/api/kid/profiles', async () => {
+  return {
+    profiles: listPickerProfiles(sqlite),
+    activeChildId: sessionChildId,
+    mustChangePin: systemControls.mustChangePin(),
+  };
+});
+
+kidServer.post<{ Body?: { profileId?: string } }>('/api/kid/session', async (req, reply) => {
+  const profileId = String(req.body?.profileId ?? '');
+  if (!isChildId(sqlite, profileId)) {
+    return reply.code(404).send({ ok: false, error: 'Choose an explorer' });
+  }
+  bindChildSession(profileId);
+  return { ok: true, profile: getChild(sqlite, profileId), screenTime: kidScreenTime(profileId) };
+});
+
+kidServer.post<{ Body?: { visible?: boolean } }>('/api/kid/presence', async (req) => {
+  const policies = bridge.getPolicies();
+  const status = screenTime.ping(
+    sessionChildId,
+    req.body?.visible !== false,
+    policies.bedtimeStart,
+    policies.bedtimeEnd
+  );
+  return { ok: true, screenTime: status };
+});
+
 kidServer.get('/api/kid/bootstrap', async () => {
   const piggyBank = bridge.getPiggyBankStatus();
-  const apps = bridge.listApps().filter((a) => a.visible);
+  const child = getChild(sqlite, sessionChildId);
+  const apps = bridge.listApps().filter((app) => app.visible && appAllowed(sqlite, sessionChildId, app.slug));
   const policies = bridge.getPolicies();
   return {
     balance: piggyBank.balance,
@@ -1285,8 +1453,195 @@ kidServer.get('/api/kid/bootstrap', async () => {
     unreadMailCount: getUnreadMailCount(),
     grokbot: grokbotBridge.getBootstrapSummary(),
     deviceControls: systemControls.getState(policies.maxVolumePercent),
+    mustChangePin: systemControls.mustChangePin(),
+    profile: child,
+    screenTime: kidScreenTime(),
   };
 });
+
+function readParentToken(req: FastifyRequest): string {
+  const header = req.headers['x-parent-token'];
+  const fromHeader = Array.isArray(header) ? header[0] : header;
+  if (typeof fromHeader === 'string' && fromHeader) return fromHeader;
+  const body = req.body as { token?: string } | undefined;
+  return typeof body?.token === 'string' ? body.token : '';
+}
+
+function requireParent(req: FastifyRequest, reply: FastifyReply): boolean {
+  if (systemControls.mustChangePin()) {
+    reply.code(409).send({ ok: false, mustChangePin: true, error: 'Choose a new Parent PIN before continuing' });
+    return false;
+  }
+  if (!parentTokenOk(readParentToken(req))) {
+    reply.code(401).send({ ok: false, error: 'Parent PIN required' });
+    return false;
+  }
+  return true;
+}
+
+kidServer.post<{ Body?: { pin?: string; newPin?: string } }>('/api/kid/parent/unlock', async (req, reply) => {
+  if (systemControls.mustChangePin()) {
+    return reply.code(409).send({
+      ok: false,
+      mustChangePin: true,
+      error: 'Choose a new Parent PIN before continuing',
+    });
+  }
+  const gate = pinAttempts.check();
+  if (!gate.ok) {
+    return reply.code(429).send({ ok: false, error: 'Too many PIN tries. Wait a minute and try again.' });
+  }
+  if (!systemControls.verifyPin(req.body?.pin)) {
+    pinAttempts.fail();
+    return reply.code(403).send({ ok: false, error: 'Incorrect Parent PIN' });
+  }
+  pinAttempts.succeed();
+  return { ok: true, token: issueParentToken(), mustChangePin: false };
+});
+
+kidServer.post<{ Body?: { newPin?: string } }>('/api/kid/parent/pin/first-run', async (req, reply) => {
+  if (!systemControls.mustChangePin()) {
+    return reply.code(400).send({ ok: false, error: 'Parent PIN is already set' });
+  }
+  const res = systemControls.setPin(req.body?.newPin);
+  if (!res.ok) return reply.code(400).send({ ok: false, error: res.error ?? 'Invalid PIN' });
+  revokeParentTokens();
+  return { ok: true, token: issueParentToken(), mustChangePin: false };
+});
+
+kidServer.post('/api/kid/parent/lock', async (req) => {
+  const token = readParentToken(req);
+  if (token) parentSessionTokens.delete(token);
+  return { ok: true };
+});
+
+kidServer.get('/api/kid/parent/overview', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const policies = bridge.getPolicies();
+  const children = listChildren(sqlite).map((child) => ({
+    ...child,
+    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd),
+    balance: withEconomyChild(child.id, () => bridge.getPiggyBankBalance()),
+  }));
+  return {
+    ok: true,
+    children,
+    apps: bridge.listApps(),
+    quarantine: bridge.listQuarantineQueue(),
+    policies,
+    mustChangePin: false,
+  };
+});
+
+kidServer.post<{
+  Body?: {
+    token?: string;
+    displayName?: string;
+    avatarUrl?: string;
+    theme?: string;
+    dailyLimitMinutes?: number;
+  };
+}>('/api/kid/parent/children', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const created = createChild(sqlite, req.body ?? {}, bridge.listApps().map((app) => app.slug));
+  if (!created.ok) return reply.code(400).send(created);
+  bindGrokbotProfile(created.child.id);
+  grokbotBridge.setActiveProfile(sessionChildId);
+  return { ok: true, child: created.child };
+});
+
+kidServer.patch<{
+  Params: { id: string };
+  Body?: { token?: string; displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+}>('/api/kid/parent/children/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const updated = updateChild(sqlite, req.params.id, req.body ?? {});
+  if (!updated.ok) return reply.code(400).send(updated);
+  return { ok: true, child: updated.child };
+});
+
+kidServer.put<{ Params: { id: string }; Body?: { token?: string; slugs?: string[] } }>(
+  '/api/kid/parent/children/:id/apps',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const updated = setAllowedApps(
+      sqlite,
+      req.params.id,
+      Array.isArray(req.body?.slugs) ? req.body.slugs : [],
+      bridge.listApps().map((app) => app.slug)
+    );
+    if (!updated.ok) return reply.code(400).send(updated);
+    return { ok: true, child: updated.child };
+  }
+);
+
+kidServer.post<{
+  Params: { id: string };
+  Body?: { token?: string; delta?: number; note?: string };
+}>('/api/kid/parent/children/:id/coins', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  if (!isChildId(sqlite, req.params.id)) return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+  const delta = Number(req.body?.delta);
+  if (!Number.isInteger(delta) || delta === 0) {
+    return reply.code(400).send({ ok: false, error: 'delta must be a non-zero integer' });
+  }
+  const note = req.body?.note?.trim() || (delta > 0 ? 'Parent Bonus' : 'Parent Adjustment');
+  const balance = withEconomyChild(req.params.id, () =>
+    bridge.addLedgerEntry(delta, delta > 0 ? 'PARENT_REWARD' : 'PARENT_DEDUCT', note)
+  );
+  if (req.params.id === sessionChildId) {
+    bridge.broadcastShellEvent({ type: 'COINS_UPDATED', balance, delta, note, profileId: req.params.id });
+  }
+  return { ok: true, balance, delta };
+});
+
+kidServer.post<{
+  Params: { id: string };
+  Body?: { token?: string; kind?: ScreenTimeGrantKind; source?: ScreenTimeGrantSource };
+}>('/api/kid/parent/children/:id/extend', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const outcome = applyTimeGrant(req.params.id, req.body?.kind, req.body?.source ?? 'parent_mode');
+  if (!outcome.ok) return reply.code(outcome.statusCode).send(outcome.body);
+  return outcome.body;
+});
+
+kidServer.post<{
+  Params: { id: string };
+  Body?: { token?: string; action?: 'approve_once' | 'approve_whitelist' | 'block' };
+}>('/api/kid/parent/mail/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const action = req.body?.action;
+  if (action !== 'approve_once' && action !== 'approve_whitelist' && action !== 'block') {
+    return reply.code(400).send({ ok: false, error: 'Unknown mail action' });
+  }
+  const result = await bridge.moderateQuarantinedMail(req.params.id, action);
+  if (!result.ok) return reply.code(404).send(result);
+  return { ...result, quarantine: bridge.listQuarantineQueue() };
+});
+
+function applyTimeGrant(
+  profileId: string,
+  kind: ScreenTimeGrantKind | undefined,
+  source: ScreenTimeGrantSource
+): { ok: true; body: unknown } | { ok: false; statusCode: number; body: unknown } {
+  if (!isChildId(sqlite, profileId)) {
+    return { ok: false, statusCode: 404, body: { ok: false, error: 'Child profile not found' } };
+  }
+  if (kind !== 'plus_15' && kind !== 'plus_30' && kind !== 'plus_60' && kind !== 'until_bedtime') {
+    return { ok: false, statusCode: 400, body: { ok: false, error: 'Choose +15, +30, +60, or until bedtime' } };
+  }
+  const policies = bridge.getPolicies();
+  const result = screenTime.grant({
+    profileId,
+    kind,
+    source,
+    bedtimeStart: policies.bedtimeStart,
+    bedtimeEnd: policies.bedtimeEnd,
+  });
+  if (!result.ok) return { ok: false, statusCode: 400, body: result };
+  if (profileId === sessionChildId) broadcastScreenTime(profileId);
+  return { ok: true, body: { ok: true, clamped: result.clamped, screenTime: result.status } };
+}
 
 kidServer.get('/api/kid/controls', async () => {
   return systemControls.getState();
@@ -1409,6 +1764,9 @@ kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>(
     if (!slug) {
       return reply.code(400).send({ ok: false, error: 'Missing app slug' });
     }
+    if (!appAllowed(sqlite, sessionChildId, slug)) {
+      return reply.code(403).send({ ok: false, error: 'This app is turned off for this explorer' });
+    }
     economy.recordHidActivity();
 
     const label = req.body?.label?.trim() || 'Milestone Completed';
@@ -1442,6 +1800,7 @@ kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>(
       .where(
         and(
           eq(schema.coinLedger.reasonType, 'LEARN_MILESTONE'),
+          eq(schema.coinLedger.profileId, economyChildId),
           eq(schema.coinLedger.appSlug, slug),
           gte(schema.coinLedger.createdAt, oneHourAgo)
         )
@@ -1465,6 +1824,7 @@ kidServer.post<{ Body: { slug: string; coins?: number; label?: string } }>(
           activeMinutes: 5,
           coinsDelta: actualDelta,
           status: 'completed',
+          profileId: sessionChildId,
         })
         .run();
       bridge.broadcastShellEvent({
@@ -1492,6 +1852,9 @@ kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, r
   const app = bridge.listApps().find((a) => a.slug === slug);
   if (!app) {
     return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  }
+  if (!appAllowed(sqlite, sessionChildId, slug)) {
+    return reply.code(403).send({ ok: false, error: 'This app is turned off for this explorer' });
   }
 
   const unlocked = economy.getUnlockedSlugs();
@@ -1535,6 +1898,7 @@ kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, r
       economyTier: app.economyTier,
       startedAt: new Date(),
       activeMinutes: app.sessionBlockMinutes || 15,
+      profileId: sessionChildId,
       coinsDelta: -cost,
       status: 'active',
     })
@@ -1753,7 +2117,12 @@ kidServer.get('/api/kid/mail', async () => {
   const rows = db
     .select()
     .from(schema.mailMessages)
-    .where(inArray(schema.mailMessages.status, ['delivered', 'sent']))
+    .where(
+      and(
+        eq(schema.mailMessages.profileId, sessionChildId),
+        inArray(schema.mailMessages.status, ['delivered', 'sent'])
+      )
+    )
     .orderBy(desc(schema.mailMessages.createdAt))
     .all();
 
@@ -1798,6 +2167,7 @@ kidServer.post<{
     .from(schema.mailMessages)
     .where(
       and(
+        eq(schema.mailMessages.profileId, sessionChildId),
         eq(schema.mailMessages.direction, 'outbound'),
         eq(schema.mailMessages.contactId, contact.id),
         gte(schema.mailMessages.createdAt, oneHourAgo)
@@ -1879,6 +2249,7 @@ kidServer.post<{
       rewardClaimed: false,
       quarantineReason,
       readByKid: true,
+      profileId: sessionChildId,
       createdAt,
     })
     .run();
@@ -1913,7 +2284,7 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/read', async (req,
   const res = db
     .update(schema.mailMessages)
     .set({ readByKid: true })
-    .where(eq(schema.mailMessages.id, req.params.id))
+    .where(and(eq(schema.mailMessages.id, req.params.id), eq(schema.mailMessages.profileId, sessionChildId)))
     .run();
   if (res.changes === 0) {
     return reply.code(404).send({ ok: false, error: 'Message not found' });
@@ -1926,12 +2297,21 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/read', async (req,
 kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req, reply) => {
   const claimTx = sqlite.transaction((msgId: string) => {
     const msg = sqlite
-      .prepare('SELECT id, subject_plain, reward_coins, reward_claimed, status FROM mail_messages WHERE id = ?')
+      .prepare(
+        'SELECT id, subject_plain, reward_coins, reward_claimed, status, profile_id FROM mail_messages WHERE id = ?'
+      )
       .get(msgId) as
-      | { id: string; subject_plain: string; reward_coins: number; reward_claimed: number; status: string }
+      | {
+          id: string;
+          subject_plain: string;
+          reward_coins: number;
+          reward_claimed: number;
+          status: string;
+          profile_id: string;
+        }
       | undefined;
 
-    if (!msg) return { found: false, claimed: false, rewardCoins: 0, subject: '' };
+    if (!msg || msg.profile_id !== sessionChildId) return { found: false, claimed: false, rewardCoins: 0, subject: '' };
     if (msg.status !== 'delivered' || msg.reward_coins <= 0 || msg.reward_claimed !== 0) {
       return { found: true, claimed: false, rewardCoins: 0, subject: msg.subject_plain };
     }
@@ -1948,14 +2328,15 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req
 
     sqlite
       .prepare(
-        'INSERT INTO coin_ledger (delta, reason_type, app_slug, note, created_at) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO coin_ledger (delta, reason_type, app_slug, note, created_at, profile_id) VALUES (?, ?, ?, ?, ?, ?)'
       )
       .run(
         msg.reward_coins,
         'MAIL_QUEST_REWARD',
         'clubhouse-mail',
         `Quest reward: ${msg.subject_plain}`,
-        Math.floor(Date.now() / 1000)
+        Math.floor(Date.now() / 1000),
+        sessionChildId
       );
 
     return { found: true, claimed: true, rewardCoins: msg.reward_coins, subject: msg.subject_plain };
@@ -1991,8 +2372,105 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req
 // ===========================================================================
 // 2. ADMIN CONTROL PLANE & MCP SERVER (0.0.0.0:8443)
 // ===========================================================================
-const adminServer = Fastify({ bodyLimit: 35 * 1024 * 1024 });
-await adminServer.register(cors, { origin: true });
+const TLS_DIR = process.env.XPLOREOS_TLS_DIR ?? path.resolve(path.dirname(path.resolve(DB_PATH)), 'xploreos-tls');
+const tlsMaterial = await loadOrCreateTls(TLS_DIR);
+const adminSessionSecret = await loadOrCreateSessionSecret(path.join(TLS_DIR, 'session.secret'));
+const configuredCorsOrigins = [
+  ...(process.env.XPLOREOS_CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+  // Vite dev server for the parent dashboard. Production traffic is same-host HTTPS.
+  'http://127.0.0.1:5174',
+  'http://localhost:5174',
+];
+
+const adminServer = Fastify({
+  bodyLimit: 35 * 1024 * 1024,
+  https: { key: tlsMaterial.key, cert: tlsMaterial.cert },
+});
+
+adminServer.addHook('onRequest', async (req, reply) => {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+  const corsDecision = evaluateAdminCors({
+    origin,
+    hostHeader: typeof req.headers.host === 'string' ? req.headers.host : undefined,
+    allowedOrigins: configuredCorsOrigins,
+  });
+  if (origin && !corsDecision.allow) {
+    const pathOnly = req.url.split('?')[0] ?? req.url;
+    if (pathOnly.startsWith('/api/') || pathOnly === '/mcp' || pathOnly.startsWith('/mcp/')) {
+      return reply.code(403).send({ ok: false, error: 'Cross-origin request blocked' });
+    }
+    return;
+  }
+  if (origin && corsDecision.allow) {
+    reply.header('Access-Control-Allow-Origin', origin);
+    reply.header('Access-Control-Allow-Credentials', 'true');
+    reply.header('Vary', 'Origin');
+    reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    reply.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    if (req.method === 'OPTIONS') return reply.code(204).send();
+  }
+
+  if (!adminPathNeedsAuth(req.url, req.method)) return;
+  const bearer = readBearerToken(typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined);
+  const cookie = readCookie(typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined, SESSION_COOKIE);
+  const token = bearer || cookie || '';
+  if (!verifySessionToken(token, adminSessionSecret)) {
+    return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
+  }
+});
+
+function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {
+  reply.header(
+    'set-cookie',
+    `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200`
+  );
+}
+
+adminServer.get('/api/admin/auth/status', async () => {
+  return {
+    ok: true,
+    mustChangePin: systemControls.mustChangePin(),
+    https: true,
+  };
+});
+
+adminServer.post<{ Body?: { pin?: string } }>('/api/admin/session', async (req, reply) => {
+  if (systemControls.mustChangePin()) {
+    return reply.code(409).send({
+      ok: false,
+      mustChangePin: true,
+      code: 'PIN_CHANGE_REQUIRED',
+      error: 'Choose a new Parent PIN before signing in',
+    });
+  }
+  const gate = pinAttempts.check();
+  if (!gate.ok) {
+    return reply.code(429).send({ ok: false, error: 'Too many PIN tries. Wait a minute and try again.' });
+  }
+  if (!systemControls.verifyPin(req.body?.pin)) {
+    pinAttempts.fail();
+    return reply.code(401).send({ ok: false, error: 'Incorrect Parent PIN' });
+  }
+  pinAttempts.succeed();
+  const token = createSessionToken(adminSessionSecret, 12 * 60 * 60 * 1000);
+  sendParentSession(reply, token);
+  return { ok: true, token, mustChangePin: false };
+});
+
+adminServer.post<{ Body?: { newPin?: string } }>('/api/admin/pin/first-run', async (req, reply) => {
+  if (!systemControls.mustChangePin()) {
+    return reply.code(400).send({ ok: false, error: 'Parent PIN is already set' });
+  }
+  const res = systemControls.setPin(req.body?.newPin);
+  if (!res.ok) return reply.code(400).send({ ok: false, error: res.error ?? 'Invalid PIN' });
+  revokeParentTokens();
+  const token = createSessionToken(adminSessionSecret, 12 * 60 * 60 * 1000);
+  sendParentSession(reply, token);
+  return { ok: true, token, mustChangePin: false };
+});
 
 // Accept raw ZIP binary and multipart/form-data cleanly with zero extra npm deps
 adminServer.addContentTypeParser(
@@ -2067,13 +2545,27 @@ adminServer.get<{ Params: { filename: string } }>('/media/grokbot/:filename', as
   return reply.send(file.buffer);
 });
 
-adminServer.get('/api/admin/overview', async () => {
-  const piggyBank = bridge.getPiggyBankStatus();
+adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', async (req) => {
+  const requested = req.query?.profileId;
+  const focusId = requested && isChildId(sqlite, requested) ? requested : sessionChildId;
   const policies = bridge.getPolicies();
+  const children = listChildren(sqlite).map((child) => ({
+    ...child,
+    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd),
+    balance: withEconomyChild(child.id, () => bridge.getPiggyBankBalance()),
+  }));
+  const focused = withEconomyChild(focusId, () => {
+    const piggyBank = bridge.getPiggyBankStatus();
+    return {
+      balance: piggyBank.balance,
+      piggyBank,
+      ledger: bridge.getRecentLedger(30),
+    };
+  });
   return {
-    balance: piggyBank.balance,
-    piggyBank,
-    ledger: bridge.getRecentLedger(30),
+    ...focused,
+    activeProfileId: focusId,
+    children,
     frozenSession: economy.getFrozenSession(),
     activePlaySession: economy.getActivePlaySession(),
     apps: bridge.listApps(),
@@ -2082,10 +2574,54 @@ adminServer.get('/api/admin/overview', async () => {
     policies,
     deviceStatus: bridge.getDeviceStatus(),
     deviceControls: systemControls.getState(policies.maxVolumePercent),
-    telemetry: await bridge.getTelemetrySummary(),
-    grokbot: grokbotBridge.getOverviewSummary(),
+    telemetry: await withEconomyChild(focusId, () => bridge.getTelemetrySummary()),
+    grokbot: grokbotBridge.getOverviewSummary(focusId),
+    mustChangePin: systemControls.mustChangePin(),
   };
 });
+
+adminServer.post<{
+  Body?: { displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+}>('/api/admin/children', async (req, reply) => {
+  const created = createChild(sqlite, req.body ?? {}, bridge.listApps().map((app) => app.slug));
+  if (!created.ok) return reply.code(400).send(created);
+  grokbotBridge.setActiveProfile(created.child.id);
+  grokbotBridge.setActiveProfile(sessionChildId);
+  return { ok: true, child: created.child };
+});
+
+adminServer.patch<{
+  Params: { id: string };
+  Body?: { displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+}>('/api/admin/children/:id', async (req, reply) => {
+  const updated = updateChild(sqlite, req.params.id, req.body ?? {});
+  if (!updated.ok) return reply.code(400).send(updated);
+  if (req.params.id === sessionChildId) broadcastScreenTime(req.params.id);
+  return { ok: true, child: updated.child };
+});
+
+adminServer.put<{ Params: { id: string }; Body?: { slugs?: string[] } }>(
+  '/api/admin/children/:id/apps',
+  async (req, reply) => {
+    const updated = setAllowedApps(
+      sqlite,
+      req.params.id,
+      Array.isArray(req.body?.slugs) ? req.body.slugs : [],
+      bridge.listApps().map((app) => app.slug)
+    );
+    if (!updated.ok) return reply.code(400).send(updated);
+    return { ok: true, child: updated.child };
+  }
+);
+
+adminServer.post<{ Params: { id: string }; Body?: { kind?: ScreenTimeGrantKind } }>(
+  '/api/admin/children/:id/extend',
+  async (req, reply) => {
+    const outcome = applyTimeGrant(req.params.id, req.body?.kind, 'dashboard');
+    if (!outcome.ok) return reply.code(outcome.statusCode).send(outcome.body);
+    return outcome.body;
+  }
+);
 
 adminServer.get('/api/admin/controls', async () => {
   return { ok: true, controls: systemControls.getState() };
@@ -2206,23 +2742,28 @@ adminServer.delete('/api/admin/grokbot/transcript', async () => {
   };
 });
 
-adminServer.post<{ Body: { delta: number; note?: string; announceOnScreenTts?: boolean } }>(
+adminServer.post<{ Body: { delta: number; note?: string; announceOnScreenTts?: boolean; profileId?: string } }>(
   '/api/admin/coins/adjust',
   async (req, reply) => {
     const delta = Number(req.body?.delta);
     if (!Number.isInteger(delta) || delta === 0) {
       return reply.code(400).send({ ok: false, error: 'delta must be a non-zero integer' });
     }
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId) ? req.body.profileId : economyChildId;
     const note = req.body?.note?.trim() || (delta > 0 ? 'Parent Bonus' : 'Parent Adjustment');
     const announce = req.body?.announceOnScreenTts ?? true;
 
-    const balance = bridge.addLedgerEntry(delta, delta > 0 ? 'PARENT_REWARD' : 'PARENT_DEDUCT', note);
+    const balance = withEconomyChild(focusId, () =>
+      bridge.addLedgerEntry(delta, delta > 0 ? 'PARENT_REWARD' : 'PARENT_DEDUCT', note)
+    );
     bridge.broadcastShellEvent({
       type: 'COINS_UPDATED',
       balance,
       delta,
       note,
       announceTts: announce,
+      profileId: focusId,
     });
 
     if (announce) {
@@ -2721,7 +3262,13 @@ await kidServer.listen({ host: '127.0.0.1', port: KID_PORT });
 await adminServer.listen({ host: '0.0.0.0', port: ADMIN_PORT });
 
 console.log(`[xploreos-agent] Kid loopback API listening on http://127.0.0.1:${KID_PORT}`);
-console.log(`[xploreos-agent] Parent Control Plane & MCP listening on http://0.0.0.0:${ADMIN_PORT}`);
+console.log(`[xploreos-agent] Parent Control Plane & MCP listening on https://0.0.0.0:${ADMIN_PORT}`);
+if (tlsMaterial.created) {
+  console.log(`[xploreos-agent] Created TLS certificate at ${tlsMaterial.certPath}`);
+}
+if (systemControls.mustChangePin()) {
+  console.log('[xploreos-agent] Parent PIN must be changed before the dashboard or Parent Mode will unlock');
+}
 
 async function shutdown() {
   clearInterval(tickTimer);

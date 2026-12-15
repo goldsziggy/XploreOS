@@ -1,17 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActivePlaySession,
+  AgeTheme,
   AppManifest,
   DeskFileEntry,
   DeskFolder,
   DeviceControlsState,
+  PickerProfile,
+  ScreenTimeGrantKind,
+  ScreenTimeStatus,
   ShellWsEvent,
   SystemPolicies,
 } from '@xploreos/shared';
+import { themeCssVars } from '@xploreos/shared';
 import './styles/tactile.css';
+import './styles/themes.css';
 import { MacWindow } from './components/MacWindow';
 import { TactileDesktopIcon, TactileDockIcon } from './components/TactileIcon';
 import { ControlCenter } from './components/ControlCenter';
+import { ParentMode } from './components/ParentMode';
+import { PictureMap, type MapPlace } from './components/PictureMap';
+import { ProfilePicker } from './components/ProfilePicker';
+import { TimeUpOverlay } from './components/TimeUpOverlay';
 import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
 import { XploreFinder } from './apps/XploreFinder';
 import { ClubhouseMail } from './apps/ClubhouseMail';
@@ -23,12 +33,20 @@ import {
   FALLBACK_APPS,
   FALLBACK_DESK_FILES,
   FALLBACK_DEVICE_CONTROLS,
+  agentFetch,
+  extendChildTime,
   fetchBootstrap,
   fetchDeskDocContent,
   fetchDeskFiles,
   fetchDeviceControls,
   fetchKidMail,
+  fetchPickerProfiles,
   normalizeDeviceControls,
+  postPresence,
+  selectChildSession,
+  setFirstParentPin,
+  setShellProfileId,
+  unlockParent,
   postTts,
   resolveAppEntryUrl,
   resolveLoopbackUrl,
@@ -40,6 +58,31 @@ import { uiSfx } from './utils/sound-fx';
 
 type AppWindowId = 'finder' | 'writer' | 'mail' | 'grokbot' | 'active-game';
 type LaunchpadFilter = 'all' | 'learn' | 'create' | 'play';
+type ShellPhase = 'picker' | 'desk' | 'parent';
+
+const OFFLINE_PROFILES: PickerProfile[] = [
+  { id: 'child-explorer', kind: 'child', displayName: 'Explorer', avatarUrl: '/assets/avatar-fox.svg', theme: 'explorers' },
+  { id: 'child-sprout', kind: 'child', displayName: 'Sprout', avatarUrl: '/assets/avatar-owl.svg', theme: 'little' },
+  { id: 'child-scout', kind: 'child', displayName: 'Scout', avatarUrl: '/assets/avatar-bear.svg', theme: 'adventurers' },
+  { id: 'parent', kind: 'parent', displayName: 'Parent', avatarUrl: '/assets/avatar-parent.svg' },
+];
+
+function readStoredSession(): { phase: ShellPhase; child: PickerProfile | null } {
+  try {
+    const raw = sessionStorage.getItem('xploreos.session');
+    if (!raw) return { phase: 'picker', child: null };
+    const parsed = JSON.parse(raw) as { phase?: ShellPhase; child?: PickerProfile | null };
+    if (parsed.phase === 'desk' && parsed.child?.kind === 'child') return { phase: 'desk', child: parsed.child };
+    if (parsed.phase === 'parent') return { phase: 'parent', child: null };
+  } catch {
+    // A broken session falls back to the picker.
+  }
+  return { phase: 'picker', child: null };
+}
+
+function rememberSession(phase: ShellPhase, child: PickerProfile | null): void {
+  sessionStorage.setItem('xploreos.session', JSON.stringify({ phase, child }));
+}
 
 function tierAccentBg(tier: AppManifest['economyTier']): string {
   if (tier === 'learn') return '#1F9E59';
@@ -79,7 +122,7 @@ export const App: React.FC = () => {
   const [clockText, setClockText] = useState<string>(() => formatClock(new Date()));
 
   // Window & UI State (Sparky AI Buddy center-stage with Story Writer & Finder ready beside it)
-  const [openWindows, setOpenWindows] = useState<AppWindowId[]>(['writer', 'finder', 'grokbot']);
+  const [openWindows, setOpenWindows] = useState<AppWindowId[]>([]);
   const [focusedWindow, setFocusedWindow] = useState<AppWindowId>('grokbot');
   const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Sparky');
   const [grokbotEnabled, setGrokbotEnabled] = useState<boolean>(true);
@@ -99,6 +142,19 @@ export const App: React.FC = () => {
   const [spotlightQuery, setSpotlightQuery] = useState<string>('');
   const [showStarMenu, setShowStarMenu] = useState<boolean>(false);
   const [activeSystemModal, setActiveSystemModal] = useState<'about' | 'sleep' | 'parent-lock' | null>(null);
+  const [phase, setPhase] = useState<ShellPhase>(() => readStoredSession().phase);
+  const [activeChild, setActiveChild] = useState<PickerProfile | null>(() => readStoredSession().child);
+  const [pickerProfiles, setPickerProfiles] = useState<PickerProfile[]>(OFFLINE_PROFILES);
+  const [mustChangePin, setMustChangePin] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [parentToken, setParentToken] = useState<string | null>(null);
+  const [screenTime, setScreenTime] = useState<ScreenTimeStatus | null>(null);
+  const [showMap, setShowMap] = useState(false);
+  const phaseRef = useRef<ShellPhase>(phase);
+  phaseRef.current = phase;
+  const activeChildRef = useRef<PickerProfile | null>(activeChild);
+  activeChildRef.current = activeChild;
+  const ageTheme: AgeTheme = activeChild?.theme ?? 'explorers';
 
   // Quick Settings & Device Controls State
   const [deviceControls, setDeviceControls] = useState<DeviceControlsState>(FALLBACK_DEVICE_CONTROLS);
@@ -148,6 +204,20 @@ export const App: React.FC = () => {
       setApps(data.apps);
     }
     if (data.policies) setPolicies(data.policies);
+    if (data.screenTime) setScreenTime(data.screenTime);
+    if (typeof data.mustChangePin === 'boolean') setMustChangePin(data.mustChangePin);
+    if (data.profile) {
+      setActiveChild((prev) =>
+        prev
+          ? {
+              ...prev,
+              displayName: data.profile?.displayName ?? prev.displayName,
+              avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
+              theme: data.profile?.theme ?? prev.theme,
+            }
+          : prev
+      );
+    }
     setFrozenSession(data.frozenSession ?? null);
     if (data.frozenSession) setFrozenOverlayMinimized(false);
     setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
@@ -164,17 +234,61 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Initial bootstrap + clock timer
+  // Initial bootstrap + clock timer. A fresh browser session starts at the picker.
   useEffect(() => {
-    syncBootstrap();
-    refreshDeskList();
-    fetchKidMail().then((m) => setUnreadMailCount(m.unreadCount));
-    fetchDeviceControls().then(({ controls, offline }) => {
-      if (!offline) setDeviceControls(controls);
-    });
     const clockId = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
     return () => window.clearInterval(clockId);
-  }, [syncBootstrap, refreshDeskList]);
+  }, []);
+
+  useEffect(() => {
+    void fetchPickerProfiles().then((result) => {
+      if (!result.offline && result.profiles.length > 0) setPickerProfiles(result.profiles);
+      setMustChangePin(result.mustChangePin);
+    });
+  }, [phase]);
+
+  useEffect(() => {
+    const theme = phase === 'desk' ? ageTheme : 'explorers';
+    const root = document.documentElement;
+    root.dataset.ageTheme = theme;
+    for (const [key, value] of Object.entries(themeCssVars(theme))) {
+      root.style.setProperty(key, value);
+    }
+  }, [ageTheme, phase]);
+
+  useEffect(() => {
+    if (phase !== 'desk' || !activeChild) return;
+    setShellProfileId(activeChild.id);
+    void selectChildSession(activeChild.id).then((result) => {
+      if (result.screenTime) setScreenTime(result.screenTime);
+    });
+    void syncBootstrap();
+    void refreshDeskList();
+    void fetchKidMail().then((mail) => setUnreadMailCount(mail.unreadCount));
+    void fetchDeviceControls().then(({ controls, offline }) => {
+      if (!offline) setDeviceControls(controls);
+    });
+    const presenceId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void postPresence(true).then((next) => {
+        if (next) setScreenTime(next);
+      });
+    }, 20000);
+    return () => window.clearInterval(presenceId);
+  }, [phase, activeChild?.id, syncBootstrap, refreshDeskList]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        void postPresence(false);
+        return;
+      }
+      // Wake returns to the same child. Parent Mode asks for the PIN again.
+      if (phaseRef.current === 'parent') setParentToken(null);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const openControlCenter = useCallback((section: 'default' | 'wifi' = 'default') => {
     setShowLaunchpad(false);
@@ -354,6 +468,22 @@ export const App: React.FC = () => {
             showToast('🛡️ Parent updated bedtime & volume settings.', 3000);
             break;
           }
+          case 'SCREEN_TIME': {
+            const signedIn = activeChildRef.current;
+            if (!signedIn || msg.profileId === signedIn.id) {
+              setScreenTime((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      timeUp: msg.timeUp,
+                      bedtimeActive: msg.bedtimeActive,
+                      remainingMinutes: msg.remainingMinutes,
+                    }
+                  : prev
+              );
+            }
+            break;
+          }
           case 'DEVICE_CONTROLS_UPDATED': {
             if (msg.controls) {
               const nextControls = normalizeDeviceControls(msg.controls);
@@ -408,7 +538,7 @@ export const App: React.FC = () => {
       const forwardToBackend = async () => {
         pendingMilestoneTimerRef.current = null;
         try {
-          const res = await fetch(`${AGENT_HTTP}/api/kid/milestone`, {
+          const res = await agentFetch(`${AGENT_HTTP}/api/kid/milestone`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ slug, coins: earned, label }),
@@ -505,7 +635,7 @@ export const App: React.FC = () => {
 
         // Authoritative SQLite coin deduction via POST /api/kid/play/unlock
         try {
-          const res = await fetch(`${AGENT_HTTP}/api/kid/play/unlock`, {
+          const res = await agentFetch(`${AGENT_HTTP}/api/kid/play/unlock`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ slug: app.slug }),
@@ -713,6 +843,19 @@ export const App: React.FC = () => {
         setShowLaunchpad((s) => !s);
       },
     },
+    ...(ageTheme === 'explorers'
+      ? [
+          {
+            label: 'MAP',
+            img: '/assets/icon-map.svg',
+            active: showMap,
+            onClick: () => {
+              setShowLaunchpad(false);
+              setShowMap((open) => !open);
+            },
+          },
+        ]
+      : []),
     {
       label: 'AI BUDDY',
       img: '/assets/icon-grokbot-pal.png',
@@ -771,6 +914,93 @@ export const App: React.FC = () => {
     return factor >= 0.995 ? undefined : `brightness(${factor})`;
   }, [deviceControls.brightnessPercent, deviceControls.mode]);
 
+  const enterChild = (profile: PickerProfile) => {
+    setShellProfileId(profile.id);
+    setActiveChild(profile);
+    setPhase('desk');
+    setParentToken(null);
+    setPinError(null);
+    rememberSession('desk', profile);
+    setOpenWindows([]);
+    setShowMap(false);
+    void selectChildSession(profile.id);
+  };
+
+  const mapPlaces: MapPlace[] = [
+    { id: 'stories', label: 'Stories', emoji: '📖', x: '22%', y: '42%', onOpen: () => openFinderAt('My Stories') },
+    { id: 'art', label: 'Art', emoji: '🎨', x: '48%', y: '34%', onOpen: () => openFinderAt('My Art') },
+    { id: 'games', label: 'Games', emoji: '🎮', x: '74%', y: '46%', onOpen: () => setShowLaunchpad(true) },
+    { id: 'mail', label: 'Mail', emoji: '✉️', x: '30%', y: '72%', onOpen: () => openOrFocus('mail') },
+    { id: 'buddy', label: 'Buddy', emoji: '✨', x: '62%', y: '70%', onOpen: () => openOrFocus('grokbot') },
+  ];
+
+  if (phase === 'parent' && parentToken) {
+    return (
+      <ParentMode
+        token={parentToken}
+        onClose={() => {
+          setParentToken(null);
+          setPhase('picker');
+          rememberSession('picker', null);
+        }}
+        onChanged={() => {
+          void syncBootstrap();
+        }}
+      />
+    );
+  }
+
+  if (phase !== 'desk' || !activeChild) {
+    return (
+      <ProfilePicker
+        profiles={pickerProfiles}
+        mustChangePin={mustChangePin}
+        pinError={pinError}
+        showParentPin={phase === 'parent'}
+        onPickChild={enterChild}
+        onPickParent={() => {
+          setPinError(null);
+          setPhase('parent');
+          rememberSession('parent', null);
+        }}
+        onCancelParent={() => {
+          setPinError(null);
+          setPhase('picker');
+          rememberSession('picker', null);
+        }}
+        onSubmitPin={(pin) => {
+          void unlockParent(pin).then((result) => {
+            if (!result.ok || !result.token) {
+              setMustChangePin(Boolean(result.mustChangePin));
+              setPinError(result.error ?? 'Incorrect Parent PIN');
+              return;
+            }
+            setPinError(null);
+            setParentToken(result.token);
+          });
+        }}
+        onSubmitNewPin={(pin) => {
+          void setFirstParentPin(pin).then((result) => {
+            if (!result.ok || !result.token) {
+              setPinError(result.error ?? 'Choose a different PIN');
+              return;
+            }
+            setMustChangePin(false);
+            setPinError(null);
+            setParentToken(result.token);
+          });
+        }}
+      />
+    );
+  }
+
+  const deskBackground =
+    ageTheme === 'adventurers'
+      ? 'linear-gradient(180deg, #1B2440 0%, #141A30 55%, #2A2140 100%)'
+      : ageTheme === 'little'
+        ? 'linear-gradient(180deg, #8FD3F5 0%, #B6E37A 100%)'
+        : 'url(/assets/wallpaper-parchment-desk.jpg)';
+
   return (
     <div
       data-testid="xploreos-desktop-root"
@@ -782,7 +1012,10 @@ export const App: React.FC = () => {
       style={{
         width: '100vw',
         height: '100vh',
-        backgroundImage: 'url(/assets/wallpaper-parchment-desk.jpg)',
+        background:
+          ageTheme === 'explorers'
+            ? 'url(/assets/wallpaper-parchment-desk.jpg) center / cover no-repeat'
+            : deskBackground,
         backgroundSize: 'cover',
         backgroundPosition: 'center',
         position: 'relative',
@@ -794,6 +1027,7 @@ export const App: React.FC = () => {
       {/* Context-Aware Kids-macOS Top Menu Bar */}
       <header
         onClick={(e) => e.stopPropagation()}
+        className="kid-chrome"
         style={{
           height: 44,
           background: 'linear-gradient(180deg, rgba(254,246,222,0.97), rgba(242,222,175,0.97))',
@@ -890,12 +1124,31 @@ export const App: React.FC = () => {
                 <span>Wi-Fi Setup</span>
               </button>
               <button
+                data-testid="star-menu-switch-profile"
+                className="xploreos-menu-item"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowStarMenu(false);
+                  setPhase('picker');
+                  rememberSession('picker', null);
+                }}
+                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <span>👋</span>
+                <span>Switch</span>
+              </button>
+              <button
                 data-testid="star-menu-parent-lock"
                 className="xploreos-menu-item"
                 onMouseEnter={() => uiSfx.hoverPop()}
                 onClick={() => {
                   uiSfx.clickThunk();
-                  openControlCenter('wifi');
+                  setShowStarMenu(false);
+                  setPinError(null);
+                  setParentToken(null);
+                  setPhase('parent');
+                  rememberSession('parent', null);
                 }}
                 style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
               >
@@ -1174,7 +1427,11 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {ageTheme === 'little' ? <PictureMap places={mapPlaces} title={`${activeChild.displayName}'s map`} /> : null}
+      {showMap && ageTheme !== 'little' ? <PictureMap places={mapPlaces} title="Explorer map" /> : null}
+
       {/* Right-Aligned Desktop Icons */}
+      {ageTheme === 'little' ? null : (
       <aside
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -1190,7 +1447,7 @@ export const App: React.FC = () => {
       >
         {(
           [
-            { label: 'XPLORE HD', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop') },
+            { label: 'XploreOS', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop') },
             { label: 'AI BUDDY', img: '/assets/icon-grokbot-pal.png', action: () => openOrFocus('grokbot') },
             { label: 'MY STORIES', img: '/assets/icon-finder.png', action: () => openFinderAt('My Stories') },
             { label: 'MY ART', img: '/assets/icon-paint.jpg', action: () => openFinderAt('My Art') },
@@ -1207,6 +1464,7 @@ export const App: React.FC = () => {
           />
         ))}
       </aside>
+      )}
 
       {/* Active Game Window */}
       {openWindows.includes('active-game') && activeGame && (
@@ -1797,7 +2055,9 @@ export const App: React.FC = () => {
             >
               <div>🪙 Magic Coins: {coins} (Level {level})</div>
               <div>🌙 Bedtime Window: {policies.bedtimeStart} – {policies.bedtimeEnd}</div>
-              <div>⏱️ Daily Screen Budget: {policies.dailyScreenLimitMinutes} min</div>
+              <div>
+                ⏱️ Today: {screenTime ? `${screenTime.remainingMinutes} min left` : 'minutes follow this explorer'}
+              </div>
               <div>🔊 Max Volume Ceiling: {policies.maxVolumePercent}%</div>
               <div>🛡️ Agent Link: {wsConnected ? 'Connected (127.0.0.1:4000)' : 'Local Preview'}</div>
             </div>
@@ -1886,8 +2146,51 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {ageTheme === 'adventurers' ? (
+        <div
+          data-testid="keyboard-hints"
+          style={{
+            position: 'absolute',
+            bottom: 86,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            color: '#F6E7C1',
+            background: 'rgba(20, 26, 48, 0.88)',
+            border: '1px solid #E0B15A',
+            borderRadius: 8,
+            padding: '6px 12px',
+            fontSize: 14,
+            fontWeight: 700,
+            zIndex: 84,
+          }}
+        >
+          Cmd+Space Find · Cmd+S Save · Cmd+Z Undo · F12 Home
+        </div>
+      ) : null}
+
+      {(screenTime?.timeUp || screenTime?.bedtimeActive) && (
+        <TimeUpOverlay
+          screenTime={screenTime}
+          mustChangePin={mustChangePin}
+          onFirstPin={async (pin) => {
+            const result = await setFirstParentPin(pin);
+            if (!result.ok) return { ok: false, error: result.error };
+            setMustChangePin(false);
+            return { ok: true };
+          }}
+          onGrant={async (kind: ScreenTimeGrantKind, pin: string) => {
+            const unlocked = await unlockParent(pin);
+            if (!unlocked.ok || !unlocked.token) return { ok: false, error: unlocked.error ?? 'Incorrect Parent PIN' };
+            const grant = await extendChildTime(unlocked.token, activeChild.id, kind, 'shell_override');
+            if (grant.screenTime) setScreenTime(grant.screenTime);
+            return { ok: grant.ok, error: grant.error };
+          }}
+        />
+      )}
+
       {/* Floating macOS Dock */}
       <nav
+        data-testid="xploreos-dock"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'absolute',

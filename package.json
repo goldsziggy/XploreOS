@@ -7,6 +7,7 @@
     "build": "pnpm -r build",
     "dev:agent": "pnpm --filter @xploreos/agent dev",
     "dev:shell": "pnpm --filter @xploreos/shell dev",
-    "dev:parent": "pnpm --filter @xploreos/parent-dashboard dev"
+    "dev:parent": "pnpm --filter @xploreos/parent-dashboard dev",
+    "test": "pnpm --filter @xploreos/agent test"
   }
 }

@@ -1,0 +1,47 @@
+/* Shared age-theme tokens are applied as CSS variables on the document. */
+[data-age-theme='explorers'] [data-testid='xploreos-desktop-root'] {
+  background: url('/assets/wallpaper-parchment-desk.jpg') center / cover no-repeat !important;
+}
+
+[data-age-theme='explorers'] .xploreos-dock-btn > span,
+[data-age-theme='explorers'] .xploreos-desktop-icon > span,
+[data-age-theme='explorers'] .xploreos-menu-item,
+[data-age-theme='explorers'] .dock-tooltip {
+  font-size: 18px !important;
+}
+
+[data-age-theme='little'] .xploreos-dock-btn > span,
+[data-age-theme='little'] .xploreos-desktop-icon > span,
+[data-age-theme='little'] .xploreos-menu-item,
+[data-age-theme='little'] .dock-tooltip,
+[data-age-theme='little'] header.kid-chrome,
+[data-age-theme='little'] header.kid-chrome button,
+[data-age-theme='little'] header.kid-chrome span {
+  font-size: 20px !important;
+}
+
+[data-age-theme='little'] [data-testid='xploreos-desktop-root'] > header {
+  height: 64px !important;
+}
+
+[data-age-theme='adventurers'] [data-testid='xploreos-desktop-root'] > header {
+  background: linear-gradient(180deg, #2a3358, #1b2440) !important;
+  color: #f6e7c1 !important;
+}
+
+[data-age-theme='adventurers'] .xploreos-menu-item,
+[data-age-theme='adventurers'] header.kid-chrome span {
+  color: #f6e7c1 !important;
+}
+
+[data-age-theme='adventurers'] .xploreos-dock-btn .dock-tile {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+[data-age-theme='adventurers'] nav[data-testid='xploreos-dock'] {
+  padding: 4px 10px !important;
+  gap: 8px !important;
+  background: rgba(22, 28, 48, 0.94) !important;
+  border-color: #e0b15a !important;
+}

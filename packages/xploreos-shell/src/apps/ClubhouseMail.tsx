@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DeskFileEntry, MailContact, SanitizedMailCard } from '@xploreos/shared';
 import {
   AGENT_HTTP,
+  agentFetch,
   fetchDeskFiles,
   fetchKidMail,
   postTts,
@@ -164,7 +165,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
     if (!activeMessage || activeMessage.direction !== 'inbound' || activeMessage.readByKid) return;
     const msgId = activeMessage.id;
     setMessages((prev) => prev.map((m) => (m.id === msgId ? { ...m, readByKid: true } : m)));
-    fetch(`${AGENT_HTTP}/api/kid/mail/${encodeURIComponent(msgId)}/read`, { method: 'POST' }).catch(() => {});
+    agentFetch(`${AGENT_HTTP}/api/kid/mail/${encodeURIComponent(msgId)}/read`, { method: 'POST' }).catch(() => {});
   }, [activeMessage]);
 
   const unreadByContact = useMemo(() => {
@@ -251,7 +252,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
     if (msg.rewardCoins <= 0 || msg.rewardClaimed) return;
     uiSfx.coinMintFanfare();
     try {
-      const res = await fetch(`${AGENT_HTTP}/api/kid/mail/${encodeURIComponent(msg.id)}/claim`, {
+      const res = await agentFetch(`${AGENT_HTTP}/api/kid/mail/${encodeURIComponent(msg.id)}/claim`, {
         method: 'POST',
       });
       if (res.ok) {
@@ -397,7 +398,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
     };
 
     try {
-      const res = await fetch(`${AGENT_HTTP}/api/kid/mail/send`, {
+      const res = await agentFetch(`${AGENT_HTTP}/api/kid/mail/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
