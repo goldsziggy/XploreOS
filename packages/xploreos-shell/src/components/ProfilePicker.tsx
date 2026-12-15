@@ -80,7 +80,7 @@ export const ProfilePicker: React.FC<{
             <img
               src={profile.avatarUrl}
               alt=""
-              style={{ width: 150, height: 150, borderRadius: '50%', objectFit: 'cover', background: '#fff' }}
+              style={{ width: 150, height: 150, borderRadius: '50%', objectFit: 'cover' }}
             />
             <div style={{ marginTop: 8, fontSize: 24, fontWeight: 900 }}>{profile.displayName}</div>
             <div style={{ fontSize: 16, fontWeight: 800, opacity: 0.75 }}>

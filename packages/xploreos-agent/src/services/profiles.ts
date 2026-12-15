@@ -3,9 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   FIRST_CHILD_ID,
+  LEGACY_AVATAR_URLS,
   PARENT_AVATAR_URL,
   PARENT_PROFILE_ID,
   PROFILE_AVATARS,
+  canonicalAvatarUrl,
   type AgeTheme,
   type ChildProfile,
   type PickerProfile,
@@ -143,6 +145,9 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
     .prepare(`UPDATE grokbot_messages SET profile_id = ? WHERE profile_id IS NULL OR profile_id = ''`)
     .run(FIRST_CHILD_ID).changes;
 
+  const rewriteAvatar = sqlite.prepare('UPDATE profiles SET avatar_url = ? WHERE avatar_url = ?');
+  for (const [from, to] of Object.entries(LEGACY_AVATAR_URLS)) rewriteAvatar.run(to, from);
+
   const session = sqlite.prepare('SELECT id FROM device_session WHERE id = 1').get();
   if (!session) {
     sqlite
@@ -160,7 +165,7 @@ function rowToChild(sqlite: SqlDb, row: ProfileRow): ChildProfile {
   return {
     id: row.id,
     displayName: row.display_name,
-    avatarUrl: row.avatar_url,
+    avatarUrl: canonicalAvatarUrl(row.avatar_url),
     theme: isAgeTheme(row.theme) ? row.theme : 'explorers',
     dailyLimitMinutes: row.daily_limit_minutes,
     appsRestricted: row.apps_restricted === 1,
@@ -184,7 +189,7 @@ export function listPickerProfiles(sqlite: SqlDb): PickerProfile[] {
     id: row.id,
     kind: row.kind,
     displayName: row.display_name,
-    avatarUrl: row.avatar_url,
+    avatarUrl: canonicalAvatarUrl(row.avatar_url),
     ...(row.kind === 'child' ? { theme: (isAgeTheme(row.theme) ? row.theme : 'explorers') as AgeTheme } : {}),
   }));
 }
@@ -245,7 +250,7 @@ export function createChild(
   }
   const avatar =
     typeof input.avatarUrl === 'string' && input.avatarUrl.startsWith('/assets/avatar-')
-      ? input.avatarUrl
+      ? canonicalAvatarUrl(input.avatarUrl)
       : PROFILE_AVATARS[0].url;
   const id = `child-${crypto.randomBytes(4).toString('hex')}`;
   const sortRow = sqlite.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS n FROM profiles WHERE kind = 'child'`).get() as {
@@ -292,7 +297,7 @@ export function updateChild(
     patch.avatarUrl === undefined
       ? existing.avatarUrl
       : typeof patch.avatarUrl === 'string' && patch.avatarUrl.startsWith('/assets/avatar-')
-        ? patch.avatarUrl
+        ? canonicalAvatarUrl(patch.avatarUrl)
         : null;
   if (!avatar) return { ok: false, error: 'Pick a picture from the XploreOS set' };
   sqlite

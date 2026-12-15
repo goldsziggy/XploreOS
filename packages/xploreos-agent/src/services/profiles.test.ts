@@ -102,3 +102,29 @@ test('a second child keeps a separate limit, theme, and today-only extension', (
   assert.equal(nextDay.extensionMinutes, 0);
   sqlite.close();
 });
+
+test('old svg avatar urls migrate onto the storybook portraits', () => {
+  const sqlite = memoryDb();
+  ensureProfileWorld(sqlite);
+  sqlite.prepare('UPDATE profiles SET avatar_url = ? WHERE id = ?').run('/assets/avatar-fox.svg', FIRST_CHILD_ID);
+  sqlite.prepare('UPDATE profiles SET avatar_url = ? WHERE id = ?').run('/assets/avatar-parent.svg', PARENT_PROFILE_ID);
+  const created = createChild(sqlite, { displayName: 'Star', avatarUrl: '/assets/avatar-star.svg' }, []);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  sqlite.prepare('UPDATE profiles SET avatar_url = ? WHERE id = ?').run('/assets/avatar-star.svg', created.child.id);
+
+  ensureProfileWorld(sqlite);
+
+  const fox = sqlite.prepare('SELECT avatar_url FROM profiles WHERE id = ?').get(FIRST_CHILD_ID) as { avatar_url: string };
+  const parent = sqlite.prepare('SELECT avatar_url FROM profiles WHERE id = ?').get(PARENT_PROFILE_ID) as {
+    avatar_url: string;
+  };
+  const star = sqlite.prepare('SELECT avatar_url FROM profiles WHERE id = ?').get(created.child.id) as {
+    avatar_url: string;
+  };
+  assert.equal(fox.avatar_url, '/assets/avatar-fox.png');
+  assert.equal(parent.avatar_url, '/assets/avatar-parent.png');
+  assert.equal(star.avatar_url, '/assets/avatar-sunflower.png');
+  assert.equal(getChild(sqlite, created.child.id)?.avatarUrl, '/assets/avatar-sunflower.png');
+  sqlite.close();
+});
