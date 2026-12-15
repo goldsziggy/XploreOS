@@ -3,7 +3,9 @@
 # bootc-installer has no such pipeline. Its container-deploy stage lives in
 # "build" and bind-mounts the Podman store. GitHub-hosted runners reject that
 # mount, which is the same restriction that --in-vm was added to avoid.
-# Rewrite the request so the installer pipelines run under KVM instead.
+# The build pipeline's root is the host, so osbuild cannot run it in a VM.
+# anaconda-tree, bootiso-tree, and bootiso can, and that is where the
+# installer image is assembled. Rewrite the request onto those pipelines.
 set -euo pipefail
 
 args=()
@@ -13,7 +15,6 @@ for arg in "$@"; do
     pending_invm=0
     if [[ "${arg}" == "image" ]]; then
       args+=(
-        --in-vm build
         --in-vm anaconda-tree
         --in-vm bootiso-tree
         --in-vm bootiso

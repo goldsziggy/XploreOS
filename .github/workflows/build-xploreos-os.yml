@@ -188,13 +188,19 @@ jobs:
             exit 1
           fi
           ls -l /dev/kvm
+          # The runner's mount namespace is private. osbuild bind-mounts the
+          # Podman store while deploying the installer container, and that
+          # fails unless the host root is shared into the privileged container.
+          sudo mount --make-rshared /
           sudo podman pull "${bib_image}"
           sudo podman run \
             --rm \
             --privileged \
             --pull=never \
             --device /dev/kvm \
-            --security-opt label=type:unconfined_t \
+            --security-opt label=disable \
+            --security-opt apparmor=unconfined \
+            --security-opt seccomp=unconfined \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
             -v "$(pwd)/os/iso/osbuild-in-vm:/opt/xploreos/osbuild:ro" \
             -v "$(pwd)/output:/output" \
