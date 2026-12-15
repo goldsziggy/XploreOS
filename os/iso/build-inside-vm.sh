@@ -14,7 +14,17 @@ finish() {
 }
 trap finish EXIT
 
-mkdir -p /root/.config/containers /var/tmp/iso-output
+mkdir -p /root/.config/containers /var/tmp/iso-output /var/tmp/image-builder-cache
+# The Ubuntu cloud image root is only a few GB until its partition is grown.
+# The installer ISO is about 7 GB and is written on this disk.
+rootdisk="$(lsblk -ndo PKNAME "$(findmnt -no SOURCE /)" | head -1)"
+partnum="$(findmnt -no SOURCE / | grep -o '[0-9]*$' || true)"
+if [ -n "${rootdisk}" ] && [ -n "${partnum}" ]; then
+  growpart "/dev/${rootdisk}" "${partnum}" || true
+fi
+resize2fs "$(findmnt -no SOURCE /)" 2>/dev/null || xfs_growfs / || true
+df -h
+lsblk
 cp /mnt/work/output/registry-auth.json /root/.config/containers/auth.json
 chmod 600 /root/.config/containers/auth.json
 # shellcheck disable=SC1091
@@ -31,9 +41,11 @@ podman run \
   --security-opt label=disable \
   -v /mnt/work/os/iso/config.toml:/config.toml:ro \
   -v /var/tmp/iso-output:/output \
+  -v /var/tmp/image-builder-cache:/var/cache/image-builder \
   -v /var/lib/containers/storage:/var/lib/containers/storage \
   "${BIB_IMAGE}" \
   build \
+  --cache /var/cache/image-builder/store \
   --blueprint /config.toml \
   --output-dir /output \
   --bootc-ref "${INSTALLER_REF}" \
