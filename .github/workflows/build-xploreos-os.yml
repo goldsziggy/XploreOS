@@ -154,20 +154,18 @@ jobs:
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
           mkdir -p output
-          # osbuild bind-mounts /dev, /proc, and /sys inside its build runner.
-          # GitHub-hosted Ubuntu blocks that for nested user namespaces unless
-          # this restriction is turned off. The image still comes from the
-          # Podman store via --local and the containers-storage mount.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-          sudo modprobe loop || true
-          sudo docker run \
+          sudo apt-get update
+          sudo apt-get install -y qemu-kvm
+          test -c /dev/kvm
+          # Hosted runners deny the nested /dev bind mount osbuild needs.
+          # bootc-image-builder --in-vm runs that build under KVM instead,
+          # which is the supported path on GitHub Actions and macOS.
+          sudo podman run \
             --rm \
             --privileged \
-            --pull=always \
-            --security-opt label=disable \
-            --security-opt seccomp=unconfined \
-            --cgroupns=host \
-            -v /dev:/dev \
+            --pull=newer \
+            --device /dev/kvm \
+            --security-opt label=type:unconfined_t \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
             -v "$(pwd)/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
@@ -175,6 +173,7 @@ jobs:
             --type iso \
             --rootfs ext4 \
             --local \
+            --in-vm \
             --config /config.toml \
             "${{ needs.build-bootc-container.outputs.image_sha_ref }}"
 
