@@ -65,6 +65,7 @@ export const systemPolicies = sqliteTable('system_policies', {
   bedtimeEnd: text('bedtime_end').default('07:00').notNull(),
   maxVolumePercent: integer('max_volume_percent').default(75).notNull(),
   dailyScreenLimitMinutes: integer('daily_screen_limit_minutes').default(90).notNull(),
+  parentPin: text('parent_pin').default('1234').notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
 

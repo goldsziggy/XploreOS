@@ -2,12 +2,14 @@ import type {
   AppManifest,
   DeskFileEntry,
   DeskFolder,
+  DeviceControlsState,
   GrokbotKidState,
   GrokbotStarterPrompt,
   KidBootstrapResponse,
   MailContact,
   SanitizedMailCard,
   SystemPolicies,
+  WifiNetwork,
 } from '@xploreos/shared';
 
 export const AGENT_HTTP = 'http://127.0.0.1:4000';
@@ -556,5 +558,317 @@ export async function saveKidStory(
       authorBonusAwarded: false,
       offline: true,
     };
+  }
+}
+
+export const FALLBACK_WIFI_NETWORKS: WifiNetwork[] = [
+  { ssid: 'Home-WiFi-5G', signal: 88, security: 'WPA2', active: true },
+  { ssid: 'Home-WiFi-Guest', signal: 64, security: 'WPA2', active: false },
+  { ssid: 'Clubhouse-Hotspot', signal: 42, security: 'WPA3', active: false },
+];
+
+export const FALLBACK_DEVICE_CONTROLS: DeviceControlsState = {
+  volumePercent: 60,
+  muted: false,
+  maxVolumePercent: DEFAULT_POLICIES.maxVolumePercent,
+  brightnessPercent: 85,
+  keyboardBacklightPercent: 40,
+  wifiEnabled: true,
+  wifiConnected: true,
+  wifiSsid: 'Home-WiFi-5G',
+  wifiSignal: 88,
+  lanIp: '127.0.0.1',
+  adminUrl: 'http://127.0.0.1:8443',
+  mode: 'mock',
+  pinProtected: true,
+};
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+export function normalizeDeviceControls(
+  raw: Partial<DeviceControlsState> | { controls?: Partial<DeviceControlsState> } | null | undefined,
+  base: DeviceControlsState = FALLBACK_DEVICE_CONTROLS
+): DeviceControlsState {
+  if (!raw || typeof raw !== 'object') return base;
+  const candidate =
+    'controls' in raw && raw.controls && typeof raw.controls === 'object'
+      ? raw.controls
+      : (raw as Partial<DeviceControlsState>);
+
+  const maxVolumePercent = clampInt(candidate.maxVolumePercent, 0, 100, base.maxVolumePercent);
+  const volumePercent = clampInt(candidate.volumePercent, 0, maxVolumePercent, Math.min(base.volumePercent, maxVolumePercent));
+  const brightnessPercent = clampInt(candidate.brightnessPercent, 15, 100, base.brightnessPercent);
+  const keyboardBacklightPercent = clampInt(candidate.keyboardBacklightPercent, 0, 100, base.keyboardBacklightPercent);
+  const wifiSignal = clampInt(candidate.wifiSignal, 0, 100, base.wifiSignal);
+  const lanIp =
+    candidate.lanIp === null
+      ? null
+      : typeof candidate.lanIp === 'string' && candidate.lanIp.trim()
+        ? candidate.lanIp.trim()
+        : base.lanIp;
+
+  return {
+    volumePercent,
+    muted: typeof candidate.muted === 'boolean' ? candidate.muted : base.muted,
+    maxVolumePercent,
+    brightnessPercent,
+    keyboardBacklightPercent,
+    wifiEnabled: typeof candidate.wifiEnabled === 'boolean' ? candidate.wifiEnabled : base.wifiEnabled,
+    wifiConnected: typeof candidate.wifiConnected === 'boolean' ? candidate.wifiConnected : base.wifiConnected,
+    wifiSsid:
+      candidate.wifiSsid === null
+        ? null
+        : typeof candidate.wifiSsid === 'string'
+          ? candidate.wifiSsid
+          : base.wifiSsid,
+    wifiSignal,
+    lanIp,
+    adminUrl:
+      typeof candidate.adminUrl === 'string' && candidate.adminUrl.trim()
+        ? candidate.adminUrl.trim()
+        : lanIp
+          ? `http://${lanIp}:8443`
+          : base.adminUrl,
+    mode: candidate.mode === 'linux' ? 'linux' : 'mock',
+    pinProtected: typeof candidate.pinProtected === 'boolean' ? candidate.pinProtected : base.pinProtected,
+  };
+}
+
+function extractControlsPayload(json: Record<string, unknown>): DeviceControlsState | undefined {
+  if (json.controls && typeof json.controls === 'object') {
+    return normalizeDeviceControls(json.controls as Partial<DeviceControlsState>);
+  }
+  if (typeof json.volumePercent === 'number' || typeof json.brightnessPercent === 'number') {
+    return normalizeDeviceControls(json as Partial<DeviceControlsState>);
+  }
+  return undefined;
+}
+
+export async function fetchDeviceControls(): Promise<{ controls: DeviceControlsState; offline: boolean }> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as Record<string, unknown>;
+    const controls = extractControlsPayload(data) ?? FALLBACK_DEVICE_CONTROLS;
+    return { controls, offline: false };
+  } catch {
+    return { controls: FALLBACK_DEVICE_CONTROLS, offline: true };
+  }
+}
+
+export interface DeviceControlMutationResult {
+  ok: boolean;
+  controls?: DeviceControlsState;
+  error?: string;
+  unauthorized?: boolean;
+  offline?: boolean;
+}
+
+export async function updateVolumeControl(payload: {
+  volumePercent?: number;
+  delta?: number;
+  muted?: boolean;
+}): Promise<DeviceControlMutationResult> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/volume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Volume update failed (HTTP ${res.status})`,
+        offline: false,
+      };
+    }
+    return {
+      ok: true,
+      controls: extractControlsPayload(json),
+      offline: false,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function updateBrightnessControl(payload: {
+  brightnessPercent?: number;
+  delta?: number;
+  keyboardBacklightPercent?: number;
+}): Promise<DeviceControlMutationResult> {
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/brightness`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Brightness update failed (HTTP ${res.status})`,
+        offline: false,
+      };
+    }
+    return {
+      ok: true,
+      controls: extractControlsPayload(json),
+      offline: false,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function verifyParentPin(pin: string): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  const cleanPin = pin.trim();
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/parent-unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: cleanPin }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : 'Incorrect Parent PIN. Please try again.',
+        offline: false,
+      };
+    }
+    return { ok: true, offline: false };
+  } catch {
+    if (cleanPin === '1234') {
+      return { ok: true, offline: true };
+    }
+    return { ok: false, error: 'Incorrect PIN (local preview default is 1234).', offline: true };
+  }
+}
+
+export async function scanWifiNetworks(
+  pin: string
+): Promise<{ ok: boolean; networks: WifiNetwork[]; error?: string; unauthorized?: boolean; offline?: boolean }> {
+  const cleanPin = pin.trim();
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: cleanPin }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.status === 403 || res.status === 401) {
+      return {
+        ok: false,
+        networks: [],
+        unauthorized: true,
+        error: typeof json.error === 'string' ? json.error : 'Parent PIN required to scan Wi-Fi.',
+        offline: false,
+      };
+    }
+    if (!res.ok) {
+      return {
+        ok: false,
+        networks: [],
+        error: typeof json.error === 'string' ? json.error : `Wi-Fi scan failed (HTTP ${res.status})`,
+        offline: false,
+      };
+    }
+    const rawNetworks = Array.isArray(json.networks) ? json.networks : [];
+    const networks: WifiNetwork[] = rawNetworks
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item) => ({
+        ssid: typeof item.ssid === 'string' ? item.ssid : '',
+        signal: clampInt(item.signal, 0, 100, 50),
+        security: typeof item.security === 'string' && item.security.trim() ? item.security : 'WPA2',
+        active: Boolean(item.active),
+      }))
+      .filter((n) => n.ssid.length > 0);
+    return { ok: true, networks, offline: false };
+  } catch {
+    if (cleanPin === '1234') {
+      return { ok: true, networks: FALLBACK_WIFI_NETWORKS, offline: true };
+    }
+    return { ok: false, networks: [], unauthorized: true, error: 'Parent PIN required.', offline: true };
+  }
+}
+
+export async function connectWifiNetwork(
+  pin: string,
+  ssid: string,
+  password?: string
+): Promise<DeviceControlMutationResult> {
+  const cleanPin = pin.trim();
+  try {
+    const body: { pin: string; ssid: string; password?: string } = { pin: cleanPin, ssid };
+    if (password && password.length > 0) {
+      body.password = password;
+    }
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/connect`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.status === 403 || res.status === 401) {
+      return {
+        ok: false,
+        unauthorized: true,
+        error: typeof json.error === 'string' ? json.error : 'Parent PIN required to change Wi-Fi.',
+        offline: false,
+      };
+    }
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Could not connect to ${ssid} (HTTP ${res.status})`,
+        offline: false,
+      };
+    }
+    return {
+      ok: true,
+      controls: extractControlsPayload(json),
+      offline: false,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function toggleWifiRadio(pin: string, enabled: boolean): Promise<DeviceControlMutationResult> {
+  const cleanPin = pin.trim();
+  try {
+    const res = await fetch(`${AGENT_HTTP}/api/kid/controls/wifi/toggle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: cleanPin, enabled }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (res.status === 403 || res.status === 401) {
+      return {
+        ok: false,
+        unauthorized: true,
+        error: typeof json.error === 'string' ? json.error : 'Parent PIN required to toggle Wi-Fi.',
+        offline: false,
+      };
+    }
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Could not toggle Wi-Fi (HTTP ${res.status})`,
+        offline: false,
+      };
+    }
+    return {
+      ok: true,
+      controls: extractControlsPayload(json),
+      offline: false,
+    };
+  } catch {
+    return { ok: false, offline: true };
   }
 }

@@ -4,6 +4,7 @@ import type {
   ActivePlaySession,
   AppManifest,
   CoinLedgerEntry,
+  DeviceControlsState,
   GrokbotCloudHardening,
   GrokbotConfig,
   GrokbotMessage,
@@ -30,6 +31,7 @@ export interface DeviceStatusSnapshot {
   mailConnected: boolean;
   connectedShellClients: number;
   policies: SystemPolicies;
+  deviceControls: DeviceControlsState;
 }
 
 export interface TelemetrySummarySnapshot {
@@ -149,6 +151,15 @@ export interface XploreOsStateBridge {
     cloudHardeningChecklist?: Partial<GrokbotCloudHardening>;
   }) => Promise<GrokbotConfig>;
   getGrokbotTranscript: (limit?: number) => GrokbotMessage[];
+  getDeviceControls: () => DeviceControlsState;
+  setDeviceControls: (input: {
+    volumePercent?: number;
+    muted?: boolean;
+    brightnessPercent?: number;
+    keyboardBacklightPercent?: number;
+    wifiEnabled?: boolean;
+  }) => Promise<DeviceControlsState>;
+  enforceMaxVolume: (maxVolumePercent: number) => Promise<DeviceControlsState>;
   broadcastShellEvent: (event: ShellWsEvent) => void;
 }
 
@@ -251,7 +262,7 @@ export function createXploreOsMcpServer(
   });
 
   // =========================================================================
-  // 15 MCP TOOLS
+  // 16 MCP TOOLS
   // =========================================================================
 
   // 1. deploy_webapp
@@ -461,6 +472,10 @@ export function createXploreOsMcpServer(
           : {}),
       });
       bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+      if (input.maxVolumePercent !== undefined) {
+        const controls = await bridge.enforceMaxVolume(policies.maxVolumePercent);
+        bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+      }
       return {
         content: [
           {
@@ -740,6 +755,30 @@ export function createXploreOsMcpServer(
           {
             type: 'text',
             text: `AI Buddy "${updated.displayName}" is now ${updated.enabled ? 'ENABLED' : 'PAUSED'} (mode=${updated.mode}, pinned=${updated.allowedAgentId}).`,
+          },
+        ],
+      };
+    }
+  );
+
+  // 16. set_device_controls
+  mcp.tool(
+    'set_device_controls',
+    'Adjust XploreOS hardware device controls: volume (clamped to Parent maxVolumePercent ceiling), mute, display brightness (clamped 15-100%), keyboard backlight (0-100%), or Wi-Fi radio',
+    {
+      volumePercent: z.number().int().min(0).max(100).optional(),
+      muted: z.boolean().optional(),
+      brightnessPercent: z.number().int().min(0).max(100).optional(),
+      keyboardBacklightPercent: z.number().int().min(0).max(100).optional(),
+      wifiEnabled: z.boolean().optional(),
+    },
+    async (input) => {
+      const controls = await bridge.setDeviceControls(input);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({ ok: true, controls }, null, 2),
           },
         ],
       };

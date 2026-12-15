@@ -155,6 +155,31 @@ export const CoinLedgerEntrySchema = z.object({
 });
 export type CoinLedgerEntry = z.infer<typeof CoinLedgerEntrySchema>;
 
+export const WifiNetworkSchema = z.object({
+  ssid: z.string(),
+  signal: z.number().int().min(0).max(100),
+  security: z.string().default('WPA2'),
+  active: z.boolean().default(false),
+});
+export type WifiNetwork = z.infer<typeof WifiNetworkSchema>;
+
+export const DeviceControlsStateSchema = z.object({
+  volumePercent: z.number().int().min(0).max(100),
+  muted: z.boolean(),
+  maxVolumePercent: z.number().int().min(0).max(100),
+  brightnessPercent: z.number().int().min(15).max(100),
+  keyboardBacklightPercent: z.number().int().min(0).max(100),
+  wifiEnabled: z.boolean(),
+  wifiConnected: z.boolean(),
+  wifiSsid: z.string().nullable(),
+  wifiSignal: z.number().int().min(0).max(100),
+  lanIp: z.string().nullable(),
+  adminUrl: z.string(),
+  mode: z.enum(['linux', 'mock']),
+  pinProtected: z.boolean(),
+});
+export type DeviceControlsState = z.infer<typeof DeviceControlsStateSchema>;
+
 export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('COINS_UPDATED'),
@@ -203,6 +228,10 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     isThinking: z.boolean().optional(),
     latestMessageId: z.string().optional(),
     coinsAwarded: z.number().int().optional(),
+  }),
+  z.object({
+    type: z.literal('DEVICE_CONTROLS_UPDATED'),
+    controls: DeviceControlsStateSchema,
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
@@ -302,5 +331,6 @@ export const KidBootstrapResponseSchema = z.object({
   unlockedSlugs: z.array(z.string()),
   unreadMailCount: z.number().int().nonnegative(),
   grokbot: GrokbotBootstrapSummarySchema.optional(),
+  deviceControls: DeviceControlsStateSchema.optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;

@@ -60,14 +60,15 @@ mkdir -p \
   "/var/home/kid/.local/share/xploreos-saves"
 chown -R 1000:1000 /var/home/kid
 
-# Provision persistent XploreOS control plane, backups, apps, templates, and mail media directories
+# Provision persistent XploreOS control plane, backups, apps, templates, and media directories
 mkdir -p \
   /var/lib/xploreos/apps \
   /var/lib/xploreos/backups \
   /var/lib/xploreos/templates \
   /var/lib/xploreos/mail-media \
+  /var/lib/xploreos/grokbot-media \
   /etc/xploreos
-chmod 0755 /var/lib/xploreos /var/lib/xploreos/apps /var/lib/xploreos/templates /var/lib/xploreos/mail-media
+chmod 0755 /var/lib/xploreos /var/lib/xploreos/apps /var/lib/xploreos/templates /var/lib/xploreos/mail-media /var/lib/xploreos/grokbot-media
 chmod 0750 /var/lib/xploreos/backups /etc/xploreos
 
 # Seed bundled starter games into /var/lib/xploreos/apps/

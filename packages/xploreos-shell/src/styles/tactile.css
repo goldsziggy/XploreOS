@@ -458,3 +458,311 @@
 .xploreos-topbar-buddy-pill:not(:disabled):active {
   box-shadow: 0 1px 0 #966314 !important;
 }
+
+/* ============================================================
+   Quick Settings Menu Bar Cluster & Tactile Control Center
+   ============================================================ */
+
+.xploreos-qs-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: rgba(255, 250, 232, 0.72);
+  border: 2px solid rgba(200, 150, 62, 0.65);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 1px 3px rgba(74, 43, 11, 0.14);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.xploreos-qs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: #4F2E0D;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), background 110ms ease, border-color 110ms ease, box-shadow 120ms ease;
+}
+
+.xploreos-qs-btn:hover,
+.xploreos-qs-btn:focus-visible {
+  background: rgba(246, 206, 114, 0.45);
+  border-color: rgba(200, 150, 62, 0.75);
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(245, 185, 56, 0.35);
+}
+
+.xploreos-qs-btn:active {
+  transform: translateY(1px) scale(0.95);
+  background: rgba(226, 174, 70, 0.55);
+}
+
+.xploreos-qs-btn.open {
+  background: linear-gradient(180deg, #FFE8A3 0%, #F2C96B 100%);
+  border-color: #B67D1E;
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 1px 4px rgba(130, 82, 16, 0.25);
+}
+
+.xploreos-qs-btn.warm-active {
+  background: linear-gradient(180deg, #FFDF9E 0%, #F5A94C 100%);
+  border-color: #B96311;
+  color: #4A2204;
+}
+
+.xploreos-control-center {
+  position: absolute;
+  top: 52px;
+  right: 14px;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 68px);
+  overflow-y: auto;
+  background: linear-gradient(180deg, #FFFDF6 0%, #FBF0D2 100%);
+  border: 4px solid #C8963E;
+  border-radius: 22px;
+  padding: 12px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.85),
+    0 20px 48px rgba(42, 22, 4, 0.38),
+    0 0 0 2px rgba(255, 232, 163, 0.65);
+  color: #4A2B0B;
+  z-index: 108;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.xploreos-cc-section {
+  background: linear-gradient(180deg, #FFFDF9 0%, #FCF4DF 100%);
+  border: 2px dashed rgba(200, 150, 62, 0.7);
+  border-radius: 16px;
+  padding: 11px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 8px rgba(74, 43, 11, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.xploreos-step-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 2px solid #B6822D;
+  background: linear-gradient(180deg, #FFF6D9 0%, #F3D48B 100%);
+  color: #4A2B0B;
+  font-size: 17px;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #9D6E21;
+  transition: transform 110ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, filter 110ms ease;
+}
+
+.xploreos-step-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none !important;
+  box-shadow: 0 1px 0 #9D6E21;
+}
+
+.xploreos-step-btn:not(:disabled):hover,
+.xploreos-step-btn:not(:disabled):focus-visible {
+  transform: translateY(-1px) scale(1.06);
+  box-shadow: 0 4px 0 #9D6E21, 0 0 12px rgba(255, 206, 74, 0.65);
+  filter: brightness(1.04);
+}
+
+.xploreos-step-btn:not(:disabled):active {
+  transform: translateY(2px) scale(0.93) !important;
+  box-shadow: 0 1px 0 #9D6E21 !important;
+}
+
+/* Chunky Kid-Friendly Tactile Range Sliders */
+.xploreos-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+  border-radius: 999px;
+  border: 2px solid #C8963E;
+  background: #EFE0B8;
+  box-shadow: inset 0 2px 4px rgba(74, 43, 11, 0.22);
+  cursor: pointer;
+  outline: none;
+  transition: filter 120ms ease, box-shadow 120ms ease;
+}
+
+.xploreos-range-slider:focus-visible {
+  box-shadow: inset 0 2px 4px rgba(74, 43, 11, 0.22), 0 0 0 3px rgba(250, 204, 21, 0.7);
+}
+
+.xploreos-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid #9D6E21;
+  background: radial-gradient(circle at 35% 30%, #FFFDF2 0%, #FFE17D 45%, #E4A632 100%);
+  box-shadow: 0 3px 6px rgba(65, 36, 6, 0.32), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+  cursor: grab;
+  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease;
+}
+
+.xploreos-range-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 4px 10px rgba(65, 36, 6, 0.35), 0 0 12px rgba(255, 206, 74, 0.78);
+}
+
+.xploreos-range-slider:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(0.96);
+}
+
+.xploreos-range-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid #9D6E21;
+  background: radial-gradient(circle at 35% 30%, #FFFDF2 0%, #FFE17D 45%, #E4A632 100%);
+  box-shadow: 0 3px 6px rgba(65, 36, 6, 0.32), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+  cursor: grab;
+  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease;
+}
+
+.xploreos-range-slider:hover::-moz-range-thumb {
+  transform: scale(1.12);
+}
+
+.xploreos-warm-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 13px;
+  border: 2px solid #C8963E;
+  background: linear-gradient(180deg, #FFFBF0 0%, #F7E8C2 100%);
+  color: #4A2B0B;
+  font-size: 13px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #A87622;
+  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, background 150ms ease;
+}
+
+.xploreos-warm-toggle:hover,
+.xploreos-warm-toggle:focus-visible {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 0 #A87622, 0 0 14px rgba(255, 198, 72, 0.6);
+}
+
+.xploreos-warm-toggle:active {
+  transform: translateY(2px) scale(0.98);
+  box-shadow: 0 1px 0 #A87622 !important;
+}
+
+.xploreos-warm-toggle.active {
+  border-color: #B45309;
+  background: linear-gradient(180deg, #FFE09E 0%, #F59E0B 100%);
+  color: #451A03;
+  box-shadow: 0 3px 0 #92400E, 0 0 16px rgba(245, 158, 11, 0.55);
+}
+
+/* Numeric Parent PIN Keypad */
+.xploreos-keypad-btn {
+  height: 36px;
+  border-radius: 10px;
+  border: 2px solid #C8963E;
+  background: linear-gradient(180deg, #FFFDF7 0%, #F5E1B0 100%);
+  color: #4A2B0B;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 3px 0 #9D6E21;
+  transition: transform 100ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 100ms ease, filter 100ms ease;
+}
+
+.xploreos-keypad-btn:hover,
+.xploreos-keypad-btn:focus-visible {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow: 0 4px 0 #9D6E21, 0 0 10px rgba(255, 206, 74, 0.6);
+}
+
+.xploreos-keypad-btn:active {
+  transform: translateY(2px) scale(0.94);
+  box-shadow: 0 1px 0 #9D6E21;
+}
+
+/* Wi-Fi Discovered Network Row */
+.xploreos-wifi-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 2px solid #E2C68B;
+  background: #FFFDF8;
+  color: #4A2B0B;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 110ms ease, border-color 110ms ease, background 110ms ease, box-shadow 110ms ease;
+}
+
+.xploreos-wifi-row:hover,
+.xploreos-wifi-row:focus-visible {
+  border-color: #C8963E;
+  background: #FFF7DE;
+  box-shadow: 0 3px 10px rgba(157, 110, 33, 0.16);
+}
+
+.xploreos-wifi-row.connected {
+  border-color: #229B53;
+  background: linear-gradient(180deg, #F0FDF4 0%, #DCFCE7 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 2px 6px rgba(21, 110, 57, 0.14);
+}
+
+.xploreos-wifi-row.selected {
+  border-color: #2563EB;
+  background: #EFF6FF;
+}
+
+.xploreos-signal-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.xploreos-signal-bars span {
+  width: 3.5px;
+  border-radius: 2px;
+  background: #D6C39A;
+}
+
+.xploreos-signal-bars span.lit {
+  background: #16A34A;
+}
+
+.xploreos-signal-bars.weak span.lit {
+  background: #D97706;
+}

@@ -13,9 +13,10 @@ mkdir -p \
   "${STATE_ROOT}/apps" \
   "${STATE_ROOT}/templates" \
   "${STATE_ROOT}/mail-media" \
+  "${STATE_ROOT}/grokbot-media" \
   /etc/xploreos
 
-chmod 0755 "${STATE_ROOT}" "${STATE_ROOT}/apps" "${STATE_ROOT}/templates" "${STATE_ROOT}/mail-media"
+chmod 0755 "${STATE_ROOT}" "${STATE_ROOT}/apps" "${STATE_ROOT}/templates" "${STATE_ROOT}/mail-media" "${STATE_ROOT}/grokbot-media"
 chmod 0750 "${STATE_ROOT}/backups" /etc/xploreos
 
 # Seed bundled starter games without overwriting parent-modified app directories

@@ -1556,3 +1556,228 @@ body {
   color: var(--ink-secondary);
   border: 1px solid #d7b26d;
 }
+
+/* =====================================================================
+   Remote Device Hardware & Quick Controls Strip
+   ===================================================================== */
+.device-controls-strip {
+  position: relative;
+  margin-bottom: 18px;
+  padding: 13px 16px 15px;
+  border-radius: 20px;
+  background: linear-gradient(180deg, #fffdf5 0%, #f9ecc9 100%);
+  border: 2.5px solid var(--gold-border);
+  box-shadow:
+    0 4px 0 rgba(156, 107, 31, 0.36),
+    0 10px 22px rgba(36, 17, 3, 0.25),
+    inset 0 2px 0 rgba(255, 255, 255, 0.88);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.device-controls-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px dashed rgba(180, 134, 58, 0.55);
+}
+
+.device-controls-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.device-controls-heading-icon {
+  color: #b87816;
+  flex-shrink: 0;
+}
+
+.device-controls-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-primary);
+}
+
+.device-controls-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.device-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+@media (max-width: 1180px) {
+  .device-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .device-controls-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.device-control-tile {
+  background: var(--parchment-elevated);
+  border: 2px solid #dfc084;
+  border-radius: 15px;
+  padding: 10px 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 2px 6px rgba(79, 46, 13, 0.08);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.device-control-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.device-control-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-primary);
+}
+
+.device-control-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.device-control-value {
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: #8b540b;
+}
+
+.device-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.device-kbd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px dashed #e5ca94;
+}
+
+.device-kbd-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.device-wifi-toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.device-wifi-toggle-state {
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+}
+
+.device-wifi-pill {
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1.5px solid transparent;
+}
+
+.device-wifi-pill.connected {
+  background: var(--emerald-soft);
+  color: #165d29;
+  border-color: #6bc67f;
+}
+
+.device-wifi-pill.disconnected {
+  background: #fff2d6;
+  color: #8c4b0c;
+  border-color: #dfb059;
+}
+
+.device-wifi-pill.off {
+  background: #f5e9d0;
+  color: var(--ink-muted);
+  border-color: #d8bc84;
+}
+
+.device-wifi-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.device-lan-pill {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #f6ead0;
+  color: var(--ink-secondary);
+  border: 1px solid #d9b977;
+}
+
+.device-pin-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.device-pin-input {
+  flex: 1;
+  min-width: 0;
+  letter-spacing: 0.16em;
+}
+
+.device-pin-caption {
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--ink-muted);
+  line-height: 1.25;
+}

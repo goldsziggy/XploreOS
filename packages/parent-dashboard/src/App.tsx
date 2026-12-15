@@ -13,6 +13,7 @@ import {
   fetchAdminOverview,
   type AdminOverview,
 } from './api';
+import { DeviceControlsStrip } from './components/DeviceControlsStrip';
 import { GrokbotCard } from './components/GrokbotCard';
 import { PiggyBankCard } from './components/PiggyBankCard';
 import { SideloadAppsCard } from './components/SideloadAppsCard';
@@ -165,6 +166,18 @@ export default function App() {
           </span>
         </div>
       )}
+
+      {/* Remote Device Hardware & Quick Controls Strip */}
+      <DeviceControlsStrip
+        deviceControls={overview.deviceControls}
+        policyMaxVolumePercent={overview.policies.maxVolumePercent}
+        connected={connected}
+        onControlsUpdated={(nextControls) =>
+          setOverview((prev) => ({ ...prev, deviceControls: nextControls }))
+        }
+        onRefresh={() => refreshOverview(false)}
+        onToast={pushToast}
+      />
 
       {/* Stitched Parchment Workspace: Featured Grok Bot Buddy + 3-Card Core Grid */}
       <main className="parchment-mat">

@@ -20,10 +20,10 @@ RUN set -eu; \
       chromium scummvm wine-core wine-alsa fuse-overlayfs \
       flatpak nodejs sqlite curl \
       gtk3 webkit2gtk4.1 libsoup3; \
-    for optional_pkg in keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale; do \
+    for optional_pkg in brightnessctl NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
-          || echo "Optional RPM '${optional_pkg}' not available in configured Fedora 41 repos; skipping."; \
+          || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 41 repos; skipping."; true; }; \
       fi; \
     done; \
     dnf5 clean all; \

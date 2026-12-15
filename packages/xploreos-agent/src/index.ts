@@ -18,6 +18,7 @@ import {
   type AppManifest,
   type CoinLedgerEntry,
   type DeskFolder,
+  type DeviceControlsState,
   type EconomyTier,
   type MailAttachment,
   type MailContact,
@@ -29,6 +30,7 @@ import {
 } from '@xploreos/shared';
 import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
+import { SystemControlsService } from './services/system-controls.js';
 import { ChrootedDeskFs, type WritableDeskFolder } from './services/desk-fs.js';
 import {
   buildSimulatedInboundMime,
@@ -160,6 +162,7 @@ sqlite.exec(`
     bedtime_end TEXT NOT NULL DEFAULT '07:00',
     max_volume_percent INTEGER NOT NULL DEFAULT 75,
     daily_screen_limit_minutes INTEGER NOT NULL DEFAULT 90,
+    parent_pin TEXT NOT NULL DEFAULT '1234',
     updated_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS grokbot_config (
@@ -882,6 +885,7 @@ const bridge: XploreOsStateBridge = {
       mailConnected: workerStatus.connected,
       connectedShellClients: wsClients.size,
       policies: this.getPolicies(),
+      deviceControls: systemControls.getState(),
     };
   },
 
@@ -1006,6 +1010,36 @@ const bridge: XploreOsStateBridge = {
     return grokbotBridge.getMessages(limit);
   },
 
+  getDeviceControls(): DeviceControlsState {
+    return systemControls.getState();
+  },
+
+  async setDeviceControls(input) {
+    const maxCap = this.getPolicies().maxVolumePercent;
+    if (typeof input.volumePercent === 'number') {
+      await systemControls.setVolume(input.volumePercent, maxCap);
+    }
+    if (typeof input.muted === 'boolean') {
+      await systemControls.setMuted(input.muted, maxCap);
+    }
+    if (typeof input.brightnessPercent === 'number') {
+      await systemControls.setBrightness(input.brightnessPercent);
+    }
+    if (typeof input.keyboardBacklightPercent === 'number') {
+      await systemControls.setKeyboardBacklight(input.keyboardBacklightPercent);
+    }
+    if (typeof input.wifiEnabled === 'boolean') {
+      await systemControls.toggleWifi(input.wifiEnabled);
+    }
+    const controls = systemControls.getState(maxCap);
+    this.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+    return controls;
+  },
+
+  async enforceMaxVolume(maxVolumePercent: number) {
+    return systemControls.enforceMaxVolume(maxVolumePercent);
+  },
+
   broadcastShellEvent(event) {
     const payload = JSON.stringify(event);
     for (const client of wsClients) {
@@ -1029,6 +1063,59 @@ const grokbotBridge = new GrokbotBridgeService({
   readKidArtFile: (artName) => deskFs.readFile('My Art', artName),
 });
 await grokbotBridge.init();
+
+const systemControls = new SystemControlsService({
+  sqlite,
+  adminPort: ADMIN_PORT,
+  getMaxVolumePercent: () => bridge.getPolicies().maxVolumePercent,
+});
+await systemControls.init();
+
+async function applyVolumeMutation(body: {
+  volumePercent?: number;
+  delta?: number;
+  muted?: boolean;
+  toggleMute?: boolean;
+}): Promise<DeviceControlsState> {
+  const maxCap = bridge.getPolicies().maxVolumePercent;
+  if (typeof body.volumePercent === 'number' && Number.isFinite(body.volumePercent)) {
+    await systemControls.setVolume(body.volumePercent, maxCap);
+  } else if (typeof body.delta === 'number' && Number.isFinite(body.delta)) {
+    await systemControls.adjustVolume(body.delta, maxCap);
+  }
+  if (typeof body.muted === 'boolean') {
+    await systemControls.setMuted(body.muted, maxCap);
+  } else if (body.toggleMute === true) {
+    await systemControls.toggleMute(maxCap);
+  }
+  const controls = systemControls.getState(maxCap);
+  bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+  return controls;
+}
+
+async function applyBrightnessMutation(body: {
+  brightnessPercent?: number;
+  delta?: number;
+  keyboardBacklightPercent?: number;
+  keyboardDelta?: number;
+}): Promise<DeviceControlsState> {
+  if (typeof body.brightnessPercent === 'number' && Number.isFinite(body.brightnessPercent)) {
+    await systemControls.setBrightness(body.brightnessPercent);
+  } else if (typeof body.delta === 'number' && Number.isFinite(body.delta)) {
+    await systemControls.adjustBrightness(body.delta);
+  }
+  if (
+    typeof body.keyboardBacklightPercent === 'number' &&
+    Number.isFinite(body.keyboardBacklightPercent)
+  ) {
+    await systemControls.setKeyboardBacklight(body.keyboardBacklightPercent);
+  } else if (typeof body.keyboardDelta === 'number' && Number.isFinite(body.keyboardDelta)) {
+    await systemControls.adjustKeyboardBacklight(body.keyboardDelta);
+  }
+  const controls = systemControls.getState();
+  bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+  return controls;
+}
 
 // Periodic 60-second Earned Play tick (checks play session expiration)
 const tickTimer = setInterval(() => {
@@ -1197,8 +1284,85 @@ kidServer.get('/api/kid/bootstrap', async () => {
     unlockedSlugs: piggyBank.unlockedSlugs,
     unreadMailCount: getUnreadMailCount(),
     grokbot: grokbotBridge.getBootstrapSummary(),
+    deviceControls: systemControls.getState(policies.maxVolumePercent),
   };
 });
+
+kidServer.get('/api/kid/controls', async () => {
+  return systemControls.getState();
+});
+
+kidServer.post<{
+  Body?: { volumePercent?: number; delta?: number; muted?: boolean; toggleMute?: boolean };
+}>('/api/kid/controls/volume', async (req) => {
+  const controls = await applyVolumeMutation(req.body ?? {});
+  return { ok: true, controls };
+});
+
+kidServer.post<{
+  Body?: {
+    brightnessPercent?: number;
+    delta?: number;
+    keyboardBacklightPercent?: number;
+    keyboardDelta?: number;
+  };
+}>('/api/kid/controls/brightness', async (req) => {
+  const controls = await applyBrightnessMutation(req.body ?? {});
+  return { ok: true, controls };
+});
+
+kidServer.post<{ Body?: { pin?: string } }>('/api/kid/controls/parent-unlock', async (req, reply) => {
+  if (!systemControls.verifyPin(req.body?.pin)) {
+    return reply.code(403).send({ ok: false, error: 'Incorrect Parent PIN' });
+  }
+  return { ok: true };
+});
+
+kidServer.post<{ Body?: { pin?: string } }>('/api/kid/controls/wifi/scan', async (req, reply) => {
+  if (!systemControls.verifyPin(req.body?.pin)) {
+    return reply.code(403).send({ ok: false, error: 'Incorrect Parent PIN' });
+  }
+  const networks = await systemControls.scanWifi();
+  return { ok: true, networks, controls: systemControls.getState() };
+});
+
+kidServer.post<{ Body?: { pin?: string; ssid?: string; password?: string } }>(
+  '/api/kid/controls/wifi/connect',
+  async (req, reply) => {
+    if (!systemControls.verifyPin(req.body?.pin)) {
+      return reply.code(403).send({ ok: false, error: 'Incorrect Parent PIN' });
+    }
+    const ssid = String(req.body?.ssid ?? '').trim();
+    if (!ssid) {
+      return reply.code(400).send({ ok: false, error: 'Wi-Fi SSID is required' });
+    }
+    const result = await systemControls.connectWifi(ssid, req.body?.password);
+    if (!result.ok) {
+      return reply.code(400).send({
+        ok: false,
+        error: result.error ?? 'Unable to connect to Wi-Fi network',
+        controls: result.controls,
+      });
+    }
+    bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls: result.controls });
+    return { ok: true, controls: result.controls };
+  }
+);
+
+kidServer.post<{ Body?: { pin?: string; enabled?: boolean } }>(
+  '/api/kid/controls/wifi/toggle',
+  async (req, reply) => {
+    if (!systemControls.verifyPin(req.body?.pin)) {
+      return reply.code(403).send({ ok: false, error: 'Incorrect Parent PIN' });
+    }
+    if (typeof req.body?.enabled !== 'boolean') {
+      return reply.code(400).send({ ok: false, error: 'enabled boolean is required' });
+    }
+    const controls = await systemControls.toggleWifi(req.body.enabled);
+    bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+    return { ok: true, controls };
+  }
+);
 
 kidServer.get('/api/kid/grokbot/state', async () => {
   return grokbotBridge.getKidState();
@@ -1905,6 +2069,7 @@ adminServer.get<{ Params: { filename: string } }>('/media/grokbot/:filename', as
 
 adminServer.get('/api/admin/overview', async () => {
   const piggyBank = bridge.getPiggyBankStatus();
+  const policies = bridge.getPolicies();
   return {
     balance: piggyBank.balance,
     piggyBank,
@@ -1914,11 +2079,80 @@ adminServer.get('/api/admin/overview', async () => {
     apps: bridge.listApps(),
     contacts: bridge.listContacts(),
     quarantine: bridge.listQuarantineQueue(),
-    policies: bridge.getPolicies(),
+    policies,
     deviceStatus: bridge.getDeviceStatus(),
+    deviceControls: systemControls.getState(policies.maxVolumePercent),
     telemetry: await bridge.getTelemetrySummary(),
     grokbot: grokbotBridge.getOverviewSummary(),
   };
+});
+
+adminServer.get('/api/admin/controls', async () => {
+  return { ok: true, controls: systemControls.getState() };
+});
+
+adminServer.post<{
+  Body?: { volumePercent?: number; delta?: number; muted?: boolean; toggleMute?: boolean };
+}>('/api/admin/controls/volume', async (req) => {
+  const controls = await applyVolumeMutation(req.body ?? {});
+  return { ok: true, controls };
+});
+
+adminServer.post<{
+  Body?: {
+    brightnessPercent?: number;
+    delta?: number;
+    keyboardBacklightPercent?: number;
+    keyboardDelta?: number;
+  };
+}>('/api/admin/controls/brightness', async (req) => {
+  const controls = await applyBrightnessMutation(req.body ?? {});
+  return { ok: true, controls };
+});
+
+adminServer.post('/api/admin/controls/wifi/scan', async () => {
+  const networks = await systemControls.scanWifi();
+  return { ok: true, networks, controls: systemControls.getState() };
+});
+
+adminServer.post<{ Body?: { ssid?: string; password?: string } }>(
+  '/api/admin/controls/wifi/connect',
+  async (req, reply) => {
+    const ssid = String(req.body?.ssid ?? '').trim();
+    if (!ssid) {
+      return reply.code(400).send({ ok: false, error: 'Wi-Fi SSID is required' });
+    }
+    const result = await systemControls.connectWifi(ssid, req.body?.password);
+    if (!result.ok) {
+      return reply.code(400).send({
+        ok: false,
+        error: result.error ?? 'Unable to connect to Wi-Fi network',
+        controls: result.controls,
+      });
+    }
+    bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls: result.controls });
+    return { ok: true, controls: result.controls };
+  }
+);
+
+adminServer.post<{ Body?: { enabled?: boolean } }>(
+  '/api/admin/controls/wifi/toggle',
+  async (req, reply) => {
+    if (typeof req.body?.enabled !== 'boolean') {
+      return reply.code(400).send({ ok: false, error: 'enabled boolean is required' });
+    }
+    const controls = await systemControls.toggleWifi(req.body.enabled);
+    bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+    return { ok: true, controls };
+  }
+);
+
+adminServer.put<{ Body?: { pin?: string } }>('/api/admin/controls/pin', async (req, reply) => {
+  const res = systemControls.setPin(req.body?.pin);
+  if (!res.ok) {
+    return reply.code(400).send({ ok: false, error: res.error ?? 'Invalid PIN' });
+  }
+  return { ok: true, pinProtected: true };
 });
 
 adminServer.get('/api/admin/grokbot/config', async () => {
@@ -2013,9 +2247,18 @@ adminServer.post<{ Body?: { bonusMinutes?: number } }>(
 
 adminServer.put<{ Body: Partial<SystemPolicies> }>('/api/admin/policies', async (req, reply) => {
   try {
+    const prevPolicies = bridge.getPolicies();
     const policies = bridge.updatePolicies(req.body ?? {});
     bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
-    return { ok: true, policies };
+    let deviceControls: DeviceControlsState | undefined;
+    if (
+      prevPolicies.maxVolumePercent !== policies.maxVolumePercent ||
+      req.body?.maxVolumePercent !== undefined
+    ) {
+      deviceControls = await systemControls.enforceMaxVolume(policies.maxVolumePercent);
+      bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls: deviceControls });
+    }
+    return { ok: true, policies, ...(deviceControls ? { deviceControls } : {}) };
   } catch (err) {
     return reply.code(400).send({
       ok: false,

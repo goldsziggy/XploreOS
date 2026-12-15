@@ -2,6 +2,7 @@ import type {
   ActivePlaySession,
   AppManifest,
   CoinLedgerEntry,
+  DeviceControlsState,
   EconomyTier,
   GrokbotAttachment,
   GrokbotCloudHardening,
@@ -69,6 +70,7 @@ export interface AdminOverview {
   quarantine: QuarantinedMailItem[];
   policies: SystemPolicies;
   deviceStatus: DeviceStatus;
+  deviceControls?: DeviceControlsState;
   telemetry: TelemetrySummary;
   grokbot: GrokbotOverviewSummary;
 }
@@ -78,6 +80,22 @@ export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeEnd: '07:00',
   maxVolumePercent: 75,
   dailyScreenLimitMinutes: 90,
+};
+
+export const DEFAULT_DEVICE_CONTROLS: DeviceControlsState = {
+  volumePercent: 60,
+  muted: false,
+  maxVolumePercent: DEFAULT_POLICIES.maxVolumePercent,
+  brightnessPercent: 85,
+  keyboardBacklightPercent: 50,
+  wifiEnabled: true,
+  wifiConnected: false,
+  wifiSsid: null,
+  wifiSignal: 0,
+  lanIp: null,
+  adminUrl: 'http://xploreos.local:8443',
+  mode: 'mock',
+  pinProtected: true,
 };
 
 export const DEFAULT_GROKBOT_HARDENING: GrokbotCloudHardening = {
@@ -335,6 +353,99 @@ function normalizeGrokbotAgent(raw: Record<string, unknown>): GrokbotRemoteAgent
   };
 }
 
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function normalizeDeviceControls(
+  rawInput: unknown,
+  fallbackMaxVolume = DEFAULT_POLICIES.maxVolumePercent
+): DeviceControlsState {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const maxVolumePercent = clampInt(
+    raw.maxVolumePercent ?? raw.max_volume_percent,
+    0,
+    100,
+    fallbackMaxVolume
+  );
+  const rawVolume = clampInt(
+    raw.volumePercent ?? raw.volume_percent,
+    0,
+    100,
+    Math.min(DEFAULT_DEVICE_CONTROLS.volumePercent, maxVolumePercent)
+  );
+  const wifiEnabled =
+    raw.wifiEnabled !== undefined
+      ? Boolean(raw.wifiEnabled)
+      : raw.wifi_enabled !== undefined
+        ? Boolean(raw.wifi_enabled)
+        : DEFAULT_DEVICE_CONTROLS.wifiEnabled;
+  const wifiConnected =
+    raw.wifiConnected !== undefined
+      ? Boolean(raw.wifiConnected)
+      : raw.wifi_connected !== undefined
+        ? Boolean(raw.wifi_connected)
+        : DEFAULT_DEVICE_CONTROLS.wifiConnected;
+  const rawSsid = raw.wifiSsid ?? raw.wifi_ssid;
+  const wifiSsid = typeof rawSsid === 'string' && rawSsid.trim() ? rawSsid.trim() : null;
+  const rawLanIp = raw.lanIp ?? raw.lan_ip;
+  const lanIp = typeof rawLanIp === 'string' && rawLanIp.trim() ? rawLanIp.trim() : null;
+  const rawAdminUrl = raw.adminUrl ?? raw.admin_url;
+  const adminUrl =
+    typeof rawAdminUrl === 'string' && rawAdminUrl.trim()
+      ? rawAdminUrl.trim()
+      : lanIp
+        ? `http://${lanIp}:8443`
+        : DEFAULT_DEVICE_CONTROLS.adminUrl;
+
+  return {
+    volumePercent: Math.min(rawVolume, maxVolumePercent),
+    muted: Boolean(raw.muted ?? DEFAULT_DEVICE_CONTROLS.muted),
+    maxVolumePercent,
+    brightnessPercent: clampInt(
+      raw.brightnessPercent ?? raw.brightness_percent,
+      15,
+      100,
+      DEFAULT_DEVICE_CONTROLS.brightnessPercent
+    ),
+    keyboardBacklightPercent: clampInt(
+      raw.keyboardBacklightPercent ?? raw.keyboard_backlight_percent,
+      0,
+      100,
+      DEFAULT_DEVICE_CONTROLS.keyboardBacklightPercent
+    ),
+    wifiEnabled,
+    wifiConnected: wifiEnabled && wifiConnected,
+    wifiSsid: wifiEnabled ? wifiSsid : null,
+    wifiSignal: wifiEnabled
+      ? clampInt(raw.wifiSignal ?? raw.wifi_signal, 0, 100, DEFAULT_DEVICE_CONTROLS.wifiSignal)
+      : 0,
+    lanIp,
+    adminUrl,
+    mode: raw.mode === 'linux' ? 'linux' : 'mock',
+    pinProtected:
+      raw.pinProtected !== undefined
+        ? Boolean(raw.pinProtected)
+        : raw.pin_protected !== undefined
+          ? Boolean(raw.pin_protected)
+          : DEFAULT_DEVICE_CONTROLS.pinProtected,
+  };
+}
+
+function extractControlsFromResponse(raw: Record<string, unknown>): DeviceControlsState | undefined {
+  const candidate =
+    raw.controls ??
+    raw.deviceControls ??
+    raw.device_controls ??
+    (raw.volumePercent !== undefined || raw.brightnessPercent !== undefined || raw.wifiEnabled !== undefined
+      ? raw
+      : undefined);
+  return candidate && typeof candidate === 'object' ? normalizeDeviceControls(candidate) : undefined;
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
@@ -458,6 +569,12 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
     recentMessages: grokbotRecent,
   };
 
+  const rawDeviceControls = raw.deviceControls ?? raw.device_controls;
+  const deviceControls =
+    rawDeviceControls && typeof rawDeviceControls === 'object'
+      ? normalizeDeviceControls(rawDeviceControls, policies.maxVolumePercent)
+      : undefined;
+
   return {
     balance,
     piggyBank,
@@ -468,6 +585,7 @@ export async function fetchAdminOverview(): Promise<AdminOverview> {
     quarantine,
     policies,
     deviceStatus,
+    deviceControls,
     telemetry,
     grokbot,
   };
@@ -499,6 +617,65 @@ export async function updatePolicies(policies: SystemPolicies) {
     method: 'PUT',
     body: JSON.stringify(policies),
   });
+}
+
+export async function setAdminVolume(payload: {
+  volumePercent?: number;
+  muted?: boolean;
+}): Promise<{ ok: boolean; controls?: DeviceControlsState }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/controls/volume', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    controls: extractControlsFromResponse(raw),
+  };
+}
+
+export async function setAdminBrightness(payload: {
+  brightnessPercent?: number;
+  keyboardBacklightPercent?: number;
+}): Promise<{ ok: boolean; controls?: DeviceControlsState }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/controls/brightness', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    controls: extractControlsFromResponse(raw),
+  };
+}
+
+export async function toggleAdminWifi(
+  enabled: boolean
+): Promise<{ ok: boolean; controls?: DeviceControlsState }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/controls/wifi/toggle', {
+    method: 'POST',
+    body: JSON.stringify({ enabled }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    controls: extractControlsFromResponse(raw),
+  };
+}
+
+export async function updateParentPin(
+  pin: string
+): Promise<{ ok: boolean; pinProtected?: boolean }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/controls/pin', {
+    method: 'PUT',
+    body: JSON.stringify({ pin }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    pinProtected:
+      raw.pinProtected !== undefined
+        ? Boolean(raw.pinProtected)
+        : raw.pin_protected !== undefined
+          ? Boolean(raw.pin_protected)
+          : true,
+  };
 }
 
 export async function sendParentPostcard(payload: {

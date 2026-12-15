@@ -4,12 +4,14 @@ import type {
   AppManifest,
   DeskFileEntry,
   DeskFolder,
+  DeviceControlsState,
   ShellWsEvent,
   SystemPolicies,
 } from '@xploreos/shared';
 import './styles/tactile.css';
 import { MacWindow } from './components/MacWindow';
 import { TactileDesktopIcon, TactileDockIcon } from './components/TactileIcon';
+import { ControlCenter } from './components/ControlCenter';
 import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
 import { XploreFinder } from './apps/XploreFinder';
 import { ClubhouseMail } from './apps/ClubhouseMail';
@@ -20,10 +22,13 @@ import {
   DEFAULT_POLICIES,
   FALLBACK_APPS,
   FALLBACK_DESK_FILES,
+  FALLBACK_DEVICE_CONTROLS,
   fetchBootstrap,
   fetchDeskDocContent,
   fetchDeskFiles,
+  fetchDeviceControls,
   fetchKidMail,
+  normalizeDeviceControls,
   postTts,
   resolveAppEntryUrl,
   resolveLoopbackUrl,
@@ -95,6 +100,14 @@ export const App: React.FC = () => {
   const [showStarMenu, setShowStarMenu] = useState<boolean>(false);
   const [activeSystemModal, setActiveSystemModal] = useState<'about' | 'sleep' | 'parent-lock' | null>(null);
 
+  // Quick Settings & Device Controls State
+  const [deviceControls, setDeviceControls] = useState<DeviceControlsState>(FALLBACK_DEVICE_CONTROLS);
+  const [showControlCenter, setShowControlCenter] = useState<boolean>(false);
+  const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi'>('default');
+  const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
+  const [cozyWarmLight, setCozyWarmLight] = useState<boolean>(false);
+  const quickSettingsTriggerRef = useRef<HTMLDivElement | null>(null);
+
   // Cross-app coordination state
   const [finderFolder, setFinderFolder] = useState<DeskFolder>('My Stories');
   const [finderFolderNonce, setFinderFolderNonce] = useState<number>(0);
@@ -146,6 +159,9 @@ export const App: React.FC = () => {
         grokbotDisplayNameRef.current = data.grokbot.displayName;
       }
     }
+    if (data.deviceControls) {
+      setDeviceControls(normalizeDeviceControls(data.deviceControls));
+    }
   }, []);
 
   // Initial bootstrap + clock timer
@@ -153,14 +169,35 @@ export const App: React.FC = () => {
     syncBootstrap();
     refreshDeskList();
     fetchKidMail().then((m) => setUnreadMailCount(m.unreadCount));
+    fetchDeviceControls().then(({ controls, offline }) => {
+      if (!offline) setDeviceControls(controls);
+    });
     const clockId = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
     return () => window.clearInterval(clockId);
   }, [syncBootstrap, refreshDeskList]);
+
+  const openControlCenter = useCallback((section: 'default' | 'wifi' = 'default') => {
+    setShowLaunchpad(false);
+    setShowSpotlight(false);
+    setShowStarMenu(false);
+    setControlCenterSection(section);
+    setControlCenterNonce((n) => n + 1);
+    setShowControlCenter(true);
+  }, []);
+
+  const toggleControlCenter = useCallback(() => {
+    setShowStarMenu(false);
+    setShowSpotlight(false);
+    setControlCenterSection('default');
+    setControlCenterNonce((n) => n + 1);
+    setShowControlCenter((prev) => !prev);
+  }, []);
 
   const openOrFocus = useCallback((id: AppWindowId) => {
     setShowLaunchpad(false);
     setShowSpotlight(false);
     setShowStarMenu(false);
+    setShowControlCenter(false);
     setOpenWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
     setFocusedWindow(id);
   }, []);
@@ -309,7 +346,24 @@ export const App: React.FC = () => {
           }
           case 'POLICIES_UPDATED': {
             setPolicies(msg.policies);
+            setDeviceControls((prev) => ({
+              ...prev,
+              maxVolumePercent: msg.policies.maxVolumePercent,
+              volumePercent: Math.min(prev.volumePercent, msg.policies.maxVolumePercent),
+            }));
             showToast('🛡️ Parent updated bedtime & volume settings.', 3000);
+            break;
+          }
+          case 'DEVICE_CONTROLS_UPDATED': {
+            if (msg.controls) {
+              const nextControls = normalizeDeviceControls(msg.controls);
+              setDeviceControls(nextControls);
+              setPolicies((prev) =>
+                prev.maxVolumePercent === nextControls.maxVolumePercent
+                  ? prev
+                  : { ...prev, maxVolumePercent: nextControls.maxVolumePercent }
+              );
+            }
             break;
           }
           case 'GROKBOT_UPDATED': {
@@ -408,11 +462,13 @@ export const App: React.FC = () => {
         e.preventDefault();
         uiSfx.clickThunk();
         setShowStarMenu(false);
+        setShowControlCenter(false);
         setShowSpotlight((s) => !s);
       } else if (e.key === 'Escape') {
         setShowSpotlight(false);
         setShowLaunchpad(false);
         setShowStarMenu(false);
+        setShowControlCenter(false);
         setActiveSystemModal(null);
       }
     };
@@ -653,6 +709,7 @@ export const App: React.FC = () => {
       onClick: () => {
         setShowSpotlight(false);
         setShowStarMenu(false);
+        setShowControlCenter(false);
         setShowLaunchpad((s) => !s);
       },
     },
@@ -707,11 +764,20 @@ export const App: React.FC = () => {
 
   const activeGameEntryUrl = activeGame ? resolveAppEntryUrl(activeGame) : null;
 
+  const visualBrightnessFilter = useMemo(() => {
+    if (deviceControls.mode === 'linux') return undefined;
+    const clamped = Math.max(15, Math.min(100, deviceControls.brightnessPercent));
+    const factor = Number((0.58 + ((clamped - 15) / 85) * 0.42).toFixed(3));
+    return factor >= 0.995 ? undefined : `brightness(${factor})`;
+  }, [deviceControls.brightnessPercent, deviceControls.mode]);
+
   return (
     <div
+      data-testid="xploreos-desktop-root"
       onClick={() => {
         setSelectedDesktopIcon(null);
         setShowStarMenu(false);
+        setShowControlCenter(false);
       }}
       style={{
         width: '100vw',
@@ -721,6 +787,8 @@ export const App: React.FC = () => {
         backgroundPosition: 'center',
         position: 'relative',
         overflow: 'hidden',
+        filter: visualBrightnessFilter,
+        transition: 'filter 140ms ease',
       }}
     >
       {/* Context-Aware Kids-macOS Top Menu Bar */}
@@ -750,6 +818,7 @@ export const App: React.FC = () => {
             onMouseEnter={() => uiSfx.hoverPop()}
             onClick={() => {
               uiSfx.clickThunk();
+              setShowControlCenter(false);
               setShowStarMenu((s) => !s);
             }}
             style={{
@@ -808,12 +877,25 @@ export const App: React.FC = () => {
               </button>
               <div style={{ height: 1, background: '#E5CFA0', margin: '2px 8px' }} />
               <button
+                data-testid="star-menu-wifi-setup"
                 className="xploreos-menu-item"
                 onMouseEnter={() => uiSfx.hoverPop()}
                 onClick={() => {
                   uiSfx.clickThunk();
-                  setShowStarMenu(false);
-                  setActiveSystemModal('parent-lock');
+                  openControlCenter('wifi');
+                }}
+                style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <span>📶</span>
+                <span>Wi-Fi Setup</span>
+              </button>
+              <button
+                data-testid="star-menu-parent-lock"
+                className="xploreos-menu-item"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  openControlCenter('wifi');
                 }}
                 style={{ textAlign: 'left', padding: '8px 12px', display: 'flex', gap: 8, alignItems: 'center' }}
               >
@@ -851,7 +933,7 @@ export const App: React.FC = () => {
         ))}
 
         {/* Right Status Pills */}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0, whiteSpace: 'nowrap' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, whiteSpace: 'nowrap' }}>
           {frozenSession && frozenOverlayMinimized && (
             <button
               className="xploreos-pill-btn xploreos-pill-orange"
@@ -951,12 +1033,87 @@ export const App: React.FC = () => {
             </span>
           </div>
 
-          <span
-            title={wsConnected ? 'Connected to XploreOS Local Agent (127.0.0.1:4000)' : 'Local Preview Mode'}
-            style={{ fontSize: 15, opacity: wsConnected ? 1 : 0.55 }}
+          {/* Interactive Quick Settings Cluster (Volume, Brightness, Wi-Fi / Control Center) */}
+          <div
+            ref={quickSettingsTriggerRef}
+            className="xploreos-qs-cluster"
+            data-testid="menubar-quick-settings"
           >
-            📶
-          </span>
+            <button
+              type="button"
+              data-testid="menubar-volume-btn"
+              className={`xploreos-qs-btn ${showControlCenter ? 'open' : ''}`}
+              aria-label="Volume Quick Settings"
+              aria-expanded={showControlCenter}
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={() => {
+                uiSfx.clickThunk();
+                toggleControlCenter();
+              }}
+              title={`Volume ${deviceControls.muted ? 'Muted' : `${deviceControls.volumePercent}%`} (Max ${deviceControls.maxVolumePercent}% set by Parent)`}
+            >
+              {deviceControls.muted || deviceControls.volumePercent === 0
+                ? '🔇'
+                : `🔊 ${deviceControls.volumePercent}%`}
+            </button>
+
+            <button
+              type="button"
+              data-testid="menubar-brightness-btn"
+              className={`xploreos-qs-btn ${showControlCenter ? 'open' : ''} ${cozyWarmLight ? 'warm-active' : ''}`}
+              aria-label="Brightness Quick Settings"
+              aria-expanded={showControlCenter}
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={() => {
+                uiSfx.clickThunk();
+                toggleControlCenter();
+              }}
+              title={`Display Brightness ${deviceControls.brightnessPercent}%${cozyWarmLight ? ' · Cozy Warm Light ON' : ''}`}
+            >
+              ☀️ {deviceControls.brightnessPercent}%
+            </button>
+
+            <button
+              type="button"
+              data-testid="menubar-wifi-btn"
+              className={`xploreos-qs-btn ${showControlCenter ? 'open' : ''}`}
+              aria-label="Wi-Fi and Control Center"
+              aria-expanded={showControlCenter}
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={() => {
+                uiSfx.clickThunk();
+                toggleControlCenter();
+              }}
+              title={
+                deviceControls.wifiEnabled && deviceControls.wifiConnected && deviceControls.wifiSsid
+                  ? `Wi-Fi Connected: ${deviceControls.wifiSsid} (${deviceControls.wifiSignal}%)`
+                  : deviceControls.wifiEnabled
+                    ? 'Wi-Fi On · Not Connected'
+                    : 'Wi-Fi Off'
+              }
+              style={{ position: 'relative', paddingRight: 10 }}
+            >
+              <span style={{ opacity: deviceControls.wifiEnabled ? 1 : 0.5 }}>📶</span>
+              <span
+                data-testid="menubar-wifi-dot"
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background:
+                    deviceControls.wifiEnabled && deviceControls.wifiConnected
+                      ? '#22C55E'
+                      : deviceControls.wifiEnabled
+                        ? '#F59E0B'
+                        : '#9CA3AF',
+                  boxShadow:
+                    deviceControls.wifiEnabled && deviceControls.wifiConnected
+                      ? '0 0 6px rgba(34, 197, 94, 0.85)'
+                      : undefined,
+                }}
+              />
+            </button>
+          </div>
 
           <button
             data-testid="spotlight-trigger-btn"
@@ -964,6 +1121,7 @@ export const App: React.FC = () => {
             onMouseEnter={() => uiSfx.hoverPop()}
             onClick={() => {
               uiSfx.clickThunk();
+              setShowControlCenter(false);
               setShowSpotlight((s) => !s);
             }}
             title="Xplore Spotlight Quick Find (⌘ + Space)"
@@ -975,6 +1133,20 @@ export const App: React.FC = () => {
           <span style={{ fontSize: 13, fontWeight: 900, minWidth: 66, textAlign: 'right', whiteSpace: 'nowrap', flexShrink: 0 }}>{clockText}</span>
         </div>
       </header>
+
+      {/* Tactile Quick Settings & Control Center Popover */}
+      <ControlCenter
+        open={showControlCenter}
+        controls={deviceControls}
+        warmLightEnabled={cozyWarmLight}
+        initialSection={controlCenterSection}
+        openNonce={controlCenterNonce}
+        triggerContainerRef={quickSettingsTriggerRef}
+        onControlsChange={setDeviceControls}
+        onToggleWarmLight={() => setCozyWarmLight((prev) => !prev)}
+        onClose={() => setShowControlCenter(false)}
+        onNotify={(msg) => showToast(msg, 3600)}
+      />
 
       {/* Screen Toast Banner */}
       {toastBanner && (
@@ -1763,6 +1935,24 @@ export const App: React.FC = () => {
           onDrop={handleDockTrashDrop}
         />
       </nav>
+
+      {/* Non-Blocking Cozy Warm Light Overlay */}
+      {cozyWarmLight && (
+        <div
+          data-testid="cozy-warm-light-overlay"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 200,
+            background:
+              'radial-gradient(circle at 50% 30%, rgba(255, 196, 102, 0.16) 0%, rgba(234, 145, 45, 0.25) 100%)',
+            mixBlendMode: 'multiply',
+            transition: 'opacity 220ms ease',
+          }}
+        />
+      )}
     </div>
   );
 };
