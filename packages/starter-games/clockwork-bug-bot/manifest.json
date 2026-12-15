@@ -11,6 +11,8 @@
   "maxMilestoneCoinsPerHour": 45,
   "unlockCostCoins": 0,
   "sessionBlockMinutes": 15,
+  "subjects": ["logic", "math"],
+  "gradePacks": ["K", "1"],
   "webapp": {
     "mode": "local-bundle",
     "entryUrl": "/games/clockwork-bug-bot/index.html",

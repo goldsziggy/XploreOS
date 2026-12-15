@@ -1,0 +1,109 @@
+{
+  "id": "pebble",
+  "name": "Pebble",
+  "creature": "Tortoise",
+  "catchphrase": "Slow and steady, one step at a time.",
+  "portrait": "portrait.jpg",
+  "sprites": {
+    "sheet": "sprites.png",
+    "atlas": "atlas.json"
+  },
+  "themes": {
+    "little": {
+      "presence": "large",
+      "voice": "always",
+      "panel": "spoken"
+    },
+    "explorers": {
+      "presence": "bubble",
+      "voice": "spoken",
+      "panel": "speech"
+    },
+    "adventurers": {
+      "presence": "tips",
+      "voice": "on-request",
+      "panel": "tips"
+    }
+  },
+  "lines": {
+    "greet": [
+      "Slow and steady, one step at a time. Hello {name}.",
+      "I brought the lantern and a small shelf of books.",
+      "There is no hurry on my shell.",
+      "Welcome. I kept your place warm.",
+      "We can begin whenever your feet are ready.",
+      "I am glad you came back."
+    ],
+    "cheer": [
+      "That was a good, unhurried try.",
+      "Slow and steady. You found it.",
+      "I am smiling in my slow way.",
+      "Well done. We can rest on that.",
+      "The lantern glows a little brighter.",
+      "One true step. That is enough to cheer."
+    ],
+    "hint": [
+      "Take your time. The glowing key will wait.",
+      "Listen again. Then point to the picture.",
+      "If you want, we can try an easier one.",
+      "Look, then press. No race.",
+      "I can repeat the words.",
+      "The answer can arrive slowly."
+    ],
+    "think": [
+      "I am thinking. It looks like resting.",
+      "Hmm. Let us not rush the thought.",
+      "A pause is part of the work.",
+      "I will wait beside you."
+    ],
+    "timeup": [
+      "Time for a rest. I am very good at resting.",
+      "The lantern stays lit until you return.",
+      "Slow days need stops. This is one."
+    ],
+    "mistake": [
+      "Not that one. We can look again, slowly.",
+      "A miss does not make you late.",
+      "The glowing key is still the next step.",
+      "Breathe. Then try the lit one."
+    ],
+    "comingSoon": [
+      "{place} is not ready. We will walk there later.",
+      "Coming soon. I do not mind waiting.",
+      "That path is still growing. The others are open."
+    ],
+    "places": {
+      "verse": "I will wait by the lantern. Listen, then climb the words your family typed.",
+      "tower": "Compass Tower is coming soon.",
+      "tree": "Listen. What sound comes first?",
+      "mill": "The mill can wait while we count.",
+      "cottage": "Postcard Cottage is coming soon.",
+      "lab": "Creek Lab is coming soon.",
+      "nook": "Story Nook is coming soon. I will read slowly when it opens.",
+      "barn": "Find the letter. The keyboard is patient.",
+      "wagon": "Stickers you earned. Take your time placing them."
+    },
+    "subjects": {
+      "math": [
+        "Count without rushing.",
+        "How many more make ten?",
+        "Add the groups when you are ready."
+      ],
+      "reading": [
+        "I will say the sound. You point.",
+        "Which picture rhymes?",
+        "Blends can be said slowly."
+      ],
+      "bible": [
+        "A grown-up typed every word here.",
+        "Listen first.",
+        "When you remember it, a grown-up can mark it."
+      ],
+      "typing": [
+        "The lit key is next. No timer.",
+        "One letter of the word.",
+        "Shortcuts, when you want them, not before."
+      ]
+    }
+  }
+}

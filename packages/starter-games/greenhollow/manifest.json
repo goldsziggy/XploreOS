@@ -1,0 +1,21 @@
+{
+  "slug": "greenhollow",
+  "title": "GREENHOLLOW VALLEY",
+  "subtitle": "An original valley of learning places",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-greenhollow.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["math", "reading", "bible", "typing"],
+  "gradePacks": ["K", "1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/greenhollow/index.html",
+    "allowedDomains": []
+  }
+}

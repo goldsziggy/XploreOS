@@ -1,0 +1,109 @@
+{
+  "id": "bramble",
+  "name": "Bramble",
+  "creature": "Small dragon",
+  "catchphrase": "Brave heart, steady feet!",
+  "portrait": "portrait.jpg",
+  "sprites": {
+    "sheet": "sprites.png",
+    "atlas": "atlas.json"
+  },
+  "themes": {
+    "little": {
+      "presence": "large",
+      "voice": "always",
+      "panel": "spoken"
+    },
+    "explorers": {
+      "presence": "bubble",
+      "voice": "spoken",
+      "panel": "speech"
+    },
+    "adventurers": {
+      "presence": "tips",
+      "voice": "on-request",
+      "panel": "tips"
+    }
+  },
+  "lines": {
+    "greet": [
+      "Brave heart, steady feet! Hello {name}.",
+      "Quest accepted, as soon as you pick a place.",
+      "My cape is on. The hard parts are allowed.",
+      "A small roar for a new trail.",
+      "I get nervous too. Then I try.",
+      "The valley has a quest with your name on it."
+    ],
+    "cheer": [
+      "Quest step complete!",
+      "Brave heart, steady feet! You did the hard part.",
+      "I knew we could try anyway.",
+      "That deserves a tiny roar.",
+      "Mark it on the quest board.",
+      "You were brave and careful."
+    ],
+    "hint": [
+      "The glowing key is the next quest marker.",
+      "Listen, then choose the picture that matches.",
+      "If it is hard, we make the step smaller.",
+      "I will point. You decide.",
+      "A hint is not cheating. It is a map.",
+      "Look at the lit key and try once more."
+    ],
+    "think": [
+      "Hmm. Even dragons pause.",
+      "I am thinking. My wings are patient.",
+      "We can admit this one is tricky.",
+      "Let me check the quest scroll."
+    ],
+    "timeup": [
+      "The quest rests when you rest.",
+      "Time for a break. I will guard the hill.",
+      "Brave explorers stop when the clock says so."
+    ],
+    "mistake": [
+      "Not that one. The quest marker is still glowing.",
+      "I miss things too. Then I try again.",
+      "A stumble is part of the quest.",
+      "Steady feet. Look at the hint."
+    ],
+    "comingSoon": [
+      "{place} is a future quest. Coming soon.",
+      "That gate stays shut until the next chapter.",
+      "I will roar softly when it opens."
+    ],
+    "places": {
+      "verse": "Lantern quest: listen, fill, order, then say the words a grown-up typed.",
+      "tower": "Compass Tower is a later quest.",
+      "tree": "Sound quest: listen first.",
+      "mill": "Mill quest: the hopper needs an exact number.",
+      "cottage": "Postcard Cottage is a later quest.",
+      "lab": "Creek Lab is a later quest.",
+      "nook": "Story Nook is a later quest.",
+      "barn": "Keyboard quest: find the letter, then the word.",
+      "wagon": "Sticker quest rewards. They are earned, never bought."
+    },
+    "subjects": {
+      "math": [
+        "Count the sacks.",
+        "Make ten. That is the quest number.",
+        "Add or take away, then check."
+      ],
+      "reading": [
+        "What sound comes first?",
+        "Find the rhyme.",
+        "Blends and teams of letters."
+      ],
+      "bible": [
+        "Only the words your grown-up typed.",
+        "Climb one piece at a time.",
+        "The last step is saying it to a grown-up."
+      ],
+      "typing": [
+        "Plant the glowing letter.",
+        "Pull the wagon with true letters.",
+        "Copy, paste, undo, save. Hero tools."
+      ]
+    }
+  }
+}

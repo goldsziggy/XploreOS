@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AGE_THEMES, PROFILE_AVATARS, THEME_TOKENS, themeCssVars, type AgeTheme } from '@xploreos/shared';
 import type { ParentOverview } from '../utils/api';
 import { fetchParentOverview, parentJson } from '../utils/api';
+import { LearningDesk } from './LearningDesk';
 
 export const ParentMode: React.FC<{
   token: string;
@@ -199,6 +200,7 @@ export const ParentMode: React.FC<{
                 })}
               </div>
             </div>
+            <LearningDesk token={token} childId={child.id} />
             <div>
               <h3 style={{ marginBottom: 6 }}>Mail waiting</h3>
               {(overview?.quarantine ?? []).length === 0 ? <p>No mail is waiting.</p> : null}

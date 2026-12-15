@@ -1,0 +1,109 @@
+{
+  "id": "juniper",
+  "name": "Juniper",
+  "creature": "Otter",
+  "catchphrase": "Splash-tastic!",
+  "portrait": "portrait.jpg",
+  "sprites": {
+    "sheet": "sprites.png",
+    "atlas": "atlas.json"
+  },
+  "themes": {
+    "little": {
+      "presence": "large",
+      "voice": "always",
+      "panel": "spoken"
+    },
+    "explorers": {
+      "presence": "bubble",
+      "voice": "spoken",
+      "panel": "speech"
+    },
+    "adventurers": {
+      "presence": "tips",
+      "voice": "on-request",
+      "panel": "tips"
+    }
+  },
+  "lines": {
+    "greet": [
+      "Splash-tastic! Hi {name}!",
+      "I wore the yellow coat. The creek can wait.",
+      "Ready to play? I brought a paper boat.",
+      "Giggle first, then we try.",
+      "Boots on. Fun on.",
+      "Hello! I saved you the bouncy spot."
+    ],
+    "cheer": [
+      "Splash-tastic! You did it!",
+      "That was a happy splash.",
+      "I am clapping with wet paws.",
+      "Yes! The boat stayed up.",
+      "What a find. I could spin.",
+      "You made that look playful."
+    ],
+    "hint": [
+      "The shiny key is waving at you.",
+      "Listen, then tap the picture that fits.",
+      "A silly miss is still a try. Look at the glow.",
+      "Want me to say it like a splash?",
+      "The picture is the clue.",
+      "We can make it easier and still have fun."
+    ],
+    "think": [
+      "Hmm, splash, hmm.",
+      "I am thinking and wiggling.",
+      "No rush. The boat can float.",
+      "Let me tip my hood and look."
+    ],
+    "timeup": [
+      "Break time! I will guard the paper boat.",
+      "Even otters nap. See you soon.",
+      "The game will wait. Go wiggle."
+    ],
+    "mistake": [
+      "Bloop! Not that one. The glowing one is next.",
+      "That miss was funny, not bad.",
+      "Shake it off like water.",
+      "Try again. I am still smiling."
+    ],
+    "comingSoon": [
+      "{place} is still drying. Coming soon!",
+      "That door is a later splash.",
+      "Not open yet. I will bounce when it is."
+    ],
+    "places": {
+      "verse": "We climb the hill with the words a grown-up typed. Listen first!",
+      "tower": "Compass Tower is coming soon.",
+      "tree": "Ears up! What sound do you hear?",
+      "mill": "Scoop, scoop. How many does the mill need?",
+      "cottage": "Postcard Cottage is coming soon.",
+      "lab": "Creek Lab is coming soon. I cannot wait to guess.",
+      "nook": "Story Nook is coming soon.",
+      "barn": "Find the letter and we will plant a giggle.",
+      "wagon": "Stickers for learning. Coins cannot buy them."
+    },
+    "subjects": {
+      "math": [
+        "Count the splashes.",
+        "Make ten scoops.",
+        "Add them like pebbles in a paw."
+      ],
+      "reading": [
+        "Hear the sound, tap the picture.",
+        "Which one rhymes? It is like an echo.",
+        "Blends are two sounds holding hands."
+      ],
+      "bible": [
+        "Your family typed this. I will not add secret words.",
+        "Listen, then fill the blank.",
+        "Say it out loud for a grown-up."
+      ],
+      "typing": [
+        "Tap the glowing key. Splash!",
+        "Load the wagon letter by letter.",
+        "Command keys are just fancy paw taps."
+      ]
+    }
+  }
+}
