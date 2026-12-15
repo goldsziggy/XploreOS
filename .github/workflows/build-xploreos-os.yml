@@ -163,23 +163,52 @@ jobs:
           sudo podman image inspect localhost/xploreos-installer:iso >/dev/null
           df -h
 
+      - name: Publish images for the installer build
+        id: publish
+        run: |
+          # osbuild's containers-storage source bind-mounts the Podman store
+          # from inside its sandbox. Hosted runners reject that mount.
+          # Publishing both images and passing --bootc-pull-container makes
+          # osbuild copy them with skopeo instead. The payload keeps its GHCR
+          # name, which Anaconda records as the bootc update source.
+          mkdir -p output
+          payload_ref="${{ needs.build-bootc-container.outputs.image_sha_ref }}"
+          owner="${payload_ref#ghcr.io/}"
+          owner="${owner%%/*}"
+          installer_ref="ghcr.io/${owner}/xploreos-installer:${GITHUB_SHA}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman tag localhost/xploreos-installer:iso "${installer_ref}"
+          sudo podman push "${installer_ref}"
+          sudo podman push "${payload_ref}"
+          authfile=""
+          for candidate in /root/.config/containers/auth.json /run/containers/auth.json; do
+            if sudo test -s "${candidate}"; then
+              authfile="${candidate}"
+              break
+            fi
+          done
+          test -n "${authfile}"
+          sudo cp "${authfile}" output/registry-auth.json
+          sudo chown "$(id -u):$(id -g)" output/registry-auth.json
+          echo "installer_ref=${installer_ref}" >> "${GITHUB_OUTPUT}"
+
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
           mkdir -p output
-          # osbuild's rpm stage bind-mounts /dev, and hosted runners reject
-          # that mount from a nested container. --in-vm runs the same build
-          # under KVM. QEMU is inside the builder image; the runner only
-          # has to provide /dev/kvm (present on ubuntu-latest since 2024).
-          # Ubuntu's qemu-kvm name is a virtual package with no candidate.
+          # osbuild stages that assemble the ISO bind-mount /dev. Hosted
+          # runners reject that mount from a nested container. --in-vm runs
+          # those stages under KVM. QEMU is inside the builder image; the
+          # runner only has to provide /dev/kvm (present on ubuntu-latest
+          # since 2024). Ubuntu's qemu-kvm name is a virtual package with no
+          # candidate.
           #
           # :latest of bootc-image-builder after 2026-10-13 rejects --in-vm.
-          # image-builder-cli 93.0.0 still accepts --in-vm, but it only places
-          # a pipeline named "image" in the VM. bootc-installer has no such
-          # pipeline: container-deploy is in "build" and must run under KVM
-          # or the runner rejects the Podman-store mount. os/iso/osbuild-in-vm
-          # rewrites that request. anaconda-iso is refused for a bootc source.
-          # The installer environment and the XploreOS payload are already in
-          # the mounted Podman store, so neither image is pulled.
+          # image-builder-cli 93.0.0 accepts it, but only for a pipeline named
+          # "image". bootc-installer has anaconda-tree, bootiso-tree, and
+          # bootiso instead, and its build pipeline cannot run in a VM.
+          # os/iso/osbuild-in-vm rewrites the request. anaconda-iso is refused
+          # for a bootc source. The images are pulled (--bootc-pull-container)
+          # so osbuild does not bind-mount the runner's Podman store.
           bib_image="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8"
           payload_ref="${{ needs.build-bootc-container.outputs.image_sha_ref }}"
           if ! test -c /dev/kvm; then
@@ -188,22 +217,17 @@ jobs:
             exit 1
           fi
           ls -l /dev/kvm
-          # The runner's mount namespace is private. osbuild bind-mounts the
-          # Podman store while deploying the installer container, and that
-          # fails unless the host root is shared into the privileged container.
-          sudo mount --make-rshared /
           sudo podman pull "${bib_image}"
           sudo podman run \
             --rm \
             --privileged \
             --pull=never \
             --device /dev/kvm \
-            --security-opt label=disable \
-            --security-opt apparmor=unconfined \
-            --security-opt seccomp=unconfined \
+            --security-opt label=type:unconfined_t \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
             -v "$(pwd)/os/iso/osbuild-in-vm:/opt/xploreos/osbuild:ro" \
             -v "$(pwd)/output:/output" \
+            -v "$(pwd)/output/registry-auth.json:/root/.config/containers/auth.json:ro" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             -e PATH=/opt/xploreos:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             "${bib_image}" \
@@ -211,7 +235,8 @@ jobs:
             --in-vm \
             --blueprint /config.toml \
             --output-dir /output \
-            --bootc-ref localhost/xploreos-installer:iso \
+            --bootc-pull-container \
+            --bootc-ref "${{ steps.publish.outputs.installer_ref }}" \
             --bootc-installer-payload-ref "${payload_ref}" \
             --bootc-default-fs ext4 \
             bootc-installer
