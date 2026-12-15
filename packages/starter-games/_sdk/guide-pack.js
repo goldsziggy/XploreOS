@@ -68,10 +68,18 @@ export function chooseVoice(entry, renderedText) {
 
 export function voiceEntry(manifest, id) {
   if (!manifest || !id) return null;
-  const entry = manifest[id];
+  const table = manifest.lines && typeof manifest.lines === 'object' && !Array.isArray(manifest.lines) ? manifest.lines : manifest;
+  const entry = table[id];
   if (!entry) return null;
   if (typeof entry === 'string') return { file: entry, template: '', spoken: '', duration: 0 };
-  return entry;
+  const template = typeof entry.template === 'string' ? entry.template : (typeof entry.text === 'string' ? entry.text : '');
+  const spoken = typeof entry.spoken === 'string' ? entry.spoken : (typeof entry.text === 'string' ? entry.text : template);
+  return {
+    file: entry.file,
+    template,
+    spoken,
+    duration: Number(entry.duration ?? entry.duration_s) || 0,
+  };
 }
 
 function pad(index) {

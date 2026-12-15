@@ -1,0 +1,396 @@
+{
+  "guide": "pebble",
+  "voice": {
+    "provider": "ElevenLabs",
+    "name": "Michael Moody - Grandfatherly and warm",
+    "voice_id": "PerZoH0r6nxBZXCoIPpv",
+    "model_id": "eleven_v4"
+  },
+  "format": {
+    "container": "ogg",
+    "codec": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 48
+  },
+  "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
+  "line_count": 53,
+  "total_duration_s": 163.6,
+  "lines": {
+    "greet-00": {
+      "file": "greet-00.ogg",
+      "text": "Slow and steady, one step at a time. Hello there.",
+      "template": "Slow and steady, one step at a time. Hello {name}.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 5.02,
+      "loudness_lufs": -16.9,
+      "bytes": 30588
+    },
+    "greet-01": {
+      "file": "greet-01.ogg",
+      "text": "I brought the lantern and a small shelf of books.",
+      "duration_s": 3.65,
+      "loudness_lufs": -16.6,
+      "bytes": 22874
+    },
+    "greet-02": {
+      "file": "greet-02.ogg",
+      "text": "There is no hurry on my shell.",
+      "duration_s": 2.41,
+      "loudness_lufs": -16.9,
+      "bytes": 15281
+    },
+    "greet-03": {
+      "file": "greet-03.ogg",
+      "text": "Welcome. I kept your place warm.",
+      "duration_s": 2.63,
+      "loudness_lufs": -16.6,
+      "bytes": 16365
+    },
+    "greet-04": {
+      "file": "greet-04.ogg",
+      "text": "We can begin whenever your feet are ready.",
+      "duration_s": 2.76,
+      "loudness_lufs": -16.3,
+      "bytes": 17373
+    },
+    "greet-05": {
+      "file": "greet-05.ogg",
+      "text": "I am glad you came back.",
+      "duration_s": 2.11,
+      "loudness_lufs": -16.7,
+      "bytes": 13398
+    },
+    "cheer-00": {
+      "file": "cheer-00.ogg",
+      "text": "That was a good, unhurried try.",
+      "duration_s": 2.93,
+      "loudness_lufs": -16.2,
+      "bytes": 20635
+    },
+    "cheer-01": {
+      "file": "cheer-01.ogg",
+      "text": "Slow and steady. You found it.",
+      "duration_s": 3.41,
+      "loudness_lufs": -16.6,
+      "bytes": 20838
+    },
+    "cheer-02": {
+      "file": "cheer-02.ogg",
+      "text": "I am smiling in my slow way.",
+      "duration_s": 3.25,
+      "loudness_lufs": -17,
+      "bytes": 20740
+    },
+    "cheer-03": {
+      "file": "cheer-03.ogg",
+      "text": "Well done. We can rest on that.",
+      "duration_s": 2.92,
+      "loudness_lufs": -16.8,
+      "bytes": 18278
+    },
+    "cheer-04": {
+      "file": "cheer-04.ogg",
+      "text": "The lantern glows a little brighter.",
+      "duration_s": 2.86,
+      "loudness_lufs": -16.1,
+      "bytes": 18015
+    },
+    "cheer-05": {
+      "file": "cheer-05.ogg",
+      "text": "One true step. That is enough to cheer.",
+      "duration_s": 4.13,
+      "loudness_lufs": -16.8,
+      "bytes": 25343
+    },
+    "hint-00": {
+      "file": "hint-00.ogg",
+      "text": "Take your time. The glowing key will wait.",
+      "duration_s": 3.47,
+      "loudness_lufs": -16.4,
+      "bytes": 21357
+    },
+    "hint-01": {
+      "file": "hint-01.ogg",
+      "text": "Listen again. Then point to the picture.",
+      "duration_s": 3.41,
+      "loudness_lufs": -16.6,
+      "bytes": 20784
+    },
+    "hint-02": {
+      "file": "hint-02.ogg",
+      "text": "If you want, we can try an easier one.",
+      "duration_s": 2.82,
+      "loudness_lufs": -16.2,
+      "bytes": 17662
+    },
+    "hint-03": {
+      "file": "hint-03.ogg",
+      "text": "Look, then press. No race.",
+      "duration_s": 3.2,
+      "loudness_lufs": -16.7,
+      "bytes": 19901
+    },
+    "hint-04": {
+      "file": "hint-04.ogg",
+      "text": "I can repeat the words.",
+      "duration_s": 1.77,
+      "loudness_lufs": -16.5,
+      "bytes": 11304
+    },
+    "hint-05": {
+      "file": "hint-05.ogg",
+      "text": "The answer can arrive slowly.",
+      "duration_s": 2.63,
+      "loudness_lufs": -16.5,
+      "bytes": 16592
+    },
+    "think-00": {
+      "file": "think-00.ogg",
+      "text": "I am thinking. It looks like resting.",
+      "duration_s": 3.88,
+      "loudness_lufs": -16.5,
+      "bytes": 24097
+    },
+    "think-01": {
+      "file": "think-01.ogg",
+      "text": "Hmm. Let us not rush the thought.",
+      "duration_s": 3.3,
+      "loudness_lufs": -16.6,
+      "bytes": 20703
+    },
+    "think-02": {
+      "file": "think-02.ogg",
+      "text": "A pause is part of the work.",
+      "duration_s": 2.64,
+      "loudness_lufs": -16.2,
+      "bytes": 18926
+    },
+    "think-03": {
+      "file": "think-03.ogg",
+      "text": "I will wait beside you.",
+      "duration_s": 1.88,
+      "loudness_lufs": -16.6,
+      "bytes": 11792
+    },
+    "timeup-00": {
+      "file": "timeup-00.ogg",
+      "text": "Time for a rest. I am very good at resting.",
+      "duration_s": 4.54,
+      "loudness_lufs": -16.5,
+      "bytes": 30003
+    },
+    "timeup-01": {
+      "file": "timeup-01.ogg",
+      "text": "The lantern stays lit until you return.",
+      "duration_s": 3.16,
+      "loudness_lufs": -16.4,
+      "bytes": 19849
+    },
+    "timeup-02": {
+      "file": "timeup-02.ogg",
+      "text": "Slow days need stops. This is one.",
+      "duration_s": 3.61,
+      "loudness_lufs": -16.4,
+      "bytes": 22111
+    },
+    "mistake-00": {
+      "file": "mistake-00.ogg",
+      "text": "Not that one. We can look again, slowly.",
+      "duration_s": 4.05,
+      "loudness_lufs": -16.5,
+      "bytes": 25651
+    },
+    "mistake-01": {
+      "file": "mistake-01.ogg",
+      "text": "A miss does not make you late.",
+      "duration_s": 2.6,
+      "loudness_lufs": -16.3,
+      "bytes": 16278
+    },
+    "mistake-02": {
+      "file": "mistake-02.ogg",
+      "text": "The glowing key is still the next step.",
+      "duration_s": 3.22,
+      "loudness_lufs": -16.6,
+      "bytes": 20113
+    },
+    "mistake-03": {
+      "file": "mistake-03.ogg",
+      "text": "Breathe. Then try the lit one.",
+      "duration_s": 3.21,
+      "loudness_lufs": -16.5,
+      "bytes": 19694
+    },
+    "comingSoon-00": {
+      "file": "comingSoon-00.ogg",
+      "text": "That place is not ready. We will walk there later.",
+      "template": "{place} is not ready. We will walk there later.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 4.03,
+      "loudness_lufs": -16.5,
+      "bytes": 27182
+    },
+    "comingSoon-01": {
+      "file": "comingSoon-01.ogg",
+      "text": "Coming soon. I do not mind waiting.",
+      "duration_s": 3.31,
+      "loudness_lufs": -16.6,
+      "bytes": 20890
+    },
+    "comingSoon-02": {
+      "file": "comingSoon-02.ogg",
+      "text": "That path is still growing. The others are open.",
+      "duration_s": 4.03,
+      "loudness_lufs": -16.4,
+      "bytes": 26003
+    },
+    "places-verse": {
+      "file": "places-verse.ogg",
+      "text": "I will wait by the lantern. Listen, then climb the words your family typed.",
+      "duration_s": 5.65,
+      "loudness_lufs": -16.2,
+      "bytes": 35075
+    },
+    "places-tower": {
+      "file": "places-tower.ogg",
+      "text": "Compass Tower is coming soon.",
+      "duration_s": 2.53,
+      "loudness_lufs": -16.9,
+      "bytes": 15901
+    },
+    "places-tree": {
+      "file": "places-tree.ogg",
+      "text": "Listen. What sound comes first?",
+      "duration_s": 3.09,
+      "loudness_lufs": -17.4,
+      "bytes": 19112
+    },
+    "places-mill": {
+      "file": "places-mill.ogg",
+      "text": "The mill can wait while we count.",
+      "duration_s": 2.3,
+      "loudness_lufs": -16.2,
+      "bytes": 14591
+    },
+    "places-cottage": {
+      "file": "places-cottage.ogg",
+      "text": "Postcard Cottage is coming soon.",
+      "duration_s": 2.69,
+      "loudness_lufs": -16.7,
+      "bytes": 16800
+    },
+    "places-lab": {
+      "file": "places-lab.ogg",
+      "text": "Creek Lab is coming soon.",
+      "duration_s": 2.12,
+      "loudness_lufs": -16.7,
+      "bytes": 13400
+    },
+    "places-nook": {
+      "file": "places-nook.ogg",
+      "text": "Story Nook is coming soon. I will read slowly when it opens.",
+      "duration_s": 5.18,
+      "loudness_lufs": -16.4,
+      "bytes": 32380
+    },
+    "places-barn": {
+      "file": "places-barn.ogg",
+      "text": "Find the letter. The keyboard is patient.",
+      "duration_s": 3.71,
+      "loudness_lufs": -16.4,
+      "bytes": 22958
+    },
+    "places-wagon": {
+      "file": "places-wagon.ogg",
+      "text": "Stickers you earned. Take your time placing them.",
+      "duration_s": 3.79,
+      "loudness_lufs": -16.4,
+      "bytes": 23584
+    },
+    "subjects-math-00": {
+      "file": "subjects-math-00.ogg",
+      "text": "Count without rushing.",
+      "duration_s": 1.96,
+      "loudness_lufs": -16.5,
+      "bytes": 12442
+    },
+    "subjects-math-01": {
+      "file": "subjects-math-01.ogg",
+      "text": "How many more make ten?",
+      "duration_s": 2.2,
+      "loudness_lufs": -16.1,
+      "bytes": 13919
+    },
+    "subjects-math-02": {
+      "file": "subjects-math-02.ogg",
+      "text": "Add the groups when you are ready.",
+      "duration_s": 2.02,
+      "loudness_lufs": -16.2,
+      "bytes": 14981
+    },
+    "subjects-reading-00": {
+      "file": "subjects-reading-00.ogg",
+      "text": "I will say the sound. You point.",
+      "duration_s": 2.92,
+      "loudness_lufs": -16.7,
+      "bytes": 18269
+    },
+    "subjects-reading-01": {
+      "file": "subjects-reading-01.ogg",
+      "text": "Which picture rhymes?",
+      "duration_s": 1.92,
+      "loudness_lufs": -17.2,
+      "bytes": 12162
+    },
+    "subjects-reading-02": {
+      "file": "subjects-reading-02.ogg",
+      "text": "Blends can be said slowly.",
+      "duration_s": 2.51,
+      "loudness_lufs": -16.6,
+      "bytes": 15739
+    },
+    "subjects-bible-00": {
+      "file": "subjects-bible-00.ogg",
+      "text": "A grown-up typed every word here.",
+      "duration_s": 2.89,
+      "loudness_lufs": -16.4,
+      "bytes": 18324
+    },
+    "subjects-bible-01": {
+      "file": "subjects-bible-01.ogg",
+      "text": "Listen first.",
+      "duration_s": 1.43,
+      "loudness_lufs": -16.9,
+      "bytes": 9078
+    },
+    "subjects-bible-02": {
+      "file": "subjects-bible-02.ogg",
+      "text": "When you remember it, a grown-up can mark it.",
+      "duration_s": 3.16,
+      "loudness_lufs": -16.1,
+      "bytes": 19784
+    },
+    "subjects-typing-00": {
+      "file": "subjects-typing-00.ogg",
+      "text": "The lit key is next. No timer.",
+      "duration_s": 3.14,
+      "loudness_lufs": -17.2,
+      "bytes": 19483
+    },
+    "subjects-typing-01": {
+      "file": "subjects-typing-01.ogg",
+      "text": "One letter of the word.",
+      "duration_s": 1.86,
+      "loudness_lufs": -16.2,
+      "bytes": 11885
+    },
+    "subjects-typing-02": {
+      "file": "subjects-typing-02.ogg",
+      "text": "Shortcuts, when you want them, not before.",
+      "duration_s": 3.73,
+      "loudness_lufs": -16.8,
+      "bytes": 23244
+    }
+  }
+}

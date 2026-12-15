@@ -1,0 +1,396 @@
+{
+  "guide": "bramble",
+  "voice": {
+    "provider": "ElevenLabs",
+    "name": "Aaron - Conversational American Male",
+    "voice_id": "B6uUx2p7cRgxseOUyP6P",
+    "model_id": "eleven_v4"
+  },
+  "format": {
+    "container": "ogg",
+    "codec": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 48
+  },
+  "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
+  "line_count": 53,
+  "total_duration_s": 134.6,
+  "lines": {
+    "greet-00": {
+      "file": "greet-00.ogg",
+      "text": "Brave heart, steady feet! Hello there.",
+      "template": "Brave heart, steady feet! Hello {name}.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 3.08,
+      "loudness_lufs": -17.9,
+      "bytes": 18610
+    },
+    "greet-01": {
+      "file": "greet-01.ogg",
+      "text": "Quest accepted, as soon as you pick a place.",
+      "duration_s": 2.95,
+      "loudness_lufs": -18.3,
+      "bytes": 18472
+    },
+    "greet-02": {
+      "file": "greet-02.ogg",
+      "text": "My cape is on. The hard parts are allowed.",
+      "duration_s": 3.04,
+      "loudness_lufs": -17.9,
+      "bytes": 19216
+    },
+    "greet-03": {
+      "file": "greet-03.ogg",
+      "text": "A small roar for a new trail.",
+      "duration_s": 2.33,
+      "loudness_lufs": -16.9,
+      "bytes": 14773
+    },
+    "greet-04": {
+      "file": "greet-04.ogg",
+      "text": "I get nervous too. Then I try.",
+      "duration_s": 2.76,
+      "loudness_lufs": -17.3,
+      "bytes": 17146
+    },
+    "greet-05": {
+      "file": "greet-05.ogg",
+      "text": "The valley has a quest with your name on it.",
+      "duration_s": 2.59,
+      "loudness_lufs": -17.2,
+      "bytes": 19437
+    },
+    "cheer-00": {
+      "file": "cheer-00.ogg",
+      "text": "Quest step complete!",
+      "duration_s": 1.56,
+      "loudness_lufs": -17.4,
+      "bytes": 9897
+    },
+    "cheer-01": {
+      "file": "cheer-01.ogg",
+      "text": "Brave heart, steady feet! You did the hard part.",
+      "duration_s": 3.63,
+      "loudness_lufs": -17.8,
+      "bytes": 22665
+    },
+    "cheer-02": {
+      "file": "cheer-02.ogg",
+      "text": "I knew we could try anyway.",
+      "duration_s": 1.63,
+      "loudness_lufs": -17.1,
+      "bytes": 10347
+    },
+    "cheer-03": {
+      "file": "cheer-03.ogg",
+      "text": "That deserves a tiny roar.",
+      "duration_s": 2.01,
+      "loudness_lufs": -17.1,
+      "bytes": 15203
+    },
+    "cheer-04": {
+      "file": "cheer-04.ogg",
+      "text": "Mark it on the quest board.",
+      "duration_s": 1.45,
+      "loudness_lufs": -18.4,
+      "bytes": 9268
+    },
+    "cheer-05": {
+      "file": "cheer-05.ogg",
+      "text": "You were brave and careful.",
+      "duration_s": 2.01,
+      "loudness_lufs": -18.1,
+      "bytes": 12662
+    },
+    "hint-00": {
+      "file": "hint-00.ogg",
+      "text": "The glowing key is the next quest marker.",
+      "duration_s": 2.49,
+      "loudness_lufs": -17.5,
+      "bytes": 15713
+    },
+    "hint-01": {
+      "file": "hint-01.ogg",
+      "text": "Listen, then choose the picture that matches.",
+      "duration_s": 2.81,
+      "loudness_lufs": -18.2,
+      "bytes": 17549
+    },
+    "hint-02": {
+      "file": "hint-02.ogg",
+      "text": "If it is hard, we make the step smaller.",
+      "duration_s": 2.61,
+      "loudness_lufs": -17,
+      "bytes": 16448
+    },
+    "hint-03": {
+      "file": "hint-03.ogg",
+      "text": "I will point. You decide.",
+      "duration_s": 2.14,
+      "loudness_lufs": -17.3,
+      "bytes": 13440
+    },
+    "hint-04": {
+      "file": "hint-04.ogg",
+      "text": "A hint is not cheating. It is a map.",
+      "duration_s": 2.87,
+      "loudness_lufs": -17.2,
+      "bytes": 19274
+    },
+    "hint-05": {
+      "file": "hint-05.ogg",
+      "text": "Look at the lit key and try once more.",
+      "duration_s": 2.49,
+      "loudness_lufs": -17.3,
+      "bytes": 15829
+    },
+    "think-00": {
+      "file": "think-00.ogg",
+      "text": "Hmm. Even dragons pause.",
+      "duration_s": 2.63,
+      "loudness_lufs": -17.5,
+      "bytes": 16426
+    },
+    "think-01": {
+      "file": "think-01.ogg",
+      "text": "I am thinking. My wings are patient.",
+      "duration_s": 3.21,
+      "loudness_lufs": -17.6,
+      "bytes": 19854
+    },
+    "think-02": {
+      "file": "think-02.ogg",
+      "text": "We can admit this one is tricky.",
+      "duration_s": 2.05,
+      "loudness_lufs": -17.1,
+      "bytes": 12807
+    },
+    "think-03": {
+      "file": "think-03.ogg",
+      "text": "Let me check the quest scroll.",
+      "duration_s": 1.75,
+      "loudness_lufs": -18.1,
+      "bytes": 11076
+    },
+    "timeup-00": {
+      "file": "timeup-00.ogg",
+      "text": "The quest rests when you rest.",
+      "duration_s": 2.56,
+      "loudness_lufs": -18.6,
+      "bytes": 15991
+    },
+    "timeup-01": {
+      "file": "timeup-01.ogg",
+      "text": "Time for a break. I will guard the hill.",
+      "duration_s": 2.37,
+      "loudness_lufs": -17.8,
+      "bytes": 16479
+    },
+    "timeup-02": {
+      "file": "timeup-02.ogg",
+      "text": "Brave explorers stop when the clock says so.",
+      "duration_s": 3.06,
+      "loudness_lufs": -17.9,
+      "bytes": 19313
+    },
+    "mistake-00": {
+      "file": "mistake-00.ogg",
+      "text": "Not that one. The quest marker is still glowing.",
+      "duration_s": 2.95,
+      "loudness_lufs": -18.1,
+      "bytes": 21139
+    },
+    "mistake-01": {
+      "file": "mistake-01.ogg",
+      "text": "I miss things too. Then I try again.",
+      "duration_s": 3.11,
+      "loudness_lufs": -17.4,
+      "bytes": 19289
+    },
+    "mistake-02": {
+      "file": "mistake-02.ogg",
+      "text": "A stumble is part of the quest.",
+      "duration_s": 2.16,
+      "loudness_lufs": -17.7,
+      "bytes": 13586
+    },
+    "mistake-03": {
+      "file": "mistake-03.ogg",
+      "text": "Steady feet. Look at the hint.",
+      "duration_s": 2.44,
+      "loudness_lufs": -19.2,
+      "bytes": 15087
+    },
+    "comingSoon-00": {
+      "file": "comingSoon-00.ogg",
+      "text": "That place is a future quest. Coming soon.",
+      "template": "{place} is a future quest. Coming soon.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 3.31,
+      "loudness_lufs": -17.4,
+      "bytes": 21565
+    },
+    "comingSoon-01": {
+      "file": "comingSoon-01.ogg",
+      "text": "That gate stays shut until the next chapter.",
+      "duration_s": 2.62,
+      "loudness_lufs": -17,
+      "bytes": 18694
+    },
+    "comingSoon-02": {
+      "file": "comingSoon-02.ogg",
+      "text": "I will roar softly when it opens.",
+      "duration_s": 2.64,
+      "loudness_lufs": -17.8,
+      "bytes": 17321
+    },
+    "places-verse": {
+      "file": "places-verse.ogg",
+      "text": "Lantern quest: listen, fill, order, then say the words a grown-up typed.",
+      "duration_s": 6.05,
+      "loudness_lufs": -17.9,
+      "bytes": 37574
+    },
+    "places-tower": {
+      "file": "places-tower.ogg",
+      "text": "Compass Tower is a later quest.",
+      "duration_s": 2.18,
+      "loudness_lufs": -17.8,
+      "bytes": 13790
+    },
+    "places-tree": {
+      "file": "places-tree.ogg",
+      "text": "Sound quest: listen first.",
+      "duration_s": 2.57,
+      "loudness_lufs": -18.3,
+      "bytes": 16091
+    },
+    "places-mill": {
+      "file": "places-mill.ogg",
+      "text": "Mill quest: the hopper needs an exact number.",
+      "duration_s": 3.43,
+      "loudness_lufs": -18.1,
+      "bytes": 21481
+    },
+    "places-cottage": {
+      "file": "places-cottage.ogg",
+      "text": "Postcard Cottage is a later quest.",
+      "duration_s": 2.42,
+      "loudness_lufs": -18,
+      "bytes": 15284
+    },
+    "places-lab": {
+      "file": "places-lab.ogg",
+      "text": "Creek Lab is a later quest.",
+      "duration_s": 1.86,
+      "loudness_lufs": -17.1,
+      "bytes": 11836
+    },
+    "places-nook": {
+      "file": "places-nook.ogg",
+      "text": "Story Nook is a later quest.",
+      "duration_s": 2.05,
+      "loudness_lufs": -16.5,
+      "bytes": 13088
+    },
+    "places-barn": {
+      "file": "places-barn.ogg",
+      "text": "Keyboard quest: find the letter, then the word.",
+      "duration_s": 3.42,
+      "loudness_lufs": -17.4,
+      "bytes": 21491
+    },
+    "places-wagon": {
+      "file": "places-wagon.ogg",
+      "text": "Sticker quest rewards. They are earned, never bought.",
+      "duration_s": 3.75,
+      "loudness_lufs": -17.5,
+      "bytes": 23570
+    },
+    "subjects-math-00": {
+      "file": "subjects-math-00.ogg",
+      "text": "Count the sacks.",
+      "duration_s": 1.23,
+      "loudness_lufs": -18.4,
+      "bytes": 7766
+    },
+    "subjects-math-01": {
+      "file": "subjects-math-01.ogg",
+      "text": "Make ten. That is the quest number.",
+      "duration_s": 2.76,
+      "loudness_lufs": -19.7,
+      "bytes": 17247
+    },
+    "subjects-math-02": {
+      "file": "subjects-math-02.ogg",
+      "text": "Add or take away, then check.",
+      "duration_s": 2.35,
+      "loudness_lufs": -17.9,
+      "bytes": 15980
+    },
+    "subjects-reading-00": {
+      "file": "subjects-reading-00.ogg",
+      "text": "What sound comes first?",
+      "duration_s": 1.64,
+      "loudness_lufs": -17.4,
+      "bytes": 10445
+    },
+    "subjects-reading-01": {
+      "file": "subjects-reading-01.ogg",
+      "text": "Find the rhyme.",
+      "duration_s": 1.24,
+      "loudness_lufs": -16.9,
+      "bytes": 7912
+    },
+    "subjects-reading-02": {
+      "file": "subjects-reading-02.ogg",
+      "text": "Blends and teams of letters.",
+      "duration_s": 2.12,
+      "loudness_lufs": -16.9,
+      "bytes": 13451
+    },
+    "subjects-bible-00": {
+      "file": "subjects-bible-00.ogg",
+      "text": "Only the words your grown-up typed.",
+      "duration_s": 2,
+      "loudness_lufs": -16.2,
+      "bytes": 13514
+    },
+    "subjects-bible-01": {
+      "file": "subjects-bible-01.ogg",
+      "text": "Climb one piece at a time.",
+      "duration_s": 1.85,
+      "loudness_lufs": -17.2,
+      "bytes": 11697
+    },
+    "subjects-bible-02": {
+      "file": "subjects-bible-02.ogg",
+      "text": "The last step is saying it to a grown-up.",
+      "duration_s": 2.4,
+      "loudness_lufs": -17.9,
+      "bytes": 15840
+    },
+    "subjects-typing-00": {
+      "file": "subjects-typing-00.ogg",
+      "text": "Plant the glowing letter.",
+      "duration_s": 1.43,
+      "loudness_lufs": -17,
+      "bytes": 9206
+    },
+    "subjects-typing-01": {
+      "file": "subjects-typing-01.ogg",
+      "text": "Pull the wagon with true letters.",
+      "duration_s": 2.24,
+      "loudness_lufs": -17.8,
+      "bytes": 14021
+    },
+    "subjects-typing-02": {
+      "file": "subjects-typing-02.ogg",
+      "text": "Copy, paste, undo, save. Hero tools.",
+      "duration_s": 4.28,
+      "loudness_lufs": -17.8,
+      "bytes": 26588
+    }
+  }
+}

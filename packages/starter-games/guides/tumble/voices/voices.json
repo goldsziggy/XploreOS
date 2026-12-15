@@ -1,0 +1,396 @@
+{
+  "guide": "tumble",
+  "voice": {
+    "provider": "ElevenLabs",
+    "name": "Daniel - Mature & Friendly",
+    "voice_id": "DMdYGDPmtQNI1J80ZQ6j",
+    "model_id": "eleven_v4"
+  },
+  "format": {
+    "container": "ogg",
+    "codec": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 48
+  },
+  "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
+  "line_count": 53,
+  "total_duration_s": 152.8,
+  "lines": {
+    "greet-00": {
+      "file": "greet-00.ogg",
+      "text": "Hi there. Onward, explorer!",
+      "template": "Hi {name}. Onward, explorer!",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 2.39,
+      "loudness_lufs": -16.5,
+      "bytes": 14337
+    },
+    "greet-01": {
+      "file": "greet-01.ogg",
+      "text": "The trail is ready when you are.",
+      "duration_s": 2.04,
+      "loudness_lufs": -16.4,
+      "bytes": 12846
+    },
+    "greet-02": {
+      "file": "greet-02.ogg",
+      "text": "Map satchel packed. Where shall we walk?",
+      "duration_s": 2.67,
+      "loudness_lufs": -16.6,
+      "bytes": 16472
+    },
+    "greet-03": {
+      "file": "greet-03.ogg",
+      "text": "I saved you a spot on the path.",
+      "duration_s": 1.83,
+      "loudness_lufs": -16.6,
+      "bytes": 11654
+    },
+    "greet-04": {
+      "file": "greet-04.ogg",
+      "text": "One step, then the next. That is the whole trick.",
+      "duration_s": 4.04,
+      "loudness_lufs": -17.6,
+      "bytes": 24985
+    },
+    "greet-05": {
+      "file": "greet-05.ogg",
+      "text": "Good to see you. The valley kept your place.",
+      "duration_s": 2.9,
+      "loudness_lufs": -17.4,
+      "bytes": 17966
+    },
+    "cheer-00": {
+      "file": "cheer-00.ogg",
+      "text": "That one is planted. Onward!",
+      "duration_s": 2.6,
+      "loudness_lufs": -17.4,
+      "bytes": 15699
+    },
+    "cheer-01": {
+      "file": "cheer-01.ogg",
+      "text": "You found it. I knew the trail would hold.",
+      "duration_s": 2.76,
+      "loudness_lufs": -17,
+      "bytes": 17216
+    },
+    "cheer-02": {
+      "file": "cheer-02.ogg",
+      "text": "Look at that. Steady feet.",
+      "duration_s": 2.47,
+      "loudness_lufs": -17.3,
+      "bytes": 15440
+    },
+    "cheer-03": {
+      "file": "cheer-03.ogg",
+      "text": "We can mark this spot on the map.",
+      "duration_s": 1.82,
+      "loudness_lufs": -16.5,
+      "bytes": 11562
+    },
+    "cheer-04": {
+      "file": "cheer-04.ogg",
+      "text": "Beautiful work. The path got clearer.",
+      "duration_s": 3.03,
+      "loudness_lufs": -17.5,
+      "bytes": 18613
+    },
+    "cheer-05": {
+      "file": "cheer-05.ogg",
+      "text": "I am cheering with both paws.",
+      "duration_s": 2.44,
+      "loudness_lufs": -16.2,
+      "bytes": 15297
+    },
+    "hint-00": {
+      "file": "hint-00.ogg",
+      "text": "The glowing key is the next step.",
+      "duration_s": 2.26,
+      "loudness_lufs": -16.8,
+      "bytes": 17481
+    },
+    "hint-01": {
+      "file": "hint-01.ogg",
+      "text": "Look at the picture, then find the matching key.",
+      "duration_s": 2.97,
+      "loudness_lufs": -17.1,
+      "bytes": 18695
+    },
+    "hint-02": {
+      "file": "hint-02.ogg",
+      "text": "Take your time. The bumps on F and J can guide your hands.",
+      "duration_s": 4.55,
+      "loudness_lufs": -16.9,
+      "bytes": 27660
+    },
+    "hint-03": {
+      "file": "hint-03.ogg",
+      "text": "Try the key that is lit. Nothing is lost if it is not that one.",
+      "duration_s": 4.27,
+      "loudness_lufs": -16.6,
+      "bytes": 26426
+    },
+    "hint-04": {
+      "file": "hint-04.ogg",
+      "text": "Listen once more, then choose.",
+      "duration_s": 2.4,
+      "loudness_lufs": -17.1,
+      "bytes": 14857
+    },
+    "hint-05": {
+      "file": "hint-05.ogg",
+      "text": "We can look at it a different way.",
+      "duration_s": 1.78,
+      "loudness_lufs": -16.3,
+      "bytes": 11262
+    },
+    "think-00": {
+      "file": "think-00.ogg",
+      "text": "Hmm. Let me check the map.",
+      "duration_s": 2.11,
+      "loudness_lufs": -16.8,
+      "bytes": 13315
+    },
+    "think-01": {
+      "file": "think-01.ogg",
+      "text": "I am thinking with you.",
+      "duration_s": 1.55,
+      "loudness_lufs": -16.4,
+      "bytes": 9897
+    },
+    "think-02": {
+      "file": "think-02.ogg",
+      "text": "Not sure yet? That is allowed.",
+      "duration_s": 2.26,
+      "loudness_lufs": -16.4,
+      "bytes": 13573
+    },
+    "think-03": {
+      "file": "think-03.ogg",
+      "text": "Let us look closer before we step.",
+      "duration_s": 2.46,
+      "loudness_lufs": -17.7,
+      "bytes": 15410
+    },
+    "timeup-00": {
+      "file": "timeup-00.ogg",
+      "text": "Time for a rest. I will wait right here.",
+      "duration_s": 3.03,
+      "loudness_lufs": -16.8,
+      "bytes": 18977
+    },
+    "timeup-01": {
+      "file": "timeup-01.ogg",
+      "text": "The trail will keep. Go stretch.",
+      "duration_s": 2.43,
+      "loudness_lufs": -16.7,
+      "bytes": 14757
+    },
+    "timeup-02": {
+      "file": "timeup-02.ogg",
+      "text": "We can pick this up after a break.",
+      "duration_s": 1.85,
+      "loudness_lufs": -16.8,
+      "bytes": 11672
+    },
+    "mistake-00": {
+      "file": "mistake-00.ogg",
+      "text": "Not that one. The glowing key is next.",
+      "duration_s": 2.78,
+      "loudness_lufs": -16.7,
+      "bytes": 16823
+    },
+    "mistake-01": {
+      "file": "mistake-01.ogg",
+      "text": "Easy miss. The trail is still here.",
+      "duration_s": 2.71,
+      "loudness_lufs": -16.8,
+      "bytes": 16910
+    },
+    "mistake-02": {
+      "file": "mistake-02.ogg",
+      "text": "We just learned something. Try the lit key.",
+      "duration_s": 2.93,
+      "loudness_lufs": -16.7,
+      "bytes": 17373
+    },
+    "mistake-03": {
+      "file": "mistake-03.ogg",
+      "text": "No scolding on this path. Have another look.",
+      "duration_s": 2.98,
+      "loudness_lufs": -16.8,
+      "bytes": 18042
+    },
+    "comingSoon-00": {
+      "file": "comingSoon-00.ogg",
+      "text": "That place is still being built. We will visit when the path is ready.",
+      "template": "{place} is still being built. We will visit when the path is ready.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 4.16,
+      "loudness_lufs": -17,
+      "bytes": 25824
+    },
+    "comingSoon-01": {
+      "file": "comingSoon-01.ogg",
+      "text": "That door is closed for now. The open places are ready today.",
+      "duration_s": 4.24,
+      "loudness_lufs": -17.1,
+      "bytes": 26308
+    },
+    "comingSoon-02": {
+      "file": "comingSoon-02.ogg",
+      "text": "Coming soon. I will wave when it opens.",
+      "duration_s": 2.94,
+      "loudness_lufs": -16.6,
+      "bytes": 17773
+    },
+    "places-verse": {
+      "file": "places-verse.ogg",
+      "text": "Let us light the lantern. Listen first, then climb one word at a time.",
+      "duration_s": 6.02,
+      "loudness_lufs": -17.1,
+      "bytes": 36170
+    },
+    "places-tower": {
+      "file": "places-tower.ogg",
+      "text": "The tower is coming soon. We will climb when the stairs are in.",
+      "duration_s": 4.32,
+      "loudness_lufs": -16.8,
+      "bytes": 26631
+    },
+    "places-tree": {
+      "file": "places-tree.ogg",
+      "text": "Shh, listen. What sound do you hear first?",
+      "duration_s": 3.69,
+      "loudness_lufs": -17.3,
+      "bytes": 21751
+    },
+    "places-mill": {
+      "file": "places-mill.ogg",
+      "text": "The mill needs the right number of scoops. Can you help me count?",
+      "duration_s": 3.82,
+      "loudness_lufs": -16.3,
+      "bytes": 24315
+    },
+    "places-cottage": {
+      "file": "places-cottage.ogg",
+      "text": "Postcard Cottage is coming soon. We will write when the desk is set.",
+      "duration_s": 4.46,
+      "loudness_lufs": -17.3,
+      "bytes": 27334
+    },
+    "places-lab": {
+      "file": "places-lab.ogg",
+      "text": "Creek Lab is coming soon. We will test ideas when the creek is ready.",
+      "duration_s": 4.48,
+      "loudness_lufs": -16.9,
+      "bytes": 27635
+    },
+    "places-nook": {
+      "file": "places-nook.ogg",
+      "text": "Story Nook is coming soon. I will read with you when the cushions arrive.",
+      "duration_s": 4.38,
+      "loudness_lufs": -17.1,
+      "bytes": 27310
+    },
+    "places-barn": {
+      "file": "places-barn.ogg",
+      "text": "Fingers find the letter, then we plant it.",
+      "duration_s": 2.8,
+      "loudness_lufs": -16.6,
+      "bytes": 17341
+    },
+    "places-wagon": {
+      "file": "places-wagon.ogg",
+      "text": "Look at the stickers you earned by learning. They are not for sale.",
+      "duration_s": 3.89,
+      "loudness_lufs": -17.1,
+      "bytes": 23948
+    },
+    "subjects-math-00": {
+      "file": "subjects-math-00.ogg",
+      "text": "Count the scoops, then we check the ten-frame.",
+      "duration_s": 2.92,
+      "loudness_lufs": -17.7,
+      "bytes": 18125
+    },
+    "subjects-math-01": {
+      "file": "subjects-math-01.ogg",
+      "text": "Make ten if you can.",
+      "duration_s": 1.53,
+      "loudness_lufs": -17.2,
+      "bytes": 9609
+    },
+    "subjects-math-02": {
+      "file": "subjects-math-02.ogg",
+      "text": "Add the two groups.",
+      "duration_s": 1.29,
+      "loudness_lufs": -17.7,
+      "bytes": 8259
+    },
+    "subjects-reading-00": {
+      "file": "subjects-reading-00.ogg",
+      "text": "Listen for the first sound.",
+      "duration_s": 1.74,
+      "loudness_lufs": -17.5,
+      "bytes": 11027
+    },
+    "subjects-reading-01": {
+      "file": "subjects-reading-01.ogg",
+      "text": "Which picture rhymes?",
+      "duration_s": 1.65,
+      "loudness_lufs": -17.1,
+      "bytes": 10344
+    },
+    "subjects-reading-02": {
+      "file": "subjects-reading-02.ogg",
+      "text": "Hear the blend, then point.",
+      "duration_s": 2.12,
+      "loudness_lufs": -17.5,
+      "bytes": 13326
+    },
+    "subjects-bible-00": {
+      "file": "subjects-bible-00.ogg",
+      "text": "A grown-up typed this one. Nothing else is hidden in the game.",
+      "duration_s": 3.68,
+      "loudness_lufs": -16.4,
+      "bytes": 25205
+    },
+    "subjects-bible-01": {
+      "file": "subjects-bible-01.ogg",
+      "text": "Listen, then we will try the words.",
+      "duration_s": 2.57,
+      "loudness_lufs": -16.7,
+      "bytes": 15459
+    },
+    "subjects-bible-02": {
+      "file": "subjects-bible-02.ogg",
+      "text": "Say it to a grown-up when you are ready.",
+      "duration_s": 2.25,
+      "loudness_lufs": -16.6,
+      "bytes": 14317
+    },
+    "subjects-typing-00": {
+      "file": "subjects-typing-00.ogg",
+      "text": "Find the glowing key.",
+      "duration_s": 1.68,
+      "loudness_lufs": -16.4,
+      "bytes": 10590
+    },
+    "subjects-typing-01": {
+      "file": "subjects-typing-01.ogg",
+      "text": "Load the wagon one letter at a time.",
+      "duration_s": 2.62,
+      "loudness_lufs": -16.9,
+      "bytes": 16585
+    },
+    "subjects-typing-02": {
+      "file": "subjects-typing-02.ogg",
+      "text": "Shortcuts are just trails your fingers already know.",
+      "duration_s": 3.28,
+      "loudness_lufs": -16.8,
+      "bytes": 20696
+    }
+  }
+}
