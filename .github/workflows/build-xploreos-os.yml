@@ -160,13 +160,14 @@ jobs:
           # has to provide /dev/kvm (present on ubuntu-latest since 2024).
           # Ubuntu's qemu-kvm name is a virtual package with no candidate.
           #
-          # :latest after 2026-10-13 is the image-builder RPM compatibility
-          # wrapper and rejects --in-vm. This digest is the 2026-06-18
-          # builder, the last published image whose CLI still has --in-vm,
-          # --type iso, and the Anaconda kickstart config.
-          bib_image="quay.io/centos-bootc/bootc-image-builder@sha256:2b52843ea2bfda73b0a08d97e76b734393b1d3a804681b9fabb26723bd3a2f0b"
+          # :latest of bootc-image-builder after 2026-10-13 is an image-builder
+          # compatibility wrapper that rejects --in-vm. image-builder-cli
+          # 93.0.0 still runs osbuild inside KVM (--in-vm) and still emits
+          # bootiso/install.iso from an anaconda-iso build. The source image
+          # is already in the mounted Podman store, so it is not pulled.
+          bib_image="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8"
           if ! test -c /dev/kvm; then
-            echo "::error::No /dev/kvm on this runner. bootc-image-builder --in-vm cannot run osbuild here."
+            echo "::error::No /dev/kvm on this runner. image-builder --in-vm cannot run osbuild here."
             ls -l /dev/kvm || true
             exit 1
           fi
@@ -182,12 +183,13 @@ jobs:
             -v "$(pwd)/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             "${bib_image}" \
-            --type iso \
-            --rootfs ext4 \
-            --local \
+            build \
             --in-vm \
-            --config /config.toml \
-            "${{ needs.build-bootc-container.outputs.image_sha_ref }}"
+            --blueprint /config.toml \
+            --output-dir /output \
+            --bootc-ref "${{ needs.build-bootc-container.outputs.image_sha_ref }}" \
+            --bootc-default-fs ext4 \
+            anaconda-iso
 
       - name: Finalize ISO permissions and SHA-256 checksum
         run: |

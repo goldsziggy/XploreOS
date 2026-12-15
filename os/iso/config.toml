@@ -2,8 +2,8 @@
 # Target hardware: MacBookPro12,1 (13-inch) and MacBookPro11,4 / MacBookPro11,5 (15-inch)
 #
 # Invoked via:
-#   quay.io/centos-bootc/bootc-image-builder@sha256:2b52843ea2bfda73b0a08d97e76b734393b1d3a804681b9fabb26723bd3a2f0b \
-#     --type iso --rootfs ext4 --local --in-vm --config /config.toml <oci-image-ref>
+#   ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8 \
+#     build --in-vm --blueprint /config.toml --bootc-default-fs ext4 anaconda-iso
 
 [customizations.kernel]
 # Kernel parameters for 2015 Retina MacBook Pro:
