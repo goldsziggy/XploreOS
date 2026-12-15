@@ -41,7 +41,9 @@ RUN set -eu; \
     test -f /usr/share/lorax/templates.d/99-generic/runtime-postinstall.tmpl; \
     test -x /usr/libexec/anaconda/run-anaconda; \
     test -f /usr/share/grub/unicode.pf2; \
-    # Lorax links mnt/install at ../run/install. bootc images omit /mnt.
+    # Lorax links mnt/install at ../run/install. The bootc base ships /mnt
+    # as a non-directory, so replace it with a real directory.
+    if [ -L /mnt ] || [ ! -d /mnt ]; then rm -f /mnt; fi; \
     mkdir -p /mnt /run; \
     # osbuild's grub2.iso stage copies these from /boot/efi/EFI/fedora.
     mkdir -p /boot/efi/EFI/fedora; \
