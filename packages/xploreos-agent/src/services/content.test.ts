@@ -107,11 +107,15 @@ test('each guide pack sheet frame and voice file is on disk', () => {
     const manifestPath = path.join(dir, pack.voices.manifest);
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     for (const line of voiceLineIds(pack.lines)) {
-      if (line.bucket === 'homeschool') continue;
       const entry = voiceEntry(manifest, line.id);
+      if (line.id === 'homeschool-03') {
+        assert.equal(entry, null, `${id} homeschool-03 stays on speech synthesis`);
+        continue;
+      }
       assert.ok(entry?.file, `${id} ${line.id}`);
       const file = String(entry.file).replace(/^voices\//, '');
       assert.ok(fs.existsSync(path.join(dir, 'voices', file)), `${id} ${line.id} ${file}`);
+      if (line.bucket === 'homeschool') assert.equal(entry.spoken, line.template, `${id} ${line.id}`);
     }
   }
 });

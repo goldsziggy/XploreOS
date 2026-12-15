@@ -14,8 +14,8 @@
     "bitrate_kbps": 48
   },
   "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
-  "line_count": 53,
-  "total_duration_s": 134.6,
+  "line_count": 59,
+  "total_duration_s": 151.1,
   "lines": {
     "greet-00": {
       "file": "greet-00.ogg",
@@ -391,6 +391,48 @@
       "duration_s": 4.28,
       "loudness_lufs": -17.8,
       "bytes": 26588
+    },
+    "homeschool-00": {
+      "file": "homeschool-00.ogg",
+      "text": "Quest step complete!",
+      "duration_s": 1.55,
+      "loudness_lufs": -17.2,
+      "bytes": 9774
+    },
+    "homeschool-01": {
+      "file": "homeschool-01.ogg",
+      "text": "The whole quest list is finished. Brave heart!",
+      "duration_s": 3.3,
+      "loudness_lufs": -17.6,
+      "bytes": 21736
+    },
+    "homeschool-02": {
+      "file": "homeschool-02.ogg",
+      "text": "A grown-up loved your work. Coins for the quest.",
+      "duration_s": 3.35,
+      "loudness_lufs": -17.4,
+      "bytes": 23773
+    },
+    "homeschool-04": {
+      "file": "homeschool-04.ogg",
+      "text": "I will guard your work until a grown-up looks.",
+      "duration_s": 2.67,
+      "loudness_lufs": -17.5,
+      "bytes": 16920
+    },
+    "homeschool-05": {
+      "file": "homeschool-05.ogg",
+      "text": "You said you did it. A grown-up will check the quest.",
+      "duration_s": 3.32,
+      "loudness_lufs": -17.7,
+      "bytes": 20782
+    },
+    "homeschool-06": {
+      "file": "homeschool-06.ogg",
+      "text": "A grown-up checked it. That one counts.",
+      "duration_s": 2.3,
+      "loudness_lufs": -17.5,
+      "bytes": 14445
     }
   }
 }

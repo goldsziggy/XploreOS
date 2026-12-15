@@ -14,8 +14,8 @@
     "bitrate_kbps": 48
   },
   "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
-  "line_count": 53,
-  "total_duration_s": 139.4,
+  "line_count": 59,
+  "total_duration_s": 159.7,
   "lines": {
     "greet-00": {
       "file": "greet-00.ogg",
@@ -391,6 +391,48 @@
       "duration_s": 2.85,
       "loudness_lufs": -16.3,
       "bytes": 17764
+    },
+    "homeschool-00": {
+      "file": "homeschool-00.ogg",
+      "text": "Splash-tastic! That one is done!",
+      "duration_s": 3.24,
+      "loudness_lufs": -16.4,
+      "bytes": 19726
+    },
+    "homeschool-01": {
+      "file": "homeschool-01.ogg",
+      "text": "The whole list is finished. What a splash of a day!",
+      "duration_s": 4.15,
+      "loudness_lufs": -16.5,
+      "bytes": 25127
+    },
+    "homeschool-02": {
+      "file": "homeschool-02.ogg",
+      "text": "A grown-up loved your work. Coins, splash!",
+      "duration_s": 4.2,
+      "loudness_lufs": -17.2,
+      "bytes": 25318
+    },
+    "homeschool-04": {
+      "file": "homeschool-04.ogg",
+      "text": "I will keep your work dry until a grown-up looks.",
+      "duration_s": 3.06,
+      "loudness_lufs": -16.3,
+      "bytes": 18947
+    },
+    "homeschool-05": {
+      "file": "homeschool-05.ogg",
+      "text": "You said you did it. A grown-up will check.",
+      "duration_s": 3.02,
+      "loudness_lufs": -16.3,
+      "bytes": 18292
+    },
+    "homeschool-06": {
+      "file": "homeschool-06.ogg",
+      "text": "A grown-up checked it. That one counts.",
+      "duration_s": 2.61,
+      "loudness_lufs": -16.6,
+      "bytes": 15725
     }
   }
 }

@@ -1,8 +1,10 @@
 # New guide voice lines
 
-These lines were added for the homeschool checklist. Each id is the position of the string in `lines.homeschool` inside that guide's `guide.json` (`homeschool-00` is the first string). No clip is shipped yet. The games SDK and the kid desk use speech synthesis until `voices/homeschool-NN.ogg` is added to the pack.
+These lines were added for the homeschool checklist. Each id is the position of the string in `lines.homeschool` inside that guide's `guide.json` (`homeschool-00` is the first string).
 
-`homeschool-03` contains `{note}`. A recorded clip should say the line without a specific note. When a grown-up's note is filled in, the desk reads the full sentence with speech synthesis.
+`homeschool-00`, `homeschool-01`, `homeschool-02`, `homeschool-04`, `homeschool-05`, and `homeschool-06` are recorded. Each guide pack has `voices/homeschool-NN.ogg` and a matching entry in `voices/voices.json`.
+
+`homeschool-03` contains `{note}` and has no clip. The games SDK and the kid desk keep that line on speech synthesis so a grown-up's note is read in full.
 
 ## tumble
 
