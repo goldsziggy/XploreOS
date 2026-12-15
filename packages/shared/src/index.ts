@@ -356,3 +356,4 @@ export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 export * from './themes.js';
 export * from './profiles.js';
 export * from './games.js';
+export * from './homeschool.js';

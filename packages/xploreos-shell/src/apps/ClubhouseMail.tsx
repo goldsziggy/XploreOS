@@ -8,6 +8,7 @@ import {
   postTts,
   resolveLoopbackUrl,
   stopBrowserTts,
+  turnInWork,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -1076,6 +1077,28 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                 {isRecording ? `⏹️ RECORDING (${recordSecondsLeft}s)` : '🎙️ HOLD TO TALK'}
               </button>
 
+              <button
+                type="button"
+                data-testid="postcard-turn-in-btn"
+                className="xploreos-pill-btn"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  const text = draftBody.trim();
+                  if (!text) {
+                    onNotify('Write the postcard, then turn it in.');
+                    return;
+                  }
+                  void turnInWork({
+                    tool: 'postcard',
+                    title: selectedContact ? `Postcard to ${selectedContact.displayName}` : 'Postcard',
+                    subject: 'writing',
+                    bodyText: text,
+                  }).then((result) => onNotify(result.ok ? '📬 Postcard turned in for a grown-up.' : result.error ?? 'Could not turn that in'));
+                }}
+              >
+                📬 TURN IN
+              </button>
               <button
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-green"

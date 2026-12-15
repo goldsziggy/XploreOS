@@ -42,7 +42,7 @@ export function voiceLineIds(lines) {
 }
 
 export function fillTemplate(text, vars) {
-  return String(text ?? '').replace(/\{(name|place)\}/g, (token, key) => {
+  return String(text ?? '').replace(/\{(name|place|note)\}/g, (token, key) => {
     const value = vars && vars[key] != null ? String(vars[key]).trim() : '';
     return value || token;
   });
@@ -59,7 +59,7 @@ export function chooseVoice(entry, renderedText) {
   if (!entry || !entry.file) return { mode: 'tts', reason: 'missing' };
   const template = typeof entry.template === 'string' ? entry.template : rendered;
   const spoken = typeof entry.spoken === 'string' ? entry.spoken : template;
-  const hasSlot = /\{(name|place)\}/.test(template);
+  const hasSlot = /\{(name|place|note)\}/.test(template);
   if (!hasSlot || rendered === template || rendered === spoken) {
     return { mode: 'clip', file: entry.file, duration: Number(entry.duration) || 0 };
   }

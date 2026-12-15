@@ -9,6 +9,7 @@ import {
   speakBrowserTts,
   stopBrowserTts,
   trashDeskFile,
+  turnInWork,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -376,6 +377,28 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
             >
               👁️ Quick Look
             </button>
+            {selectedEntry.folder !== 'Trash' ? (
+              <button
+                type="button"
+                data-testid="finder-turn-in-btn"
+                className="xploreos-pill-btn xploreos-pill-green"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  const tool = selectedEntry.extension === '.PNG' ? 'paint' : 'story-writer';
+                  void turnInWork({
+                    tool,
+                    title: selectedEntry.name.replace(/\.(DOC|PNG)$/i, ''),
+                    subject: tool === 'paint' ? 'science' : 'writing',
+                    folder: selectedEntry.folder,
+                    filename: selectedEntry.name,
+                  }).then((result) => onNotify(result.ok ? `📬 Turned in ${selectedEntry.name}` : result.error ?? 'Could not turn that in'));
+                }}
+                style={{ padding: '4px 10px', fontSize: 13 }}
+              >
+                📬 Turn in
+              </button>
+            ) : null}
             {selectedEntry.extension === '.DOC' && (
               <button
                 className="xploreos-pill-btn xploreos-pill-green"

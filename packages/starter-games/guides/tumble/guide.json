@@ -104,7 +104,16 @@
         "Load the wagon one letter at a time.",
         "Shortcuts are just trails your fingers already know."
       ]
-    }
+    },
+    "homeschool": [
+      "That one is planted. Onward!",
+      "The whole list is finished. Onward, explorer!",
+      "A grown-up loved your work. Coins for the trail.",
+      "A grown-up sent this note. {note}",
+      "I will hold your work until a grown-up looks.",
+      "You said you did it. A grown-up will check.",
+      "A grown-up checked it. That one counts."
+    ]
   },
   "voices": {
     "manifest": "voices/voices.json"

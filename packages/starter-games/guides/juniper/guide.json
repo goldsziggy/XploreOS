@@ -104,7 +104,16 @@
         "Load the wagon letter by letter.",
         "Command keys are just fancy paw taps."
       ]
-    }
+    },
+    "homeschool": [
+      "Splash-tastic! That one is done!",
+      "The whole list is finished. What a splash of a day!",
+      "A grown-up loved your work. Coins, splash!",
+      "A grown-up sent this note. {note}",
+      "I will keep your work dry until a grown-up looks.",
+      "You said you did it. A grown-up will check.",
+      "A grown-up checked it. That one counts."
+    ]
   },
   "voices": {
     "manifest": "voices/voices.json"

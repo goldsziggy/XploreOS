@@ -104,7 +104,16 @@
         "One letter of the word.",
         "Shortcuts, when you want them, not before."
       ]
-    }
+    },
+    "homeschool": [
+      "One true step. That one is done.",
+      "The whole list is finished. Slow and steady.",
+      "A grown-up loved your work. The coins can rest in the bank.",
+      "A grown-up sent this note. {note}",
+      "I will keep your work on my shell until a grown-up looks.",
+      "You said you did it. A grown-up will check.",
+      "A grown-up checked it. That one counts."
+    ]
   },
   "voices": {
     "manifest": "voices/voices.json"

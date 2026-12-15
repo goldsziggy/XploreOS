@@ -45,3 +45,136 @@
   background: rgba(22, 28, 48, 0.94) !important;
   border-color: #e0b15a !important;
 }
+
+.daily-checklist {
+  position: absolute;
+  z-index: 12;
+  left: 16px;
+  top: 72px;
+  width: min(380px, 36vw);
+  max-height: calc(100vh - 190px);
+  overflow: auto;
+  padding: var(--xplore-space-pad, 18px);
+  border-radius: var(--xplore-radius-card, 22px);
+  background: var(--xplore-parchment, #fffdf6);
+  color: var(--xplore-ink, #4a2b0b);
+  border: 3px solid var(--xplore-gold-deep, #9c6b1f);
+  box-shadow: 0 10px 24px rgba(45, 25, 5, 0.2);
+  font-size: var(--xplore-type-body, 18px);
+}
+
+.daily-checklist h2,
+.daily-checklist p,
+.daily-checklist li,
+.daily-checklist button,
+.daily-checklist strong,
+.daily-checklist span,
+.daily-checklist em {
+  font-size: inherit;
+}
+
+.daily-checklist h2 {
+  margin: 0;
+  font-size: var(--xplore-type-title, 28px);
+}
+
+.daily-checklist .check-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.daily-checklist .check-head img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 16px;
+  border: 3px solid var(--xplore-gold, #e6b85c);
+}
+
+.daily-checklist .check-speech {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--xplore-bg-accent, #f6e7c3);
+}
+
+.daily-checklist .check-list,
+.daily-checklist .check-work {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.daily-checklist .check-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px;
+  border-radius: var(--xplore-radius-control, 16px);
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.daily-checklist .check-icon {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.daily-checklist .check-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.daily-checklist .status-done,
+.daily-checklist .status-approved {
+  outline: 3px solid var(--xplore-accent, #1f9e59);
+}
+
+[data-age-theme='little'] .daily-checklist {
+  top: auto;
+  bottom: 108px;
+  left: 16px;
+  right: 16px;
+  width: auto;
+  max-height: 250px;
+  font-size: 20px;
+}
+
+[data-age-theme='little'] .daily-checklist .check-list {
+  flex-direction: row;
+  overflow-x: auto;
+}
+
+[data-age-theme='little'] .daily-checklist .check-item {
+  min-width: 148px;
+  flex-direction: column;
+  text-align: center;
+}
+
+[data-age-theme='little'] .daily-checklist .check-icon {
+  font-size: 48px;
+}
+
+[data-age-theme='explorers'] .daily-checklist {
+  font-size: 18px;
+}
+
+[data-age-theme='adventurers'] .daily-checklist {
+  font-size: 14px;
+  width: min(320px, 32vw);
+  background: #1e2744;
+  color: #f6e7c1;
+}
+
+[data-age-theme='adventurers'] .daily-checklist .check-item {
+  background: rgba(20, 26, 48, 0.65);
+}
+
+[data-age-theme='adventurers'] .daily-checklist .check-speech {
+  background: #2a3358;
+}

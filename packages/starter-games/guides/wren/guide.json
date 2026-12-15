@@ -104,7 +104,16 @@
         "One letter, then the next.",
         "A shortcut is a small door."
       ]
-    }
+    },
+    "homeschool": [
+      "Ooh, look closer! That one is done.",
+      "The whole list is finished. I could whistle.",
+      "A grown-up loved what you made. The coins are in.",
+      "A grown-up sent this note. {note}",
+      "I will perch here with your work until a grown-up looks.",
+      "You said you did it. A grown-up will check.",
+      "A grown-up checked it. That one counts."
+    ]
   },
   "voices": {
     "manifest": "voices/voices.json"

@@ -24,6 +24,7 @@ import { PiggyBankCard } from './components/PiggyBankCard';
 import { SideloadAppsCard } from './components/SideloadAppsCard';
 import { MailQuarantineCard } from './components/MailQuarantineCard';
 import { TypingSkillsCard } from './components/TypingSkillsCard';
+import { HomeschoolPanels } from './components/HomeschoolPanels';
 
 interface ToastMessage {
   id: number;
@@ -297,6 +298,7 @@ export default function App() {
         </div>
 
         <TypingSkillsCard profileId={selectedChildId} onToast={pushToast} />
+        <HomeschoolPanels profileId={selectedChildId} apps={overview.apps} onToast={pushToast} />
 
         <div className="cards-grid">
           <PiggyBankCard

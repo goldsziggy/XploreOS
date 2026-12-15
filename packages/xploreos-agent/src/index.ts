@@ -64,6 +64,8 @@ import {
 } from './starter-seed.js';
 import { ensureLearningSchema, type PayResult } from './services/learning-store.js';
 import { registerLearningRoutes } from './services/learning-routes.js';
+import { ensureHomeschoolSchema, type ChecklistPay } from './services/homeschool.js';
+import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
 import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
@@ -246,6 +248,7 @@ if (!mailColNames.has('quarantine_reason')) {
 
 ensureProfileWorld(sqlite);
 ensureLearningSchema(sqlite);
+ensureHomeschoolSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -2488,6 +2491,39 @@ function payLearnCoins(profileId: string, slug: string, coins: number, label: st
   });
 }
 
+const payChecklistCoins: ChecklistPay = (profileId, coins, reason, note, appSlug) =>
+  withEconomyChild(profileId, () => {
+    const balance = bridge.addLedgerEntry(coins, reason, note, appSlug);
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance,
+      delta: coins,
+      note,
+      profileId,
+    });
+    return { awarded: coins, balance };
+  });
+
+async function readDeskDocument(
+  profileId: string,
+  folder: string,
+  filename: string
+): Promise<{ text?: string; imageDataUrl?: string | null } | null> {
+  const previous = sessionChildId;
+  deskFs.setActiveProfile(profileId);
+  try {
+    const file = await deskFs.readFile(folder, filename);
+    if (file.extension === '.PNG') {
+      const imageDataUrl =
+        file.buffer.length <= 1_500_000 ? `data:image/png;base64,${file.buffer.toString('base64')}` : null;
+      return { imageDataUrl };
+    }
+    return { text: file.buffer.toString('utf8').slice(0, 8000) };
+  } finally {
+    if (previous !== profileId) deskFs.setActiveProfile(previous);
+  }
+}
+
 registerLearningRoutes({
   kid: kidServer,
   admin: adminServer,
@@ -2503,6 +2539,19 @@ registerLearningRoutes({
   coins: (profileId) => withEconomyChild(profileId, () => bridge.getPiggyBankBalance()),
   pay: payLearnCoins,
   requireParent,
+});
+
+registerHomeschoolRoutes({
+  kid: kidServer,
+  admin: adminServer,
+  sqlite,
+  sessionChild: () => sessionChildId,
+  isChild: (id) => isChildId(sqlite, id),
+  requireParent,
+  pay: payChecklistCoins,
+  appDailyCap: (slug) => bridge.listApps().find((app) => app.slug === slug)?.dailyEarnCap ?? null,
+  apps: () => bridge.listApps().map((app) => ({ slug: app.slug, title: app.title, subjects: app.subjects })),
+  readDocument: readDeskDocument,
 });
 
 function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {
