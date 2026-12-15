@@ -1,0 +1,26 @@
+#!/bin/bash
+# image-builder --in-vm only asks osbuild to run a pipeline named "image".
+# bootc-installer has no such pipeline. Its container-deploy stage lives in
+# "build" and bind-mounts the Podman store. GitHub-hosted runners reject that
+# mount, which is the same restriction that --in-vm was added to avoid.
+# Rewrite the request so the installer pipelines run under KVM instead.
+set -euo pipefail
+
+args=()
+prev=""
+for arg in "$@"; do
+  if [[ "${prev}" == "--in-vm" && "${arg}" == "image" ]]; then
+    args+=(
+      --in-vm build
+      --in-vm anaconda-tree
+      --in-vm bootiso-tree
+      --in-vm bootiso
+    )
+    prev=""
+    continue
+  fi
+  args+=("${arg}")
+  prev="${arg}"
+done
+
+exec /usr/bin/osbuild "${args[@]}"

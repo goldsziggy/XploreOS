@@ -173,11 +173,13 @@ jobs:
           # Ubuntu's qemu-kvm name is a virtual package with no candidate.
           #
           # :latest of bootc-image-builder after 2026-10-13 rejects --in-vm.
-          # image-builder-cli 93.0.0 still runs osbuild inside KVM (--in-vm)
-          # and writes bootiso/install.iso. For a bootc source, the image
-          # type is bootc-installer; anaconda-iso is refused. The installer
-          # environment and the XploreOS payload are already in the mounted
-          # Podman store, so neither image is pulled.
+          # image-builder-cli 93.0.0 still accepts --in-vm, but it only places
+          # a pipeline named "image" in the VM. bootc-installer has no such
+          # pipeline: container-deploy is in "build" and must run under KVM
+          # or the runner rejects the Podman-store mount. os/iso/osbuild-in-vm
+          # rewrites that request. anaconda-iso is refused for a bootc source.
+          # The installer environment and the XploreOS payload are already in
+          # the mounted Podman store, so neither image is pulled.
           bib_image="ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8"
           payload_ref="${{ needs.build-bootc-container.outputs.image_sha_ref }}"
           if ! test -c /dev/kvm; then
@@ -194,8 +196,10 @@ jobs:
             --device /dev/kvm \
             --security-opt label=type:unconfined_t \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
+            -v "$(pwd)/os/iso/osbuild-in-vm:/opt/xploreos/osbuild:ro" \
             -v "$(pwd)/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
+            -e PATH=/opt/xploreos:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
             "${bib_image}" \
             build \
             --in-vm \
