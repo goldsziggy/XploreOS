@@ -5,7 +5,7 @@
   "catchphrase": "Splash-tastic!",
   "portrait": "portrait.jpg",
   "sprites": {
-    "sheet": "sprites.png",
+    "sheet": "sheet.png",
     "atlas": "atlas.json"
   },
   "themes": {
@@ -105,5 +105,8 @@
         "Command keys are just fancy paw taps."
       ]
     }
+  },
+  "voices": {
+    "manifest": "voices/voices.json"
   }
 }

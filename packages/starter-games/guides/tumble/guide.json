@@ -5,7 +5,7 @@
   "catchphrase": "Onward, explorer!",
   "portrait": "portrait.jpg",
   "sprites": {
-    "sheet": "sprites.png",
+    "sheet": "sheet.png",
     "atlas": "atlas.json"
   },
   "themes": {
@@ -105,5 +105,8 @@
         "Shortcuts are just trails your fingers already know."
       ]
     }
+  },
+  "voices": {
+    "manifest": "voices/voices.json"
   }
 }

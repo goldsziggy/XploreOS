@@ -5,7 +5,7 @@
   "catchphrase": "Brave heart, steady feet!",
   "portrait": "portrait.jpg",
   "sprites": {
-    "sheet": "sprites.png",
+    "sheet": "sheet.png",
     "atlas": "atlas.json"
   },
   "themes": {
@@ -105,5 +105,8 @@
         "Copy, paste, undo, save. Hero tools."
       ]
     }
+  },
+  "voices": {
+    "manifest": "voices/voices.json"
   }
 }

@@ -1,0 +1,396 @@
+{
+  "guide": "wren",
+  "voice": {
+    "provider": "ElevenLabs",
+    "name": "Emmaline - young British girl",
+    "voice_id": "nDJIICjR9zfJExIFeSCN",
+    "model_id": "eleven_v4"
+  },
+  "format": {
+    "container": "ogg",
+    "codec": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 48
+  },
+  "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
+  "line_count": 53,
+  "total_duration_s": 127.6,
+  "lines": {
+    "greet-00": {
+      "file": "greet-00.ogg",
+      "text": "Ooh, look closer! Hello there.",
+      "template": "Ooh, look closer! Hello {name}.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 2.83,
+      "loudness_lufs": -16.5,
+      "bytes": 17323
+    },
+    "greet-01": {
+      "file": "greet-01.ogg",
+      "text": "I brought the magnifying glass.",
+      "duration_s": 1.8,
+      "loudness_lufs": -16.1,
+      "bytes": 11367
+    },
+    "greet-02": {
+      "file": "greet-02.ogg",
+      "text": "Something small is waiting. Want to see?",
+      "duration_s": 3.1,
+      "loudness_lufs": -16.1,
+      "bytes": 18874
+    },
+    "greet-03": {
+      "file": "greet-03.ogg",
+      "text": "I heard a new sound by the tree.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.2,
+      "bytes": 13468
+    },
+    "greet-04": {
+      "file": "greet-04.ogg",
+      "text": "Quiet feet. Curious eyes. That is us.",
+      "duration_s": 4.45,
+      "loudness_lufs": -17,
+      "bytes": 27026
+    },
+    "greet-05": {
+      "file": "greet-05.ogg",
+      "text": "Hi. I saved you the best perch.",
+      "duration_s": 2.46,
+      "loudness_lufs": -16.6,
+      "bytes": 15122
+    },
+    "cheer-00": {
+      "file": "cheer-00.ogg",
+      "text": "Ooh, look closer! You noticed it.",
+      "duration_s": 2.99,
+      "loudness_lufs": -16.4,
+      "bytes": 18283
+    },
+    "cheer-01": {
+      "file": "cheer-01.ogg",
+      "text": "That was a bright little find.",
+      "duration_s": 1.82,
+      "loudness_lufs": -16.6,
+      "bytes": 11505
+    },
+    "cheer-02": {
+      "file": "cheer-02.ogg",
+      "text": "I could whistle about that.",
+      "duration_s": 1.78,
+      "loudness_lufs": -16.3,
+      "bytes": 11088
+    },
+    "cheer-03": {
+      "file": "cheer-03.ogg",
+      "text": "You saw the small thing. I love that.",
+      "duration_s": 3.05,
+      "loudness_lufs": -16.4,
+      "bytes": 18654
+    },
+    "cheer-04": {
+      "file": "cheer-04.ogg",
+      "text": "Yes. That one matches.",
+      "duration_s": 1.94,
+      "loudness_lufs": -17.7,
+      "bytes": 11913
+    },
+    "cheer-05": {
+      "file": "cheer-05.ogg",
+      "text": "A tiny cheer from a tiny bird.",
+      "duration_s": 2.64,
+      "loudness_lufs": -16.3,
+      "bytes": 16503
+    },
+    "hint-00": {
+      "file": "hint-00.ogg",
+      "text": "What do you notice first?",
+      "duration_s": 1.6,
+      "loudness_lufs": -16.3,
+      "bytes": 10055
+    },
+    "hint-01": {
+      "file": "hint-01.ogg",
+      "text": "Listen again. Which picture fits the sound?",
+      "duration_s": 3.28,
+      "loudness_lufs": -16.5,
+      "bytes": 19789
+    },
+    "hint-02": {
+      "file": "hint-02.ogg",
+      "text": "The glowing key is a clue, not a race.",
+      "duration_s": 3.16,
+      "loudness_lufs": -16.4,
+      "bytes": 19566
+    },
+    "hint-03": {
+      "file": "hint-03.ogg",
+      "text": "Look at the shape, then the sound.",
+      "duration_s": 2.65,
+      "loudness_lufs": -16.8,
+      "bytes": 16296
+    },
+    "hint-04": {
+      "file": "hint-04.ogg",
+      "text": "I can say it one more time.",
+      "duration_s": 1.7,
+      "loudness_lufs": -16.3,
+      "bytes": 10510
+    },
+    "hint-05": {
+      "file": "hint-05.ogg",
+      "text": "Which one feels like the start of the word?",
+      "duration_s": 2.44,
+      "loudness_lufs": -16.4,
+      "bytes": 15267
+    },
+    "think-00": {
+      "file": "think-00.ogg",
+      "text": "Hmm. Let me tilt my head.",
+      "duration_s": 2.54,
+      "loudness_lufs": -16.2,
+      "bytes": 15579
+    },
+    "think-01": {
+      "file": "think-01.ogg",
+      "text": "I am looking closer too.",
+      "duration_s": 1.76,
+      "loudness_lufs": -16.2,
+      "bytes": 10942
+    },
+    "think-02": {
+      "file": "think-02.ogg",
+      "text": "We do not have to know yet.",
+      "duration_s": 1.7,
+      "loudness_lufs": -16,
+      "bytes": 10637
+    },
+    "think-03": {
+      "file": "think-03.ogg",
+      "text": "Curious is a good place to stand.",
+      "duration_s": 2.3,
+      "loudness_lufs": -16.5,
+      "bytes": 14457
+    },
+    "timeup-00": {
+      "file": "timeup-00.ogg",
+      "text": "Rest your eyes. I will keep watch.",
+      "duration_s": 2.71,
+      "loudness_lufs": -17,
+      "bytes": 16597
+    },
+    "timeup-01": {
+      "file": "timeup-01.ogg",
+      "text": "Even scouts take a perch break.",
+      "duration_s": 2.07,
+      "loudness_lufs": -16.9,
+      "bytes": 13073
+    },
+    "timeup-02": {
+      "file": "timeup-02.ogg",
+      "text": "The sounds will still be here.",
+      "duration_s": 1.95,
+      "loudness_lufs": -16.3,
+      "bytes": 12205
+    },
+    "mistake-00": {
+      "file": "mistake-00.ogg",
+      "text": "Not that one. What else do you notice?",
+      "duration_s": 2.78,
+      "loudness_lufs": -16.9,
+      "bytes": 17042
+    },
+    "mistake-01": {
+      "file": "mistake-01.ogg",
+      "text": "A miss is just another look.",
+      "duration_s": 2.13,
+      "loudness_lufs": -16.3,
+      "bytes": 13324
+    },
+    "mistake-02": {
+      "file": "mistake-02.ogg",
+      "text": "I still like the question.",
+      "duration_s": 1.61,
+      "loudness_lufs": -16.4,
+      "bytes": 10216
+    },
+    "mistake-03": {
+      "file": "mistake-03.ogg",
+      "text": "Let us listen one more time.",
+      "duration_s": 1.9,
+      "loudness_lufs": -16.2,
+      "bytes": 11806
+    },
+    "comingSoon-00": {
+      "file": "comingSoon-00.ogg",
+      "text": "That place is still a nest. We will visit when it is ready.",
+      "template": "{place} is still a nest. We will visit when it is ready.",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 3.98,
+      "loudness_lufs": -16.7,
+      "bytes": 24435
+    },
+    "comingSoon-01": {
+      "file": "comingSoon-01.ogg",
+      "text": "That spot is quiet for now.",
+      "duration_s": 2.2,
+      "loudness_lufs": -16.7,
+      "bytes": 13839
+    },
+    "comingSoon-02": {
+      "file": "comingSoon-02.ogg",
+      "text": "Coming soon. I will chirp when it opens.",
+      "duration_s": 2.71,
+      "loudness_lufs": -17,
+      "bytes": 16609
+    },
+    "places-verse": {
+      "file": "places-verse.ogg",
+      "text": "We will listen to the words your family typed, one small piece at a time.",
+      "duration_s": 4.98,
+      "loudness_lufs": -16.3,
+      "bytes": 30614
+    },
+    "places-tower": {
+      "file": "places-tower.ogg",
+      "text": "Compass Tower is coming soon.",
+      "duration_s": 2.09,
+      "loudness_lufs": -16.5,
+      "bytes": 13125
+    },
+    "places-tree": {
+      "file": "places-tree.ogg",
+      "text": "Shh. What sound do you hear first?",
+      "duration_s": 3.18,
+      "loudness_lufs": -16.2,
+      "bytes": 18749
+    },
+    "places-mill": {
+      "file": "places-mill.ogg",
+      "text": "How many do you see? We can count together.",
+      "duration_s": 2.68,
+      "loudness_lufs": -16.5,
+      "bytes": 16422
+    },
+    "places-cottage": {
+      "file": "places-cottage.ogg",
+      "text": "Postcard Cottage is coming soon.",
+      "duration_s": 2.27,
+      "loudness_lufs": -16.4,
+      "bytes": 14222
+    },
+    "places-lab": {
+      "file": "places-lab.ogg",
+      "text": "Creek Lab is coming soon. We will guess, then test.",
+      "duration_s": 3.92,
+      "loudness_lufs": -16.5,
+      "bytes": 23822
+    },
+    "places-nook": {
+      "file": "places-nook.ogg",
+      "text": "Story Nook is coming soon.",
+      "duration_s": 1.93,
+      "loudness_lufs": -16.2,
+      "bytes": 12053
+    },
+    "places-barn": {
+      "file": "places-barn.ogg",
+      "text": "Find the letter that matches the picture.",
+      "duration_s": 2.38,
+      "loudness_lufs": -16.7,
+      "bytes": 14953
+    },
+    "places-wagon": {
+      "file": "places-wagon.ogg",
+      "text": "These stickers came from learning, not from coins.",
+      "duration_s": 3.5,
+      "loudness_lufs": -16.1,
+      "bytes": 21517
+    },
+    "subjects-math-00": {
+      "file": "subjects-math-00.ogg",
+      "text": "Count what you see.",
+      "duration_s": 1.35,
+      "loudness_lufs": -16.6,
+      "bytes": 8542
+    },
+    "subjects-math-01": {
+      "file": "subjects-math-01.ogg",
+      "text": "How many more make ten?",
+      "duration_s": 1.73,
+      "loudness_lufs": -16.1,
+      "bytes": 10894
+    },
+    "subjects-math-02": {
+      "file": "subjects-math-02.ogg",
+      "text": "Put the two groups together.",
+      "duration_s": 1.62,
+      "loudness_lufs": -16.8,
+      "bytes": 10240
+    },
+    "subjects-reading-00": {
+      "file": "subjects-reading-00.ogg",
+      "text": "Say the sound with me.",
+      "duration_s": 1.39,
+      "loudness_lufs": -16.3,
+      "bytes": 8767
+    },
+    "subjects-reading-01": {
+      "file": "subjects-reading-01.ogg",
+      "text": "Which picture rhymes?",
+      "duration_s": 1.64,
+      "loudness_lufs": -16.5,
+      "bytes": 10348
+    },
+    "subjects-reading-02": {
+      "file": "subjects-reading-02.ogg",
+      "text": "Listen for the blend.",
+      "duration_s": 1.32,
+      "loudness_lufs": -16.4,
+      "bytes": 8308
+    },
+    "subjects-bible-00": {
+      "file": "subjects-bible-00.ogg",
+      "text": "These words were typed by a grown-up.",
+      "duration_s": 2.37,
+      "loudness_lufs": -16.2,
+      "bytes": 14819
+    },
+    "subjects-bible-01": {
+      "file": "subjects-bible-01.ogg",
+      "text": "Fill the missing piece.",
+      "duration_s": 1.7,
+      "loudness_lufs": -16.2,
+      "bytes": 11006
+    },
+    "subjects-bible-02": {
+      "file": "subjects-bible-02.ogg",
+      "text": "When you can say it, ask a grown-up to listen.",
+      "duration_s": 2.98,
+      "loudness_lufs": -16.4,
+      "bytes": 18387
+    },
+    "subjects-typing-00": {
+      "file": "subjects-typing-00.ogg",
+      "text": "The glowing key is the one.",
+      "duration_s": 1.93,
+      "loudness_lufs": -16.1,
+      "bytes": 12143
+    },
+    "subjects-typing-01": {
+      "file": "subjects-typing-01.ogg",
+      "text": "One letter, then the next.",
+      "duration_s": 2.21,
+      "loudness_lufs": -16.4,
+      "bytes": 13405
+    },
+    "subjects-typing-02": {
+      "file": "subjects-typing-02.ogg",
+      "text": "A shortcut is a small door.",
+      "duration_s": 2.2,
+      "loudness_lufs": -16.4,
+      "bytes": 13609
+    }
+  }
+}

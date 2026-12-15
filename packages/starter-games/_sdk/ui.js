@@ -1,4 +1,5 @@
-import { lineFor, resolveGuideVisual } from '/games/_sdk/guide-pack.js';
+import { chooseVoice, fillTemplate, lineSpec, resolveGuideVisual, voiceEntry } from '/games/_sdk/guide-pack.js';
+import { outputGain, speak } from '/games/_sdk/xploreos-sdk.js';
 
 export function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -64,46 +65,274 @@ export function keyboardHtml(target, wrong) {
   </div>`;
 }
 
+const guideCache = new Map();
+const stages = new Set();
+let stageLoop = 0;
+let activeClip = null;
+let poseName = 'idle';
+let poseFlip = false;
+let speechGen = 0;
+
+function reducedMotion() {
+  return document.body?.dataset?.reduceMotion === '1';
+}
+
+function loadImage(url) {
+  return new Promise((resolve) => {
+    if (!url) {
+      resolve(null);
+      return;
+    }
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+}
+
 export async function loadGuide(guideId, animation) {
   const id = guideId || 'tumble';
+  const cached = guideCache.get(id);
+  if (cached) {
+    cached.visual = resolveGuideVisual(cached.pack, cached.atlas, cached.sheetOk, animation || poseName || 'idle');
+    return cached;
+  }
   const base = `/games/guides/${id}`;
   const pack = await fetch(`${base}/guide.json`).then((res) => res.json());
   let atlas = null;
   try {
-    atlas = await fetch(`${base}/atlas.json`).then((res) => res.json());
+    atlas = await fetch(`${base}/${pack.sprites?.atlas || 'atlas.json'}`).then((res) => (res.ok ? res.json() : null));
   } catch {
     atlas = null;
   }
-  const sheetOk = await new Promise((resolve) => {
-    if (!atlas || !pack.sprites?.sheet) {
-      resolve(false);
-      return;
+  let voices = null;
+  const manifestPath = pack.voices?.manifest;
+  if (manifestPath) {
+    try {
+      const res = await fetch(`${base}/${manifestPath}`);
+      voices = res.ok ? await res.json() : null;
+    } catch {
+      voices = null;
     }
-    const image = new Image();
-    image.onload = () => resolve(true);
-    image.onerror = () => resolve(false);
-    image.src = `${base}/${pack.sprites.sheet}`;
-  });
-  return {
+  }
+  const sheetUrl = pack.sprites?.sheet ? `${base}/${pack.sprites.sheet}` : '';
+  const sheetImage = await loadImage(sheetUrl);
+  const portraitUrl = `${base}/${pack.portrait || 'portrait.jpg'}`;
+  const portraitImage = await loadImage(portraitUrl);
+  const sheetOk = Boolean(sheetImage);
+  const guide = {
     id,
     pack,
     atlas,
+    voices,
     sheetOk,
-    visual: resolveGuideVisual(pack, atlas, sheetOk, animation || 'wave'),
-    src: `${base}/${pack.portrait}`,
+    sheetImage,
+    portraitImage,
+    listenerName: '',
+    placeLabel: '',
+    visual: resolveGuideVisual(pack, atlas, sheetOk, animation || 'idle'),
+    src: portraitUrl,
+    base: base,
   };
+  guideCache.set(id, guide);
+  return guide;
+}
+
+export function setGuideListener(guide, name) {
+  if (guide) guide.listenerName = name || '';
+}
+
+export function guidePose() {
+  return { name: poseName, flip: poseFlip };
+}
+
+export function setGuidePose(name, flip) {
+  poseName = name || 'idle';
+  poseFlip = Boolean(flip);
+  for (const el of stages) {
+    if (!el.isConnected || el.dataset.lock === '1' || el.dataset.own === '1') continue;
+    el.dataset.anim = poseName;
+    el.dataset.flip = poseFlip ? '1' : '0';
+    el._started = performance.now();
+  }
+}
+
+export function guideStageHtml(guide, anim, size, flags) {
+  if (!guide) return '';
+  const px = Number(size) > 0 ? Number(size) : 112;
+  const name = anim || poseName || 'idle';
+  const own = flags?.own ? ' data-own="1"' : '';
+  return `<div class="guide-stage" data-guide-stage data-guide-id="${esc(guide.id)}" data-anim="${esc(name)}" data-flip="0"${own} style="width:${px}px;height:${px}px" role="img" aria-label="${esc(guide.pack.name)} the ${esc(guide.pack.creature)}"></div>`;
 }
 
 export function guideHtml(guide, bucket, index, place) {
   if (!guide) return '';
-  const placeLine = place && guide.pack.lines.places ? guide.pack.lines.places[place] : '';
-  const text = placeLine || lineFor(guide.pack, bucket, index || 0);
-  const spoken = guide.pack.themes;
-  void spoken;
+  const spec = lineSpec(guide.pack, bucket, index || 0, place);
+  const text = fillTemplate(spec.template, { name: guide.listenerName, place: guide.placeLabel });
   return `<div class="guide-row">
-    <img class="guide-portrait" src="${esc(guide.src)}" alt="${esc(guide.pack.name)} the ${esc(guide.pack.creature)}" />
-    <div class="bubble" data-guide-line>${esc(text)}</div>
+    ${guideStageHtml(guide, poseName, 112)}
+    <div class="bubble" data-guide-line data-line-id="${esc(spec.id)}">${esc(text)}</div>
   </div>`;
+}
+
+function ensureCanvas(el) {
+  let canvas = el.querySelector('canvas');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    el.appendChild(canvas);
+  }
+  const width = Math.max(1, el.clientWidth || 112);
+  const height = Math.max(1, el.clientHeight || 112);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  return canvas;
+}
+
+function drawStage(el, now) {
+  const guide = el._guide;
+  if (!guide) return;
+  const canvas = ensureCanvas(el);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = true;
+  const anim = el.dataset.anim || 'idle';
+  const visual = resolveGuideVisual(guide.pack, guide.atlas, guide.sheetOk, anim);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.save();
+  if (el.dataset.flip === '1') {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
+  if (visual.mode === 'sheet' && guide.sheetImage) {
+    const frames = visual.frames;
+    const frameMs = 1000 / Math.max(1, visual.fps || 8);
+    let index = 0;
+    if (!reducedMotion() && frames.length > 1) {
+      const elapsed = Math.max(0, now - (el._started || now));
+      index = Math.floor(elapsed / frameMs);
+      index = visual.loop === false ? Math.min(frames.length - 1, index) : index % frames.length;
+    }
+    const frame = frames[index];
+    const scale = Math.min(canvas.width / frame.w, canvas.height / frame.h);
+    const dw = frame.w * scale;
+    const dh = frame.h * scale;
+    const feet = (visual.anchor?.y ?? 480 / 512) * dh;
+    const dx = (canvas.width - dw) / 2;
+    const dy = canvas.height - feet;
+    const sw = frame.sw || frame.w;
+    const sh = frame.sh || frame.h;
+    if (frame.rotated) {
+      ctx.translate(dx + dw / 2, dy + dh / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.drawImage(guide.sheetImage, frame.x, frame.y, sw, sh, -dh / 2, -dw / 2, dh, dw);
+    } else {
+      ctx.drawImage(guide.sheetImage, frame.x, frame.y, sw, sh, dx, dy, dw, dh);
+    }
+  } else if (guide.portraitImage) {
+    const image = guide.portraitImage;
+    const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+    const dw = image.width * scale;
+    const dh = image.height * scale;
+    ctx.drawImage(image, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+  }
+  ctx.restore();
+}
+
+function startStageLoop() {
+  if (stageLoop) return;
+  const tick = (now) => {
+    stageLoop = requestAnimationFrame(tick);
+    for (const el of stages) {
+      if (!el.isConnected) {
+        stages.delete(el);
+        continue;
+      }
+      drawStage(el, now);
+    }
+    if (stages.size === 0) {
+      cancelAnimationFrame(stageLoop);
+      stageLoop = 0;
+    }
+  };
+  stageLoop = requestAnimationFrame(tick);
+}
+
+export function bindGuideStages(root) {
+  const scope = root || document;
+  scope.querySelectorAll('[data-guide-stage]').forEach((el) => {
+    const guide = guideCache.get(el.dataset.guideId);
+    if (!guide) return;
+    el._guide = guide;
+    if (!el._started) el._started = performance.now();
+    stages.add(el);
+    drawStage(el, performance.now());
+  });
+  startStageLoop();
+}
+
+function stopClip() {
+  if (!activeClip) return;
+  activeClip.pause();
+  activeClip.src = '';
+  activeClip = null;
+}
+
+function playClip(url) {
+  stopClip();
+  const gain = outputGain();
+  if (!(gain > 0)) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const audio = new Audio(url);
+    activeClip = audio;
+    audio.volume = gain;
+    const finish = (ok) => {
+      if (activeClip === audio) activeClip = null;
+      resolve(ok);
+    };
+    audio.addEventListener('ended', () => finish(true));
+    audio.addEventListener('error', () => finish(false));
+    audio.play().then(() => {}, () => finish(false));
+  });
+}
+
+export function cycleMs(guide, name) {
+  if (reducedMotion()) return 0;
+  const visual = resolveGuideVisual(guide?.pack, guide?.atlas, guide?.sheetOk, name);
+  if (!visual.frames.length || !visual.fps) return reducedMotion() ? 0 : 600;
+  return Math.round((visual.frames.length / visual.fps) * 1000);
+}
+
+/**
+ * Speak one guide line. Recorded clips play when the words match the file.
+ * Templated lines whose filled-in text differs, and missing files, use the
+ * shell speech path. The stage holds `pose` until the sound finishes.
+ */
+export async function presentGuideLine(guide, options) {
+  const opts = options || {};
+  const text = String(opts.text || '');
+  const pose = opts.pose || 'talk';
+  const restore = opts.restore || 'idle';
+  const gen = ++speechGen;
+  if (!text || !(outputGain() > 0)) {
+    if (!opts.holdPose) setGuidePose(restore, opts.flip);
+    return;
+  }
+  setGuidePose(pose, opts.flip);
+  const specId = opts.id || '';
+  const entry = voiceEntry(guide?.voices, specId);
+  const choice = chooseVoice(entry, text);
+  if (choice.mode === 'clip' && guide?.base) {
+    const file = String(choice.file).replace(/^\//, '');
+    const url = file.startsWith('voices/') ? `${guide.base}/${file}` : `${guide.base}/voices/${file}`;
+    const played = await playClip(url);
+    if (!played && outputGain() > 0) await speak(text);
+  } else {
+    await speak(text);
+  }
+  if (gen !== speechGen || opts.holdPose) return;
+  setGuidePose(restore, opts.flip);
 }
 
 export function shellHtml(title, chips, body) {

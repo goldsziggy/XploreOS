@@ -1,0 +1,396 @@
+{
+  "guide": "juniper",
+  "voice": {
+    "provider": "ElevenLabs",
+    "name": "Lulu Lollipop - Sweet & Bubbly Girl",
+    "voice_id": "ocZQ262SsZb9RIxcQBOj",
+    "model_id": "eleven_v4"
+  },
+  "format": {
+    "container": "ogg",
+    "codec": "opus",
+    "channels": 1,
+    "sample_rate": 48000,
+    "bitrate_kbps": 48
+  },
+  "id_convention": "<bucket>-<NN> | places-<key> | subjects-<subject>-<NN>; NN = zero-based index into guide.json lines[bucket]",
+  "line_count": 53,
+  "total_duration_s": 139.4,
+  "lines": {
+    "greet-00": {
+      "file": "greet-00.ogg",
+      "text": "Splash-tastic! Hi there!",
+      "template": "Splash-tastic! Hi {name}!",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 2.69,
+      "loudness_lufs": -16.3,
+      "bytes": 15970
+    },
+    "greet-01": {
+      "file": "greet-01.ogg",
+      "text": "I wore the yellow coat. The creek can wait.",
+      "duration_s": 3.06,
+      "loudness_lufs": -16.4,
+      "bytes": 18580
+    },
+    "greet-02": {
+      "file": "greet-02.ogg",
+      "text": "Ready to play? I brought a paper boat.",
+      "duration_s": 2.55,
+      "loudness_lufs": -16.3,
+      "bytes": 15204
+    },
+    "greet-03": {
+      "file": "greet-03.ogg",
+      "text": "Giggle first, then we try.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.6,
+      "bytes": 12893
+    },
+    "greet-04": {
+      "file": "greet-04.ogg",
+      "text": "Boots on. Fun on.",
+      "duration_s": 2.4,
+      "loudness_lufs": -16.2,
+      "bytes": 14386
+    },
+    "greet-05": {
+      "file": "greet-05.ogg",
+      "text": "Hello! I saved you the bouncy spot.",
+      "duration_s": 2.65,
+      "loudness_lufs": -16.3,
+      "bytes": 15970
+    },
+    "cheer-00": {
+      "file": "cheer-00.ogg",
+      "text": "Splash-tastic! You did it!",
+      "duration_s": 2.91,
+      "loudness_lufs": -16.3,
+      "bytes": 17768
+    },
+    "cheer-01": {
+      "file": "cheer-01.ogg",
+      "text": "That was a happy splash.",
+      "duration_s": 2.03,
+      "loudness_lufs": -16.6,
+      "bytes": 13871
+    },
+    "cheer-02": {
+      "file": "cheer-02.ogg",
+      "text": "I am clapping with wet paws.",
+      "duration_s": 2.44,
+      "loudness_lufs": -16.2,
+      "bytes": 16789
+    },
+    "cheer-03": {
+      "file": "cheer-03.ogg",
+      "text": "Yes! The boat stayed up.",
+      "duration_s": 2.3,
+      "loudness_lufs": -16.1,
+      "bytes": 13906
+    },
+    "cheer-04": {
+      "file": "cheer-04.ogg",
+      "text": "What a find. I could spin.",
+      "duration_s": 2.82,
+      "loudness_lufs": -16.3,
+      "bytes": 17055
+    },
+    "cheer-05": {
+      "file": "cheer-05.ogg",
+      "text": "You made that look playful.",
+      "duration_s": 1.95,
+      "loudness_lufs": -16.4,
+      "bytes": 12817
+    },
+    "hint-00": {
+      "file": "hint-00.ogg",
+      "text": "The shiny key is waving at you.",
+      "duration_s": 2.56,
+      "loudness_lufs": -16.1,
+      "bytes": 16592
+    },
+    "hint-01": {
+      "file": "hint-01.ogg",
+      "text": "Listen, then tap the picture that fits.",
+      "duration_s": 2.94,
+      "loudness_lufs": -16.7,
+      "bytes": 17711
+    },
+    "hint-02": {
+      "file": "hint-02.ogg",
+      "text": "A silly miss is still a try. Look at the glow.",
+      "duration_s": 3.87,
+      "loudness_lufs": -16.2,
+      "bytes": 24077
+    },
+    "hint-03": {
+      "file": "hint-03.ogg",
+      "text": "Want me to say it like a splash?",
+      "duration_s": 1.95,
+      "loudness_lufs": -16.2,
+      "bytes": 12230
+    },
+    "hint-04": {
+      "file": "hint-04.ogg",
+      "text": "The picture is the clue.",
+      "duration_s": 1.88,
+      "loudness_lufs": -16.1,
+      "bytes": 12838
+    },
+    "hint-05": {
+      "file": "hint-05.ogg",
+      "text": "We can make it easier and still have fun.",
+      "duration_s": 2.83,
+      "loudness_lufs": -16.1,
+      "bytes": 19161
+    },
+    "think-00": {
+      "file": "think-00.ogg",
+      "text": "Hmm, splash, hmm.",
+      "duration_s": 2.87,
+      "loudness_lufs": -17.3,
+      "bytes": 17153
+    },
+    "think-01": {
+      "file": "think-01.ogg",
+      "text": "I am thinking and wiggling.",
+      "duration_s": 2.78,
+      "loudness_lufs": -16.1,
+      "bytes": 18741
+    },
+    "think-02": {
+      "file": "think-02.ogg",
+      "text": "No rush. The boat can float.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.4,
+      "bytes": 13025
+    },
+    "think-03": {
+      "file": "think-03.ogg",
+      "text": "Let me tip my hood and look.",
+      "duration_s": 1.84,
+      "loudness_lufs": -16.1,
+      "bytes": 11563
+    },
+    "timeup-00": {
+      "file": "timeup-00.ogg",
+      "text": "Break time! I will guard the paper boat.",
+      "duration_s": 3,
+      "loudness_lufs": -16.1,
+      "bytes": 20386
+    },
+    "timeup-01": {
+      "file": "timeup-01.ogg",
+      "text": "Even otters nap. See you soon.",
+      "duration_s": 2.72,
+      "loudness_lufs": -16.4,
+      "bytes": 16272
+    },
+    "timeup-02": {
+      "file": "timeup-02.ogg",
+      "text": "The game will wait. Go wiggle.",
+      "duration_s": 2.26,
+      "loudness_lufs": -16,
+      "bytes": 15769
+    },
+    "mistake-00": {
+      "file": "mistake-00.ogg",
+      "text": "Bloop! Not that one. The glowing one is next.",
+      "duration_s": 3.72,
+      "loudness_lufs": -16.4,
+      "bytes": 23682
+    },
+    "mistake-01": {
+      "file": "mistake-01.ogg",
+      "text": "That miss was funny, not bad.",
+      "duration_s": 2.65,
+      "loudness_lufs": -16,
+      "bytes": 17425
+    },
+    "mistake-02": {
+      "file": "mistake-02.ogg",
+      "text": "Shake it off like water.",
+      "duration_s": 1.8,
+      "loudness_lufs": -16.1,
+      "bytes": 11237
+    },
+    "mistake-03": {
+      "file": "mistake-03.ogg",
+      "text": "Try again. I am still smiling.",
+      "duration_s": 2.88,
+      "loudness_lufs": -16.2,
+      "bytes": 17254
+    },
+    "comingSoon-00": {
+      "file": "comingSoon-00.ogg",
+      "text": "That place is still drying. Coming soon!",
+      "template": "{place} is still drying. Coming soon!",
+      "note": "Spoken text drops the {name}/{place} placeholder; clip cannot say the child's name or place.",
+      "duration_s": 3.01,
+      "loudness_lufs": -16.4,
+      "bytes": 18517
+    },
+    "comingSoon-01": {
+      "file": "comingSoon-01.ogg",
+      "text": "That door is a later splash.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.1,
+      "bytes": 13516
+    },
+    "comingSoon-02": {
+      "file": "comingSoon-02.ogg",
+      "text": "Not open yet. I will bounce when it is.",
+      "duration_s": 3.01,
+      "loudness_lufs": -16.7,
+      "bytes": 18104
+    },
+    "places-verse": {
+      "file": "places-verse.ogg",
+      "text": "We climb the hill with the words a grown-up typed. Listen first!",
+      "duration_s": 4.12,
+      "loudness_lufs": -16.6,
+      "bytes": 24655
+    },
+    "places-tower": {
+      "file": "places-tower.ogg",
+      "text": "Compass Tower is coming soon.",
+      "duration_s": 2.23,
+      "loudness_lufs": -16.1,
+      "bytes": 14043
+    },
+    "places-tree": {
+      "file": "places-tree.ogg",
+      "text": "Ears up! What sound do you hear?",
+      "duration_s": 2.47,
+      "loudness_lufs": -16.7,
+      "bytes": 14568
+    },
+    "places-mill": {
+      "file": "places-mill.ogg",
+      "text": "Scoop, scoop. How many does the mill need?",
+      "duration_s": 2.89,
+      "loudness_lufs": -16.1,
+      "bytes": 17379
+    },
+    "places-cottage": {
+      "file": "places-cottage.ogg",
+      "text": "Postcard Cottage is coming soon.",
+      "duration_s": 2.42,
+      "loudness_lufs": -16.2,
+      "bytes": 15280
+    },
+    "places-lab": {
+      "file": "places-lab.ogg",
+      "text": "Creek Lab is coming soon. I cannot wait to guess.",
+      "duration_s": 4.15,
+      "loudness_lufs": -16.5,
+      "bytes": 25532
+    },
+    "places-nook": {
+      "file": "places-nook.ogg",
+      "text": "Story Nook is coming soon.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.2,
+      "bytes": 13626
+    },
+    "places-barn": {
+      "file": "places-barn.ogg",
+      "text": "Find the letter and we will plant a giggle.",
+      "duration_s": 2.8,
+      "loudness_lufs": -16.7,
+      "bytes": 17372
+    },
+    "places-wagon": {
+      "file": "places-wagon.ogg",
+      "text": "Stickers for learning. Coins cannot buy them.",
+      "duration_s": 3.54,
+      "loudness_lufs": -16.2,
+      "bytes": 21223
+    },
+    "subjects-math-00": {
+      "file": "subjects-math-00.ogg",
+      "text": "Count the splashes.",
+      "duration_s": 1.46,
+      "loudness_lufs": -16.4,
+      "bytes": 9153
+    },
+    "subjects-math-01": {
+      "file": "subjects-math-01.ogg",
+      "text": "Make ten scoops.",
+      "duration_s": 1.62,
+      "loudness_lufs": -16.2,
+      "bytes": 10967
+    },
+    "subjects-math-02": {
+      "file": "subjects-math-02.ogg",
+      "text": "Add them like pebbles in a paw.",
+      "duration_s": 2.15,
+      "loudness_lufs": -16.4,
+      "bytes": 15379
+    },
+    "subjects-reading-00": {
+      "file": "subjects-reading-00.ogg",
+      "text": "Hear the sound, tap the picture.",
+      "duration_s": 2.29,
+      "loudness_lufs": -16.2,
+      "bytes": 13647
+    },
+    "subjects-reading-01": {
+      "file": "subjects-reading-01.ogg",
+      "text": "Which one rhymes? It is like an echo.",
+      "duration_s": 3.14,
+      "loudness_lufs": -16.2,
+      "bytes": 19025
+    },
+    "subjects-reading-02": {
+      "file": "subjects-reading-02.ogg",
+      "text": "Blends are two sounds holding hands.",
+      "duration_s": 2.84,
+      "loudness_lufs": -16.2,
+      "bytes": 17658
+    },
+    "subjects-bible-00": {
+      "file": "subjects-bible-00.ogg",
+      "text": "Your family typed this. I will not add secret words.",
+      "duration_s": 4.09,
+      "loudness_lufs": -17.1,
+      "bytes": 24779
+    },
+    "subjects-bible-01": {
+      "file": "subjects-bible-01.ogg",
+      "text": "Listen, then fill the blank.",
+      "duration_s": 2.22,
+      "loudness_lufs": -16.7,
+      "bytes": 13228
+    },
+    "subjects-bible-02": {
+      "file": "subjects-bible-02.ogg",
+      "text": "Say it out loud for a grown-up.",
+      "duration_s": 1.98,
+      "loudness_lufs": -16.1,
+      "bytes": 12235
+    },
+    "subjects-typing-00": {
+      "file": "subjects-typing-00.ogg",
+      "text": "Tap the glowing key. Splash!",
+      "duration_s": 2.74,
+      "loudness_lufs": -17.1,
+      "bytes": 16112
+    },
+    "subjects-typing-01": {
+      "file": "subjects-typing-01.ogg",
+      "text": "Load the wagon letter by letter.",
+      "duration_s": 2.41,
+      "loudness_lufs": -16.6,
+      "bytes": 15232
+    },
+    "subjects-typing-02": {
+      "file": "subjects-typing-02.ogg",
+      "text": "Command keys are just fancy paw taps.",
+      "duration_s": 2.85,
+      "loudness_lufs": -16.3,
+      "bytes": 17764
+    }
+  }
+}

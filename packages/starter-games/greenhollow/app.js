@@ -1,6 +1,6 @@
 import { sdk } from '/games/_sdk/xploreos-sdk.js';
-import { applyTheme, chips, esc, guideHtml, keyboardHtml, loadGuide, shellHtml } from '/games/_sdk/ui.js';
-import { lineFor } from '/games/_sdk/guide-pack.js';
+import { applyTheme, bindGuideStages, chips, cycleMs, esc, guideHtml, guideStageHtml, keyboardHtml, loadGuide, presentGuideLine, setGuideListener, setGuidePose, shellHtml } from '/games/_sdk/ui.js';
+import { fillTemplate, lineFor, lineSpec } from '/games/_sdk/guide-pack.js';
 import { generateGrainItems, grainLevelsForGrade, tenFrameCells } from '/games/greenhollow/math.js';
 import { phonicsItems } from '/games/greenhollow/phonics.js';
 import { STICKER_BOOK, emptyPlacements } from '/games/greenhollow/stickers.js';
@@ -45,8 +45,15 @@ const state = {
   typed: '',
 };
 
-function say(text) {
-  if (state.ctx?.readAloud !== false) sdk.speak(text);
+function basePose() {
+  if (state.screen === 'mill' || state.screen === 'tree' || state.screen === 'lantern') return 'think';
+  return 'idle';
+}
+
+function say(text, line) {
+  if (state.ctx?.readAloud === false || !text) return Promise.resolve();
+  const pose = line?.pose || (line?.bucket === 'cheer' ? 'cheer' : line?.bucket === 'think' ? 'think' : 'talk');
+  return presentGuideLine(state.guide, { id: line?.id || '', text, pose, restore: basePose() });
 }
 
 function gradeFor(subject) {
@@ -87,13 +94,40 @@ function valleySvg() {
       <text x="0" y="66" text-anchor="middle" font-size="16" font-weight="800" fill="#4A2B0B">${esc(place.label)}</text>
     </g>`;
   }).join('');
-  return `<svg class="valley" viewBox="0 0 690 578" role="img" aria-label="Greenhollow Valley">
+  return `<div class="valley-wrap"><svg class="valley" viewBox="0 0 690 578" role="img" aria-label="Greenhollow Valley">
     <rect width="690" height="578" fill="#CDEBF7"/>
     <path d="M0 150 Q170 60 345 140 T690 120 L690 578 L0 578Z" fill="#A9DC86"/>
     <path d="M0 430 Q200 370 400 430 T690 410 L690 578 L0 578Z" fill="#8CC56B"/>
     <path d="M0 250 Q180 220 345 250 T690 240 L690 275 Q500 300 345 280 T0 286Z" fill="#6EC1E4"/>
     ${places}
-  </svg>`;
+  </svg>${walkerHtml()}</div>`;
+}
+
+function walkerHtml() {
+  if (!state.guide) return '';
+  const place = PLACES.find((item) => item.id === state.place) || PLACES[0];
+  const left = (place.x / 690) * 100;
+  const top = (place.y / 578) * 100;
+  return `<div class="map-walker" data-walker style="left:${left}%;top:${top}%">${guideStageHtml(state.guide, basePose() === 'think' ? 'idle' : basePose(), 128)}</div>`;
+}
+
+function reduced() {
+  return document.body.dataset.reduceMotion === '1';
+}
+
+function walkBetween(from, to) {
+  const walker = document.querySelector('[data-walker]');
+  const stage = walker?.querySelector('[data-guide-stage]');
+  if (!walker || !stage || reduced()) return Promise.resolve();
+  stage.dataset.lock = '1';
+  stage.dataset.anim = 'walk';
+  stage.dataset.flip = to.x < from.x ? '1' : '0';
+  stage._started = performance.now();
+  const ms = Math.min(1400, Math.max(380, Math.hypot(to.x - from.x, to.y - from.y) * 2.4));
+  walker.style.transitionDuration = `${ms}ms`;
+  walker.style.left = `${(to.x / 690) * 100}%`;
+  walker.style.top = `${(to.y / 578) * 100}%`;
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function trailHtml() {
@@ -127,8 +161,12 @@ function paintHub() {
 function paintGuides() {
   const cards = GUIDES.map((id) => {
     const selected = id === state.guide?.id ? 'selected' : '';
+    const loaded = state.allGuides?.[id];
+    const face = loaded
+      ? guideStageHtml(loaded, id === state.guide?.id ? 'wave' : 'idle', 120, { own: true })
+      : `<img src="/games/guides/${id}/portrait.jpg" alt="" />`;
     return `<button class="portrait-pick ${selected}" type="button" data-guide="${id}">
-      <img src="/games/guides/${id}/portrait.jpg" alt="" />
+      ${face}
       <span>${esc(id[0].toUpperCase() + id.slice(1))}</span>
     </button>`;
   }).join('');
@@ -223,6 +261,7 @@ function paint() {
           : state.screen === 'stickers' ? paintStickers()
             : paintHub();
   app.innerHTML = shellHtml('Greenhollow Valley', chips(state.ctx), body);
+  bindGuideStages(app);
 }
 
 function startMill() {
@@ -236,6 +275,7 @@ function startMill() {
   state.attempts = [];
   state.roundStarted = Date.now();
   state.screen = 'mill';
+  setGuidePose('think');
   paint();
   say(state.items[0]?.spoken || 'How many?');
 }
@@ -248,6 +288,7 @@ function startTree() {
   state.attempts = [];
   state.roundStarted = Date.now();
   state.screen = 'tree';
+  setGuidePose('think');
   paint();
   say(state.items[0]?.spoken || 'Listen.');
 }
@@ -261,6 +302,7 @@ function startLantern() {
   state.attempts = [];
   state.roundStarted = Date.now();
   state.screen = 'lantern';
+  setGuidePose('think');
   paint();
   if (state.verse) say(state.verse.text);
   else say('A grown-up can type a verse for you.');
@@ -277,8 +319,10 @@ async function finish(skill, game) {
   state.trail[state.place] = true;
   await sdk.save('trail', state.trail);
   state.screen = 'hub';
+  setGuidePose('cheer');
   paint();
-  say(lineFor(state.guide.pack, 'cheer', 0));
+  const cheer = lineSpec(state.guide.pack, 'cheer', 0);
+  await say(cheer.template, { id: cheer.id, bucket: 'cheer', pose: 'cheer' });
   void skill;
 }
 
@@ -296,12 +340,21 @@ function pushAttempt(skill, itemId, correct) {
 
 app.addEventListener('click', async (event) => {
   const placeHit = event.target.closest('[data-place]');
-  if (placeHit) {
-    state.place = placeHit.dataset.place;
-    const place = PLACES.find((item) => item.id === state.place);
+  if (placeHit && state.screen === 'hub') {
+    const nextId = placeHit.dataset.place;
+    const from = PLACES.find((item) => item.id === state.place);
+    const place = PLACES.find((item) => item.id === nextId);
+    if (from && place && from.id !== place.id) await walkBetween(from, place);
+    state.place = nextId;
+    setGuidePose('idle');
     paint();
-    if (place?.soon) say(lineFor(state.guide.pack, 'comingSoon', 0).replace('{place}', place.label));
-    else say(state.guide.pack.lines.places[state.place] || place.label);
+    if (place?.soon) {
+      const soon = lineSpec(state.guide.pack, 'comingSoon', 0);
+      await say(fillTemplate(soon.template, { place: place.label }), { id: soon.id, bucket: 'comingSoon' });
+    } else if (place) {
+      const spec = lineSpec(state.guide.pack, 'places', 0, place.id);
+      await say(fillTemplate(spec.template, { place: place.label }), { id: spec.id, bucket: 'places' });
+    }
     return;
   }
   const guidePick = event.target.closest('[data-guide]');
@@ -310,8 +363,11 @@ app.addEventListener('click', async (event) => {
     await sdk.setGuide(id);
     state.ctx.guideId = id;
     state.guide = await loadGuide(id, 'wave');
+    setGuideListener(state.guide, state.ctx.displayName);
+    setGuidePose('wave');
     paint();
-    say(state.guide.pack.catchphrase);
+    await new Promise((resolve) => window.setTimeout(resolve, cycleMs(state.guide, 'wave')));
+    await say(state.guide.pack.catchphrase, { pose: 'wave' });
     return;
   }
   const go = event.target.closest('[data-go]');
@@ -320,6 +376,15 @@ app.addEventListener('click', async (event) => {
     if (id === 'hub' || id === 'guides' || id === 'stickers') {
       state.screen = id === 'stickers' ? 'stickers' : id;
       state.place = id === 'stickers' ? 'wagon' : state.place;
+      if (id === 'guides') {
+        state.allGuides = {};
+        await Promise.all(GUIDES.map(async (guideId) => {
+          state.allGuides[guideId] = await loadGuide(guideId, guideId === state.guide?.id ? 'wave' : 'idle');
+        }));
+        setGuidePose('wave');
+      } else {
+        setGuidePose(basePose());
+      }
       paint();
       return;
     }
@@ -468,6 +533,7 @@ async function boot() {
   state.ctx = await sdk.ready();
   applyTheme(state.ctx);
   state.guide = await loadGuide(state.ctx.guideId, 'wave');
+  setGuideListener(state.guide, state.ctx.displayName);
   const savedTrail = await sdk.load('trail');
   if (savedTrail) state.trail = { ...state.trail, ...savedTrail };
   const savedStickers = await sdk.load('stickers');
@@ -476,11 +542,23 @@ async function boot() {
     if (state.screen === 'mill') startMill();
     else if (state.screen === 'tree') startTree();
     else if (state.screen === 'lantern') startLantern();
-    else paint();
+    else {
+      if (state.screen === 'guides') {
+        state.allGuides = {};
+        await Promise.all(GUIDES.map(async (guideId) => {
+          state.allGuides[guideId] = await loadGuide(guideId, guideId === state.guide?.id ? 'wave' : 'idle');
+        }));
+        setGuidePose('wave');
+      }
+      paint();
+    }
   } else {
     state.screen = 'hub';
+    setGuidePose('wave');
     paint();
-    say(lineFor(state.guide.pack, 'greet', 0).replace('{name}', state.ctx.displayName || 'explorer'));
+    await new Promise((resolve) => window.setTimeout(resolve, cycleMs(state.guide, 'wave')));
+    const greet = lineSpec(state.guide.pack, 'greet', 0);
+    await say(fillTemplate(greet.template, { name: state.ctx.displayName || '' }), { id: greet.id, bucket: 'greet' });
   }
 }
 
