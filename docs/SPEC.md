@@ -139,7 +139,7 @@ XploreOS ships with four offline, zero-dependency HTML5 games pre-registered in 
 
 5. **Workflow (`.github/workflows/build-xploreos-os.yml`):**  
    * **Job 1 (`build-bootc-container`):** Compiles `@xploreos/shared`, `@xploreos/parent-dashboard`, `@xploreos/agent`, and `@xploreos/shell`, builds `os/Containerfile` (`ghcr.io/ublue-os/base-main:45-20261211`, Fedora 45) via Podman, runs `bootc container lint`, and pushes `ghcr.io/<owner>/xploreos:latest`.  
-   * **Job 2 (`build-macbook-usb-iso`):** Loads the built OCI image into rootful Podman storage and invokes `quay.io/centos-bootc/bootc-image-builder:latest` with `os/iso/config.toml` (`rootfs: ext4`, `types: iso`) to publish `install.iso` as a downloadable workflow artifact.  
+   * **Job 2 (`build-macbook-usb-iso`):** Loads the built OCI image into rootful Podman storage and invokes `quay.io/centos-bootc/bootc-image-builder:latest --in-vm` (KVM via `/dev/kvm`) with `os/iso/config.toml` (`rootfs: ext4`, `types: iso`) to publish `install.iso` as a downloadable workflow artifact. Hosted runners deny the nested `/dev` bind mount osbuild needs, so the installer build runs inside the builder's VM.  
 6. **2015 MacBook Pro Kickstart (`os/iso/config.toml`):**  
    * Injects `hid_apple.fnmode=2 intel_iommu=on` kernel parameters (plus documented `radeon.modeset=0 amdgpu.modeset=0` toggle for dual-GPU 15-inch `MacBookPro11,5` units).  
    * Automates GPT \+ EFI System Partition layout (`clearpart --all --initlabel --disklabel=gpt`, `reqpart --add-boot`), locks direct root password console login, provisions air-gapped UID 1000 (`kid`) and `wheel` (`parentadmin`), and initializes `/var/home/kid/Desk` and `/var/lib/xploreos`.  

@@ -154,12 +154,17 @@ jobs:
       - name: Generate bootable installer ISO via bootc-image-builder
         run: |
           mkdir -p output
-          sudo apt-get update
-          sudo apt-get install -y qemu-kvm
-          test -c /dev/kvm
-          # Hosted runners deny the nested /dev bind mount osbuild needs.
-          # bootc-image-builder --in-vm runs that build under KVM instead,
-          # which is the supported path on GitHub Actions and macOS.
+          # osbuild's rpm stage bind-mounts /dev, and hosted runners reject
+          # that mount from a nested container. --in-vm runs the same build
+          # under KVM. QEMU is inside the builder image; the runner only
+          # has to provide /dev/kvm (present on ubuntu-latest since 2024).
+          # Ubuntu's qemu-kvm name is a virtual package with no candidate.
+          if ! test -c /dev/kvm; then
+            echo "::error::No /dev/kvm on this runner. bootc-image-builder --in-vm cannot run osbuild here."
+            ls -l /dev/kvm || true
+            exit 1
+          fi
+          ls -l /dev/kvm
           sudo podman run \
             --rm \
             --privileged \
