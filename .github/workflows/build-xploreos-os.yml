@@ -159,22 +159,29 @@ jobs:
           # under KVM. QEMU is inside the builder image; the runner only
           # has to provide /dev/kvm (present on ubuntu-latest since 2024).
           # Ubuntu's qemu-kvm name is a virtual package with no candidate.
+          #
+          # :latest after 2026-10-13 is the image-builder RPM compatibility
+          # wrapper and rejects --in-vm. This digest is the 2026-06-18
+          # builder, the last published image whose CLI still has --in-vm,
+          # --type iso, and the Anaconda kickstart config.
+          bib_image="quay.io/centos-bootc/bootc-image-builder@sha256:2b52843ea2bfda73b0a08d97e76b734393b1d3a804681b9fabb26723bd3a2f0b"
           if ! test -c /dev/kvm; then
             echo "::error::No /dev/kvm on this runner. bootc-image-builder --in-vm cannot run osbuild here."
             ls -l /dev/kvm || true
             exit 1
           fi
           ls -l /dev/kvm
+          sudo podman pull "${bib_image}"
           sudo podman run \
             --rm \
             --privileged \
-            --pull=newer \
+            --pull=never \
             --device /dev/kvm \
             --security-opt label=type:unconfined_t \
             -v "$(pwd)/os/iso/config.toml:/config.toml:ro" \
             -v "$(pwd)/output:/output" \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
-            quay.io/centos-bootc/bootc-image-builder:latest \
+            "${bib_image}" \
             --type iso \
             --rootfs ext4 \
             --local \
