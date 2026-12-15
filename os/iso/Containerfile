@@ -41,6 +41,8 @@ RUN set -eu; \
     test -f /usr/share/lorax/templates.d/99-generic/runtime-postinstall.tmpl; \
     test -x /usr/libexec/anaconda/run-anaconda; \
     test -f /usr/share/grub/unicode.pf2; \
+    # Lorax links mnt/install at ../run/install. bootc images omit /mnt.
+    mkdir -p /mnt /run; \
     # osbuild's grub2.iso stage copies these from /boot/efi/EFI/fedora.
     mkdir -p /boot/efi/EFI/fedora; \
     for efi_name in shimx64.efi mmx64.efi gcdx64.efi; do \
