@@ -83,7 +83,7 @@ export const ProfilePicker: React.FC<{
             <img
               src={profile.avatarUrl}
               alt=""
-              style={{ width: 150, height: 150, borderRadius: '50%', objectFit: 'cover', background: '#fff' }}
+              style={{ width: 150, height: 150, borderRadius: '50%', objectFit: 'cover' }}
             />
             {profile.kind === 'child' && (unreadByChild[profile.id] ?? 0) > 0 ? (
               <span

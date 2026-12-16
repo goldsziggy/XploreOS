@@ -62,10 +62,10 @@ type LaunchpadFilter = 'all' | 'learn' | 'create' | 'play';
 type ShellPhase = 'picker' | 'desk' | 'parent';
 
 const OFFLINE_PROFILES: PickerProfile[] = [
-  { id: 'child-explorer', kind: 'child', displayName: 'Explorer', avatarUrl: '/assets/avatar-fox.svg', theme: 'explorers' },
-  { id: 'child-sprout', kind: 'child', displayName: 'Sprout', avatarUrl: '/assets/avatar-owl.svg', theme: 'little' },
-  { id: 'child-scout', kind: 'child', displayName: 'Scout', avatarUrl: '/assets/avatar-bear.svg', theme: 'adventurers' },
-  { id: 'parent', kind: 'parent', displayName: 'Parent', avatarUrl: '/assets/avatar-parent.svg' },
+  { id: 'child-explorer', kind: 'child', displayName: 'Explorer', avatarUrl: '/assets/avatar-fox.png', theme: 'explorers' },
+  { id: 'child-sprout', kind: 'child', displayName: 'Sprout', avatarUrl: '/assets/avatar-owl.png', theme: 'little' },
+  { id: 'child-scout', kind: 'child', displayName: 'Scout', avatarUrl: '/assets/avatar-bear.png', theme: 'adventurers' },
+  { id: 'parent', kind: 'parent', displayName: 'Parent', avatarUrl: '/assets/avatar-parent.png' },
 ];
 
 function readStoredSession(): { phase: ShellPhase; child: PickerProfile | null } {

@@ -90,12 +90,36 @@ export const ParentMode: React.FC<{
             style={{ background: '#fff', borderRadius: 16, padding: 16, display: 'grid', gap: 12 }}
           >
             <h2 style={{ margin: 0 }}>{child.displayName}</h2>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {PROFILE_AVATARS.map((avatar) => (
-                <button key={avatar.id} type="button" onClick={() => void save(`/api/kid/parent/children/${child.id}`, 'PATCH', { avatarUrl: avatar.url })}>
-                  <img src={avatar.url} alt={avatar.label} width={56} height={56} />
-                </button>
-              ))}
+            <div
+              role="group"
+              aria-label="Choose a picture"
+              style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 56px)', gap: 10, maxWidth: 386 }}
+            >
+              {PROFILE_AVATARS.map((avatar) => {
+                const selected = child.avatarUrl === avatar.url;
+                return (
+                  <button
+                    key={avatar.id}
+                    type="button"
+                    title={avatar.label}
+                    aria-label={avatar.label}
+                    aria-pressed={selected}
+                    onClick={() => void save(`/api/kid/parent/children/${child.id}`, 'PATCH', { avatarUrl: avatar.url })}
+                    style={{
+                      width: 56,
+                      height: 56,
+                      padding: 0,
+                      borderRadius: '50%',
+                      border: selected ? '3px solid #3E5C86' : '3px solid transparent',
+                      background: 'transparent',
+                      overflow: 'hidden',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <img src={avatar.url} alt="" width={56} height={56} style={{ width: 56, height: 56, objectFit: 'cover', display: 'block' }} />
+                  </button>
+                );
+              })}
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {AGE_THEMES.map((theme) => (

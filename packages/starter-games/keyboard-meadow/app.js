@@ -3,14 +3,24 @@ import { matchMacShortcut } from '/games/_sdk/shortcuts.js';
 import { applyTheme, bindGuideStages, chips, cycleMs, esc, guideHtml, keyboardHtml, loadGuide, presentGuideLine, setGuideListener, setGuidePose, shellHtml, stars } from '/games/_sdk/ui.js';
 import { fillTemplate, lineSpec } from '/games/_sdk/guide-pack.js';
 
+const ART = '/games/keyboard-meadow/art';
 const CUES = {
-  a: ['🍎', 'apple'], b: ['🚌', 'bus'], c: ['🐱', 'cat'], d: ['🐶', 'dog'], e: ['🥚', 'egg'],
-  f: ['🐟', 'fish'], g: ['🍇', 'grapes'], h: ['🏠', 'house'], i: ['🧊', 'ice'], j: ['🧃', 'juice'],
-  k: ['🪁', 'kite'], l: ['🦁', 'lion'], m: ['🌙', 'moon'], n: ['🪺', 'nest'], o: ['🐙', 'octopus'],
-  p: ['🐷', 'pig'], q: ['👑', 'queen'], r: ['🌈', 'rainbow'], s: ['☀️', 'sun'], t: ['🌳', 'tree'],
-  u: ['☂️', 'umbrella'], v: ['🎻', 'violin'], w: ['🌊', 'wave'], x: ['📦', 'box'], y: ['🪀', 'yo-yo'],
-  z: ['🦓', 'zebra'], ',': ['🔸', 'comma'], '.': ['🔴', 'period'], ' ': ['␣', 'space'],
+  a: { word: 'apple', file: 'cue-a.png' }, b: { word: 'bus', file: 'cue-b.png' }, c: { word: 'cat', file: 'cue-c.png' },
+  d: { word: 'dog', file: 'cue-d.png' }, e: { word: 'egg', file: 'cue-e.png' }, f: { word: 'fish', file: 'cue-f.png' },
+  g: { word: 'grapes', file: 'cue-g.png' }, h: { word: 'house', file: 'cue-h.png' }, i: { word: 'ice', file: 'cue-i.png' },
+  j: { word: 'juice', file: 'cue-j.png' }, k: { word: 'kite', file: 'cue-k.png' }, l: { word: 'lion', file: 'cue-l.png' },
+  m: { word: 'moon', file: 'cue-m.png' }, n: { word: 'nest', file: 'cue-n.png' }, o: { word: 'octopus', file: 'cue-o.png' },
+  p: { word: 'pig', file: 'cue-p.png' }, q: { word: 'queen', file: 'cue-q.png' }, r: { word: 'rainbow', file: 'cue-r.png' },
+  s: { word: 'sun', file: 'cue-s.png' }, t: { word: 'tree', file: 'cue-t.png' }, u: { word: 'umbrella', file: 'cue-u.png' },
+  v: { word: 'violin', file: 'cue-v.png' }, w: { word: 'wave', file: 'cue-w.png' }, x: { word: 'box', file: 'cue-x.png' },
+  y: { word: 'yo-yo', file: 'cue-y.png' }, z: { word: 'zebra', file: 'cue-z.png' },
+  ',': { word: 'comma', file: 'cue-comma.png' }, '.': { word: 'period', file: 'cue-period.png' },
+  ' ': { word: 'space', file: '' },
 };
+
+function cueImg(file) {
+  return `<img src="${ART}/cues/${file}" alt="" />`;
+}
 
 const STAGES = {
   K0: { title: 'Find the letter', keys: ['s', 'a', 't', 'p', 'i', 'n', 'm', 'd'], count: 8 },
@@ -159,7 +169,7 @@ function onGardenKey(key) {
     state.wrong = '';
     state.index += 1;
     const cue = CUES[target];
-    if (cue) say(`${target}. ${cue[1]}.`);
+    if (cue) say(`${target}. ${cue.word}.`);
     if (state.index >= state.targets.length) {
       void finishRound(state.stage);
       return;
@@ -278,15 +288,20 @@ function paintHome() {
 
 function paintGarden() {
   const target = state.targets[state.index] || 's';
-  const cue = CUES[target] || ['🔤', 'letter'];
+  const cue = CUES[target] || { word: 'letter', file: '' };
   const special = STAGES[state.stage]?.special;
   const prompt = special
     ? target === ' ' ? 'Press the space bar.' : target === 'enter' ? 'Press return.' : 'Press delete.'
-    : `${cue[0]} ${cue[1]}`;
-  const pots = state.targets.map((_, index) => `<i class="pip ${index < state.index ? 'on' : index === state.index ? 'now' : ''}"></i>`).join('');
-  return `<div class="stage"><section class="panel play" id="board" tabindex="0">
+    : cue.word;
+  const picture = special ? cueImg('cue-keyboard.png') : cue.file ? cueImg(cue.file) : '␣';
+  const pots = state.targets.map((_, index) => {
+    const pot = index < state.index ? 'pot-bloom' : index === state.index ? 'pot-sprout' : 'pot-empty';
+    const cls = index < state.index ? 'on' : index === state.index ? 'now' : '';
+    return `<img class="pip ${cls}" src="${ART}/${pot}.png" alt="" />`;
+  }).join('');
+  return `<div class="stage"><section class="panel play garden" id="board" tabindex="0">
     <div class="chips"><span class="chip strong">${esc(STAGES[state.stage]?.title || 'Key Garden')}</span><span class="dots">${pots}</span></div>
-    <div class="word-row"><div class="picture-cue" aria-hidden="true">${special ? '⌨️' : cue[0]}</div>
+    <div class="word-row"><div class="picture-cue" aria-hidden="true">${picture}</div>
       <div class="letter-cue" aria-label="${esc(prompt)}">${special ? esc(target === ' ' ? 'space' : target) : esc(target)}</div></div>
     <p>${esc(prompt)}</p>
     ${keyboardHtml(target === ' ' ? ' ' : target, state.wrong)}
@@ -298,7 +313,7 @@ function paintWagon() {
   const word = currentWord();
   const hidden = state.stage === 'W5' && state.versePhase === 'memory';
   if (!word) {
-    return `<div class="stage"><section class="panel play"><h2>No family verse yet</h2>
+    return `<div class="stage"><section class="panel play wagon"><h2>No family verse yet</h2>
       <p>A grown-up can type one. Nothing is stored in the game ahead of time.</p>
       <button class="go" data-go="home" type="button">Back to the Barn</button>
     </section><aside class="panel side">${guideHtml(state.guide, 'hint', 2, 'verse')}</aside></div>`;
@@ -309,9 +324,11 @@ function paintWagon() {
     return `<div class="${cls}" aria-label="${esc(ch)}">${esc(show)}</div>`;
   }).join('');
   const speed = state.ctx?.showWpm === 'live' ? `<span class="chip">Speed on</span>` : '';
-  return `<div class="stage"><section class="panel play" id="board" tabindex="0">
+  const shift = Math.min(state.charIndex, 6);
+  return `<div class="stage"><section class="panel play wagon" id="board" tabindex="0">
     <div class="chips"><span class="chip strong">${esc(STAGES[state.stage]?.title || 'Word Wagon')}</span>${speed}</div>
-    <div class="word-row"><button class="go" type="button" id="hear" aria-label="Hear the word">Hear it</button>${tiles}</div>
+    <img class="wagon-sprite" alt="" src="${ART}/wagon.png" style="--wagon-x:${shift}" />
+    <div class="word-row"><button class="go hear" type="button" id="hear" aria-label="Hear the word"><img src="${ART}/prop-hand-bell.png" alt="" />Hear it</button>${tiles}</div>
     ${keyboardHtml(expectedChar(), state.wrong)}
     ${guideHtml(state.guide, state.wrong ? 'mistake' : 'hint', state.wordIndex)}
   </section></div>`;
@@ -396,7 +413,7 @@ function begin(screen) {
   if (screen === 'garden') {
     const target = state.targets[0];
     const cue = CUES[target];
-    if (cue) say(`${target}. ${cue[1]}.`);
+    if (cue) say(`${target}. ${cue.word}.`);
   }
 }
 
@@ -411,7 +428,7 @@ app.addEventListener('click', (event) => {
     } else begin(next);
     return;
   }
-  if (event.target.id === 'hear') {
+  if (event.target.closest('#hear')) {
     const word = state.stage === 'W5' && state.versePhase === 'memory' ? 'From memory' : currentWord();
     say(word);
     return;

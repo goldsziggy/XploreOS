@@ -6,15 +6,15 @@ import { phonicsItems } from '/games/greenhollow/phonics.js';
 import { STICKER_BOOK, emptyPlacements } from '/games/greenhollow/stickers.js';
 
 const PLACES = [
-  { id: 'verse', label: 'Lantern Hill', subject: 'Bible and memory', game: 'Verse Climb', x: 110, y: 150 },
-  { id: 'tower', label: 'Compass Tower', subject: 'Logic and maps', game: 'Map Runner', x: 345, y: 130, soon: true },
-  { id: 'tree', label: 'Sound Treehouse', subject: 'Reading', game: 'Sound Swing', x: 560, y: 160 },
-  { id: 'mill', label: 'Millstone Math', subject: 'Math', game: 'Grain Sacks', x: 120, y: 330 },
-  { id: 'cottage', label: 'Postcard Cottage', subject: 'Writing', game: 'Postcard Builder', x: 340, y: 330, soon: true },
-  { id: 'lab', label: 'Creek Lab', subject: 'Science', game: 'Float or Sink', x: 560, y: 330, soon: true },
-  { id: 'nook', label: 'Story Nook', subject: 'Reading', game: 'Read-Along', x: 140, y: 490, soon: true },
-  { id: 'barn', label: 'Keyboard Barn', subject: 'Typing', game: 'Key Garden and Word Wagon', x: 345, y: 490 },
-  { id: 'wagon', label: 'Sticker Wagon', subject: 'Rewards', game: 'Sticker Book', x: 540, y: 490 },
+  { id: 'verse', label: 'Lantern Hill', subject: 'Bible and memory', game: 'Verse Climb', x: 94, y: 95 },
+  { id: 'tower', label: 'Compass Tower', subject: 'Logic and maps', game: 'Map Runner', x: 336, y: 94, soon: true },
+  { id: 'tree', label: 'Sound Treehouse', subject: 'Reading', game: 'Sound Swing', x: 573, y: 97 },
+  { id: 'mill', label: 'Millstone Math', subject: 'Math', game: 'Grain Sacks', x: 90, y: 293 },
+  { id: 'cottage', label: 'Postcard Cottage', subject: 'Writing', game: 'Postcard Builder', x: 334, y: 290, soon: true },
+  { id: 'lab', label: 'Creek Lab', subject: 'Science', game: 'Float or Sink', x: 590, y: 295, soon: true },
+  { id: 'nook', label: 'Story Nook', subject: 'Reading', game: 'Read-Along', x: 85, y: 455, soon: true },
+  { id: 'barn', label: 'Keyboard Barn', subject: 'Typing', game: 'Key Garden and Word Wagon', x: 333, y: 457 },
+  { id: 'wagon', label: 'Sticker Wagon', subject: 'Rewards', game: 'Sticker Book', x: 590, y: 461 },
 ];
 
 const GUIDES = ['tumble', 'wren', 'juniper', 'bramble', 'pebble'];
@@ -68,47 +68,32 @@ function focusLine() {
   return state.guide.pack.lines.places[state.place] || '';
 }
 
-function building(id) {
-  const shapes = {
-    verse: '<path d="M-62 34 Q0 -56 62 34Z" fill="#7FBF5C" stroke="#4E8B3A" stroke-width="3"/><rect x="-9" y="-34" width="18" height="24" rx="4" fill="#C98A2B"/><circle cx="0" cy="-22" r="6" fill="#FFD86B"/>',
-    tower: '<rect x="-18" y="-46" width="36" height="78" fill="#D9C7A6" stroke="#8A6A3B" stroke-width="3"/><polygon points="0,-88 24,-80 0,-72" fill="#DC3F37"/>',
-    tree: '<rect x="-8" y="-6" width="16" height="44" fill="#8B5A2B"/><circle cx="0" cy="-30" r="40" fill="#4FA85A"/><rect x="-18" y="-36" width="36" height="24" fill="#E0AE63"/>',
-    mill: '<polygon points="-26,32 -18,-30 18,-30 26,32" fill="#EBD9B4" stroke="#8A6A3B" stroke-width="3"/><circle cx="-36" cy="8" r="18" fill="none" stroke="#7A5424" stroke-width="5"/>',
-    cottage: '<rect x="-32" y="-8" width="64" height="40" fill="#F6E6C4" stroke="#8A6A3B" stroke-width="3"/><polygon points="-40,-8 0,-40 40,-8" fill="#6B8E4E"/>',
-    lab: '<rect x="-30" y="-4" width="60" height="36" fill="#D5E8EF" stroke="#4C7FA3" stroke-width="3"/><polygon points="-36,-4 0,-28 36,-4" fill="#4C7FA3"/>',
-    nook: '<polygon points="-40,28 0,-32 40,28" fill="#E5A84B" stroke="#9C6B1F" stroke-width="3"/>',
-    barn: '<rect x="-36" y="-10" width="72" height="42" fill="#C0482F"/><polygon points="-42,-10 -28,-36 28,-36 42,-10" fill="#8E2F1F"/><rect x="-12" y="6" width="24" height="26" fill="#F6E7C3"/>',
-    wagon: '<rect x="-34" y="0" width="68" height="22" rx="4" fill="#B07A3A"/><circle cx="-16" cy="28" r="8" fill="#7A5424"/><circle cx="18" cy="28" r="8" fill="#7A5424"/><circle cx="-8" cy="8" r="5" fill="#F2B93B"/>',
-  };
-  return shapes[id] || shapes.wagon;
-}
-
 function valleySvg() {
   const places = PLACES.map((place) => {
     const on = place.id === state.place;
     const width = place.label.length * 9 + 28;
-    return `<g class="place" data-place="${place.id}" transform="translate(${place.x},${place.y})" tabindex="0" role="button" aria-label="${esc(place.label)}" opacity="${place.soon ? 0.48 : 1}">
-      ${on ? '<circle r="68" cy="-8" fill="rgba(246,196,83,.28)" stroke="#9C6B1F" stroke-width="3" stroke-dasharray="8 6"/>' : ''}
-      <g>${building(place.id)}</g>
-      <rect x="${-width / 2}" y="46" width="${width}" height="30" rx="15" fill="${on ? '#E6B85C' : '#FFFDF6'}" stroke="#9C6B1F" stroke-width="2"/>
-      <text x="0" y="66" text-anchor="middle" font-size="16" font-weight="800" fill="#4A2B0B">${esc(place.label)}</text>
+    return `<g class="place" data-place="${place.id}" transform="translate(${place.x},${place.y})" tabindex="0" role="button" aria-label="${esc(place.label)}" opacity="${place.soon ? 0.7 : 1}">
+      ${on ? '<ellipse rx="70" ry="50" cy="-6" fill="rgba(246,196,83,.28)" stroke="#9C6B1F" stroke-width="3" stroke-dasharray="8 6"/>' : ''}
+      <image href="/games/greenhollow/art/landmarks/landmark-${place.id}.png" x="-60" y="-90" width="120" height="120"/>
+      <rect x="${-width / 2}" y="28" width="${width}" height="30" rx="15" fill="${on ? '#E6B85C' : '#FFFDF6'}" stroke="#9C6B1F" stroke-width="2"/>
+      <text x="0" y="48" text-anchor="middle" font-size="16" font-weight="800" fill="#4A2B0B">${esc(place.label)}</text>
     </g>`;
   }).join('');
   return `<div class="valley-wrap"><svg class="valley" viewBox="0 0 690 578" role="img" aria-label="Greenhollow Valley">
-    <rect width="690" height="578" fill="#CDEBF7"/>
-    <path d="M0 150 Q170 60 345 140 T690 120 L690 578 L0 578Z" fill="#A9DC86"/>
-    <path d="M0 430 Q200 370 400 430 T690 410 L690 578 L0 578Z" fill="#8CC56B"/>
-    <path d="M0 250 Q180 220 345 250 T690 240 L690 275 Q500 300 345 280 T0 286Z" fill="#6EC1E4"/>
+    <image href="/games/greenhollow/art/hub-map.jpg" x="0" y="0" width="690" height="578"/>
     ${places}
   </svg>${walkerHtml()}</div>`;
+}
+
+function walkerTop(place) {
+  return ((place.y + 22) / 578) * 100;
 }
 
 function walkerHtml() {
   if (!state.guide) return '';
   const place = PLACES.find((item) => item.id === state.place) || PLACES[0];
   const left = (place.x / 690) * 100;
-  const top = (place.y / 578) * 100;
-  return `<div class="map-walker" data-walker style="left:${left}%;top:${top}%">${guideStageHtml(state.guide, basePose() === 'think' ? 'idle' : basePose(), 128)}</div>`;
+  return `<div class="map-walker" data-walker style="left:${left}%;top:${walkerTop(place)}%">${guideStageHtml(state.guide, basePose() === 'think' ? 'idle' : basePose(), 128)}</div>`;
 }
 
 function reduced() {
@@ -126,7 +111,7 @@ function walkBetween(from, to) {
   const ms = Math.min(1400, Math.max(380, Math.hypot(to.x - from.x, to.y - from.y) * 2.4));
   walker.style.transitionDuration = `${ms}ms`;
   walker.style.left = `${(to.x / 690) * 100}%`;
-  walker.style.top = `${(to.y / 578) * 100}%`;
+  walker.style.top = `${walkerTop(to)}%`;
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
