@@ -60,6 +60,11 @@ const BLOCKED_EXTENSIONS = new Set([
   '.xlsm',
 ]);
 
+export interface CdrMailParty {
+  name: string;
+  address: string;
+}
+
 export interface CdrSanitizedInbound {
   senderEmail: string;
   senderDisplayName: string;
@@ -69,6 +74,8 @@ export interface CdrSanitizedInbound {
   bodySanitizedPlain: string;
   attachments: MailAttachment[];
   droppedAttachments: string[];
+  recipients: CdrMailParty[];
+  childHint: string | null;
 }
 
 export interface Stage1GateDecision {
@@ -188,6 +195,21 @@ export function scrubUrlsAndDomains(text: string): string {
     .replace(/[ \t]{2,}/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+function flattenMailParties(input: unknown): CdrMailParty[] {
+  if (!input) return [];
+  const list = Array.isArray(input) ? input : [input];
+  const parties: CdrMailParty[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const record = item as { name?: unknown; address?: unknown; group?: unknown };
+    if (Array.isArray(record.group)) parties.push(...flattenMailParties(record.group));
+    const address = typeof record.address === 'string' ? record.address.trim().toLowerCase() : '';
+    const name = typeof record.name === 'string' ? record.name.trim() : '';
+    if (address || name) parties.push({ name, address });
+  }
+  return parties;
 }
 
 export function sanitizePlainTextBody(rawText: string): string {
@@ -339,6 +361,8 @@ export async function sanitizeInboundMime(
     droppedAttachments.push(`${filename} (${mime || 'unknown'})`);
   }
 
+  const childHeader = parsed.headers.find((header) => header.key.toLowerCase() === 'x-xploreos-child');
+
   return {
     senderEmail,
     senderDisplayName,
@@ -348,6 +372,8 @@ export async function sanitizeInboundMime(
     bodySanitizedPlain,
     attachments,
     droppedAttachments,
+    recipients: [...flattenMailParties(parsed.to), ...flattenMailParties(parsed.cc)],
+    childHint: childHeader?.value?.trim() || null,
   };
 }
 
@@ -370,17 +396,21 @@ const SIMULATED_DINO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="480" 
 
 export interface SimulatedInboundOptions {
   from?: string;
+  to?: string;
   subject?: string;
   htmlBody?: string;
   url?: string;
   attachImage?: boolean;
   passAuth?: boolean;
+  childHint?: string;
 }
 
 export async function buildSimulatedInboundMime(
   options: SimulatedInboundOptions = {}
 ): Promise<Buffer> {
   const from = options.from?.trim() || 'Cousin Alex <cousin.alex@outside-world.example>';
+  const to = options.to?.trim() || 'kid@xploreos.local';
+  const childHint = options.childHint?.trim();
   const subject = options.subject?.trim() || 'Look at this silly dinosaur drawing!';
   const url = options.url?.trim() || 'https://untrusted-promo-site.example/free-prizes?id=42';
   const attachImage = options.attachImage ?? true;
@@ -402,8 +432,9 @@ export async function buildSimulatedInboundMime(
   const boundary = `----XploreOSBoundary${crypto.randomBytes(8).toString('hex')}`;
   const parts: string[] = [
     `From: ${from}`,
-    `To: kid@xploreos.local`,
+    `To: ${to}`,
     `Subject: ${subject}`,
+    ...(childHint ? [`X-XploreOS-Child: ${childHint}`] : []),
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${crypto.randomUUID()}@outside-world.example>`,
     `Authentication-Results: ${authLine}`,

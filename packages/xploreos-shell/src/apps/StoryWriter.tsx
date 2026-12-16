@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { DeskFileEntry } from '@xploreos/shared';
+import { THEME_TOKENS, type AgeTheme, type DeskFileEntry } from '@xploreos/shared';
 import {
   fetchDeskFiles,
   postTts,
@@ -36,6 +36,7 @@ export interface ActiveWritingPrompt {
 }
 
 export const StoryWriter: React.FC<{
+  theme?: AgeTheme;
   initialTitle?: string;
   initialBody?: string;
   focused?: boolean;
@@ -46,6 +47,7 @@ export const StoryWriter: React.FC<{
   onReadAloud: (text: string) => void;
   onNotify?: (msg: string) => void;
 }> = ({
+  theme = 'explorers',
   initialTitle = 'THE RED ROCKET',
   initialBody = 'Once upon a time my rocket flew past the moon!',
   focused = true,
@@ -64,7 +66,8 @@ export const StoryWriter: React.FC<{
   const [showSaveSheet, setShowSaveSheet] = useState<boolean>(false);
   const [sheetFilename, setSheetFilename] = useState<string>(initialTitle);
 
-  const [fontSize, setFontSize] = useState<number>(20);
+  const paperFloor = Math.max(THEME_TOKENS[theme].type.body, THEME_TOKENS[theme].type.label);
+  const [fontSize, setFontSize] = useState<number>(paperFloor);
   const [inkColor, setInkColor] = useState<string>('#22170B');
   const [showSidebar, setShowSidebar] = useState<boolean>(true);
   const [artGallery, setArtGallery] = useState<DeskFileEntry[]>([]);
@@ -77,6 +80,10 @@ export const StoryWriter: React.FC<{
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
 
   const readTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    setFontSize(paperFloor);
+  }, [paperFloor]);
 
   // Load My Art/ thumbnails for Stamps & Art sidebar
   useEffect(() => {
@@ -245,7 +252,7 @@ export const StoryWriter: React.FC<{
   const lineHeight = fontSize + 16;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 10, position: 'relative' }}>
+    <div data-testid="story-writer" style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 10, position: 'relative' }}>
       {/* Top Toolbar */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
         <button
@@ -269,7 +276,7 @@ export const StoryWriter: React.FC<{
           className="xploreos-pill-btn"
           onMouseEnter={() => uiSfx.hoverPop()}
           onClick={handleNewDraft}
-          style={{ padding: '6px 10px', fontSize: 13 }}
+          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
           title="Start a brand-new story"
         >
           📄 NEW
@@ -279,9 +286,13 @@ export const StoryWriter: React.FC<{
           onMouseEnter={() => uiSfx.hoverPop()}
           onClick={() => {
             uiSfx.clickThunk();
-            setFontSize((s) => (s >= 28 ? 20 : s + 4));
+            setFontSize((s) => {
+              const steps = [paperFloor, paperFloor + 4, paperFloor + 8];
+              const index = steps.findIndex((step) => step >= s);
+              return steps[(Math.max(index, 0) + 1) % steps.length] ?? paperFloor;
+            });
           }}
-          style={{ padding: '6px 10px', fontSize: 13 }}
+          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
           title="Boost text size"
         >
           A+ {fontSize}pt
@@ -329,7 +340,7 @@ export const StoryWriter: React.FC<{
             uiSfx.clickThunk();
             setShowSidebar((s) => !s);
           }}
-          style={{ padding: '6px 10px', fontSize: 13 }}
+          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
         >
           🎨 {showSidebar ? 'Hide Art' : 'Stamps & Art'}
         </button>
@@ -357,7 +368,7 @@ export const StoryWriter: React.FC<{
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            fontSize: 13,
+            fontSize: 'var(--xplore-type-label)',
             fontWeight: 800,
             color: '#4A2B0B',
           }}
@@ -374,14 +385,14 @@ export const StoryWriter: React.FC<{
                 setTitle(activePrompt.title.toUpperCase());
                 setIsNamed(true);
               }}
-              style={{ padding: '3px 9px', fontSize: 12 }}
+              style={{ padding: '3px 9px', fontSize: 'var(--xplore-type-label)' }}
             >
               Use Title
             </button>
             <button
               className="xploreos-menu-item"
               onClick={() => setPromptDismissedNonce(activePrompt.nonce)}
-              style={{ fontSize: 12 }}
+              style={{ fontSize: 'var(--xplore-type-label)' }}
             >
               ✕
             </button>
@@ -396,7 +407,7 @@ export const StoryWriter: React.FC<{
           style={{
             padding: '7px 12px',
             borderRadius: 12,
-            fontSize: 13,
+            fontSize: 'var(--xplore-type-label)',
             fontWeight: 800,
             background: saveFeedback.kind === 'bonus' ? '#DCFCE7' : '#FEF3C7',
             border: saveFeedback.kind === 'bonus' ? '2px solid #22C55E' : '2px solid #E5A93B',
@@ -410,7 +421,7 @@ export const StoryWriter: React.FC<{
           <button
             className="xploreos-menu-item"
             onClick={() => setSaveFeedback(null)}
-            style={{ fontSize: 12, padding: '2px 6px' }}
+            style={{ fontSize: 'var(--xplore-type-label)', padding: '2px 6px' }}
           >
             ✕
           </button>
@@ -532,7 +543,7 @@ export const StoryWriter: React.FC<{
                       background: '#EF4444',
                       color: '#fff',
                       fontWeight: 900,
-                      fontSize: 11,
+                      fontSize: 'var(--xplore-type-label)',
                       cursor: 'pointer',
                     }}
                   >
@@ -561,7 +572,7 @@ export const StoryWriter: React.FC<{
             }}
           >
             <div>
-              <div style={{ fontSize: 11, fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>⭐ STAMPS</div>
+              <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>⭐ STAMPS</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
                 {STORY_STAMPS.map((stamp) => (
                   <button
@@ -587,9 +598,9 @@ export const StoryWriter: React.FC<{
             </div>
 
             <div>
-              <div style={{ fontSize: 11, fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>🎨 MY ART</div>
+              <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>🎨 MY ART</div>
               {artGallery.length === 0 ? (
-                <div style={{ fontSize: 11, fontWeight: 700, color: '#8A5D20' }}>Drag art from Finder!</div>
+                <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 700, color: '#8A5D20' }}>Drag art from Finder!</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {artGallery.map((art) => {
@@ -611,7 +622,7 @@ export const StoryWriter: React.FC<{
                           alt={art.name}
                           style={{ width: '100%', height: 54, objectFit: 'cover', borderRadius: 7 }}
                         />
-                        <span style={{ fontSize: 10, fontWeight: 900, color: '#4A2B0B' }}>{art.name}</span>
+                        <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#4A2B0B' }}>{art.name}</span>
                       </button>
                     );
                   })}
@@ -651,7 +662,7 @@ export const StoryWriter: React.FC<{
               gap: 12,
             }}
           >
-            <div style={{ fontWeight: 900, fontSize: 16, color: '#4A2B0B' }}>💾 Name Your Story (.DOC)</div>
+            <div style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)', color: '#4A2B0B' }}>💾 Name Your Story (.DOC)</div>
             <input
               autoFocus
               value={sheetFilename}
@@ -669,14 +680,14 @@ export const StoryWriter: React.FC<{
                 padding: '9px 12px',
                 borderRadius: 10,
                 border: '2px solid #C8963E',
-                fontSize: 16,
+                fontSize: 'var(--xplore-type-label)',
                 fontWeight: 800,
                 color: '#341E09',
                 outline: 'none',
               }}
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 13, fontWeight: 800 }}>Save in:</span>
+              <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 800 }}>Save in:</span>
               {(['My Stories', 'School'] as const).map((f) => (
                 <button
                   key={f}
@@ -685,7 +696,7 @@ export const StoryWriter: React.FC<{
                   onClick={() => setSaveFolder(f)}
                   style={{
                     padding: '4px 10px',
-                    fontSize: 12,
+                    fontSize: 'var(--xplore-type-label)',
                     background: saveFolder === f ? '#FFE082' : '#FFFDF6',
                   }}
                 >

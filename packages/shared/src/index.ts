@@ -203,6 +203,8 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('MAIL_UPDATED'),
     unreadCount: z.number().int().nonnegative().optional(),
+    unreadByChild: z.record(z.string(), z.number().int().nonnegative()).optional(),
+    profileId: z.string().optional(),
   }),
   z.object({
     type: z.literal('PLAY_FROZEN'),
@@ -356,3 +358,5 @@ export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 export * from './themes.js';
 export * from './profiles.js';
 export * from './games.js';
+export * from './admin-url.js';
+export * from './shell-apps.js';

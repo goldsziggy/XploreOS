@@ -1,3 +1,4 @@
+import { adminUrlFor, preferHttpsAdminUrl, type DeviceTlsInfo } from '@xploreos/shared';
 import type {
   ActivePlaySession,
   AgeTheme,
@@ -76,6 +77,7 @@ export interface AdminOverview {
   grokbot: GrokbotOverviewSummary;
   activeProfileId?: string;
   children?: DashboardChild[];
+  tls?: DeviceTlsInfo;
 }
 
 export interface DashboardChild {
@@ -115,7 +117,7 @@ export const DEFAULT_DEVICE_CONTROLS: DeviceControlsState = {
   wifiSsid: null,
   wifiSignal: 0,
   lanIp: null,
-  adminUrl: 'http://xploreos.local:8443',
+  adminUrl: adminUrlFor('xploreos.local'),
   mode: 'mock',
   pinProtected: true,
 };
@@ -418,12 +420,13 @@ function normalizeDeviceControls(
   const rawLanIp = raw.lanIp ?? raw.lan_ip;
   const lanIp = typeof rawLanIp === 'string' && rawLanIp.trim() ? rawLanIp.trim() : null;
   const rawAdminUrl = raw.adminUrl ?? raw.admin_url;
-  const adminUrl =
+  const adminUrl = preferHttpsAdminUrl(
     typeof rawAdminUrl === 'string' && rawAdminUrl.trim()
       ? rawAdminUrl.trim()
       : lanIp
-        ? `http://${lanIp}:8443`
-        : DEFAULT_DEVICE_CONTROLS.adminUrl;
+        ? adminUrlFor(lanIp)
+        : DEFAULT_DEVICE_CONTROLS.adminUrl
+  );
 
   return {
     volumePercent: Math.min(rawVolume, maxVolumePercent),
@@ -536,9 +539,10 @@ export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T
   return (parsed ?? {}) as T;
 }
 
-export async function fetchAuthStatus(): Promise<{ mustChangePin: boolean }> {
+export async function fetchAuthStatus(): Promise<{ mustChangePin: boolean; tls?: DeviceTlsInfo }> {
   const raw = await apiRequest<Record<string, unknown>>('/api/admin/auth/status');
-  return { mustChangePin: Boolean(raw.mustChangePin) };
+  const tls = raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined;
+  return { mustChangePin: Boolean(raw.mustChangePin), tls };
 }
 
 export async function loginDashboard(pin: string): Promise<void> {
@@ -669,7 +673,15 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     grokbot,
     activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
     children: asArray<DashboardChild>(raw.children),
+    tls: raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined,
   };
+}
+
+export async function setDashboardChildApps(id: string, slugs: string[]) {
+  return apiRequest<{ ok?: boolean }>(`/api/admin/children/${encodeURIComponent(id)}/apps`, {
+    method: 'PUT',
+    body: JSON.stringify({ slugs }),
+  });
 }
 
 export async function updateDashboardChild(
@@ -782,6 +794,7 @@ export async function sendParentPostcard(payload: {
   subject: string;
   messageText: string;
   rewardCoins: number;
+  profileId?: string;
 }) {
   return apiRequest<{ ok?: boolean; id?: string }>('/api/admin/mail/postcard', {
     method: 'POST',
@@ -793,6 +806,7 @@ export async function sendWritingPrompt(payload: {
   title: string;
   prompt: string;
   rewardCoins: number;
+  profileId?: string;
 }) {
   return apiRequest<{ ok?: boolean; id?: string }>('/api/admin/mail/writing-prompt', {
     method: 'POST',
@@ -893,6 +907,7 @@ export async function moderateMailItem(
   payload: {
     action: 'approve_whitelist' | 'approve_once' | 'block';
     displayName?: string;
+    profileId?: string;
   }
 ) {
   return apiRequest<{ ok?: boolean; status?: string }>(

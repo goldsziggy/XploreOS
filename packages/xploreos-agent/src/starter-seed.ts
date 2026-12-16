@@ -1,5 +1,7 @@
 import type { AppManifest, MailContact, SystemPolicies } from '@xploreos/shared';
+import { SHELL_APP_SLUG_LIST } from '@xploreos/shared';
 import type { SqlDb } from './services/screen-time.js';
+import { grantSlugsOnce } from './services/profiles.js';
 
 export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   {
@@ -144,9 +146,71 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   },
 ];
 
+/** Desk apps. Hidden from Launchpad; parents still allow or turn them off per child. */
+export const SHELL_BUILTIN_APPS: AppManifest[] = [
+  {
+    slug: 'finder',
+    title: 'Xplore Finder',
+    subtitle: 'Stories, art, and the desk',
+    runner: 'builtin',
+    economyTier: 'create',
+    iconUrl: '/assets/icon-finder.png',
+    visible: false,
+    earnCoinsPer15Min: 0,
+    dailyEarnCap: 0,
+    maxMilestoneCoinsPerHour: 0,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+  },
+  {
+    slug: 'story-writer',
+    title: 'Story Writer',
+    subtitle: 'Lined paper and read-aloud',
+    runner: 'builtin',
+    economyTier: 'learn',
+    iconUrl: '/assets/icon-story-writer.png',
+    visible: false,
+    earnCoinsPer15Min: 0,
+    dailyEarnCap: 0,
+    maxMilestoneCoinsPerHour: 0,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['writing'],
+    gradePacks: ['K', '1', '2'],
+  },
+  {
+    slug: 'paint',
+    title: 'Paint',
+    subtitle: 'My Art drawings',
+    runner: 'builtin',
+    economyTier: 'create',
+    iconUrl: '/assets/icon-paint.jpg',
+    visible: false,
+    earnCoinsPer15Min: 0,
+    dailyEarnCap: 0,
+    maxMilestoneCoinsPerHour: 0,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+  },
+  {
+    slug: 'clubhouse-mail',
+    title: 'Clubhouse Mail',
+    subtitle: 'Family postcards',
+    runner: 'builtin',
+    economyTier: 'create',
+    iconUrl: '/assets/icon-clubhouse-mail.png',
+    visible: false,
+    earnCoinsPer15Min: 0,
+    dailyEarnCap: 0,
+    maxMilestoneCoinsPerHour: 0,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+  },
+];
+
 /** Add subject tags to apps that were seeded before this field existed, and insert any new bundled game. */
 export function syncBundledManifests(sqlite: SqlDb): void {
-  for (const game of BUNDLED_STARTER_GAMES) {
+  for (const game of [...BUNDLED_STARTER_GAMES, ...SHELL_BUILTIN_APPS]) {
     const row = sqlite.prepare('SELECT manifest_json FROM apps WHERE slug = ?').get(game.slug) as
       | { manifest_json: string }
       | undefined;
@@ -190,6 +254,7 @@ export function syncBundledManifests(sqlite: SqlDb): void {
       sqlite.prepare('UPDATE apps SET manifest_json = ? WHERE slug = ?').run(JSON.stringify(manifest), game.slug);
     }
   }
+  grantSlugsOnce(sqlite, 'shell-apps-v1', [...SHELL_APP_SLUG_LIST]);
 }
 
 export const DEFAULT_MAIL_CONTACTS: MailContact[] = [

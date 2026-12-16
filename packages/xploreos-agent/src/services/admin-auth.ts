@@ -126,6 +126,7 @@ export function createPinAttemptGuard(maxFailures = 8, lockMs = 60_000) {
 export function isPublicAdminPath(urlPath: string, method: string): boolean {
   const path = urlPath.split('?')[0] ?? urlPath;
   if (path === '/api/admin/auth/status' && method === 'GET') return true;
+  if (path === '/api/admin/tls/cert.pem' && method === 'GET') return true;
   if (path === '/api/admin/session' && method === 'POST') return true;
   if (path === '/api/admin/pin/first-run' && method === 'POST') return true;
   return false;

@@ -1,3 +1,4 @@
+import { adminUrlFor, preferHttpsAdminUrl, type DeviceTlsInfo } from '@xploreos/shared';
 import type {
   AppManifest,
   ChildProfile,
@@ -647,7 +648,7 @@ export const FALLBACK_DEVICE_CONTROLS: DeviceControlsState = {
   wifiSsid: 'Home-WiFi-5G',
   wifiSignal: 88,
   lanIp: '127.0.0.1',
-  adminUrl: 'http://127.0.0.1:8443',
+  adminUrl: adminUrlFor('127.0.0.1'),
   mode: 'mock',
   pinProtected: true,
 };
@@ -695,12 +696,14 @@ export function normalizeDeviceControls(
           : base.wifiSsid,
     wifiSignal,
     lanIp,
-    adminUrl:
+    adminUrl: preferHttpsAdminUrl(
       typeof candidate.adminUrl === 'string' && candidate.adminUrl.trim()
         ? candidate.adminUrl.trim()
         : lanIp
-          ? `http://${lanIp}:8443`
+          ? adminUrlFor(lanIp)
           : base.adminUrl,
+      lanIp ?? '127.0.0.1'
+    ),
     mode: candidate.mode === 'linux' ? 'linux' : 'mock',
     pinProtected: typeof candidate.pinProtected === 'boolean' ? candidate.pinProtected : base.pinProtected,
   };
@@ -950,15 +953,20 @@ async function readJson(res: Response): Promise<Record<string, unknown>> {
 export async function fetchPickerProfiles(): Promise<{
   profiles: PickerProfile[];
   mustChangePin: boolean;
+  unreadByChild: Record<string, number>;
   offline: boolean;
 }> {
   try {
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/profiles`);
     const json = await readJson(res);
     const profiles = Array.isArray(json.profiles) ? (json.profiles as PickerProfile[]) : [];
-    return { profiles, mustChangePin: Boolean(json.mustChangePin), offline: false };
+    const unreadByChild =
+      json.unreadByChild && typeof json.unreadByChild === 'object'
+        ? (json.unreadByChild as Record<string, number>)
+        : {};
+    return { profiles, mustChangePin: Boolean(json.mustChangePin), unreadByChild, offline: false };
   } catch {
-    return { profiles: [], mustChangePin: false, offline: true };
+    return { profiles: [], mustChangePin: false, unreadByChild: {}, offline: true };
   }
 }
 
@@ -1053,8 +1061,16 @@ export async function extendChildTime(
 export interface ParentOverview {
   children: Array<ChildProfile & { screenTime?: ScreenTimeStatus; balance?: number }>;
   apps: AppManifest[];
-  quarantine: Array<{ id: string; subjectPlain: string; reason: string; childName?: string; status: string }>;
+  quarantine: Array<{
+    id: string;
+    subjectPlain: string;
+    reason: string;
+    childName?: string;
+    profileId?: string;
+    status: string;
+  }>;
   policies: SystemPolicies;
+  tls?: DeviceTlsInfo;
 }
 
 export async function fetchParentOverview(token: string): Promise<ParentOverview | null> {
@@ -1074,6 +1090,7 @@ export async function fetchParentOverview(token: string): Promise<ParentOverview
         maxVolumePercent: 75,
         dailyScreenLimitMinutes: 90,
       },
+      tls: json.tls && typeof json.tls === 'object' ? (json.tls as DeviceTlsInfo) : undefined,
     };
   } catch {
     return null;
