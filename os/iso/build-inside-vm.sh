@@ -14,7 +14,7 @@ finish() {
 }
 trap finish EXIT
 
-mkdir -p /root/.config/containers /var/tmp/iso-output /var/tmp/image-builder-cache
+mkdir -p /root/.config/containers /var/tmp/iso-output /var/tmp/image-builder-cache /var/tmp/osbuild-run
 # The Ubuntu cloud image root is only a few GB until its partition is grown.
 # The installer ISO is about 7 GB and is written on this disk.
 rootdisk="$(lsblk -ndo PKNAME "$(findmnt -no SOURCE /)" | head -1)"
@@ -42,6 +42,7 @@ podman run \
   -v /mnt/work/os/iso/config.toml:/config.toml:ro \
   -v /var/tmp/iso-output:/output \
   -v /var/tmp/image-builder-cache:/var/cache/image-builder \
+  -v /var/tmp/osbuild-run:/run/osbuild \
   -v /var/lib/containers/storage:/var/lib/containers/storage \
   "${BIB_IMAGE}" \
   build \
