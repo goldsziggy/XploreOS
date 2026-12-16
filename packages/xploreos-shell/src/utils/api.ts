@@ -1118,3 +1118,48 @@ export async function parentJson(
     return { ok: false, error: 'XploreOS could not save that.', json: {} };
   }
 }
+
+export async function fetchKidChecklist(): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/checklist`);
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) return null;
+    return (json.checklist as Record<string, unknown> | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function claimChecklistItem(id: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/checklist/${encodeURIComponent(id)}/claim`, { method: 'POST' });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not mark that done' };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'XploreOS could not mark that done.' };
+  }
+}
+
+export async function turnInWork(body: {
+  tool: string;
+  title: string;
+  subject?: string;
+  folder?: string;
+  filename?: string;
+  bodyText?: string;
+  itemId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/work`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not turn that in' };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'XploreOS could not turn that in.' };
+  }
+}

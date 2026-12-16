@@ -104,7 +104,16 @@
         "Pull the wagon with true letters.",
         "Copy, paste, undo, save. Hero tools."
       ]
-    }
+    },
+    "homeschool": [
+      "Quest step complete!",
+      "The whole quest list is finished. Brave heart!",
+      "A grown-up loved your work. Coins for the quest.",
+      "A grown-up sent this note. {note}",
+      "I will guard your work until a grown-up looks.",
+      "You said you did it. A grown-up will check the quest.",
+      "A grown-up checked it. That one counts."
+    ]
   },
   "voices": {
     "manifest": "voices/voices.json"

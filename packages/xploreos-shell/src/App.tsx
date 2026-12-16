@@ -20,6 +20,7 @@ import { TactileDesktopIcon, TactileDockIcon } from './components/TactileIcon';
 import { ControlCenter } from './components/ControlCenter';
 import { ParentMode } from './components/ParentMode';
 import { PictureMap, type MapPlace } from './components/PictureMap';
+import { DailyChecklist } from './components/DailyChecklist';
 import { ProfilePicker } from './components/ProfilePicker';
 import { TimeUpOverlay } from './components/TimeUpOverlay';
 import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
@@ -1672,6 +1673,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      <DailyChecklist theme={ageTheme} childName={activeChild.displayName} />
       {ageTheme === 'little' ? <PictureMap places={mapPlaces} title={`${activeChild.displayName}'s map`} /> : null}
       {showMap && ageTheme !== 'little' ? <PictureMap places={mapPlaces} title="Explorer map" /> : null}
 

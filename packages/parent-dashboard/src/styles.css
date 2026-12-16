@@ -1819,3 +1819,17 @@ body {
 }
 .auth-card h1 { margin: 0 0 8px; }
 .auth-card input { width: 100%; font-size: 20px; padding: 8px; margin: 8px 0 12px; }
+
+.homeschool-panels { display: grid; gap: 28px; margin: 22px 0; position: relative; z-index: 1; }
+.checklist-editor-row, .review-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid #ead7b0; }
+.checklist-editor-row input, .checklist-editor-row select, .review-row input, .review-row select { font: inherit; padding: 6px 8px; }
+.review-preview { background: #fffdf8; border: 2px solid var(--gold-border); border-radius: 12px; padding: 12px; }
+.review-preview img { max-width: 100%; max-height: 280px; display: block; margin-top: 8px; }
+.review-preview pre { white-space: pre-wrap; font-family: inherit; }
+.records-table { width: 100%; border-collapse: collapse; }
+.records-table th, .records-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #ead7b0; }
+@media print {
+  body.printing-records * { visibility: hidden; }
+  body.printing-records #homeschool-records, body.printing-records #homeschool-records * { visibility: visible; }
+  body.printing-records #homeschool-records { position: absolute; left: 0; top: 0; width: 100%; background: white; color: black; }
+}

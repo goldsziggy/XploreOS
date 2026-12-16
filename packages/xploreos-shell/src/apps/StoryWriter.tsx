@@ -5,6 +5,7 @@ import {
   postTts,
   resolveLoopbackUrl,
   stopBrowserTts,
+  turnInWork,
   type StorySaveResult,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
@@ -262,6 +263,29 @@ export const StoryWriter: React.FC<{
           onClick={triggerSave}
         >
           ⌘+S SAVE
+        </button>
+        <button
+          type="button"
+          data-testid="writer-turn-in-btn"
+          className="xploreos-pill-btn xploreos-pill-green"
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            const cleanTitle = title.trim() || 'MY_STORY';
+            void onSave(saveFolder, cleanTitle, `${cleanTitle}\n\n${body}`).then(async (result) => {
+              const turned = await turnInWork({
+                tool: 'story-writer',
+                title: cleanTitle,
+                subject: 'writing',
+                folder: result.ok ? saveFolder : undefined,
+                filename: result.ok ? result.savedName : undefined,
+                bodyText: `${cleanTitle}\n\n${body}`,
+              });
+              onNotify?.(turned.ok ? '📬 Turned in for a grown-up.' : turned.error ?? 'Could not turn that in');
+            });
+          }}
+        >
+          📬 TURN IN
         </button>
         <button
           data-testid="writer-undo-btn"

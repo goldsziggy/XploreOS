@@ -47,12 +47,14 @@ test('each guide pack has voice lines, a portrait, and a sprite atlas that falls
     assert.equal(sheet.animation, 'cheer');
     assert.equal(pack.sprites.sheet, 'sheet.png');
     assert.equal(pack.voices?.manifest, 'voices/voices.json');
-    assert.equal(countVoiceLines(pack.lines), 53);
+    assert.equal(countVoiceLines(pack.lines), 60);
     const ids = voiceLineIds(pack.lines).map((line) => line.id);
     assert.equal(ids[0], 'greet-00');
     assert.ok(ids.includes('comingSoon-00'));
     assert.ok(ids.includes('places-barn'));
     assert.ok(ids.includes('subjects-typing-02'));
+    assert.ok(ids.includes('homeschool-00'));
+    assert.ok(ids.includes('homeschool-06'));
   }
 });
 
@@ -106,9 +108,14 @@ test('each guide pack sheet frame and voice file is on disk', () => {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     for (const line of voiceLineIds(pack.lines)) {
       const entry = voiceEntry(manifest, line.id);
+      if (line.id === 'homeschool-03') {
+        assert.equal(entry, null, `${id} homeschool-03 stays on speech synthesis`);
+        continue;
+      }
       assert.ok(entry?.file, `${id} ${line.id}`);
       const file = String(entry.file).replace(/^voices\//, '');
       assert.ok(fs.existsSync(path.join(dir, 'voices', file)), `${id} ${line.id} ${file}`);
+      if (line.bucket === 'homeschool') assert.equal(entry.spoken, line.template, `${id} ${line.id}`);
     }
   }
 });
