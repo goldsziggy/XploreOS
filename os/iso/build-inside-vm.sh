@@ -54,7 +54,8 @@ podman run \
   --bootc-default-fs ext4 \
   bootc-installer
 
-test -f /var/tmp/iso-output/bootiso/install.iso
+iso="$(find /var/tmp/iso-output -type f -name '*.iso' -print -quit)"
+test -n "${iso}"
 mkdir -p /mnt/work/output/bootiso
-cp -a /var/tmp/iso-output/bootiso/install.iso /mnt/work/output/bootiso/install.iso
+cp -a "${iso}" /mnt/work/output/bootiso/install.iso
 sync
