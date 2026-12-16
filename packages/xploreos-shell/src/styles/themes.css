@@ -39,6 +39,19 @@
   height: 44px !important;
 }
 
+[data-testid='story-writer'] .xploreos-pill-btn,
+[data-testid='story-writer'] .xploreos-menu-item,
+[data-testid='clubhouse-mail'] .xploreos-pill-btn,
+[data-testid='clubhouse-mail'] .xploreos-menu-item,
+[data-testid='clubhouse-mail'] button {
+  font-size: var(--xplore-type-label) !important;
+}
+
+[data-testid='clubhouse-mail'] textarea,
+[data-testid='story-writer'] .xploreos-story-input {
+  font-size: var(--xplore-type-body);
+}
+
 [data-age-theme='adventurers'] nav[data-testid='xploreos-dock'] {
   padding: 4px 10px !important;
   gap: 8px !important;

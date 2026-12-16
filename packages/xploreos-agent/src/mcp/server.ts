@@ -123,20 +123,23 @@ export interface XploreOsStateBridge {
   moderateQuarantinedMail: (
     messageId: string,
     action: 'approve_whitelist' | 'approve_once' | 'block',
-    displayName?: string
+    displayName?: string,
+    profileId?: string
   ) => Promise<{ ok: boolean; status: string; message?: string }>;
   deliverParentPostcard: (
     fromName: string,
     subject: string,
     body: string,
-    rewardCoins: number
-  ) => { id: string; unreadCount: number };
+    rewardCoins: number,
+    profileId?: string
+  ) => { id: string; unreadCount: number; profileId?: string };
   deliverWritingPrompt: (
     title: string,
     prompt: string,
     rewardCoins: number,
-    fromPersonaName?: string
-  ) => { id: string; unreadCount: number };
+    fromPersonaName?: string,
+    profileId?: string
+  ) => { id: string; unreadCount: number; profileId?: string };
   getDeviceStatus: () => DeviceStatusSnapshot;
   getTelemetrySummary: () => Promise<TelemetrySummarySnapshot>;
   runSystemControl: (
@@ -561,9 +564,10 @@ export function createXploreOsMcpServer(
       messageId: z.string().min(1),
       action: z.enum(['approve_whitelist', 'approve_once', 'block']),
       displayName: z.string().optional(),
+      profileId: z.string().optional(),
     },
-    async ({ messageId, action, displayName }) => {
-      const result = await bridge.moderateQuarantinedMail(messageId, action, displayName);
+    async ({ messageId, action, displayName, profileId }) => {
+      const result = await bridge.moderateQuarantinedMail(messageId, action, displayName, profileId);
       if (!result.ok) {
         return { isError: true, content: [{ type: 'text', text: result.message ?? `Message "${messageId}" not found.` }] };
       }
@@ -587,20 +591,26 @@ export function createXploreOsMcpServer(
       subject: z.string().min(1),
       messageText: z.string().min(1),
       rewardCoins: z.number().int().nonnegative().default(10),
+      profileId: z.string().optional(),
     },
-    async ({ fromPersonaName, subject, messageText, rewardCoins }) => {
-      const { id, unreadCount } = bridge.deliverParentPostcard(
+    async ({ fromPersonaName, subject, messageText, rewardCoins, profileId }) => {
+      const delivered = bridge.deliverParentPostcard(
         fromPersonaName,
         subject,
         messageText,
-        rewardCoins
+        rewardCoins,
+        profileId
       );
-      bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+      bridge.broadcastShellEvent({
+        type: 'MAIL_UPDATED',
+        unreadCount: delivered.unreadCount,
+        profileId: delivered.profileId,
+      });
       return {
         content: [
           {
             type: 'text',
-            text: `Delivered postcard "${subject}" from ${fromPersonaName} (id=${id}, rewardCoins=${rewardCoins}).`,
+            text: `Delivered postcard "${subject}" from ${fromPersonaName} (id=${delivered.id}, rewardCoins=${rewardCoins}).`,
           },
         ],
       };
@@ -616,13 +626,15 @@ export function createXploreOsMcpServer(
       prompt: z.string().min(1),
       rewardCoins: z.number().int().nonnegative().default(10),
       fromPersonaName: z.string().default('Mom'),
+      profileId: z.string().optional(),
     },
-    async ({ title, prompt, rewardCoins, fromPersonaName }) => {
-      const { id, unreadCount } = bridge.deliverWritingPrompt(
+    async ({ title, prompt, rewardCoins, fromPersonaName, profileId }) => {
+      const delivered = bridge.deliverWritingPrompt(
         title,
         prompt,
         rewardCoins,
-        fromPersonaName
+        fromPersonaName,
+        profileId
       );
       bridge.broadcastShellEvent({
         type: 'WRITING_PROMPT',
@@ -630,12 +642,16 @@ export function createXploreOsMcpServer(
         prompt,
         rewardCoins,
       });
-      bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+      bridge.broadcastShellEvent({
+        type: 'MAIL_UPDATED',
+        unreadCount: delivered.unreadCount,
+        profileId: delivered.profileId,
+      });
       return {
         content: [
           {
             type: 'text',
-            text: `Sent Story Writer prompt "${title}" (id=${id}, +${rewardCoins} coins) to shell and Clubhouse Mail.`,
+            text: `Sent Story Writer prompt "${title}" (id=${delivered.id}, +${rewardCoins} coins) to shell and Clubhouse Mail.`,
           },
         ],
       };

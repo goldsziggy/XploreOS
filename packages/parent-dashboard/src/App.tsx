@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type { DeviceTlsInfo } from '@xploreos/shared';
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +18,7 @@ import {
   saveFirstParentPin,
   type AdminOverview,
 } from './api';
+import { CertTrustHelp } from './components/CertTrustHelp';
 import { ChildThemeCard } from './components/ChildThemeCard';
 import { DeviceControlsStrip } from './components/DeviceControlsStrip';
 import { GrokbotCard } from './components/GrokbotCard';
@@ -81,6 +83,7 @@ export default function App() {
   const [pinAgain, setPinAgain] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [selectedChildId, setSelectedChildId] = useState('');
+  const [signInTls, setSignInTls] = useState<DeviceTlsInfo | undefined>();
 
   const pushToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
     const id = toastSeqRef.current++;
@@ -116,6 +119,7 @@ export default function App() {
   useEffect(() => {
     void fetchAuthStatus()
       .then((status) => {
+        setSignInTls(status.tls);
         if (status.mustChangePin) {
           setAuthMode('first-run');
           return;
@@ -194,6 +198,7 @@ export default function App() {
             </>
           ) : null}
         </form>
+        <CertTrustHelp tls={signInTls} />
       </div>
     );
   }
@@ -276,7 +281,10 @@ export default function App() {
       />
 
       {/* Stitched Parchment Workspace: Featured Grok Bot Buddy + 3-Card Core Grid */}
+      <CertTrustHelp tls={overview.tls ?? signInTls} compact />
+
       <ChildThemeCard
+        apps={overview.apps}
         childrenProfiles={overview.children ?? []}
         selectedId={selectedChildId}
         onSelect={(id) => {
@@ -302,6 +310,8 @@ export default function App() {
 
         <div className="cards-grid">
           <PiggyBankCard
+            profileId={selectedChildId}
+            childName={overview.children?.find((child) => child.id === selectedChildId)?.displayName}
             balance={overview.balance}
             piggyBank={overview.piggyBank}
             ledger={overview.ledger}
@@ -320,6 +330,7 @@ export default function App() {
           <MailQuarantineCard
             quarantine={overview.quarantine}
             contacts={overview.contacts}
+            childrenProfiles={overview.children ?? []}
             onRefresh={() => refreshOverview(false)}
             onToast={pushToast}
           />

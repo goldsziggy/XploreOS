@@ -307,6 +307,23 @@ export function updateChild(
   return { ok: true, child };
 }
 
+/**
+ * One-time allow-list grant. Later parent unchecks stay unchecked.
+ * Used so Finder, Story Writer, Paint, and Mail stay available for children
+ * who already had a restricted list before those apps were gated.
+ */
+export function grantSlugsOnce(sqlite: SqlDb, flag: string, slugs: string[]): void {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS schema_flags (name TEXT PRIMARY KEY);`);
+  const seen = sqlite.prepare('SELECT name FROM schema_flags WHERE name = ?').get(flag);
+  if (seen) return;
+  const children = sqlite.prepare(`SELECT id FROM profiles WHERE kind = 'child'`).all() as Array<{ id: string }>;
+  const insert = sqlite.prepare('INSERT OR IGNORE INTO profile_app_allows (profile_id, app_slug) VALUES (?, ?)');
+  for (const child of children) {
+    for (const slug of slugs) insert.run(child.id, slug);
+  }
+  sqlite.prepare('INSERT INTO schema_flags (name) VALUES (?)').run(flag);
+}
+
 export function setAllowedApps(
   sqlite: SqlDb,
   id: string,

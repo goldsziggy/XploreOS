@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "test": "node --import tsx --test src/services/screen-time.test.ts src/services/admin-auth.test.ts src/services/profiles.test.ts src/services/skills.test.ts src/services/learning-store.test.ts src/services/content.test.ts src/services/homeschool.test.ts"
+    "test": "node --import tsx --test src/services/screen-time.test.ts src/services/admin-auth.test.ts src/services/profiles.test.ts src/services/skills.test.ts src/services/learning-store.test.ts src/services/content.test.ts src/services/gaps.test.ts src/services/homeschool.test.ts"
   },
   "dependencies": {
     "@xploreos/shared": "workspace:*",

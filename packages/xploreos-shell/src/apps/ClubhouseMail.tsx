@@ -490,7 +490,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
             background: 'linear-gradient(180deg, #FFF7DF 0%, #F0CB74 100%)',
             border: '3px solid #C8963E',
             fontWeight: 900,
-            fontSize: 16,
+            fontSize: 'var(--xplore-type-label)',
             letterSpacing: 1,
             color: '#5A3410',
             boxShadow: '0 4px 10px rgba(74, 43, 11, 0.16)',
@@ -499,7 +499,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
           ✉️ CLUBHOUSE MAIL
         </div>
         {isOffline && (
-          <span style={{ fontSize: 11, fontWeight: 800, color: '#8A5D20' }}>Offline preview</span>
+          <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 800, color: '#8A5D20' }}>Offline preview</span>
         )}
       </div>
 
@@ -519,7 +519,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
           }}
         >
           {loading ? (
-            <div style={{ fontWeight: 800, fontSize: 13, color: '#7D511B' }}>Loading family...</div>
+            <div style={{ fontWeight: 800, fontSize: 'var(--xplore-type-label)', color: '#7D511B' }}>Loading family...</div>
           ) : (
             displayContacts.map((contact) => {
               const isSelected = selectedContact?.id === contact.id;
@@ -555,7 +555,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                     <div
                       style={{
                         fontWeight: 900,
-                        fontSize: 15,
+                        fontSize: 'var(--xplore-type-label)',
                         color: '#4A2B0B',
                         letterSpacing: 0.4,
                         overflow: 'hidden',
@@ -565,7 +565,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                     >
                       {contact.displayName.toUpperCase()}
                     </div>
-                    <div style={{ fontSize: 11, fontWeight: 800, color: '#8A5D20' }}>Family VIP ⭐</div>
+                    <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 800, color: '#8A5D20' }}>Family VIP ⭐</div>
                   </div>
                   {unread > 0 && (
                     <span
@@ -580,7 +580,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                         background: '#EF4444',
                         color: '#fff',
                         border: '2px solid #FFFDF6',
-                        fontSize: 12,
+                        fontSize: 'var(--xplore-type-label)',
                         fontWeight: 900,
                         display: 'grid',
                         placeItems: 'center',
@@ -650,7 +650,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                         setSelectedMessageId(m.id);
                       }}
                       style={{
-                        fontSize: 11,
+                        fontSize: 'var(--xplore-type-label)',
                         padding: '3px 9px',
                         border: isCurrent ? '2px solid #C8963E' : '1px solid #DFC285',
                         background: isCurrent ? '#FFE8A3' : '#FAF2DC',
@@ -680,12 +680,12 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                     }}
                   />
                   <div>
-                    <div style={{ fontWeight: 900, fontSize: 14, color: '#5A3410' }}>
+                    <div style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)', color: '#5A3410' }}>
                       {activeMessage.direction === 'outbound'
                         ? `SENT TO: ${(selectedContact?.displayName ?? activeMessage.senderName).toUpperCase()}`
                         : `FROM: ${activeMessage.senderName.toUpperCase()}`}
                     </div>
-                    <div style={{ fontWeight: 800, fontSize: 13, color: '#8A5D20' }}>
+                    <div style={{ fontWeight: 800, fontSize: 'var(--xplore-type-label)', color: '#8A5D20' }}>
                       {activeMessage.subjectPlain}
                     </div>
                   </div>
@@ -705,7 +705,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                     style={{
                       flex: 1,
                       minWidth: 200,
-                      fontSize: 16,
+                      fontSize: 'var(--xplore-type-label)',
                       lineHeight: 1.6,
                       fontWeight: 700,
                       color: '#341E09',
@@ -752,7 +752,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                               alt={att.filename}
                               style={{ width: 148, maxHeight: 112, objectFit: 'cover', borderRadius: 6, display: 'block' }}
                             />
-                            <div style={{ fontSize: 10, fontWeight: 900, color: '#6E4615', marginTop: 4 }}>
+                            <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#6E4615', marginTop: 4 }}>
                               📎 {att.filename}
                             </div>
                           </div>
@@ -766,7 +766,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                               padding: '6px 8px',
                             }}
                           >
-                            <div style={{ fontSize: 11, fontWeight: 900, marginBottom: 4 }}>
+                            <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, marginBottom: 4 }}>
                               🎙️ Voice Note ({att.filename})
                             </div>
                             <audio controls src={resolveLoopbackUrl(att.localUrl)} style={{ width: 185, height: 32 }} />
@@ -790,7 +790,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                           background: 'linear-gradient(180deg, #FFE878 0%, #F2B22C 100%)',
                           borderColor: '#B5740A',
                           color: '#4A2604',
-                          fontSize: 14,
+                          fontSize: 'var(--xplore-type-label)',
                           padding: '7px 16px',
                         }}
                       >
@@ -805,7 +805,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                           color: '#166534',
                           borderRadius: 999,
                           padding: '3px 12px',
-                          fontSize: 12,
+                          fontSize: 'var(--xplore-type-label)',
                           fontWeight: 900,
                         }}
                       >
@@ -818,10 +818,10 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
             ) : (
               <div style={{ margin: 'auto', textAlign: 'center', color: '#7D511B' }}>
                 <div style={{ fontSize: 34 }}>💌</div>
-                <div style={{ fontWeight: 900, fontSize: 15 }}>
+                <div style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)' }}>
                   No postcards from {selectedContact?.displayName ?? 'family'} yet!
                 </div>
-                <div style={{ fontSize: 13 }}>Send them a fun postcard below!</div>
+                <div style={{ fontSize: 'var(--xplore-type-label)' }}>Send them a fun postcard below!</div>
               </div>
             )}
           </section>
@@ -840,7 +840,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <span style={{ fontWeight: 900, fontSize: 13, color: '#6E4615' }}>
+              <span style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)', color: '#6E4615' }}>
                 ✉️ REPLY TO {(selectedContact?.displayName ?? 'FAMILY').toUpperCase()}
               </span>
               {/* Giant 1-click emoji sticker bar */}
@@ -856,7 +856,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                       setDraftBody((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${emoji} `);
                     }}
                     style={{
-                      fontSize: 19,
+                      fontSize: 'var(--xplore-type-label)',
                       padding: '2px 6px',
                       background: '#FFFDF7',
                       border: '1px solid #DFC285',
@@ -882,7 +882,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                 border: '2px solid #D5B87A',
                 background: '#FFFDF9',
                 padding: '8px 12px',
-                fontSize: 15,
+                fontSize: 'var(--xplore-type-label)',
                 fontWeight: 700,
                 color: '#341E09',
                 fontFamily: 'inherit',
@@ -904,7 +904,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                       border: '2px solid #D5A243',
                       borderRadius: 10,
                       padding: '3px 8px',
-                      fontSize: 12,
+                      fontSize: 'var(--xplore-type-label)',
                       fontWeight: 800,
                     }}
                   >
@@ -933,7 +933,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                       border: '2px solid #38BDF8',
                       borderRadius: 10,
                       padding: '3px 8px',
-                      fontSize: 12,
+                      fontSize: 'var(--xplore-type-label)',
                       fontWeight: 800,
                     }}
                   >
@@ -967,17 +967,17 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <span style={{ fontWeight: 900, fontSize: 13 }}>🎨 Pick a Drawing from My Art/</span>
+                  <span style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)' }}>🎨 Pick a Drawing from My Art/</span>
                   <button
                     className="xploreos-menu-item"
                     onClick={() => setShowArtPicker(false)}
-                    style={{ fontSize: 12 }}
+                    style={{ fontSize: 'var(--xplore-type-label)' }}
                   >
                     ✕ Close
                   </button>
                 </div>
                 {artFiles.length === 0 ? (
-                  <div style={{ fontSize: 12, fontWeight: 700, color: '#7D511B' }}>No drawings in My Art/ yet!</div>
+                  <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 700, color: '#7D511B' }}>No drawings in My Art/ yet!</div>
                 ) : (
                   <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 4 }}>
                     {artFiles.map((art) => (
@@ -997,7 +997,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                           alt={art.name}
                           style={{ width: 72, height: 56, objectFit: 'cover', borderRadius: 8, border: '2px solid #D5A243' }}
                         />
-                        <span style={{ fontSize: 11, fontWeight: 900 }}>{art.name}</span>
+                        <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900 }}>{art.name}</span>
                       </button>
                     ))}
                   </div>
@@ -1009,7 +1009,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
             {composerFeedback && (
               <div
                 style={{
-                  fontSize: 12,
+                  fontSize: 'var(--xplore-type-label)',
                   fontWeight: 800,
                   padding: '6px 10px',
                   borderRadius: 10,

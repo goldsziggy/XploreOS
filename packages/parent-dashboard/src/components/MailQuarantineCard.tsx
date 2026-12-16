@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { MailContact, QuarantinedMailItem } from '@xploreos/shared';
+import type { DashboardChild } from '../api';
 import {
   CheckCircle2,
   ChevronDown,
@@ -24,6 +25,7 @@ import type { ToastSender } from './PiggyBankCard';
 interface MailQuarantineCardProps {
   quarantine: QuarantinedMailItem[];
   contacts: MailContact[];
+  childrenProfiles?: DashboardChild[];
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
 }
@@ -70,6 +72,7 @@ const AvatarBadge: React.FC<{ name: string; src: string }> = ({ name, src }) => 
 export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
   quarantine,
   contacts,
+  childrenProfiles = [],
   onRefresh,
   onToast,
 }) => {
@@ -85,6 +88,7 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
   // Moderation state
   const [modBusyId, setModBusyId] = useState<string | null>(null);
   const [whitelistNames, setWhitelistNames] = useState<Record<string, string>>({});
+  const [recipientChoice, setRecipientChoice] = useState<Record<string, string>>({});
 
   // Contact CRUD state
   const [showAddContact, setShowAddContact] = useState(false);
@@ -137,9 +141,15 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
         whitelistNames[item.id]?.trim() ||
         item.rawSenderAddress.split('@')[0]?.replace(/[._-]+/g, ' ') ||
         'Family Friend';
+      const profileId = item.profileId || recipientChoice[item.id] || childrenProfiles[0]?.id;
+      if (action !== 'block' && !item.profileId && childrenProfiles.length > 1 && !profileId) {
+        onToast('error', 'Choose which explorer receives this postcard.');
+        return;
+      }
       await moderateMailItem(item.id, {
         action,
         displayName: action === 'approve_whitelist' ? suggestedName : undefined,
+        profileId: item.profileId ? undefined : profileId,
       });
       await onRefresh();
       const label =
@@ -347,6 +357,25 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
                 </div>
 
                 <div className="quarantine-reason">{item.reason}</div>
+                {item.childName || item.profileId ? (
+                  <div>For {item.childName || item.profileId}</div>
+                ) : childrenProfiles.length > 0 ? (
+                  <label>
+                    Deliver to{' '}
+                    <select
+                      value={recipientChoice[item.id] ?? childrenProfiles[0]?.id ?? ''}
+                      onChange={(event) =>
+                        setRecipientChoice((prev) => ({ ...prev, [item.id]: event.target.value }))
+                      }
+                    >
+                      {childrenProfiles.map((child) => (
+                        <option key={child.id} value={child.id}>
+                          {child.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
 
                 <div>
                   <div style={{ fontSize: '0.84rem', fontWeight: 900, marginBottom: 4 }}>
