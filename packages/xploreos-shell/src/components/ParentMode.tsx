@@ -13,6 +13,7 @@ export const ParentMode: React.FC<{
   const [selectedId, setSelectedId] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [mailChild, setMailChild] = useState<Record<string, string>>({});
 
   const reload = async () => {
     const next = await fetchParentOverview(token);
@@ -232,7 +233,30 @@ export const ParentMode: React.FC<{
                 <div key={item.id} style={{ borderTop: '1px solid #E2E8F0', padding: '8px 0' }}>
                   <strong>{item.childName ? `${item.childName}: ` : ''}{item.subjectPlain}</strong>
                   <div style={{ fontSize: 14 }}>{item.reason}</div>
-                  <button type="button" onClick={() => void save(`/api/kid/parent/mail/${item.id}`, 'POST', { action: 'approve_once' })}>
+                  {!item.profileId && (overview?.children.length ?? 0) > 1 ? (
+                    <label>
+                      Deliver to{' '}
+                      <select
+                        value={mailChild[item.id] ?? overview?.children[0]?.id ?? ''}
+                        onChange={(event) => setMailChild((prev) => ({ ...prev, [item.id]: event.target.value }))}
+                      >
+                        {overview?.children.map((explorer) => (
+                          <option key={explorer.id} value={explorer.id}>
+                            {explorer.displayName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void save(`/api/kid/parent/mail/${item.id}`, 'POST', {
+                        action: 'approve_once',
+                        profileId: item.profileId || mailChild[item.id] || overview?.children[0]?.id,
+                      })
+                    }
+                  >
                     Approve once
                   </button>
                   <button type="button" onClick={() => void save(`/api/kid/parent/mail/${item.id}`, 'POST', { action: 'block' })}>
@@ -246,6 +270,23 @@ export const ParentMode: React.FC<{
           <p>Add an explorer to begin.</p>
         )}
       </div>
+      <section data-testid="parent-cert" style={{ marginTop: 16, background: '#fff', borderRadius: 16, padding: 16 }}>
+        <h2 style={{ marginTop: 0 }}>Device certificate</h2>
+        <p>
+          The parent dashboard is <strong>https://xploreos.local:8443</strong>. Phones warn the first time because this
+          Mac signed its own certificate. Continue only when the SHA-256 fingerprint matches this screen.
+        </p>
+        <p>
+          SHA-256{' '}
+          <code data-testid="parent-cert-fingerprint" style={{ wordBreak: 'break-all' }}>
+            {overview?.tls?.fingerprintSha256 || 'Waiting for the Mac…'}
+          </code>
+        </p>
+        <p><strong>iPhone / iPad.</strong> Safari → Show Details → compare the fingerprint → Certificate Trust Settings → full trust.</p>
+        <p><strong>Android.</strong> Chrome → Advanced → Proceed, then match the fingerprint before installing the certificate.</p>
+        <p><strong>Mac.</strong> Safari → Show Details. Keychain Access can set Always Trust after the fingerprints match.</p>
+        <p><strong>Windows.</strong> Edge or Chrome → Advanced → Continue. Match SHA-256, not only the SHA-1 thumbprint.</p>
+      </section>
     </div>
   );
 };

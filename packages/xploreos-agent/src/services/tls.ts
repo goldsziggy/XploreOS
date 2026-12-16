@@ -1,8 +1,10 @@
 import { execFile } from 'node:child_process';
+import { X509Certificate } from 'node:crypto';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import type { DeviceTlsInfo } from '@xploreos/shared';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,6 +47,15 @@ export async function loadOrCreateTls(dir: string): Promise<TlsMaterial> {
   await fs.chmod(keyPath, 0o600);
   const [key, cert] = await Promise.all([fs.readFile(keyPath), fs.readFile(certPath)]);
   return { key, cert, keyPath, certPath, created: true };
+}
+
+export function describeCertificate(cert: Buffer | string): DeviceTlsInfo {
+  const parsed = new X509Certificate(cert);
+  return {
+    fingerprintSha256: parsed.fingerprint256,
+    subject: parsed.subject,
+    notAfter: parsed.validTo,
+  };
 }
 
 export async function loadOrCreateSessionSecret(filePath: string): Promise<string> {

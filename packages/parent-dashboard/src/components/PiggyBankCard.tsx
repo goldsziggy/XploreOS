@@ -29,6 +29,8 @@ export interface ToastSender {
 }
 
 interface PiggyBankCardProps {
+  profileId?: string;
+  childName?: string;
   balance: number;
   piggyBank: PiggyBankStatus;
   ledger: CoinLedgerEntry[];
@@ -98,6 +100,8 @@ function GoldenPiggySvg() {
 }
 
 export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
+  profileId,
+  childName,
   balance,
   piggyBank,
   ledger,
@@ -214,6 +218,7 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
           subject: postcardSubject.trim(),
           messageText: postcardMessage.trim(),
           rewardCoins: Math.max(0, Number.parseInt(postcardReward, 10) || 0),
+          profileId,
         });
         onToast('success', `Quest postcard from ${fromPersonaName || 'Parent'} delivered to Clubhouse Mail!`);
       } else {
@@ -225,6 +230,7 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
           title: promptTitle.trim(),
           prompt: promptBody.trim(),
           rewardCoins: Math.max(0, Number.parseInt(promptReward, 10) || 0),
+          profileId,
         });
         onToast('success', 'Story Writer prompt sent live to desktop!');
       }
@@ -529,6 +535,7 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
 
         {questMode === 'postcard' ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <p>This postcard goes to {childName || 'the signed-in explorer'}, even if someone else is using the Mac.</p>
             <div className="field-grid">
               <label className="field-label">
                 From Persona

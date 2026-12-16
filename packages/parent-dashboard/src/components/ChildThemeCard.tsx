@@ -1,15 +1,16 @@
 import React from 'react';
-import { AGE_THEMES, PROFILE_AVATARS, THEME_TOKENS, themeCssVars, type AgeTheme } from '@xploreos/shared';
+import { AGE_THEMES, PROFILE_AVATARS, THEME_TOKENS, themeCssVars, type AgeTheme, type AppManifest } from '@xploreos/shared';
 import type { DashboardChild } from '../api';
-import { extendDashboardChild, updateDashboardChild } from '../api';
+import { extendDashboardChild, setDashboardChildApps, updateDashboardChild } from '../api';
 
 export const ChildThemeCard: React.FC<{
+  apps: AppManifest[];
   childrenProfiles: DashboardChild[];
   selectedId: string;
   onSelect: (id: string) => void;
   onChanged: () => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
-}> = ({ childrenProfiles, selectedId, onSelect, onChanged, onToast }) => {
+}> = ({ apps, childrenProfiles, selectedId, onSelect, onChanged, onToast }) => {
   const child = childrenProfiles.find((item) => item.id === selectedId) ?? childrenProfiles[0];
   if (!child) return null;
   const tokens = THEME_TOKENS[child.theme] ?? THEME_TOKENS.explorers;
@@ -135,6 +136,33 @@ export const ChildThemeCard: React.FC<{
             {kind === 'until_bedtime' ? 'Until bedtime' : kind.replace('plus_', '+')}
           </button>
         ))}
+      </div>
+      <div>
+        <strong>Apps for {child.displayName}</strong>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+          {apps.map((app) => {
+            const allowed = !child.appsRestricted || child.allowedAppSlugs.includes(app.slug);
+            return (
+              <label key={app.slug}>
+                <input
+                  type="checkbox"
+                  checked={allowed}
+                  onChange={(event) => {
+                    const known = apps.map((item) => item.slug);
+                    const current = child.appsRestricted ? child.allowedAppSlugs : known;
+                    const next = event.target.checked
+                      ? [...new Set([...current, app.slug])]
+                      : current.filter((slug) => slug !== app.slug);
+                    void setDashboardChildApps(child.id, next)
+                      .then(() => onChanged())
+                      .catch((err: unknown) => onToast('error', err instanceof Error ? err.message : 'Could not save apps'));
+                  }}
+                />{' '}
+                {app.title}
+              </label>
+            );
+          })}
+        </div>
       </div>
       {child.screenTime ? (
         <p>

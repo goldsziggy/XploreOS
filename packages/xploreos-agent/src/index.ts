@@ -30,6 +30,7 @@ import {
   type ChildProfile,
   type ScreenTimeGrantKind,
   type ScreenTimeGrantSource,
+  type DeviceTlsInfo,
 } from '@xploreos/shared';
 import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
@@ -91,7 +92,9 @@ import {
   readCookie,
   verifySessionToken,
 } from './services/admin-auth.js';
-import { loadOrCreateSessionSecret, loadOrCreateTls } from './services/tls.js';
+import { describeCertificate, loadOrCreateSessionSecret, loadOrCreateTls } from './services/tls.js';
+import { resolveInboundChild } from './services/mail-routing.js';
+import { childMayUseApp } from './services/app-gate.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -312,6 +315,11 @@ economy.startSwayIpcWatcher();
 
 const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT);
 await migrateLegacyDeskIntoProfile(DESK_ROOT, readActiveChild(sqlite));
+let deviceTls: DeviceTlsInfo = {
+  fingerprintSha256: '',
+  subject: '',
+  notAfter: '',
+};
 let sessionChildId = readActiveChild(sqlite);
 let economyChildId = sessionChildId;
 deskFs.setActiveProfile(sessionChildId);
@@ -468,6 +476,42 @@ function toQuarantinedItem(row: typeof schema.mailMessages.$inferSelect): Quaran
   };
 }
 
+function unreadCountsByChild(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const child of listChildren(sqlite)) counts[child.id] = 0;
+  const rows = sqlite
+    .prepare(
+      `SELECT profile_id AS profileId, COUNT(*) AS n
+       FROM mail_messages
+       WHERE direction = 'inbound' AND status = 'delivered' AND read_by_kid = 0
+       GROUP BY profile_id`
+    )
+    .all() as Array<{ profileId: string; n: number }>;
+  for (const row of rows) counts[row.profileId] = Number(row.n);
+  return counts;
+}
+
+function mailUpdateEvent(unreadCount = getUnreadMailCount(), profileId?: string) {
+  return {
+    type: 'MAIL_UPDATED' as const,
+    unreadCount,
+    unreadByChild: unreadCountsByChild(),
+    ...(profileId ? { profileId } : {}),
+  };
+}
+
+function gateShellApp(slug: string, writing: boolean): { ok: true } | { ok: false; status: number; error: string } {
+  const time = kidScreenTime();
+  const decision = childMayUseApp({
+    allowed: appAllowed(sqlite, sessionChildId, slug),
+    timeUp: time.timeUp,
+    bedtimeActive: time.bedtimeActive,
+    writing,
+  });
+  if (!decision.ok) return { ok: false, status: 403, error: decision.error };
+  return { ok: true };
+}
+
 function getUnreadMailCount(profileId = sessionChildId): number {
   const row = db
     .select({ count: sql<number>`COUNT(*)` })
@@ -494,6 +538,18 @@ async function ingestInboundMime(rawMimeBuffer: Buffer) {
       .get() ?? null;
 
   const decision = evaluateStage1Gate(contact, cdr.spfOrDkimPassed);
+  const routed = resolveInboundChild(listChildren(sqlite), {
+    recipients: cdr.recipients,
+    headerChild: cdr.childHint,
+  });
+  let status = decision.status;
+  let quarantineReason = decision.reason;
+  let profileId = routed.ok ? routed.profileId : '';
+  if (!routed.ok) {
+    status = 'quarantined';
+    quarantineReason = decision.reason ? `${decision.reason}. ${routed.reason}` : routed.reason;
+    profileId = '';
+  }
   const id = crypto.randomUUID();
   const createdAt = new Date();
 
@@ -501,7 +557,7 @@ async function ingestInboundMime(rawMimeBuffer: Buffer) {
     .values({
       id,
       direction: 'inbound',
-      status: decision.status,
+      status,
       contactId: contact?.id ?? null,
       rawSenderAddress: cdr.senderEmail,
       subjectPlain: cdr.subjectPlain,
@@ -509,14 +565,14 @@ async function ingestInboundMime(rawMimeBuffer: Buffer) {
       attachmentsJson: JSON.stringify(cdr.attachments),
       rewardCoins: 0,
       rewardClaimed: false,
-      quarantineReason: decision.reason,
+      quarantineReason,
       readByKid: false,
       createdAt,
-      profileId: sessionChildId,
+      profileId,
     })
     .run();
 
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+  bridge.broadcastShellEvent(mailUpdateEvent(getUnreadMailCount(), profileId || undefined));
 
   const inserted = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, id)).get()!;
   return {
@@ -870,7 +926,7 @@ const bridge: XploreOsStateBridge = {
     return rows.map(toQuarantinedItem);
   },
 
-  async moderateQuarantinedMail(messageId, action, displayName) {
+  async moderateQuarantinedMail(messageId, action, displayName, profileId) {
     const msg = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, messageId)).get();
     if (!msg) {
       return { ok: false, status: 'not_found', message: `Message ${messageId} not found` };
@@ -881,8 +937,25 @@ const bridge: XploreOsStateBridge = {
         .set({ status: 'blocked', quarantineReason: 'Blocked by parent' })
         .where(eq(schema.mailMessages.id, messageId))
         .run();
-      this.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+      this.broadcastShellEvent(mailUpdateEvent());
       return { ok: true, status: 'blocked' };
+    }
+
+    const children = listChildren(sqlite);
+    const assigned =
+      msg.profileId && isChildId(sqlite, msg.profileId)
+        ? msg.profileId
+        : profileId && isChildId(sqlite, profileId)
+          ? profileId
+          : children.length === 1
+            ? children[0]!.id
+            : null;
+    if (!assigned) {
+      return {
+        ok: false,
+        status: 'needs_child',
+        message: 'Choose which explorer receives this postcard',
+      };
     }
 
     let contactId = msg.contactId;
@@ -918,6 +991,7 @@ const bridge: XploreOsStateBridge = {
         status: nextStatus,
         contactId,
         quarantineReason: null,
+        profileId: assigned,
       })
       .where(eq(schema.mailMessages.id, messageId))
       .run();
@@ -941,11 +1015,11 @@ const bridge: XploreOsStateBridge = {
       }
     }
 
-    this.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount: getUnreadMailCount() });
+    this.broadcastShellEvent(mailUpdateEvent(getUnreadMailCount(assigned), assigned));
     return { ok: true, status: nextStatus };
   },
 
-  deliverParentPostcard(fromName, subject, body, rewardCoins) {
+  deliverParentPostcard(fromName, subject, body, rewardCoins, profileId) {
     const cleanPersona = fromName.trim() || 'Dad';
     const matchingContact = db
       .select()
@@ -956,6 +1030,7 @@ const bridge: XploreOsStateBridge = {
           c.id.toLowerCase() === cleanPersona.toLowerCase() ||
           c.displayName.toLowerCase() === cleanPersona.toLowerCase()
       );
+    const targetId = profileId && isChildId(sqlite, profileId) ? profileId : economyChildId;
     const id = crypto.randomUUID();
     db.insert(schema.mailMessages)
       .values({
@@ -972,15 +1047,15 @@ const bridge: XploreOsStateBridge = {
         quarantineReason: null,
         readByKid: false,
         createdAt: new Date(),
-        profileId: economyChildId,
+        profileId: targetId,
       })
       .run();
-    return { id, unreadCount: getUnreadMailCount(economyChildId) };
+    return { id, unreadCount: getUnreadMailCount(targetId), profileId: targetId };
   },
 
-  deliverWritingPrompt(title, prompt, rewardCoins, fromPersonaName = 'Mom') {
+  deliverWritingPrompt(title, prompt, rewardCoins, fromPersonaName = 'Mom', profileId) {
     const body = `Story Writer Challenge: ${prompt}\n\nOpen Story Writer, write at least two sentences, and press Cmd+S to save your story!`;
-    return this.deliverParentPostcard(fromPersonaName, title, body, rewardCoins);
+    return this.deliverParentPostcard(fromPersonaName, title, body, rewardCoins, profileId);
   },
 
   getDeviceStatus(): DeviceStatusSnapshot {
@@ -1423,6 +1498,7 @@ kidServer.get('/api/kid/profiles', async () => {
     profiles: listPickerProfiles(sqlite),
     activeChildId: sessionChildId,
     mustChangePin: systemControls.mustChangePin(),
+    unreadByChild: unreadCountsByChild(),
   };
 });
 
@@ -1538,6 +1614,7 @@ kidServer.get('/api/kid/parent/overview', async (req, reply) => {
     quarantine: bridge.listQuarantineQueue(),
     policies,
     mustChangePin: false,
+    tls: deviceTls,
   };
 });
 
@@ -1579,6 +1656,7 @@ kidServer.put<{ Params: { id: string }; Body?: { token?: string; slugs?: string[
       bridge.listApps().map((app) => app.slug)
     );
     if (!updated.ok) return reply.code(400).send(updated);
+    bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED' });
     return { ok: true, child: updated.child };
   }
 );
@@ -1615,15 +1693,15 @@ kidServer.post<{
 
 kidServer.post<{
   Params: { id: string };
-  Body?: { token?: string; action?: 'approve_once' | 'approve_whitelist' | 'block' };
+  Body?: { token?: string; action?: 'approve_once' | 'approve_whitelist' | 'block'; profileId?: string };
 }>('/api/kid/parent/mail/:id', async (req, reply) => {
   if (!requireParent(req, reply)) return;
   const action = req.body?.action;
   if (action !== 'approve_once' && action !== 'approve_whitelist' && action !== 'block') {
     return reply.code(400).send({ ok: false, error: 'Unknown mail action' });
   }
-  const result = await bridge.moderateQuarantinedMail(req.params.id, action);
-  if (!result.ok) return reply.code(404).send(result);
+  const result = await bridge.moderateQuarantinedMail(req.params.id, action, undefined, req.body?.profileId);
+  if (!result.ok) return reply.code(result.status === 'needs_child' ? 400 : 404).send(result);
   return { ...result, quarantine: bridge.listQuarantineQueue() };
 });
 
@@ -1945,6 +2023,8 @@ kidServer.post<{ Body?: { slug?: string; title?: string } }>(
 kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content: string } }>(
   '/api/kid/story/save',
   async (req, reply) => {
+    const gate = gateShellApp('story-writer', true);
+    if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
     try {
       const folder: WritableDeskFolder =
         req.body?.folder === 'School' || req.body?.folder === 'My Art'
@@ -2144,7 +2224,11 @@ kidServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async (
   return reply.send(file.buffer);
 });
 
-kidServer.get('/api/kid/mail', async () => {
+kidServer.get('/api/kid/mail', async (req, reply) => {
+  const gate = gateShellApp('clubhouse-mail', false);
+  if (!gate.ok) {
+    return reply.code(gate.status).send({ ok: false, error: gate.error, contacts: [], messages: [], unreadCount: 0 });
+  }
   const contacts = bridge.listContacts();
   const contactMap = getContactMap();
   const rows = db
@@ -2178,6 +2262,8 @@ kidServer.post<{
     audioMime?: string;
   };
 }>('/api/kid/mail/send', async (req, reply) => {
+  const gate = gateShellApp('clubhouse-mail', true);
+  if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
   const contactId = String(req.body?.contactId ?? '').trim();
   const contact = db
     .select()
@@ -2300,7 +2386,7 @@ kidServer.post<{
   }
 
   const unreadCount = getUnreadMailCount();
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  bridge.broadcastShellEvent(mailUpdateEvent(unreadCount));
 
   const inserted = db.select().from(schema.mailMessages).where(eq(schema.mailMessages.id, id)).get()!;
   return {
@@ -2314,6 +2400,8 @@ kidServer.post<{
 });
 
 kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/read', async (req, reply) => {
+  const gate = gateShellApp('clubhouse-mail', false);
+  if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
   const res = db
     .update(schema.mailMessages)
     .set({ readByKid: true })
@@ -2323,11 +2411,13 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/read', async (req,
     return reply.code(404).send({ ok: false, error: 'Message not found' });
   }
   const unreadCount = getUnreadMailCount();
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+  bridge.broadcastShellEvent(mailUpdateEvent(unreadCount));
   return { ok: true, unreadCount };
 });
 
 kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req, reply) => {
+  const gate = gateShellApp('clubhouse-mail', true);
+  if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
   const claimTx = sqlite.transaction((msgId: string) => {
     const msg = sqlite
       .prepare(
@@ -2390,7 +2480,7 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req
       delta: result.rewardCoins,
       note: `Quest reward: ${result.subject}`,
     });
-    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
+    bridge.broadcastShellEvent(mailUpdateEvent(unreadCount));
   }
 
   return {
@@ -2407,6 +2497,7 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req
 // ===========================================================================
 const TLS_DIR = process.env.XPLOREOS_TLS_DIR ?? path.resolve(path.dirname(path.resolve(DB_PATH)), 'xploreos-tls');
 const tlsMaterial = await loadOrCreateTls(TLS_DIR);
+deviceTls = describeCertificate(tlsMaterial.cert);
 const adminSessionSecret = await loadOrCreateSessionSecret(path.join(TLS_DIR, 'session.secret'));
 const configuredCorsOrigins = [
   ...(process.env.XPLOREOS_CORS_ORIGINS ?? '')
@@ -2517,7 +2608,14 @@ adminServer.get('/api/admin/auth/status', async () => {
     ok: true,
     mustChangePin: systemControls.mustChangePin(),
     https: true,
+    tls: deviceTls,
   };
+});
+
+adminServer.get('/api/admin/tls/cert.pem', async (_req, reply) => {
+  reply.header('Content-Type', 'application/x-pem-file');
+  reply.header('Content-Disposition', 'attachment; filename="xploreos-admin.crt"');
+  return reply.send(tlsMaterial.cert);
 });
 
 adminServer.post<{ Body?: { pin?: string } }>('/api/admin/session', async (req, reply) => {
@@ -2660,6 +2758,7 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
     telemetry: await withEconomyChild(focusId, () => bridge.getTelemetrySummary()),
     grokbot: grokbotBridge.getOverviewSummary(focusId),
     mustChangePin: systemControls.mustChangePin(),
+    tls: deviceTls,
   };
 });
 
@@ -2693,6 +2792,7 @@ adminServer.put<{ Params: { id: string }; Body?: { slugs?: string[] } }>(
       bridge.listApps().map((app) => app.slug)
     );
     if (!updated.ok) return reply.code(400).send(updated);
+    bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED' });
     return { ok: true, child: updated.child };
   }
 );
@@ -3141,7 +3241,7 @@ adminServer.post<{
       return reply.code(400).send({ ok: false, error: 'displayName and valid emailAddress required' });
     }
     const contact = bridge.upsertContact(req.body);
-    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+    bridge.broadcastShellEvent(mailUpdateEvent());
     return { ok: true, contact };
   } catch (err) {
     return reply.code(400).send({
@@ -3176,7 +3276,7 @@ adminServer.put<{
       alwaysReviewOutbound: req.body?.alwaysReviewOutbound ?? existing.alwaysReviewOutbound,
       maxOutboundPerHour: req.body?.maxOutboundPerHour ?? existing.maxOutboundPerHour,
     });
-    bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+    bridge.broadcastShellEvent(mailUpdateEvent());
     return { ok: true, contact };
   } catch (err) {
     return reply.code(400).send({
@@ -3191,38 +3291,40 @@ adminServer.delete<{ Params: { id: string } }>('/api/admin/contacts/:id', async 
   if (!deleted) {
     return reply.code(404).send({ ok: false, error: `Contact "${req.params.id}" not found` });
   }
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED' });
+  bridge.broadcastShellEvent(mailUpdateEvent());
   return { ok: true, deletedId: req.params.id };
 });
 
 adminServer.post<{
-  Body: { fromPersonaName?: string; subject: string; messageText: string; rewardCoins?: number };
+  Body: { fromPersonaName?: string; subject: string; messageText: string; rewardCoins?: number; profileId?: string };
 }>('/api/admin/mail/postcard', async (req, reply) => {
   if (!req.body?.subject?.trim() || !req.body?.messageText?.trim()) {
     return reply.code(400).send({ ok: false, error: 'subject and messageText are required' });
   }
-  const { id, unreadCount } = bridge.deliverParentPostcard(
+  const delivered = bridge.deliverParentPostcard(
     req.body.fromPersonaName ?? 'Dad',
     req.body.subject,
     req.body.messageText,
-    Number(req.body.rewardCoins ?? 0)
+    Number(req.body.rewardCoins ?? 0),
+    req.body.profileId
   );
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
-  return { ok: true, id, unreadCount };
+  bridge.broadcastShellEvent(mailUpdateEvent(getUnreadMailCount(), delivered.profileId));
+  return { ok: true, id: delivered.id, unreadCount: delivered.unreadCount, profileId: delivered.profileId };
 });
 
 adminServer.post<{
-  Body: { title: string; prompt: string; rewardCoins?: number; fromPersonaName?: string };
+  Body: { title: string; prompt: string; rewardCoins?: number; fromPersonaName?: string; profileId?: string };
 }>('/api/admin/mail/writing-prompt', async (req, reply) => {
   if (!req.body?.title?.trim() || !req.body?.prompt?.trim()) {
     return reply.code(400).send({ ok: false, error: 'title and prompt are required' });
   }
   const rewardCoins = Math.max(0, Number(req.body.rewardCoins ?? 10));
-  const { id, unreadCount } = bridge.deliverWritingPrompt(
+  const delivered = bridge.deliverWritingPrompt(
     req.body.title,
     req.body.prompt,
     rewardCoins,
-    req.body.fromPersonaName ?? 'Mom'
+    req.body.fromPersonaName ?? 'Mom',
+    req.body.profileId
   );
   bridge.broadcastShellEvent({
     type: 'WRITING_PROMPT',
@@ -3230,21 +3332,21 @@ adminServer.post<{
     prompt: req.body.prompt,
     rewardCoins,
   });
-  bridge.broadcastShellEvent({ type: 'MAIL_UPDATED', unreadCount });
-  return { ok: true, id, unreadCount };
+  bridge.broadcastShellEvent(mailUpdateEvent(getUnreadMailCount(), delivered.profileId));
+  return { ok: true, id: delivered.id, unreadCount: delivered.unreadCount, profileId: delivered.profileId };
 });
 
 adminServer.post<{
   Params: { id: string };
-  Body: { action: 'approve_whitelist' | 'approve_once' | 'block'; displayName?: string };
+  Body: { action: 'approve_whitelist' | 'approve_once' | 'block'; displayName?: string; profileId?: string };
 }>('/api/admin/mail/:id/moderate', async (req, reply) => {
   const action = req.body?.action;
   if (action !== 'approve_whitelist' && action !== 'approve_once' && action !== 'block') {
     return reply.code(400).send({ ok: false, error: 'Invalid moderation action' });
   }
-  const result = await bridge.moderateQuarantinedMail(req.params.id, action, req.body?.displayName);
+  const result = await bridge.moderateQuarantinedMail(req.params.id, action, req.body?.displayName, req.body?.profileId);
   if (!result.ok) {
-    return reply.code(404).send({ ok: false, error: result.message ?? 'Mail item not found' });
+    return reply.code(result.status === 'needs_child' ? 400 : 404).send({ ok: false, error: result.message ?? 'Mail item not found' });
   }
   return { ok: true, id: req.params.id, status: result.status };
 });
@@ -3252,7 +3354,9 @@ adminServer.post<{
 adminServer.post<{
   Body?: {
     from?: string;
+    to?: string;
     subject?: string;
+    childHint?: string;
     htmlBody?: string;
     url?: string;
     attachImage?: boolean;

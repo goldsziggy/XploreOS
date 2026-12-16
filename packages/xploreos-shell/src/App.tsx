@@ -12,7 +12,7 @@ import type {
   ShellWsEvent,
   SystemPolicies,
 } from '@xploreos/shared';
-import { THEME_TOKENS, themeCssVars } from '@xploreos/shared';
+import { SHELL_APP_SLUGS, THEME_TOKENS, themeCssVars } from '@xploreos/shared';
 import './styles/tactile.css';
 import './styles/themes.css';
 import { MacWindow } from './components/MacWindow';
@@ -149,11 +149,14 @@ export const App: React.FC = () => {
   const [pinError, setPinError] = useState<string | null>(null);
   const [parentToken, setParentToken] = useState<string | null>(null);
   const [screenTime, setScreenTime] = useState<ScreenTimeStatus | null>(null);
+  const [childAccess, setChildAccess] = useState<{ restricted: boolean; slugs: string[] } | null>(null);
+  const [unreadByChild, setUnreadByChild] = useState<Record<string, number>>({});
   const [showMap, setShowMap] = useState(false);
   const phaseRef = useRef<ShellPhase>(phase);
   phaseRef.current = phase;
   const activeChildRef = useRef<PickerProfile | null>(activeChild);
   activeChildRef.current = activeChild;
+  const shellAllowedRef = useRef<(slug: string) => boolean>(() => true);
   const ageTheme: AgeTheme = activeChild?.theme ?? 'explorers';
 
   // Quick Settings & Device Controls State
@@ -209,6 +212,10 @@ export const App: React.FC = () => {
     if (data.screenTime) setScreenTime(data.screenTime);
     if (typeof data.mustChangePin === 'boolean') setMustChangePin(data.mustChangePin);
     if (data.profile) {
+      setChildAccess({
+        restricted: Boolean(data.profile.appsRestricted),
+        slugs: data.profile.allowedAppSlugs ?? [],
+      });
       setActiveChild((prev) =>
         prev
           ? {
@@ -246,6 +253,7 @@ export const App: React.FC = () => {
     void fetchPickerProfiles().then((result) => {
       if (!result.offline && result.profiles.length > 0) setPickerProfiles(result.profiles);
       setMustChangePin(result.mustChangePin);
+      if (!result.offline) setUnreadByChild(result.unreadByChild);
     });
   }, [phase]);
 
@@ -309,6 +317,12 @@ export const App: React.FC = () => {
     setShowControlCenter((prev) => !prev);
   }, []);
 
+  const shellAllowed = useCallback((slug: string) => {
+    if (!childAccess?.restricted) return true;
+    return childAccess.slugs.includes(slug);
+  }, [childAccess]);
+  shellAllowedRef.current = shellAllowed;
+
   const openOrFocus = useCallback((id: AppWindowId) => {
     setShowLaunchpad(false);
     setShowSpotlight(false);
@@ -318,14 +332,45 @@ export const App: React.FC = () => {
     setFocusedWindow(id);
   }, []);
 
+  const openShellApp = useCallback(
+    (slug: string, id: AppWindowId, before?: () => void) => {
+      if (screenTime?.timeUp || screenTime?.bedtimeActive) return;
+      if (!shellAllowed(slug)) {
+        uiSfx.lockedRattle();
+        showToast('A grown-up turned this off.');
+        return;
+      }
+      before?.();
+      openOrFocus(id);
+    },
+    [openOrFocus, screenTime?.bedtimeActive, screenTime?.timeUp, shellAllowed, showToast]
+  );
+
+  useEffect(() => {
+    if (!childAccess?.restricted) return;
+    setOpenWindows((prev) =>
+      prev.filter((id) => {
+        if (id === 'finder') {
+          const finderOn = childAccess.slugs.includes(SHELL_APP_SLUGS.finder);
+          const paintOn = childAccess.slugs.includes(SHELL_APP_SLUGS.paint) && finderFolder === 'My Art';
+          return finderOn || paintOn;
+        }
+        const slug = id === 'writer' ? SHELL_APP_SLUGS.storyWriter : id === 'mail' ? SHELL_APP_SLUGS.mail : null;
+        return !slug || childAccess.slugs.includes(slug);
+      })
+    );
+  }, [childAccess, finderFolder]);
+
   const openFinderAt = useCallback(
     (folder: DeskFolder, preselectFile?: string | null) => {
-      setFinderFolder(folder);
-      setFinderPreselect(preselectFile ?? null);
-      setFinderFolderNonce((n) => n + 1);
-      openOrFocus('finder');
+      const slug = folder === 'My Art' ? SHELL_APP_SLUGS.paint : SHELL_APP_SLUGS.finder;
+      openShellApp(slug, 'finder', () => {
+        setFinderFolder(folder);
+        setFinderPreselect(preselectFile ?? null);
+        setFinderFolderNonce((n) => n + 1);
+      });
     },
-    [openOrFocus]
+    [openShellApp]
   );
 
   // Live Auto-Reconnecting WebSocket to ws://127.0.0.1:4000/ws
@@ -412,10 +457,17 @@ export const App: React.FC = () => {
             break;
           }
           case 'MAIL_UPDATED': {
-            if (typeof msg.unreadCount === 'number') {
+            const signedIn = activeChildRef.current?.id;
+            if (typeof msg.unreadCount === 'number' && (!msg.profileId || msg.profileId === signedIn)) {
               setUnreadMailCount(msg.unreadCount);
-            } else {
+            } else if (!msg.profileId) {
               fetchKidMail().then((m) => setUnreadMailCount(m.unreadCount));
+            }
+            if (msg.unreadByChild) setUnreadByChild(msg.unreadByChild);
+            else {
+              void fetchPickerProfiles().then((result) => {
+                if (!result.offline) setUnreadByChild(result.unreadByChild);
+              });
             }
             setMailRefreshNonce((n) => n + 1);
             break;
@@ -451,7 +503,7 @@ export const App: React.FC = () => {
               rewardCoins: msg.rewardCoins,
               nonce: Date.now(),
             });
-            openOrFocus('writer');
+            if (shellAllowedRef.current(SHELL_APP_SLUGS.storyWriter)) openOrFocus('writer');
             showToast(`📝 New Story Quest: ${msg.title} (+${msg.rewardCoins} Coins!)`, 4500);
             break;
           }
@@ -618,6 +670,22 @@ export const App: React.FC = () => {
         openOrFocus('grokbot');
         return;
       }
+      if (app.slug === SHELL_APP_SLUGS.finder) {
+        openShellApp(SHELL_APP_SLUGS.finder, 'finder');
+        return;
+      }
+      if (app.slug === SHELL_APP_SLUGS.storyWriter) {
+        openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+        return;
+      }
+      if (app.slug === SHELL_APP_SLUGS.paint) {
+        openFinderAt('My Art');
+        return;
+      }
+      if (app.slug === SHELL_APP_SLUGS.mail) {
+        openShellApp(SHELL_APP_SLUGS.mail, 'mail');
+        return;
+      }
 
       if (frozenSession && frozenSession.appSlug === app.slug) {
         setFrozenOverlayMinimized(false);
@@ -683,7 +751,7 @@ export const App: React.FC = () => {
       setActiveGame(app);
       openOrFocus('active-game');
     },
-    [coins, frozenSession, openOrFocus, showToast, unlockedSlugs]
+    [coins, frozenSession, openFinderAt, openOrFocus, openShellApp, showToast, unlockedSlugs]
   );
 
   const gameFrameRef = useRef<HTMLIFrameElement | null>(null);
@@ -833,9 +901,9 @@ export const App: React.FC = () => {
         body: docBody,
         nonce: Date.now(),
       });
-      openOrFocus('writer');
+      openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
     },
-    [openOrFocus]
+    [openShellApp]
   );
 
   const handleBuddyInfoChange = useCallback(
@@ -872,13 +940,13 @@ export const App: React.FC = () => {
         rewardCoins: 10,
         nonce: Date.now(),
       });
-      openOrFocus('writer');
+      openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
       showToast(
         `📖 Sent ${grokbotDisplayNameRef.current}'s idea to Story Writer! Finish the story & press ⌘+S for +10 Coins!`,
         4500
       );
     },
-    [openOrFocus, showToast]
+    [openShellApp, showToast]
   );
 
   const handleDockTrashDrop = async (e: React.DragEvent<HTMLButtonElement>) => {
@@ -966,7 +1034,7 @@ export const App: React.FC = () => {
       label: 'FINDER',
       img: '/assets/icon-finder.png',
       active: openWindows.includes('finder'),
-      onClick: () => openOrFocus('finder'),
+      onClick: () => openShellApp(SHELL_APP_SLUGS.finder, 'finder'),
     },
     {
       label: 'LAUNCHPAD',
@@ -1003,7 +1071,7 @@ export const App: React.FC = () => {
       label: 'WRITER',
       img: '/assets/icon-story-writer.png',
       active: openWindows.includes('writer'),
-      onClick: () => openOrFocus('writer'),
+      onClick: () => openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer'),
     },
     {
       label: 'PAINT',
@@ -1016,9 +1084,15 @@ export const App: React.FC = () => {
       img: '/assets/icon-clubhouse-mail.png',
       active: openWindows.includes('mail'),
       badgeCount: unreadMailCount,
-      onClick: () => openOrFocus('mail'),
+      onClick: () => openShellApp(SHELL_APP_SLUGS.mail, 'mail'),
     },
-  ];
+  ].filter((item) => {
+    if (item.label === 'FINDER') return shellAllowed(SHELL_APP_SLUGS.finder);
+    if (item.label === 'WRITER') return shellAllowed(SHELL_APP_SLUGS.storyWriter);
+    if (item.label === 'PAINT') return shellAllowed(SHELL_APP_SLUGS.paint);
+    if (item.label === 'MAIL') return shellAllowed(SHELL_APP_SLUGS.mail);
+    return true;
+  });
 
   const activeMenuTitle = showLaunchpad
     ? 'Launchpad'
@@ -1041,7 +1115,12 @@ export const App: React.FC = () => {
           ? ['File', 'Postcards', 'Games', 'Help']
           : ['File', 'Edit', 'View', 'Games', 'Help'];
 
-  const activeGameEntryUrl = activeGame ? resolveAppEntryUrl(activeGame) : null;
+  const activeGameEntryUrl = (() => {
+    const raw = activeGame ? resolveAppEntryUrl(activeGame) : null;
+    if (!raw) return null;
+    const join = raw.includes('?') ? '&' : '?';
+    return `${raw}${join}theme=${ageTheme}`;
+  })();
 
   const visualBrightnessFilter = useMemo(() => {
     if (deviceControls.mode === 'linux') return undefined;
@@ -1087,9 +1166,14 @@ export const App: React.FC = () => {
     { id: 'stories', label: 'Stories', emoji: '📖', x: '22%', y: '42%', onOpen: () => openFinderAt('My Stories') },
     { id: 'art', label: 'Art', emoji: '🎨', x: '48%', y: '34%', onOpen: () => openFinderAt('My Art') },
     { id: 'games', label: 'Games', emoji: '🎮', x: '74%', y: '46%', onOpen: () => setShowLaunchpad(true) },
-    { id: 'mail', label: 'Mail', emoji: '✉️', x: '30%', y: '72%', onOpen: () => openOrFocus('mail') },
+    { id: 'mail', label: 'Mail', emoji: '✉️', x: '30%', y: '72%', onOpen: () => openShellApp(SHELL_APP_SLUGS.mail, 'mail') },
     { id: 'buddy', label: 'Buddy', emoji: '✨', x: '62%', y: '70%', onOpen: () => openOrFocus('grokbot') },
-  ];
+  ].filter((place) => {
+    if (place.id === 'stories') return shellAllowed(SHELL_APP_SLUGS.finder);
+    if (place.id === 'art') return shellAllowed(SHELL_APP_SLUGS.paint);
+    if (place.id === 'mail') return shellAllowed(SHELL_APP_SLUGS.mail);
+    return true;
+  });
 
   if (phase === 'parent' && parentToken) {
     return (
@@ -1111,6 +1195,7 @@ export const App: React.FC = () => {
     return (
       <ProfilePicker
         profiles={pickerProfiles}
+        unreadByChild={unreadByChild}
         mustChangePin={mustChangePin}
         pinError={pinError}
         showParentPin={phase === 'parent'}
@@ -1326,8 +1411,11 @@ export const App: React.FC = () => {
             onClick={() => {
               uiSfx.clickThunk();
               if (m === 'Games') setShowLaunchpad(true);
-              else if (m === 'Postcards') openOrFocus('mail');
-              else if (m === 'File') openOrFocus(focusedWindow === 'writer' ? 'writer' : 'finder');
+              else if (m === 'Postcards') openShellApp(SHELL_APP_SLUGS.mail, 'mail');
+              else if (m === 'File') {
+                if (focusedWindow === 'writer') openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+                else openShellApp(SHELL_APP_SLUGS.finder, 'finder');
+              }
               else if (m === 'Read Aloud') {
                 const msg =
                   'Tip: Click READ TO ME on Sparky replies, Read Aloud in Story Writer, or press Spacebar in Finder!';
@@ -1604,13 +1692,15 @@ export const App: React.FC = () => {
       >
         {(
           [
-            { label: 'XploreOS', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop') },
+            { label: 'XploreOS', img: '/assets/icon-finder.png', action: () => openFinderAt('Desktop'), slug: SHELL_APP_SLUGS.finder },
             { label: 'AI BUDDY', img: '/assets/icon-grokbot-pal.png', action: () => openOrFocus('grokbot') },
-            { label: 'MY STORIES', img: '/assets/icon-finder.png', action: () => openFinderAt('My Stories') },
-            { label: 'MY ART', img: '/assets/icon-paint.jpg', action: () => openFinderAt('My Art') },
+            { label: 'MY STORIES', img: '/assets/icon-finder.png', action: () => openFinderAt('My Stories'), slug: SHELL_APP_SLUGS.finder },
+            { label: 'MY ART', img: '/assets/icon-paint.jpg', action: () => openFinderAt('My Art'), slug: SHELL_APP_SLUGS.paint },
             { label: 'JUMPSTART', img: '/assets/icon-launchpad.jpg', action: () => setShowLaunchpad(true) },
           ] as const
-        ).map((item) => (
+        )
+          .filter((item) => !('slug' in item) || shellAllowed(item.slug))
+          .map((item) => (
           <TactileDesktopIcon
             key={item.label}
             label={item.label}
@@ -1698,6 +1788,7 @@ export const App: React.FC = () => {
           onMinimize={() => setOpenWindows((w) => w.filter((x) => x !== 'writer'))}
         >
           <StoryWriter
+            theme={ageTheme}
             focused={focusedWindow === 'writer' && !showSpotlight && !showLaunchpad}
             externalDocument={externalStoryDoc}
             activePrompt={activeWritingPrompt}

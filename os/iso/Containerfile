@@ -1,0 +1,58 @@
+# Live environment for the XploreOS USB installer.
+#
+# image-builder's bootc-installer type deploys --bootc-ref as the Anaconda
+# live root. It does not depsolve installer RPMs. The XploreOS bootc image is
+# passed separately as --bootc-installer-payload-ref and is what gets installed.
+#
+# Same Fedora 45 base as os/Containerfile so the installer kernel and Anaconda
+# packages match the payload.
+FROM ghcr.io/ublue-os/base-main:45-20261211
+
+RUN set -eu; \
+    dnf5 install -y \
+      anaconda \
+      anaconda-dracut \
+      anaconda-install-img-deps \
+      dracut \
+      dracut-config-generic \
+      dracut-network \
+      lorax-templates-generic \
+      grub2-efi-x64 \
+      grub2-efi-x64-cdboot \
+      grub2-pc \
+      grub2-pc-modules \
+      grub2-tools \
+      shim-x64 \
+      efibootmgr \
+      biosdevname \
+      dosfstools \
+      squashfs-tools \
+      xorriso \
+      isomd5sum; \
+    dnf5 clean all; \
+    rm -rf /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* /var/log/hawkey.log /tmp/* /var/tmp/*; \
+    kver=""; \
+    for modules_dir in /usr/lib/modules/*; do \
+      if [ -f "${modules_dir}/vmlinuz" ]; then \
+        kver="$(basename "${modules_dir}")"; \
+        break; \
+      fi; \
+    done; \
+    test -n "${kver}"; \
+    test -f /usr/share/lorax/templates.d/99-generic/runtime-postinstall.tmpl; \
+    test -x /usr/libexec/anaconda/run-anaconda; \
+    test -f /usr/share/grub/unicode.pf2; \
+    # Lorax links mnt/install at ../run/install. The bootc base ships /mnt
+    # as a non-directory, so replace it with a real directory.
+    if [ -L /mnt ] || [ ! -d /mnt ]; then rm -f /mnt; fi; \
+    mkdir -p /mnt /run; \
+    # osbuild's grub2.iso stage copies these from /boot/efi/EFI/fedora.
+    mkdir -p /boot/efi/EFI/fedora; \
+    for efi_name in shimx64.efi mmx64.efi gcdx64.efi; do \
+      efi_file="$(find /usr /boot -name "${efi_name}" -print -quit)"; \
+      test -n "${efi_file}"; \
+      cp -a "${efi_file}" "/boot/efi/EFI/fedora/${efi_name}"; \
+    done; \
+    DRACUT_NO_XATTR=1 dracut --force --no-hostonly --zstd --reproducible --add anaconda \
+      "/usr/lib/modules/${kver}/initramfs.img" "${kver}"; \
+    test -f "/usr/lib/modules/${kver}/initramfs.img"

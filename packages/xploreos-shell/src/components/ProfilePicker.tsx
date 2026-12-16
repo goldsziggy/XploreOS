@@ -4,6 +4,7 @@ import { NewPinForm, PinPad } from './PinPad';
 
 export const ProfilePicker: React.FC<{
   profiles: PickerProfile[];
+  unreadByChild?: Record<string, number>;
   mustChangePin: boolean;
   pinError: string | null;
   showParentPin: boolean;
@@ -14,6 +15,7 @@ export const ProfilePicker: React.FC<{
   onSubmitNewPin: (pin: string) => void;
 }> = ({
   profiles,
+  unreadByChild = {},
   mustChangePin,
   pinError,
   showParentPin,
@@ -75,6 +77,7 @@ export const ProfilePicker: React.FC<{
               background: 'transparent',
               cursor: 'pointer',
               color: '#3B2412',
+              position: 'relative',
             }}
           >
             <img
@@ -82,6 +85,28 @@ export const ProfilePicker: React.FC<{
               alt=""
               style={{ width: 150, height: 150, borderRadius: '50%', objectFit: 'cover' }}
             />
+            {profile.kind === 'child' && (unreadByChild[profile.id] ?? 0) > 0 ? (
+              <span
+                data-testid={`profile-unread-${profile.id}`}
+                style={{
+                  position: 'absolute',
+                  top: 8,
+                  right: 28,
+                  minWidth: 28,
+                  height: 28,
+                  padding: '0 6px',
+                  borderRadius: 999,
+                  background: '#DC3F37',
+                  color: '#fff',
+                  fontWeight: 900,
+                  fontSize: 16,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                {unreadByChild[profile.id]}
+              </span>
+            ) : null}
             <div style={{ marginTop: 8, fontSize: 24, fontWeight: 900 }}>{profile.displayName}</div>
             <div style={{ fontSize: 16, fontWeight: 800, opacity: 0.75 }}>
               {profile.kind === 'parent' ? 'Grown-up' : 'Tap to start'}
