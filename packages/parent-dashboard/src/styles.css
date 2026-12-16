@@ -1783,6 +1783,28 @@ body {
 }
 
 .child-theme-card { margin-bottom: 18px; }
+.avatar-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 56px);
+  gap: 10px;
+  margin: 8px 0 12px;
+  max-width: 386px;
+}
+.avatar-choice {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+}
+.avatar-choice.selected { border-color: #3e5c86; }
+.avatar-choice img { width: 56px; height: 56px; object-fit: cover; display: block; }
+@media (max-width: 720px) {
+  .avatar-choice-grid { grid-template-columns: repeat(4, 56px); }
+}
 .child-tab-row, .theme-choice-row, .extend-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .theme-choice-row button { display: flex; flex-direction: column; align-items: flex-start; min-width: 160px; }
 .theme-live-preview { min-height: 120px; border: 3px solid var(--gold-border); margin: 8px 0 12px; }

@@ -1,6 +1,5 @@
 import React from 'react';
-import { AGE_THEMES, THEME_TOKENS, themeCssVars, type AgeTheme } from '@xploreos/shared';
-import type { AppManifest } from '@xploreos/shared';
+import { AGE_THEMES, PROFILE_AVATARS, THEME_TOKENS, themeCssVars, type AgeTheme, type AppManifest } from '@xploreos/shared';
 import type { DashboardChild } from '../api';
 import { extendDashboardChild, setDashboardChildApps, updateDashboardChild } from '../api';
 
@@ -43,6 +42,33 @@ export const ChildThemeCard: React.FC<{
             {item.displayName}
           </button>
         ))}
+      </div>
+      <div className="avatar-choice-grid" role="group" aria-label="Choose a picture">
+        {PROFILE_AVATARS.map((avatar) => {
+          const selected = child.avatarUrl === avatar.url;
+          return (
+            <button
+              key={avatar.id}
+              type="button"
+              className={selected ? 'avatar-choice selected' : 'avatar-choice'}
+              title={avatar.label}
+              aria-label={avatar.label}
+              aria-pressed={selected}
+              onClick={() => {
+                void updateDashboardChild(child.id, { avatarUrl: avatar.url })
+                  .then(() => {
+                    onToast('success', `${child.displayName} is now ${avatar.label}.`);
+                    onChanged();
+                  })
+                  .catch((err: unknown) =>
+                    onToast('error', err instanceof Error ? err.message : 'Could not save the picture')
+                  );
+              }}
+            >
+              <img src={avatar.url} alt="" width={56} height={56} />
+            </button>
+          );
+        })}
       </div>
       <div className="theme-choice-row">
         {AGE_THEMES.map((theme) => (

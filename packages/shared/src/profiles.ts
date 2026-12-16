@@ -4,13 +4,34 @@ import { AGE_THEMES } from './themes.js';
 export const AgeThemeSchema = z.enum(AGE_THEMES);
 
 export const PROFILE_AVATARS = [
-  { id: 'fox', url: '/assets/avatar-fox.svg', label: 'Fox' },
-  { id: 'owl', url: '/assets/avatar-owl.svg', label: 'Owl' },
-  { id: 'bear', url: '/assets/avatar-bear.svg', label: 'Bear' },
-  { id: 'star', url: '/assets/avatar-star.svg', label: 'Star' },
+  { id: 'fox', url: '/assets/avatar-fox.png', label: 'Fox' },
+  { id: 'owl', url: '/assets/avatar-owl.png', label: 'Owl' },
+  { id: 'bear', url: '/assets/avatar-bear.png', label: 'Bear' },
+  { id: 'rabbit', url: '/assets/avatar-rabbit.png', label: 'Rabbit' },
+  { id: 'hedgehog', url: '/assets/avatar-hedgehog.png', label: 'Hedgehog' },
+  { id: 'deer', url: '/assets/avatar-deer.png', label: 'Deer' },
+  { id: 'squirrel', url: '/assets/avatar-squirrel.png', label: 'Squirrel' },
+  { id: 'frog', url: '/assets/avatar-frog.png', label: 'Frog' },
+  { id: 'duckling', url: '/assets/avatar-duckling.png', label: 'Duckling' },
+  { id: 'ladybug', url: '/assets/avatar-ladybug.png', label: 'Ladybug' },
+  { id: 'sunflower', url: '/assets/avatar-sunflower.png', label: 'Sunflower' },
+  { id: 'kitten', url: '/assets/avatar-kitten.png', label: 'Kitten' },
 ] as const;
 
-export const PARENT_AVATAR_URL = '/assets/avatar-parent.svg';
+export const PARENT_AVATAR_URL = '/assets/avatar-parent.png';
+
+/** Paint-style SVGs kept on disk for one release. Existing profile rows still store these. */
+export const LEGACY_AVATAR_URLS: Record<string, string> = {
+  '/assets/avatar-fox.svg': '/assets/avatar-fox.png',
+  '/assets/avatar-owl.svg': '/assets/avatar-owl.png',
+  '/assets/avatar-bear.svg': '/assets/avatar-bear.png',
+  '/assets/avatar-star.svg': '/assets/avatar-sunflower.png',
+  '/assets/avatar-parent.svg': '/assets/avatar-parent.png',
+};
+
+export function canonicalAvatarUrl(url: string): string {
+  return LEGACY_AVATAR_URLS[url] ?? url;
+}
 
 export const FIRST_CHILD_ID = 'child-explorer';
 export const PARENT_PROFILE_ID = 'parent';
