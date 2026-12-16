@@ -41,7 +41,9 @@ df -h
 
 curl -fsSL -o output/builder-vm.img \
   https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-qemu-img resize output/builder-vm.img 40G
+# Podman keeps the installer, the payload, and image-builder, and osbuild
+# copies them again before writing the ~7 GB ISO. 40 GB fills up.
+qemu-img resize output/builder-vm.img 80G
 
 cat > output/vm-meta-data << EOF
 instance-id: xploreos-iso
