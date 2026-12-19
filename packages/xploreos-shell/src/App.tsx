@@ -5,6 +5,7 @@ import type {
   DeskFileEntry,
   DeskFolder,
   DeviceControlsState,
+  HardwareOsdKind,
   ShellWsEvent,
   SystemPolicies,
 } from '@xploreos/shared';
@@ -106,7 +107,14 @@ export const App: React.FC = () => {
   const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi'>('default');
   const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
   const [cozyWarmLight, setCozyWarmLight] = useState<boolean>(false);
+  const [hardwareOsd, setHardwareOsd] = useState<{
+    kind: HardwareOsdKind;
+    controls: DeviceControlsState;
+  } | null>(null);
   const quickSettingsTriggerRef = useRef<HTMLDivElement | null>(null);
+  const showControlCenterRef = useRef<boolean>(false);
+  showControlCenterRef.current = showControlCenter;
+  const osdTimerRef = useRef<number | null>(null);
 
   // Cross-app coordination state
   const [finderFolder, setFinderFolder] = useState<DeskFolder>('My Stories');
@@ -129,6 +137,15 @@ export const App: React.FC = () => {
     setToastBanner(message);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastBanner(null), durationMs);
+  }, []);
+
+  const triggerHardwareOsd = useCallback((kind: HardwareOsdKind, controls: DeviceControlsState) => {
+    setHardwareOsd({ kind, controls });
+    if (osdTimerRef.current !== null) window.clearTimeout(osdTimerRef.current);
+    osdTimerRef.current = window.setTimeout(() => {
+      osdTimerRef.current = null;
+      setHardwareOsd(null);
+    }, 1700);
   }, []);
 
   const refreshDeskList = useCallback(async () => {
@@ -363,6 +380,14 @@ export const App: React.FC = () => {
                   ? prev
                   : { ...prev, maxVolumePercent: nextControls.maxVolumePercent }
               );
+              if (msg.osd && (!showControlCenterRef.current || msg.osd === 'power')) {
+                triggerHardwareOsd(msg.osd, nextControls);
+                if (msg.osd === 'volume' && !nextControls.muted) {
+                  uiSfx.hoverPop();
+                } else if (msg.osd === 'power' && nextControls.acConnected) {
+                  uiSfx.hoverPop();
+                }
+              }
             }
             break;
           }
@@ -389,13 +414,14 @@ export const App: React.FC = () => {
     return () => {
       disposed = true;
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (osdTimerRef.current !== null) window.clearTimeout(osdTimerRef.current);
       try {
         ws?.close();
       } catch {
         // ignore
       }
     };
-  }, [openOrFocus, refreshDeskList, showToast, syncBootstrap]);
+  }, [openOrFocus, refreshDeskList, showToast, syncBootstrap, triggerHardwareOsd]);
 
   // Starter game XPLOREOS_MILESTONE postMessage listener (zero double-mint / zero double-count!)
   useEffect(() => {
@@ -1073,6 +1099,45 @@ export const App: React.FC = () => {
               ☀️ {deviceControls.brightnessPercent}%
             </button>
 
+            {(deviceControls.batteryPresent || deviceControls.acConnected) && (() => {
+              const pct = deviceControls.batteryPercent;
+              const isCharging =
+                deviceControls.acConnected ||
+                deviceControls.batteryStatus === 'charging' ||
+                deviceControls.batteryStatus === 'full';
+              const isLow =
+                deviceControls.batteryPresent && !isCharging && pct !== null && pct <= 20;
+              const eta =
+                deviceControls.batteryTimeRemainingMinutes && deviceControls.batteryTimeRemainingMinutes > 0
+                  ? deviceControls.batteryTimeRemainingMinutes >= 60
+                    ? `~${Math.floor(deviceControls.batteryTimeRemainingMinutes / 60)}h ${deviceControls.batteryTimeRemainingMinutes % 60}m`
+                    : `~${deviceControls.batteryTimeRemainingMinutes}m`
+                  : null;
+              const titleText = !deviceControls.batteryPresent
+                ? 'MagSafe AC Power Connected'
+                : isCharging
+                  ? `Battery ${pct ?? 100}% · ${deviceControls.batteryStatus === 'full' ? 'Fully Charged' : 'Charging (Plugged In)'}${eta && deviceControls.batteryStatus === 'charging' ? ` · ${eta} to full` : ''}`
+                  : `Battery ${pct ?? 0}% · On Battery${eta ? ` · ${eta} left` : ''}`;
+              return (
+                <button
+                  type="button"
+                  data-testid="menubar-battery-btn"
+                  className={`xploreos-qs-btn ${showControlCenter ? 'open' : ''} ${isLow ? 'battery-low' : isCharging ? 'battery-charging' : ''}`}
+                  aria-label="Battery and Charger Status"
+                  aria-expanded={showControlCenter}
+                  onMouseEnter={() => uiSfx.hoverPop()}
+                  onClick={() => {
+                    uiSfx.clickThunk();
+                    toggleControlCenter();
+                  }}
+                  title={titleText}
+                >
+                  <span>{isCharging ? '⚡' : '🔋'}</span>
+                  {pct !== null ? <span>{pct}%</span> : <span>AC</span>}
+                </button>
+              );
+            })()}
+
             <button
               type="button"
               data-testid="menubar-wifi-btn"
@@ -1147,6 +1212,70 @@ export const App: React.FC = () => {
         onClose={() => setShowControlCenter(false)}
         onNotify={(msg) => showToast(msg, 3600)}
       />
+
+      {/* macOS-Style Floating Hardware Hotkey OSD (Volume / Brightness / Keyboard Glow / Charger) */}
+      {hardwareOsd && (() => {
+        const c = hardwareOsd.controls;
+        let icon = '🔊';
+        let label = 'Volume';
+        let valuePct = c.muted ? 0 : Math.min(c.volumePercent, c.maxVolumePercent);
+        let subtitle: string | null = c.muted
+          ? 'Muted'
+          : `Max ${c.maxVolumePercent}% set by Parent`;
+        let fillHex = c.muted ? '#DC2626' : '#229B53';
+
+        if (hardwareOsd.kind === 'volume') {
+          icon = c.muted || valuePct === 0 ? '🔇' : '🔊';
+          label = c.muted ? 'Sound Muted' : `Volume · ${valuePct}%`;
+        } else if (hardwareOsd.kind === 'brightness') {
+          icon = '☀️';
+          valuePct = c.brightnessPercent;
+          label = `Brightness · ${valuePct}%`;
+          subtitle = null;
+          fillHex = '#F59E0B';
+        } else if (hardwareOsd.kind === 'keyboard') {
+          icon = '⌨️';
+          valuePct = c.keyboardBacklightPercent;
+          label = `Keyboard Light · ${valuePct}%`;
+          subtitle = null;
+          fillHex = '#2563EB';
+        } else if (hardwareOsd.kind === 'power') {
+          icon = c.acConnected ? '⚡' : '🔋';
+          valuePct = c.batteryPercent ?? 100;
+          label = c.acConnected ? 'Charger Plugged In' : 'On Battery';
+          subtitle = c.batteryPresent && c.batteryPercent !== null ? `Battery ${c.batteryPercent}%` : 'AC Power';
+          fillHex = c.acConnected ? '#16A34A' : valuePct <= 20 ? '#DC2626' : '#D97706';
+        }
+
+        const totalPips = 16;
+        const litPips = Math.round((Math.max(0, Math.min(100, valuePct)) / 100) * totalPips);
+
+        return (
+          <div
+            data-testid="hardware-hotkey-osd"
+            className="xploreos-hw-osd"
+            role="status"
+            aria-live="polite"
+          >
+            <div style={{ fontSize: 38, lineHeight: 1 }}>{icon}</div>
+            <div style={{ fontSize: 15, fontWeight: 900, color: '#4A2B0B' }}>{label}</div>
+            <div className="xploreos-hw-osd-pips" aria-hidden="true">
+              {Array.from({ length: totalPips }, (_, idx) => (
+                <span
+                  key={idx}
+                  className="xploreos-hw-osd-pip"
+                  style={{
+                    background: idx < litPips ? fillHex : 'rgba(182, 130, 45, 0.24)',
+                  }}
+                />
+              ))}
+            </div>
+            {subtitle && (
+              <div style={{ fontSize: 11.5, fontWeight: 800, color: '#7D4E15' }}>{subtitle}</div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Screen Toast Banner */}
       {toastBanner && (

@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { DeviceControlsState } from '@xploreos/shared';
 import {
+  Battery,
+  BatteryCharging,
+  BatteryLow,
   KeyRound,
   Keyboard,
   Lock,
@@ -238,6 +241,34 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
       ? 'connected'
       : 'disconnected';
 
+  const batteryPct = controls.batteryPercent;
+  const batteryPluggedIn =
+    controls.acConnected ||
+    controls.batteryStatus === 'charging' ||
+    controls.batteryStatus === 'full';
+  const batteryCritical =
+    controls.batteryPresent && !batteryPluggedIn && batteryPct !== null && batteryPct <= 12;
+  const batteryLow =
+    controls.batteryPresent && !batteryPluggedIn && batteryPct !== null && batteryPct <= 20;
+  const batteryToneClass = batteryCritical
+    ? 'critical'
+    : batteryLow
+      ? 'low'
+      : batteryPluggedIn
+        ? 'charging'
+        : 'healthy';
+  const batteryEtaText =
+    controls.batteryTimeRemainingMinutes && controls.batteryTimeRemainingMinutes > 0
+      ? controls.batteryTimeRemainingMinutes >= 60
+        ? `~${Math.floor(controls.batteryTimeRemainingMinutes / 60)}h ${controls.batteryTimeRemainingMinutes % 60}m`
+        : `~${controls.batteryTimeRemainingMinutes}m`
+      : null;
+  const batterySummaryLabel = !controls.batteryPresent
+    ? 'AC Power'
+    : batteryPluggedIn
+      ? `${batteryPct ?? 100}% · ${controls.batteryStatus === 'full' ? 'Full' : 'Charging'}${batteryEtaText && controls.batteryStatus === 'charging' ? ` (${batteryEtaText})` : ''}`
+      : `${batteryPct ?? 0}% · Battery${batteryEtaText ? ` (${batteryEtaText})` : ''}`;
+
   return (
     <section
       className="device-controls-strip"
@@ -251,11 +282,31 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
         </div>
 
         <div className="device-controls-badges">
+          {(controls.batteryPresent || controls.acConnected) && (
+            <span
+              className={`device-battery-pill ${batteryToneClass}`}
+              data-testid="device-battery-badge"
+              title={
+                batteryPluggedIn
+                  ? 'MagSafe 2 AC power connected'
+                  : 'Running on internal MacBook Pro battery'
+              }
+            >
+              {batteryPluggedIn ? (
+                <BatteryCharging size={14} />
+              ) : batteryLow ? (
+                <BatteryLow size={14} />
+              ) : (
+                <Battery size={14} />
+              )}
+              {batterySummaryLabel}
+            </span>
+          )}
           <span
             className={`grokbot-mode-pill ${controls.mode === 'linux' ? 'live' : 'mock'}`}
             title={
               controls.mode === 'linux'
-                ? 'Controlling live Linux hardware via wpctl / brightnessctl / nmcli'
+                ? 'Controlling live Linux hardware via wpctl / brightnessctl / sysfs / nmcli'
                 : 'Running in Windows/dev hardware mock mode'
             }
           >

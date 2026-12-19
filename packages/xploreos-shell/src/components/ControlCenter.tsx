@@ -24,6 +24,14 @@ export interface ControlCenterProps {
   onNotify?: (message: string) => void;
 }
 
+function formatBatteryEta(minutes: number | null, charging: boolean): string | null {
+  if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return null;
+  const hrs = Math.floor(minutes / 60);
+  const mins = minutes % 60;
+  const span = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+  return charging ? `~${span} to full` : `~${span} left`;
+}
+
 function sliderFillBackground(value: number, min: number, max: number, fillHex: string): string {
   const span = Math.max(1, max - min);
   const pct = Math.max(0, Math.min(100, ((value - min) / span) * 100));
@@ -250,6 +258,20 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           onControlsChange(res.controls);
         }
       }, 75);
+    },
+    [onControlsChange]
+  );
+
+  const handleKeyboardGlowStep = useCallback(
+    async (delta: number) => {
+      uiSfx.clickThunk();
+      const cur = controlsRef.current;
+      const nextPct = Math.max(0, Math.min(100, cur.keyboardBacklightPercent + delta));
+      onControlsChange({ ...cur, keyboardBacklightPercent: nextPct });
+      const res = await updateBrightnessControl({ keyboardDelta: delta });
+      if (res.ok && res.controls) {
+        onControlsChange(res.controls);
+      }
     },
     [onControlsChange]
   );
@@ -494,6 +516,113 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         </button>
       </div>
 
+      {/* SECTION 0: 🔋 Battery & MagSafe Power Status */}
+      {(controls.batteryPresent || controls.acConnected) && (() => {
+        const pct = controls.batteryPercent ?? 100;
+        const isCharging = controls.batteryStatus === 'charging';
+        const isFull = controls.batteryStatus === 'full' || (controls.acConnected && pct >= 99);
+        const isLow = controls.batteryPresent && !controls.acConnected && pct <= 20;
+        const isCritical = controls.batteryPresent && !controls.acConnected && pct <= 12;
+        const fillColor = isCritical
+          ? '#DC2626'
+          : isLow
+            ? '#F59E0B'
+            : isCharging || isFull || controls.acConnected
+              ? '#16A34A'
+              : '#2563EB';
+        const eta = formatBatteryEta(controls.batteryTimeRemainingMinutes, isCharging);
+        const statusLabel = !controls.batteryPresent
+          ? 'AC Power Connected'
+          : isFull
+            ? 'Fully Charged · Plugged In'
+            : isCharging
+              ? 'Charging · MagSafe Connected'
+              : controls.acConnected
+                ? 'Plugged In · Not Charging'
+                : isCritical
+                  ? 'Very Low Battery!'
+                  : isLow
+                    ? 'Low Battery'
+                    : 'Running on Battery';
+        return (
+          <section className="xploreos-cc-section" data-testid="cc-battery-section">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span style={{ fontSize: 15 }}>{controls.acConnected || isCharging ? '⚡' : '🔋'}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 900, lineHeight: 1.2 }}>
+                    Battery &amp; Charger
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      color: isCritical ? '#B91C1C' : isLow ? '#B45309' : '#6E4615',
+                    }}
+                  >
+                    {statusLabel}
+                    {eta ? ` · ${eta}` : ''}
+                  </div>
+                </div>
+              </div>
+              {controls.batteryPresent && controls.batteryPercent !== null && (
+                <span
+                  data-testid="cc-battery-readout"
+                  style={{
+                    fontSize: 16,
+                    fontWeight: 900,
+                    color: isCritical ? '#B91C1C' : isLow ? '#B45309' : '#4A2B0B',
+                    flexShrink: 0,
+                  }}
+                >
+                  {pct}%
+                </span>
+              )}
+            </div>
+
+            {controls.batteryPresent && controls.batteryPercent !== null && (
+              <div
+                style={{
+                  width: '100%',
+                  height: 11,
+                  borderRadius: 999,
+                  background: '#EFE0B8',
+                  border: '2px solid #C8963E',
+                  overflow: 'hidden',
+                  boxShadow: 'inset 0 1px 3px rgba(74, 43, 11, 0.2)',
+                }}
+              >
+                <div
+                  style={{
+                    height: '100%',
+                    width: `${Math.max(4, pct)}%`,
+                    background: fillColor,
+                    borderRadius: 999,
+                    transition: 'width 260ms ease, background 200ms ease',
+                  }}
+                />
+              </div>
+            )}
+
+            {isLow && (
+              <div
+                style={{
+                  background: isCritical ? '#FEF2F2' : '#FFFBEB',
+                  border: `1.5px solid ${isCritical ? '#F87171' : '#F59E0B'}`,
+                  borderRadius: 10,
+                  padding: '5px 9px',
+                  fontSize: 11.5,
+                  fontWeight: 900,
+                  color: isCritical ? '#991B1B' : '#92400E',
+                }}
+              >
+                ⚡ Plug in the MagSafe charger so your stories &amp; games stay safe!
+              </div>
+            )}
+          </section>
+        );
+      })()}
+
       {/* SECTION 1: 🔊 Volume (Kid-Accessible, Parent Ceiling Enforced) */}
       <section className="xploreos-cc-section" data-testid="cc-volume-section">
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -633,13 +762,25 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         </div>
 
         {/* Keyboard Backlight Glow */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
           <span
             data-testid="cc-kbd-readout"
-            style={{ fontSize: 12, fontWeight: 900, color: '#6E4615', whiteSpace: 'nowrap', minWidth: 88 }}
+            style={{ fontSize: 12, fontWeight: 900, color: '#6E4615', whiteSpace: 'nowrap', minWidth: 82 }}
           >
             ⌨️ Keys {controls.keyboardBacklightPercent}%
           </span>
+          <button
+            type="button"
+            data-testid="cc-kbd-down"
+            className="xploreos-step-btn"
+            aria-label="Decrease Keyboard Backlight"
+            disabled={controls.keyboardBacklightPercent <= 0}
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => handleKeyboardGlowStep(-20)}
+            style={{ width: 26, height: 26, fontSize: 14 }}
+          >
+            −
+          </button>
           <input
             type="range"
             data-testid="cc-kbd-slider"
@@ -654,6 +795,18 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               background: sliderFillBackground(controls.keyboardBacklightPercent, 0, 100, '#3B82F6'),
             }}
           />
+          <button
+            type="button"
+            data-testid="cc-kbd-up"
+            className="xploreos-step-btn"
+            aria-label="Increase Keyboard Backlight"
+            disabled={controls.keyboardBacklightPercent >= 100}
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => handleKeyboardGlowStep(20)}
+            style={{ width: 26, height: 26, fontSize: 14 }}
+          >
+            +
+          </button>
         </div>
 
         {/* Cozy Warm Light Toggle */}

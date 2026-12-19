@@ -885,7 +885,10 @@ const bridge: XploreOsStateBridge = {
       mailConnected: workerStatus.connected,
       connectedShellClients: wsClients.size,
       policies: this.getPolicies(),
-      deviceControls: systemControls.getState(),
+      deviceControls: (() => {
+        systemControls.refreshPowerState();
+        return systemControls.getState();
+      })(),
     };
   },
 
@@ -1089,7 +1092,7 @@ async function applyVolumeMutation(body: {
     await systemControls.toggleMute(maxCap);
   }
   const controls = systemControls.getState(maxCap);
-  bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+  bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls, osd: 'volume' });
   return controls;
 }
 
@@ -1099,23 +1102,107 @@ async function applyBrightnessMutation(body: {
   keyboardBacklightPercent?: number;
   keyboardDelta?: number;
 }): Promise<DeviceControlsState> {
+  let displayChanged = false;
+  let keyboardChanged = false;
   if (typeof body.brightnessPercent === 'number' && Number.isFinite(body.brightnessPercent)) {
     await systemControls.setBrightness(body.brightnessPercent);
+    displayChanged = true;
   } else if (typeof body.delta === 'number' && Number.isFinite(body.delta)) {
     await systemControls.adjustBrightness(body.delta);
+    displayChanged = true;
   }
   if (
     typeof body.keyboardBacklightPercent === 'number' &&
     Number.isFinite(body.keyboardBacklightPercent)
   ) {
     await systemControls.setKeyboardBacklight(body.keyboardBacklightPercent);
+    keyboardChanged = true;
   } else if (typeof body.keyboardDelta === 'number' && Number.isFinite(body.keyboardDelta)) {
     await systemControls.adjustKeyboardBacklight(body.keyboardDelta);
+    keyboardChanged = true;
   }
   const controls = systemControls.getState();
-  bridge.broadcastShellEvent({ type: 'DEVICE_CONTROLS_UPDATED', controls });
+  const osd = displayChanged ? 'brightness' : keyboardChanged ? 'keyboard' : undefined;
+  bridge.broadcastShellEvent({
+    type: 'DEVICE_CONTROLS_UPDATED',
+    controls,
+    ...(osd ? { osd } : {}),
+  });
   return controls;
 }
+
+// Live 2015 MacBook Pro Battery & MagSafe Charger Monitor (15s poll on Linux)
+// Emits real-time HUD updates, kid-friendly low-battery warnings, and a 5% suspend safety net
+let lowBattery20Warned = false;
+let lowBattery10Warned = false;
+let criticalSuspendScheduled = false;
+
+const powerPollTimer = setInterval(() => {
+  const { changed, acChanged } = systemControls.refreshPowerState();
+  const controls = systemControls.getState();
+
+  if (changed) {
+    bridge.broadcastShellEvent({
+      type: 'DEVICE_CONTROLS_UPDATED',
+      controls,
+      ...(acChanged ? { osd: 'power' as const } : {}),
+    });
+  }
+
+  if (!controls.batteryPresent || controls.batteryPercent === null) return;
+
+  if (controls.acConnected || controls.batteryStatus === 'charging' || controls.batteryStatus === 'full') {
+    lowBattery20Warned = false;
+    lowBattery10Warned = false;
+    criticalSuspendScheduled = false;
+    return;
+  }
+
+  if (controls.batteryPercent > 25) {
+    lowBattery20Warned = false;
+    lowBattery10Warned = false;
+    criticalSuspendScheduled = false;
+    return;
+  }
+
+  if (controls.batteryPercent <= 5 && !criticalSuspendScheduled) {
+    criticalSuspendScheduled = true;
+    bridge.broadcastShellEvent({
+      type: 'SCREEN_BANNER',
+      message: `Battery is critically low (${controls.batteryPercent}%)! Putting XploreOS to sleep safely.`,
+      speakTts: true,
+    });
+    if (process.platform === 'linux') {
+      setTimeout(() => {
+        systemControls.refreshPowerState();
+        const latest = systemControls.getState();
+        if (!latest.acConnected && latest.batteryPercent !== null && latest.batteryPercent <= 5) {
+          execFile('systemctl', ['suspend'], (err) => {
+            if (err) console.warn('[xploreos-power] critical battery suspend failed:', err.message);
+          });
+        } else {
+          criticalSuspendScheduled = false;
+        }
+      }, 4000).unref();
+    }
+  } else if (controls.batteryPercent <= 10 && !lowBattery10Warned) {
+    lowBattery10Warned = true;
+    lowBattery20Warned = true;
+    bridge.broadcastShellEvent({
+      type: 'SCREEN_BANNER',
+      message: `Battery is very low (${controls.batteryPercent}%)! Please plug in your Mac charger now.`,
+      speakTts: true,
+    });
+  } else if (controls.batteryPercent <= 20 && !lowBattery20Warned) {
+    lowBattery20Warned = true;
+    bridge.broadcastShellEvent({
+      type: 'SCREEN_BANNER',
+      message: `Battery is getting low (${controls.batteryPercent}%)! Time to plug in the charger soon.`,
+      speakTts: true,
+    });
+  }
+}, 15_000);
+powerPollTimer.unref();
 
 // Periodic 60-second Earned Play tick (checks play session expiration)
 const tickTimer = setInterval(() => {
@@ -1284,11 +1371,15 @@ kidServer.get('/api/kid/bootstrap', async () => {
     unlockedSlugs: piggyBank.unlockedSlugs,
     unreadMailCount: getUnreadMailCount(),
     grokbot: grokbotBridge.getBootstrapSummary(),
-    deviceControls: systemControls.getState(policies.maxVolumePercent),
+    deviceControls: (() => {
+      systemControls.refreshPowerState();
+      return systemControls.getState(policies.maxVolumePercent);
+    })(),
   };
 });
 
 kidServer.get('/api/kid/controls', async () => {
+  systemControls.refreshPowerState();
   return systemControls.getState();
 });
 
@@ -2088,6 +2179,7 @@ adminServer.get('/api/admin/overview', async () => {
 });
 
 adminServer.get('/api/admin/controls', async () => {
+  systemControls.refreshPowerState();
   return { ok: true, controls: systemControls.getState() };
 });
 

@@ -6,6 +6,7 @@ PROFILE_DIR="/tmp/xploreos-shell-fallback"
 mkdir -p "${PROFILE_DIR}"
 CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
 exec "${CHROMIUM_BIN}" \
+  --ozone-platform=wayland \
   --user-data-dir="${PROFILE_DIR}" \
   --app="file:///usr/share/xploreos/shell-dist/index.html" \
   --kiosk \

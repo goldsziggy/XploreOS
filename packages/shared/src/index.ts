@@ -163,6 +163,18 @@ export const WifiNetworkSchema = z.object({
 });
 export type WifiNetwork = z.infer<typeof WifiNetworkSchema>;
 
+export const BatteryStatusSchema = z.enum([
+  'charging',
+  'discharging',
+  'full',
+  'not_charging',
+  'unknown',
+]);
+export type BatteryStatus = z.infer<typeof BatteryStatusSchema>;
+
+export const HardwareOsdKindSchema = z.enum(['volume', 'brightness', 'keyboard', 'power']);
+export type HardwareOsdKind = z.infer<typeof HardwareOsdKindSchema>;
+
 export const DeviceControlsStateSchema = z.object({
   volumePercent: z.number().int().min(0).max(100),
   muted: z.boolean(),
@@ -173,6 +185,11 @@ export const DeviceControlsStateSchema = z.object({
   wifiConnected: z.boolean(),
   wifiSsid: z.string().nullable(),
   wifiSignal: z.number().int().min(0).max(100),
+  batteryPresent: z.boolean().default(false),
+  batteryPercent: z.number().int().min(0).max(100).nullable().default(null),
+  batteryStatus: BatteryStatusSchema.default('unknown'),
+  acConnected: z.boolean().default(false),
+  batteryTimeRemainingMinutes: z.number().int().nonnegative().nullable().default(null),
   lanIp: z.string().nullable(),
   adminUrl: z.string(),
   mode: z.enum(['linux', 'mock']),
@@ -232,6 +249,7 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('DEVICE_CONTROLS_UPDATED'),
     controls: DeviceControlsStateSchema,
+    osd: HardwareOsdKindSchema.optional(),
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;

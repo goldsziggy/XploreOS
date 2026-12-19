@@ -1,10 +1,10 @@
 [Unit]
-Description=Disable Spurious XHC1/LID0 Wakeups on 2015 MacBook Pro
+Description=Configure 2015 MacBook Pro ACPI Wakeups and Apple Function Keys
 After=multi-user.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'for dev in XHC1 LID0; do grep -q "$dev.*enabled" /proc/acpi/wakeup && echo $dev > /proc/acpi/wakeup || true; done'
+ExecStart=/bin/sh -c 'for dev in XHC1 LID0; do grep -q "$dev.*enabled" /proc/acpi/wakeup && echo $dev > /proc/acpi/wakeup || true; done; [ -w /sys/module/hid_apple/parameters/fnmode ] && echo 1 > /sys/module/hid_apple/parameters/fnmode || true'
 RemainAfterExit=yes
 
 [Install]

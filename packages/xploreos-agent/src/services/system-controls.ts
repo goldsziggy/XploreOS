@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type Database from 'better-sqlite3';
 import {
   DeviceControlsStateSchema,
+  type BatteryStatus,
   type DeviceControlsState,
   type WifiNetwork,
 } from '@xploreos/shared';
@@ -66,6 +67,106 @@ function findBinaryOnLinux(name: string): boolean {
   return false;
 }
 
+interface SysfsBacklightDevice {
+  name: string;
+  dir: string;
+}
+
+function readSysfsText(filePath: string): string | null {
+  try {
+    return readFileSync(filePath, 'utf8').trim();
+  } catch {
+    return null;
+  }
+}
+
+function readSysfsNumber(filePath: string): number | null {
+  const raw = readSysfsText(filePath);
+  if (raw === null || raw === '') return null;
+  const num = Number(raw);
+  return Number.isFinite(num) ? num : null;
+}
+
+function findSysfsDisplayBacklight(): SysfsBacklightDevice | null {
+  if (process.platform !== 'linux') return null;
+  const root = '/sys/class/backlight';
+  if (!existsSync(root)) return null;
+  try {
+    const entries = readdirSync(root).filter(
+      (name) =>
+        existsSync(path.join(root, name, 'brightness')) &&
+        existsSync(path.join(root, name, 'max_brightness'))
+    );
+    if (entries.length === 0) return null;
+    const preferredOrder = ['intel_backlight', 'gmux_backlight', 'apple_backlight'];
+    for (const pref of preferredOrder) {
+      if (entries.includes(pref)) {
+        return { name: pref, dir: path.join(root, pref) };
+      }
+    }
+    return { name: entries[0], dir: path.join(root, entries[0]) };
+  } catch {
+    return null;
+  }
+}
+
+function findSysfsKeyboardBacklight(): SysfsBacklightDevice | null {
+  if (process.platform !== 'linux') return null;
+  const root = '/sys/class/leds';
+  if (!existsSync(root)) return null;
+  try {
+    const entries = readdirSync(root).filter(
+      (name) =>
+        /kbd_backlight/i.test(name) &&
+        existsSync(path.join(root, name, 'brightness')) &&
+        existsSync(path.join(root, name, 'max_brightness'))
+    );
+    if (entries.length === 0) return null;
+    const appleSmc = entries.find((name) => name === 'smc::kbd_backlight');
+    const chosen = appleSmc ?? entries[0];
+    return { name: chosen, dir: path.join(root, chosen) };
+  } catch {
+    return null;
+  }
+}
+
+function readSysfsBrightnessPercent(
+  dev: SysfsBacklightDevice | null,
+  minPct: number,
+  maxPct: number
+): number | null {
+  if (!dev) return null;
+  const cur = readSysfsNumber(path.join(dev.dir, 'brightness'));
+  const max = readSysfsNumber(path.join(dev.dir, 'max_brightness'));
+  if (cur === null || max === null || max <= 0) return null;
+  return clampInt((cur / max) * 100, minPct, maxPct);
+}
+
+function writeSysfsBrightnessPercent(dev: SysfsBacklightDevice | null, targetPct: number): boolean {
+  if (!dev) return false;
+  const max = readSysfsNumber(path.join(dev.dir, 'max_brightness'));
+  if (max === null || max <= 0) return false;
+  const clampedPct = clampInt(targetPct, 0, 100);
+  let rawValue = Math.round((clampedPct / 100) * max);
+  if (clampedPct > 0 && rawValue < 1) rawValue = 1;
+  if (rawValue > max) rawValue = max;
+  try {
+    writeFileSync(path.join(dev.dir, 'brightness'), `${rawValue}\n`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function normalizeBatteryStatus(raw: string | null): BatteryStatus {
+  const clean = (raw ?? '').trim().toLowerCase();
+  if (clean === 'charging') return 'charging';
+  if (clean === 'discharging') return 'discharging';
+  if (clean === 'full') return 'full';
+  if (clean === 'not charging' || clean === 'not_charging') return 'not_charging';
+  return 'unknown';
+}
+
 function splitNmcliTerseLine(line: string): string[] {
   const fields: string[] = [];
   let current = '';
@@ -100,6 +201,9 @@ export class SystemControlsService {
   private readonly audioBackend: AudioBackend;
   private readonly hasBrightnessctl: boolean;
   private readonly hasNmcli: boolean;
+  private readonly displayBacklightDev: SysfsBacklightDevice | null;
+  private readonly keyboardBacklightDev: SysfsBacklightDevice | null;
+  private readonly hasPowerSupplySysfs: boolean;
   private readonly mode: 'linux' | 'mock';
 
   private volumePercent = 60;
@@ -110,6 +214,11 @@ export class SystemControlsService {
   private wifiConnected = true;
   private wifiSsid: string | null = 'Home-WiFi-5G';
   private wifiSignal = 88;
+  private batteryPresent = true;
+  private batteryPercent: number | null = 84;
+  private batteryStatus: BatteryStatus = 'charging';
+  private acConnected = true;
+  private batteryTimeRemainingMinutes: number | null = 28;
   private lastMockSsid = 'Home-WiFi-5G';
 
   private mockNetworks: WifiNetwork[] = [
@@ -136,12 +245,25 @@ export class SystemControlsService {
       }
       this.hasBrightnessctl = findBinaryOnLinux('brightnessctl');
       this.hasNmcli = findBinaryOnLinux('nmcli');
+      this.displayBacklightDev = findSysfsDisplayBacklight();
+      this.keyboardBacklightDev = findSysfsKeyboardBacklight();
+      this.hasPowerSupplySysfs = existsSync('/sys/class/power_supply');
       this.mode =
-        this.audioBackend !== null || this.hasBrightnessctl || this.hasNmcli ? 'linux' : 'mock';
+        this.audioBackend !== null ||
+        this.hasBrightnessctl ||
+        this.hasNmcli ||
+        this.displayBacklightDev !== null ||
+        this.keyboardBacklightDev !== null ||
+        this.hasPowerSupplySysfs
+          ? 'linux'
+          : 'mock';
     } else {
       this.audioBackend = null;
       this.hasBrightnessctl = false;
       this.hasNmcli = false;
+      this.displayBacklightDev = null;
+      this.keyboardBacklightDev = null;
+      this.hasPowerSupplySysfs = false;
       this.mode = 'mock';
     }
 
@@ -297,6 +419,7 @@ export class SystemControlsService {
             '--',
             'env',
             `XDG_RUNTIME_DIR=${kidRuntimeDir}`,
+            `PIPEWIRE_RUNTIME_DIR=${kidRuntimeDir}`,
             `DBUS_SESSION_BUS_ADDRESS=unix:path=${kidRuntimeDir}/bus`,
             cmd,
             ...args,
@@ -330,12 +453,16 @@ export class SystemControlsService {
       }
     }
 
-    // 2. Display brightness & keyboard backlight
+    // 2. Display brightness & keyboard backlight (brightnessctl + direct sysfs fallback)
+    let displaySynced = false;
     if (this.hasBrightnessctl) {
       try {
+        const displayArgs = this.displayBacklightDev
+          ? ['-d', this.displayBacklightDev.name]
+          : ['-c', 'backlight'];
         const [{ stdout: cur }, { stdout: max }] = await Promise.all([
-          execFileAsync('brightnessctl', ['get'], { timeout: 3000 }),
-          execFileAsync('brightnessctl', ['max'], { timeout: 3000 }),
+          execFileAsync('brightnessctl', [...displayArgs, 'get'], { timeout: 3000 }),
+          execFileAsync('brightnessctl', [...displayArgs, 'max'], { timeout: 3000 }),
         ]);
         const maxVal = Number(max.trim());
         const curVal = Number(cur.trim());
@@ -345,29 +472,177 @@ export class SystemControlsService {
             MIN_BRIGHTNESS_PERCENT,
             MAX_BRIGHTNESS_PERCENT
           );
+          displaySynced = true;
         }
       } catch {
-        // Keep persisted fallback
+        // Fall through to direct sysfs read
       }
+    }
+    if (!displaySynced) {
+      const sysfsPct = readSysfsBrightnessPercent(
+        this.displayBacklightDev,
+        MIN_BRIGHTNESS_PERCENT,
+        MAX_BRIGHTNESS_PERCENT
+      );
+      if (sysfsPct !== null) {
+        this.brightnessPercent = sysfsPct;
+      }
+    }
 
+    let kbdSynced = false;
+    if (this.hasBrightnessctl) {
       try {
+        const kbdArgs = this.keyboardBacklightDev
+          ? ['-d', this.keyboardBacklightDev.name]
+          : ['-c', 'leds', '-d', '*kbd_backlight*'];
         const [{ stdout: cur }, { stdout: max }] = await Promise.all([
-          execFileAsync('brightnessctl', ['-d', '*kbd_backlight*', 'get'], { timeout: 3000 }),
-          execFileAsync('brightnessctl', ['-d', '*kbd_backlight*', 'max'], { timeout: 3000 }),
+          execFileAsync('brightnessctl', [...kbdArgs, 'get'], { timeout: 3000 }),
+          execFileAsync('brightnessctl', [...kbdArgs, 'max'], { timeout: 3000 }),
         ]);
         const maxVal = Number(max.trim());
         const curVal = Number(cur.trim());
         if (maxVal > 0 && Number.isFinite(curVal)) {
           this.keyboardBacklightPercent = clampInt((curVal / maxVal) * 100, 0, 100);
+          kbdSynced = true;
         }
       } catch {
-        // Keyboard backlight device may not exist on all hardware
+        // Fall through to direct sysfs read
+      }
+    }
+    if (!kbdSynced) {
+      const sysfsKbdPct = readSysfsBrightnessPercent(this.keyboardBacklightDev, 0, 100);
+      if (sysfsKbdPct !== null) {
+        this.keyboardBacklightPercent = sysfsKbdPct;
       }
     }
 
     // 3. Wi-Fi radio and active connection
     await this.refreshLinuxWifiStatus();
+
+    // 4. Battery & MagSafe AC power state
+    this.refreshPowerState();
+
     this.persistState();
+  }
+
+  refreshPowerState(): { changed: boolean; acChanged: boolean } {
+    if (this.mode !== 'linux') {
+      return { changed: false, acChanged: false };
+    }
+
+    const root = '/sys/class/power_supply';
+    if (!existsSync(root)) {
+      return { changed: false, acChanged: false };
+    }
+
+    const prevPresent = this.batteryPresent;
+    const prevPercent = this.batteryPercent;
+    const prevStatus = this.batteryStatus;
+    const prevAc = this.acConnected;
+    const prevMinutes = this.batteryTimeRemainingMinutes;
+
+    let foundMains = false;
+    let mainsOnline = false;
+    let foundBattery = false;
+    let batteryPercent: number | null = null;
+    let batteryStatus: BatteryStatus = 'unknown';
+    let timeRemainingMinutes: number | null = null;
+
+    try {
+      const entries = readdirSync(root);
+      for (const name of entries) {
+        const dir = path.join(root, name);
+        const type = (readSysfsText(path.join(dir, 'type')) ?? '').toLowerCase();
+
+        if (type === 'mains') {
+          foundMains = true;
+          const online = readSysfsNumber(path.join(dir, 'online'));
+          if (online === 1) mainsOnline = true;
+          continue;
+        }
+
+        if (type === 'battery' && !foundBattery) {
+          const present = readSysfsNumber(path.join(dir, 'present'));
+          if (present === 0) continue;
+
+          foundBattery = true;
+          batteryStatus = normalizeBatteryStatus(readSysfsText(path.join(dir, 'status')));
+
+          const rawCap = readSysfsNumber(path.join(dir, 'capacity'));
+          const energyNow = readSysfsNumber(path.join(dir, 'energy_now'));
+          const energyFull = readSysfsNumber(path.join(dir, 'energy_full'));
+          const powerNow = readSysfsNumber(path.join(dir, 'power_now'));
+          const chargeNow = readSysfsNumber(path.join(dir, 'charge_now'));
+          const chargeFull = readSysfsNumber(path.join(dir, 'charge_full'));
+          const currentNow = readSysfsNumber(path.join(dir, 'current_now'));
+
+          if (rawCap !== null) {
+            batteryPercent = clampInt(rawCap, 0, 100);
+          } else if (energyNow !== null && energyFull !== null && energyFull > 0) {
+            batteryPercent = clampInt((energyNow / energyFull) * 100, 0, 100);
+          } else if (chargeNow !== null && chargeFull !== null && chargeFull > 0) {
+            batteryPercent = clampInt((chargeNow / chargeFull) * 100, 0, 100);
+          }
+
+          // Estimate time remaining (MacBook Pro BAT0 typically exposes charge_now/charge_full/current_now)
+          let nowUnit: number | null = null;
+          let fullUnit: number | null = null;
+          let rateUnit: number | null = null;
+          if (energyNow !== null && energyFull !== null && powerNow !== null && Math.abs(powerNow) > 0) {
+            nowUnit = energyNow;
+            fullUnit = energyFull;
+            rateUnit = Math.abs(powerNow);
+          } else if (
+            chargeNow !== null &&
+            chargeFull !== null &&
+            currentNow !== null &&
+            Math.abs(currentNow) > 0
+          ) {
+            nowUnit = chargeNow;
+            fullUnit = chargeFull;
+            rateUnit = Math.abs(currentNow);
+          }
+
+          if (nowUnit !== null && fullUnit !== null && rateUnit !== null && rateUnit > 0) {
+            if (batteryStatus === 'discharging') {
+              timeRemainingMinutes = clampInt((nowUnit / rateUnit) * 60, 0, 1440);
+            } else if (batteryStatus === 'charging' && fullUnit > nowUnit) {
+              timeRemainingMinutes = clampInt(((fullUnit - nowUnit) / rateUnit) * 60, 0, 1440);
+            }
+          }
+        }
+      }
+    } catch {
+      return { changed: false, acChanged: false };
+    }
+
+    const acConnected = foundMains
+      ? mainsOnline
+      : batteryStatus === 'charging' || batteryStatus === 'full' || batteryStatus === 'not_charging';
+
+    if (batteryStatus === 'unknown' && foundBattery) {
+      batteryStatus = acConnected
+        ? batteryPercent !== null && batteryPercent >= 99
+          ? 'full'
+          : 'charging'
+        : 'discharging';
+    }
+
+    this.batteryPresent = foundBattery;
+    this.batteryPercent = foundBattery ? batteryPercent : null;
+    this.batteryStatus = foundBattery ? batteryStatus : 'unknown';
+    this.acConnected = acConnected;
+    this.batteryTimeRemainingMinutes = foundBattery ? timeRemainingMinutes : null;
+
+    const acChanged = prevAc !== this.acConnected;
+    const changed =
+      acChanged ||
+      prevPresent !== this.batteryPresent ||
+      prevPercent !== this.batteryPercent ||
+      prevStatus !== this.batteryStatus ||
+      prevMinutes !== this.batteryTimeRemainingMinutes;
+
+    return { changed, acChanged };
   }
 
   private async refreshLinuxWifiStatus(): Promise<void> {
@@ -457,6 +732,11 @@ export class SystemControlsService {
       wifiConnected: this.wifiEnabled && this.wifiConnected,
       wifiSsid: this.wifiEnabled && this.wifiConnected ? this.wifiSsid : null,
       wifiSignal: this.wifiEnabled && this.wifiConnected ? clampInt(this.wifiSignal, 0, 100) : 0,
+      batteryPresent: this.batteryPresent,
+      batteryPercent: this.batteryPresent ? this.batteryPercent : null,
+      batteryStatus: this.batteryPresent ? this.batteryStatus : 'unknown',
+      acConnected: this.acConnected,
+      batteryTimeRemainingMinutes: this.batteryPresent ? this.batteryTimeRemainingMinutes : null,
       lanIp,
       adminUrl: `http://${lanIp}:${this.adminPort}`,
       mode: this.mode,
@@ -482,7 +762,15 @@ export class SystemControlsService {
 
   async adjustVolume(delta: number, maxVolumePercent?: number): Promise<DeviceControlsState> {
     const maxCap = clampInt(maxVolumePercent ?? this.getMaxVolumePercent(), 0, 100);
-    const next = this.volumePercent + Math.round(delta);
+    const step = Math.round(delta);
+    // Pressing Volume Up while muted automatically unmutes (matching macOS behavior)
+    if (step > 0 && this.muted) {
+      this.muted = false;
+      if (this.mode === 'linux') {
+        await this.applyLinuxMute(false);
+      }
+    }
+    const next = this.volumePercent + step;
     return this.setVolume(next, maxCap);
   }
 
@@ -514,10 +802,12 @@ export class SystemControlsService {
   }
 
   private async applyLinuxVolume(targetPercent: number): Promise<void> {
-    const ratio = (targetPercent / 100).toFixed(2);
     const attempts: Array<{ cmd: string; args: string[] }> = [];
     if (this.audioBackend === 'wpctl') {
-      attempts.push({ cmd: 'wpctl', args: ['set-volume', '@DEFAULT_AUDIO_SINK@', ratio] });
+      attempts.push({
+        cmd: 'wpctl',
+        args: ['set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', `${targetPercent}%`],
+      });
     }
     if (this.audioBackend === 'pactl' || findBinaryOnLinux('pactl')) {
       attempts.push({ cmd: 'pactl', args: ['set-sink-volume', '@DEFAULT_SINK@', `${targetPercent}%`] });
@@ -580,14 +870,29 @@ export class SystemControlsService {
     const target = clampInt(percent, MIN_BRIGHTNESS_PERCENT, MAX_BRIGHTNESS_PERCENT);
     this.brightnessPercent = target;
 
-    if (this.mode === 'linux' && this.hasBrightnessctl) {
-      try {
-        await execFileAsync('brightnessctl', ['set', `${target}%`], { timeout: 4000 });
-      } catch (err) {
-        console.warn(
-          '[xploreos-controls] brightnessctl display set failed:',
-          err instanceof Error ? err.message : err
-        );
+    if (this.mode === 'linux') {
+      let applied = false;
+      if (this.hasBrightnessctl) {
+        try {
+          const displayArgs = this.displayBacklightDev
+            ? ['-d', this.displayBacklightDev.name]
+            : ['-c', 'backlight'];
+          await execFileAsync('brightnessctl', [...displayArgs, 'set', `${target}%`], {
+            timeout: 4000,
+          });
+          applied = true;
+        } catch (err) {
+          console.warn(
+            '[xploreos-controls] brightnessctl display set failed, trying sysfs fallback:',
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+      if (!applied) {
+        const ok = writeSysfsBrightnessPercent(this.displayBacklightDev, target);
+        if (!ok && this.displayBacklightDev) {
+          console.warn('[xploreos-controls] sysfs display brightness write failed');
+        }
       }
     }
 
@@ -603,16 +908,29 @@ export class SystemControlsService {
     const target = clampInt(percent, 0, 100);
     this.keyboardBacklightPercent = target;
 
-    if (this.mode === 'linux' && this.hasBrightnessctl) {
-      try {
-        await execFileAsync('brightnessctl', ['-d', '*kbd_backlight*', 'set', `${target}%`], {
-          timeout: 4000,
-        });
-      } catch (err) {
-        console.warn(
-          '[xploreos-controls] brightnessctl keyboard backlight set failed:',
-          err instanceof Error ? err.message : err
-        );
+    if (this.mode === 'linux') {
+      let applied = false;
+      if (this.hasBrightnessctl) {
+        try {
+          const kbdArgs = this.keyboardBacklightDev
+            ? ['-d', this.keyboardBacklightDev.name]
+            : ['-c', 'leds', '-d', '*kbd_backlight*'];
+          await execFileAsync('brightnessctl', [...kbdArgs, 'set', `${target}%`], {
+            timeout: 4000,
+          });
+          applied = true;
+        } catch (err) {
+          console.warn(
+            '[xploreos-controls] brightnessctl keyboard backlight set failed, trying sysfs fallback:',
+            err instanceof Error ? err.message : err
+          );
+        }
+      }
+      if (!applied) {
+        const ok = writeSysfsBrightnessPercent(this.keyboardBacklightDev, target);
+        if (!ok && this.keyboardBacklightDev) {
+          console.warn('[xploreos-controls] sysfs keyboard backlight write failed');
+        }
       }
     }
 

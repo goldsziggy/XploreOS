@@ -14,13 +14,16 @@ ARG SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell
 RUN set -eu; \
     dnf5 install -y --setopt=install_weak_deps=False \
       sway swaybg swayidle wlr-randr \
-      greetd gamescope nftables \
-      thermald powertop \
+      greetd greetd-selinux gamescope nftables \
+      mesa-dri-drivers mesa-vulkan-drivers \
+      thermald powertop upower \
       pipewire wireplumber alsa-utils \
       chromium scummvm wine-core wine-alsa fuse-overlayfs \
       flatpak nodejs sqlite curl \
       gtk3 webkit2gtk4.1 libsoup3; \
-    for optional_pkg in brightnessctl NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale; do \
+    for optional_pkg in \
+      xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
+      brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
           || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 41 repos; skipping."; true; }; \
@@ -45,6 +48,8 @@ RUN set -eu; \
 
 # 4. Install locked OS configs, systemd units, greetd auto-login, tmpfiles & logind drop-in
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf
+COPY os/etc/modprobe.d/hid_apple.conf /etc/modprobe.d/hid_apple.conf
+COPY os/etc/UPower/UPower.conf /etc/UPower/UPower.conf
 COPY os/etc/greetd/config.toml /etc/greetd/config.toml
 COPY os/etc/keyd/default.conf /etc/keyd/default.conf
 COPY os/etc/nftables/xploreos-sandbox.nft /etc/nftables/xploreos-sandbox.nft
@@ -63,6 +68,8 @@ RUN set -eu; \
     grep -qxF 'include "/etc/nftables/xploreos-sandbox.nft"' /etc/sysconfig/nftables.conf \
       || echo 'include "/etc/nftables/xploreos-sandbox.nft"' >> /etc/sysconfig/nftables.conf; \
     systemctl set-default graphical.target; \
+    systemctl disable getty@tty1.service || true; \
+    systemctl mask getty@tty1.service || true; \
     systemctl enable -f \
       greetd.service \
       xploreos-agent.service \
@@ -70,7 +77,7 @@ RUN set -eu; \
       mbp2015-acpi.service \
       nftables.service \
       thermald.service; \
-    for optional_unit in keyd.service mbpfan.service tailscaled.service; do \
+    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service sshd.service; do \
       if systemctl list-unit-files "${optional_unit}" >/dev/null 2>&1; then \
         systemctl enable "${optional_unit}"; \
       fi; \
