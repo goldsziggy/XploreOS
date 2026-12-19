@@ -25,17 +25,19 @@ contents = """
 text
 
 # Kernel parameters for 2015 Retina MacBook Pro:
-#   hid_apple.fnmode=2 : Treat F1-F12 as standard function keys by default (Fn + key for media)
+#   hid_apple.fnmode=1 : Use Mac media/hardware keys by default (F1/F2 brightness, F5/F6 keyboard
+#                        backlight, F10-F12 mute/volume; hold Fn for F1-F12, Fn+F12 or F3 = Home)
 #   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
 #
 # DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
 # Add `radeon.modeset=0 amdgpu.modeset=0` to disable the hot discrete Radeon
 # and run on integrated Intel Iris Pro (i915).
-bootloader --append="hid_apple.fnmode=2 intel_iommu=on"
+bootloader --append="hid_apple.fnmode=1 intel_iommu=on"
 
 lang en_US.UTF-8
 keyboard us
 timezone America/New_York --utc
+network --hostname=xploreos
 
 # Automated GPT + EFI System Partition + ext4 root layout on internal SSD
 zerombr
@@ -47,9 +49,9 @@ part / --fstype=ext4 --grow --label=xploreos-root
 rootpw --lock
 
 # Air-gapped unprivileged child account (UID 1000, auto-logged into Sway via greetd)
-user --name=kid --uid=1000 --gecos="XploreOS Explorer" --homedir=/var/home/kid --lock
+user --name=kid --uid=1000 --groups=video,input --gecos="XploreOS Explorer" --homedir=/var/home/kid --lock
 
-# Parent administrator account (wheel sudo access; password forced to rotate on first login)
+# Parent administrator account (wheel sudo access; change password with `passwd` after first login)
 user --name=parentadmin --groups=wheel --gecos="XploreOS Parent Admin" --plaintext --password=xploreos-first-setup
 
 reboot --eject
@@ -89,7 +91,11 @@ if [ -d /usr/share/xploreos/starter-games ]; then
   done
 fi
 
-# Require password change on first interactive login for parentadmin
-chage -d 0 parentadmin || true
+# Restore SELinux file contexts on auth databases & runtime dirs (prevents PAM shadow manipulation errors)
+# Note: Do NOT run `chage -d 0 parentadmin` in %post — forcing password rotation at the first console login
+# on Fedora Atomic/bootc triggers PAM "Authentication token manipulation error". Rotate via `passwd` after login.
+if command -v restorecon >/dev/null 2>&1; then
+  restorecon -RF /etc/shadow /etc/passwd /etc/group /etc/gshadow /var/home/kid /var/lib/xploreos || true
+fi
 %end
 """

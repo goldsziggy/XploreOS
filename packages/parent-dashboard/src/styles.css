@@ -1613,6 +1613,42 @@ body {
   gap: 7px;
 }
 
+.device-battery-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+}
+
+.device-battery-pill.charging {
+  background: #e6faee;
+  color: #156534;
+  border-color: #6bc67f;
+}
+
+.device-battery-pill.healthy {
+  background: #eff6ff;
+  color: #1e40af;
+  border-color: #93c5fd;
+}
+
+.device-battery-pill.low {
+  background: #fffbeb;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+
+.device-battery-pill.critical {
+  background: #fef2f2;
+  color: #991b1b;
+  border-color: #ef4444;
+}
+
 .device-controls-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

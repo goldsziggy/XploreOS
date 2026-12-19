@@ -1,11 +1,11 @@
 [terminal]
-# Run locked Sway session on VT 1 (virtual consoles disabled via NAutoVTs=0 and keyd)
+# Run locked Sway session on VT 1 (getty@tty1 masked; virtual consoles disabled via NAutoVTs=0 and keyd)
 vt = 1
 
 [initial_session]
-command = "sway -c /etc/sway/config"
+command = "/usr/bin/bash /usr/local/libexec/xploreos/start-sway-session.sh"
 user = "kid"
 
 [default_session]
-command = "sway -c /etc/sway/config"
+command = "/usr/bin/bash /usr/local/libexec/xploreos/start-sway-session.sh"
 user = "kid"

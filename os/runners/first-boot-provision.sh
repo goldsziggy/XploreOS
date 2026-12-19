@@ -64,4 +64,9 @@ if id -u kid >/dev/null 2>&1; then
   chown -R kid:kid "${KID_HOME}/Desk" "${KID_HOME}/.local"
 fi
 
+# Ensure SELinux contexts are intact on auth databases and runtime directories
+if command -v restorecon >/dev/null 2>&1; then
+  restorecon -RF /etc/shadow /etc/passwd /etc/group /etc/gshadow "${KID_HOME}" "${STATE_ROOT}" || true
+fi
+
 touch "${STATE_ROOT}/.firstboot-provisioned"

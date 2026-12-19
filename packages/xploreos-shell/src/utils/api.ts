@@ -647,6 +647,11 @@ export const FALLBACK_DEVICE_CONTROLS: DeviceControlsState = {
   wifiConnected: true,
   wifiSsid: 'Home-WiFi-5G',
   wifiSignal: 88,
+  batteryPresent: true,
+  batteryPercent: 84,
+  batteryStatus: 'charging',
+  acConnected: true,
+  batteryTimeRemainingMinutes: 28,
   lanIp: '127.0.0.1',
   adminUrl: adminUrlFor('127.0.0.1'),
   mode: 'mock',
@@ -695,6 +700,30 @@ export function normalizeDeviceControls(
           ? candidate.wifiSsid
           : base.wifiSsid,
     wifiSignal,
+    batteryPresent:
+      typeof candidate.batteryPresent === 'boolean' ? candidate.batteryPresent : base.batteryPresent,
+    batteryPercent:
+      candidate.batteryPercent === null
+        ? null
+        : typeof candidate.batteryPercent === 'number' && Number.isFinite(candidate.batteryPercent)
+          ? clampInt(candidate.batteryPercent, 0, 100, base.batteryPercent ?? 84)
+          : base.batteryPercent,
+    batteryStatus:
+      candidate.batteryStatus === 'charging' ||
+      candidate.batteryStatus === 'discharging' ||
+      candidate.batteryStatus === 'full' ||
+      candidate.batteryStatus === 'not_charging' ||
+      candidate.batteryStatus === 'unknown'
+        ? candidate.batteryStatus
+        : base.batteryStatus,
+    acConnected: typeof candidate.acConnected === 'boolean' ? candidate.acConnected : base.acConnected,
+    batteryTimeRemainingMinutes:
+      candidate.batteryTimeRemainingMinutes === null
+        ? null
+        : typeof candidate.batteryTimeRemainingMinutes === 'number' &&
+            Number.isFinite(candidate.batteryTimeRemainingMinutes)
+          ? Math.max(0, Math.round(candidate.batteryTimeRemainingMinutes))
+          : base.batteryTimeRemainingMinutes,
     lanIp,
     adminUrl: preferHttpsAdminUrl(
       typeof candidate.adminUrl === 'string' && candidate.adminUrl.trim()
@@ -772,6 +801,7 @@ export async function updateBrightnessControl(payload: {
   brightnessPercent?: number;
   delta?: number;
   keyboardBacklightPercent?: number;
+  keyboardDelta?: number;
 }): Promise<DeviceControlMutationResult> {
   try {
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/brightness`, {

@@ -13,20 +13,22 @@ default_border none
 default_floating_border none
 
 bindsym XF86Tools workspace number 1
+bindsym XF86LaunchA workspace number 1
 bindsym F24 workspace number 1
 bindgesture swipe:4:left workspace number 2
 bindgesture swipe:4:right workspace number 1
 
 # 2015 MacBook Pro Hardware Media, Display Brightness & Keyboard Backlight Keys
-# Routed through xploreos-agent loopback (:4000) to enforce Parent Volume Ceiling & sync HUD
-bindsym --locked XF86AudioRaiseVolume exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"delta":5}' http://127.0.0.1:4000/api/kid/controls/volume
-bindsym --locked XF86AudioLowerVolume exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"delta":-5}' http://127.0.0.1:4000/api/kid/controls/volume
-bindsym --locked XF86AudioMute exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"toggleMute":true}' http://127.0.0.1:4000/api/kid/controls/volume
-bindsym --locked XF86MonBrightnessUp exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"delta":10}' http://127.0.0.1:4000/api/kid/controls/brightness
-bindsym --locked XF86MonBrightnessDown exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"delta":-10}' http://127.0.0.1:4000/api/kid/controls/brightness
-bindsym --locked XF86KbdBrightnessUp exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":20}' http://127.0.0.1:4000/api/kid/controls/brightness
-bindsym --locked XF86KbdBrightnessDown exec curl -sS -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":-20}' http://127.0.0.1:4000/api/kid/controls/brightness
+# (Requires hid_apple.fnmode=1 so F1/F2, F5/F6, F10-F12 emit XF86* directly like macOS)
+# Routed through xploreos-agent loopback (:4000) to enforce Parent Volume Ceiling & sync HUD/OSD
+bindsym --locked XF86AudioRaiseVolume exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"delta":5}' http://127.0.0.1:4000/api/kid/controls/volume
+bindsym --locked XF86AudioLowerVolume exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"delta":-5}' http://127.0.0.1:4000/api/kid/controls/volume
+bindsym --locked XF86AudioMute exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"toggleMute":true}' http://127.0.0.1:4000/api/kid/controls/volume
+bindsym --locked XF86MonBrightnessUp exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"delta":10}' http://127.0.0.1:4000/api/kid/controls/brightness
+bindsym --locked XF86MonBrightnessDown exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"delta":-10}' http://127.0.0.1:4000/api/kid/controls/brightness
+bindsym --locked XF86KbdBrightnessUp exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":20}' http://127.0.0.1:4000/api/kid/controls/brightness
+bindsym --locked XF86KbdBrightnessDown exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":-20}' http://127.0.0.1:4000/api/kid/controls/brightness
 
 assign [app_id="xploreos-shell"] workspace number 1
 for_window [app_id="xploreos-shell"] fullscreen enable
-exec /usr/local/bin/xploreos-shell
+exec /usr/local/libexec/xploreos/launch-shell.sh

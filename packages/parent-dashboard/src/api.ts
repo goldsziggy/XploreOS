@@ -116,6 +116,11 @@ export const DEFAULT_DEVICE_CONTROLS: DeviceControlsState = {
   wifiConnected: false,
   wifiSsid: null,
   wifiSignal: 0,
+  batteryPresent: true,
+  batteryPercent: 84,
+  batteryStatus: 'charging',
+  acConnected: true,
+  batteryTimeRemainingMinutes: 28,
   lanIp: null,
   adminUrl: adminUrlFor('xploreos.local'),
   mode: 'mock',
@@ -450,6 +455,46 @@ function normalizeDeviceControls(
     wifiSignal: wifiEnabled
       ? clampInt(raw.wifiSignal ?? raw.wifi_signal, 0, 100, DEFAULT_DEVICE_CONTROLS.wifiSignal)
       : 0,
+    batteryPresent:
+      raw.batteryPresent !== undefined
+        ? Boolean(raw.batteryPresent)
+        : raw.battery_present !== undefined
+          ? Boolean(raw.battery_present)
+          : DEFAULT_DEVICE_CONTROLS.batteryPresent,
+    batteryPercent: (() => {
+      const rawPct = raw.batteryPercent ?? raw.battery_percent;
+      if (rawPct === null) return null;
+      if (rawPct === undefined) return DEFAULT_DEVICE_CONTROLS.batteryPercent;
+      return clampInt(rawPct, 0, 100, DEFAULT_DEVICE_CONTROLS.batteryPercent ?? 84);
+    })(),
+    batteryStatus: (() => {
+      const rawStat = String(
+        raw.batteryStatus ?? raw.battery_status ?? DEFAULT_DEVICE_CONTROLS.batteryStatus
+      );
+      if (
+        rawStat === 'charging' ||
+        rawStat === 'discharging' ||
+        rawStat === 'full' ||
+        rawStat === 'not_charging' ||
+        rawStat === 'unknown'
+      ) {
+        return rawStat;
+      }
+      return DEFAULT_DEVICE_CONTROLS.batteryStatus;
+    })(),
+    acConnected:
+      raw.acConnected !== undefined
+        ? Boolean(raw.acConnected)
+        : raw.ac_connected !== undefined
+          ? Boolean(raw.ac_connected)
+          : DEFAULT_DEVICE_CONTROLS.acConnected,
+    batteryTimeRemainingMinutes: (() => {
+      const rawMins = raw.batteryTimeRemainingMinutes ?? raw.battery_time_remaining_minutes;
+      if (rawMins === null) return null;
+      if (rawMins === undefined) return DEFAULT_DEVICE_CONTROLS.batteryTimeRemainingMinutes;
+      const num = Number(rawMins);
+      return Number.isFinite(num) && num >= 0 ? Math.round(num) : null;
+    })(),
     lanIp,
     adminUrl,
     mode: raw.mode === 'linux' ? 'linux' : 'mock',
