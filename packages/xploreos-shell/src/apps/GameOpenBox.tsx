@@ -359,7 +359,7 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
             <div className="xgl-section-card" data-testid="openbox-controls-map">
               <div className="xgl-section-heading">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Keyboard size={13} /> MacBook &amp; Gamepad Controls
+                  <Keyboard size={13} /> Keyboard &amp; Gamepad Controls
                 </span>
                 {(() => {
                   const connectedPad =

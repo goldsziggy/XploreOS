@@ -13,7 +13,7 @@ export const CertTrustHelp: React.FC<{ tls?: DeviceTlsInfo; compact?: boolean }>
         <div className="panel-title-group">
           <ShieldCheck size={17} className="panel-icon icon-emerald" />
           <div>
-            <h2 className="panel-title">Trust This Mac&apos;s HTTPS Certificate</h2>
+            <h2 className="panel-title">Trust This Device&apos;s HTTPS Certificate</h2>
             <p className="panel-subtitle">
               Self-signed local TLS certificate for <code>:8443</code>. Verify the SHA-256 fingerprint before trusting.
             </p>
@@ -50,7 +50,7 @@ export const CertTrustHelp: React.FC<{ tls?: DeviceTlsInfo; compact?: boolean }>
           </code>
         ) : (
           <span className="muted-text" style={{ fontSize: '0.78rem' }}>
-            Fingerprint appears when the Mac&apos;s admin server is reachable.
+            Fingerprint appears when this device&apos;s admin server is reachable.
           </span>
         )}
         {tls?.sans && tls.sans.length > 0 && (

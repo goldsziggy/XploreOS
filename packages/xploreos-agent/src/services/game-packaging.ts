@@ -174,7 +174,7 @@ export const BUILTIN_GAME_PACKAGES: Record<string, GamePackageSpec> = {
       {
         title: 'Cafeteria Controls',
         subtitle: 'Page 2 · Controls & Shortcuts',
-        body: 'Click ingredients with the trackpad or type numbers directly on your MacBook Pro keyboard. Press Return to slide the finished tray down the counter.',
+        body: 'Click ingredients with the trackpad or type numbers directly on your keyboard. Press Return to slide the finished tray down the counter.',
         bullets: [
           'Numbers 0-9 enter target values quickly.',
           'Backspace pops the top item off your lunch stack.',
@@ -362,7 +362,7 @@ export const BUILTIN_GAME_PACKAGES: Record<string, GamePackageSpec> = {
       {
         title: 'Arcade Cart Controls',
         subtitle: 'Page 2 · Speed & Precision',
-        body: 'Use Left/Right Arrow keys, A/D, or glide smoothly with the MacBook trackpad. Hit Space right on impact for a snappy Super Bounce!',
+        body: 'Use Left/Right Arrow keys, A/D, or glide smoothly with the trackpad. Hit Space right on impact for a snappy Super Bounce!',
         bullets: [
           'Arrow Keys or Trackpad move the trampoline cart smoothly at 60fps.',
           'Space / Z triggers a timed spring boost.',
@@ -394,37 +394,37 @@ export const BUILTIN_GAME_PACKAGES: Record<string, GamePackageSpec> = {
     frontCoverUrl: '/assets/card-keyboard-meadow.svg',
     backScreenshots: ['/assets/card-keyboard-meadow.svg', '/assets/card-greenhollow.svg'],
     releaseYear: 2026,
-    genre: 'Adaptive Touch-Typing & Mac Dojo',
+    genre: 'Adaptive Touch-Typing & Shortcut Dojo',
     platformLabel: 'XploreOS Skills Module',
     cachedOffline: true,
-    tagline: 'Grow a sunlit meadow of home-row fluency and real Mac keyboard mastery!',
+    tagline: 'Grow a sunlit meadow of home-row fluency and real keyboard shortcut mastery!',
     featureBullets: [
       'Dynamically adapts words to strengthen your weakest individual keys',
-      'Interactive Mac Key Dojo: Cmd+Arrows, Option+Arrows, Cmd+Backspace',
+      'Interactive Shortcut Key Dojo: Cmd+Arrows, Option+Arrows, Cmd+Backspace',
       'Calm, accuracy-first pacing with zero stressful countdown timers',
     ],
     accentColor: '#22C55E',
     boxCode: 'XPL-TYP-05',
     controlsMap: [
       { keys: 'Home Row (ASDF JKL;)', gamepad: 'Keyboard Focus', action: 'Rest index fingers on F & J bumps' },
-      { keys: 'Cmd + Left / Right', gamepad: 'Mac Dojo', action: 'Jump caret to start / end of line' },
-      { keys: 'Option + Left / Right', gamepad: 'Mac Dojo', action: 'Hop word-by-word across sentences' },
-      { keys: 'Cmd + Backspace', gamepad: 'Mac Dojo', action: 'Clear text to start of line' },
+      { keys: 'Cmd + Left / Right', gamepad: 'Shortcut Dojo', action: 'Jump caret to start / end of line' },
+      { keys: 'Option + Left / Right', gamepad: 'Shortcut Dojo', action: 'Hop word-by-word across sentences' },
+      { keys: 'Cmd + Backspace', gamepad: 'Shortcut Dojo', action: 'Clear text to start of line' },
     ],
     manualPages: [
       {
         title: 'Welcome to Keyboard Meadow',
         subtitle: 'Page 1 · Finger Placement',
-        body: 'Feel the two tiny raised ridges on the F and J keys of your MacBook Pro! Rest your pointer fingers there so every letter in the meadow is just one short hop away.',
+        body: 'Feel the two tiny raised ridges on the F and J keys of your keyboard! Rest your pointer fingers there so every letter in the meadow is just one short hop away.',
         bullets: [
           'Accuracy grows speed naturally—never rush!',
           'The meadow remembers which letters you want extra practice on.',
         ],
       },
       {
-        title: 'Mac Key Dojo Commands',
+        title: 'Shortcut Key Dojo Commands',
         subtitle: 'Page 2 · Real Desktop Skills',
-        body: 'Real Mac builders fly across documents without lifting their hands from the keyboard. Practice real macOS editing chords inside the Dojo tab!',
+        body: 'Fast builders fly across documents without lifting their hands from the keyboard. Practice real Command editing chords inside the Dojo tab!',
         bullets: [
           'Cmd + Left / Right jumps to the start or end of a line.',
           'Option + Left / Right skips one whole word at a time.',
@@ -443,11 +443,11 @@ export const BUILTIN_GAME_PACKAGES: Record<string, GamePackageSpec> = {
       {
         title: 'Meadow Milestones',
         subtitle: 'Page 4 · Tiers & Stickers',
-        body: 'Unlock meadow stickers as you progress from Key Garden letters to Word Wagon stories and full Mac Key Dojo mastery.',
+        body: 'Unlock meadow stickers as you progress from Key Garden letters to Word Wagon stories and full Shortcut Key Dojo mastery.',
         bullets: [
           'Core: Home-row letters & short CVC words.',
           'Medium: Full alphabet word wagons & punctuation.',
-          'Extended Hard: Full sentences & Mac Key Dojo speed drills.',
+          'Extended Hard: Full sentences & Shortcut Key Dojo speed drills.',
         ],
       },
     ],
@@ -948,9 +948,9 @@ function buildAutoManualPages(app: AppManifest, mediaType: GameMediaType, contro
       ],
     },
     {
-      title: 'MacBook & Gamepad Controls',
+      title: 'Keyboard & Gamepad Controls',
       subtitle: 'Page 2 · Controls Guide',
-      body: 'Play using your MacBook Pro keyboard and trackpad, or plug in a USB game controller for instant console-style controls.',
+      body: 'Play using your built-in keyboard and trackpad, or plug in a USB game controller for instant console-style controls.',
       bullets: controls.map((c) => `${c.keys}${c.gamepad ? ` (${c.gamepad})` : ''} — ${c.action}`),
     },
     {
@@ -1006,7 +1006,7 @@ export function synthesizeGamePackage(app: AppManifest, hints?: PackageSynthesis
         ? existing.featureBullets
         : builtin?.featureBullets ?? [
             `${platformLabel} edition configured for 60fps Retina display`,
-            `MacBook Pro keyboard & USB gamepad controls mapped automatically`,
+            `Built-in keyboard & USB gamepad controls mapped automatically`,
             cachedOffline ? '100% offline-cached inside XploreOS safe profile storage' : 'Allowlisted inside XploreOS walled garden',
           ];
 

@@ -92,7 +92,7 @@ export const ThermalControlPanel: React.FC<ThermalControlPanelProps> = ({
   return (
     <section
       className="panel-card"
-      aria-label="Mac Thermal and Fan Controls"
+      aria-label="Device Thermal and Fan Controls"
       data-testid="thermal-control-panel"
     >
       <div className="panel-head">
@@ -101,7 +101,7 @@ export const ThermalControlPanel: React.FC<ThermalControlPanelProps> = ({
           <div>
             <h2 className="panel-title">CPU Thermals &amp; Fan Profile</h2>
             <p className="panel-subtitle">
-              Live MacBook SMC sensors and 1-tap acoustic cooling profile
+              Live hardware thermal sensors and 1-tap acoustic cooling profile
             </p>
           </div>
         </div>

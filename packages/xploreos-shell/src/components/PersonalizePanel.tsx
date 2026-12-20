@@ -431,7 +431,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
               <Command size={17} />
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Mac Keyboard Shortcuts (⌘ + Arrows)</div>
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Command Keyboard Shortcuts (⌘ + Arrows)</div>
               <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', lineHeight: 1.35 }}>
                 {macKeyboardMode
                   ? 'On — ⌘+←/→ jump line, ⌥+←/→ jump word, ⌘+C/V/Z edit (Right ⌘ stays Talk)'

@@ -571,10 +571,10 @@ export default function App() {
             pushToast(
               'success',
               action.muted
-                ? 'Mac audio muted.'
+                ? 'Device audio muted.'
                 : action.volumePercent !== undefined
-                  ? `Mac volume set to ${action.volumePercent}%.`
-                  : 'Mac audio unmuted.'
+                  ? `Device volume set to ${action.volumePercent}%.`
+                  : 'Device audio unmuted.'
             );
             break;
           }

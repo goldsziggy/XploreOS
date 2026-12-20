@@ -710,7 +710,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               <Command size={19} />
             </div>
             <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Mac Keys (⌘+←→)</div>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>⌘ Keys (⌘+←→)</div>
               <div
                 style={{
                   fontSize: 12,

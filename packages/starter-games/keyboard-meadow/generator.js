@@ -303,7 +303,7 @@ export function generateRound(opts = {}) {
         ? 'Core · Home Row & Short Words'
         : tier === 'medium'
           ? 'Medium · Full Keyboard & Phrases'
-          : 'Extended Hard · Sentences & Mac Dojo',
+          : 'Extended Hard · Sentences & Shortcut Dojo',
   };
 }
 

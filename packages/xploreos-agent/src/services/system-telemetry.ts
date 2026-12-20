@@ -190,7 +190,7 @@ async function readCpuModel(): Promise<string> {
     }
   }
   const cpus = os.cpus();
-  return cpus[0]?.model?.trim() || 'Intel Core i5 (MacBookPro)';
+  return cpus[0]?.model?.trim() || 'Intel Core i5';
 }
 
 async function readLoadavgFallbackPercent(): Promise<number> {
@@ -715,7 +715,7 @@ export class SystemTelemetryService {
     if (!this.isLinux) {
       this.cachedStaticIdentity = {
         osVersion: `XploreOS v0.3 (${os.platform()} dev)`,
-        hardwareModel: 'MacBookPro12,1 (Dev)',
+        hardwareModel: 'XploreOS Device (Dev)',
         cpuModel: await readCpuModel(),
       };
       return this.cachedStaticIdentity;

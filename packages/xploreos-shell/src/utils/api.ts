@@ -166,7 +166,7 @@ export const FALLBACK_APPS: AppManifest[] = [
   {
     slug: 'keyboard-meadow',
     title: 'KEYBOARD MEADOW',
-    subtitle: 'Key Garden, Word Wagon, and Mac shortcuts',
+    subtitle: 'Key Garden, Word Wagon, and ⌘ shortcuts',
     runner: 'webapp',
     economyTier: 'learn',
     iconUrl: '/assets/card-keyboard-meadow.svg',
@@ -2300,7 +2300,7 @@ export function fallbackGamePackageSpec(app: AppManifest): GamePackageSpec {
     tagline: app.subtitle || `${app.title} on XploreOS`,
     featureBullets: [
       `${platformLabel} built for 60fps Retina display`,
-      'Full MacBook Pro keyboard & USB gamepad controls',
+      'Full built-in keyboard & USB gamepad controls',
       '100% offline-safe inside your XploreOS profile',
     ],
     accentColor: isCart ? '#F97316' : '#10B981',
@@ -2325,7 +2325,7 @@ export function fallbackGamePackageSpec(app: AppManifest): GamePackageSpec {
       {
         title: 'Controls & Tips',
         subtitle: 'Page 2 · Controls Guide',
-        body: 'Use your MacBook Pro keyboard, trackpad, or a USB gamepad.',
+        body: 'Use your built-in keyboard, trackpad, or a USB gamepad.',
         bullets: ['Arrow Keys steer', 'Return / Space activates actions', 'F12 returns Home'],
       },
       {

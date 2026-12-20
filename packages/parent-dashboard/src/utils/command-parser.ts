@@ -151,18 +151,18 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   {
     id: 'theme-keys',
     label: 'Theme, Profiles & Keys',
-    subtitle: 'Desk theme, Light/Dark, Mac keys, dictation & gamepads',
+    subtitle: 'Desk theme, Light/Dark, ⌘ keys, dictation & gamepads',
     tileId: 'theme-keys',
     tab: 'appearance',
     keywords: ['theme', 'dark', 'light', 'appearance', 'avatar', 'child', 'profile', 'key', 'keys', 'dictation', 'gamepad', 'controller'],
   },
   {
     id: 'mac-tailscale',
-    label: 'Mac Hardware, Fan & Tailscale',
+    label: 'Device Hardware, Fan & Tailscale',
     subtitle: 'CPU °C, fan profile, audio, Tailscale & logs',
     tileId: 'mac-tailscale',
     tab: 'hardware',
-    keywords: ['mac', 'fan', 'thermal', 'temp', 'cpu', 'quiet', 'balanced', 'cool', 'tailscale', 'wifi', 'volume', 'brightness', 'logs', 'cert', 'tls'],
+    keywords: ['device', 'machine', 'hardware', 'fan', 'thermal', 'temp', 'cpu', 'quiet', 'balanced', 'cool', 'tailscale', 'wifi', 'volume', 'brightness', 'logs', 'cert', 'tls'],
   },
 ];
 
@@ -283,7 +283,7 @@ export function parseGatewayCommand(
   }
 
   // 4. Thermal / Fan profile: "Set fan to quiet", "fan balanced", "fan max cool"
-  if (/\b(fan|thermal|cooling|mac\s+fan)\b/i.test(input) || /\b(max\s*cool)\b/i.test(input)) {
+  if (/\b(fan|thermal|cooling|device\s+fan|machine\s+fan)\b/i.test(input) || /\b(max\s*cool)\b/i.test(input)) {
     let targetProfile: ThermalProfile | null = null;
     if (/\b(quiet|silent|low)\b/i.test(lower)) targetProfile = 'quiet';
     else if (/\b(balanced|normal|auto|default)\b/i.test(lower)) targetProfile = 'balanced';
@@ -294,7 +294,7 @@ export function parseGatewayCommand(
       const after = formatThermalLabel(targetProfile);
       return {
         kind: 'mutation',
-        title: `Set Mac Fan Profile to ${after}`,
+        title: `Set Device Fan Profile to ${after}`,
         diff: {
           field: 'Fan Profile',
           before,
@@ -392,7 +392,7 @@ export function parseGatewayCommand(
   if (/\b(unmute)\b/i.test(input)) {
     return {
       kind: 'mutation',
-      title: 'Unmute Mac Audio',
+      title: 'Unmute Device Audio',
       diff: {
         field: 'Volume',
         before: context.muted ? 'Muted' : `${context.volumePercent}%`,
@@ -410,7 +410,7 @@ export function parseGatewayCommand(
     const before = context.muted ? 'Muted' : `${context.volumePercent}%`;
     return {
       kind: 'mutation',
-      title: 'Mute Mac Audio',
+      title: 'Mute Device Audio',
       diff: {
         field: 'Volume',
         before,
@@ -431,7 +431,7 @@ export function parseGatewayCommand(
     const after = `${targetVol}%`;
     return {
       kind: 'mutation',
-      title: `Set Mac Volume to ${targetVol}%`,
+      title: `Set Device Volume to ${targetVol}%`,
       diff: {
         field: 'Volume',
         before,

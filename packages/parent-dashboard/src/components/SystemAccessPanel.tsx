@@ -186,7 +186,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
       await onRefresh();
       onToast(
         'success',
-        next ? 'Mac Keyboard Mode enabled (⌘ + Arrows).' : 'Standard PC Keyboard Mode enabled.'
+        next ? 'Command Keyboard Mode enabled (⌘ + Arrows).' : 'Standard Keyboard Mode enabled.'
       );
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update keyboard mode');
@@ -370,7 +370,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
               <Command size={16} className="panel-icon" />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
-                  Mac Keyboard Mode (⌘ + Arrows &amp; ⌥ + Arrows)
+                  Command Keyboard Mode (⌘ + Arrows &amp; ⌥ + Arrows)
                 </div>
                 <div className="muted-text" style={{ fontSize: '0.75rem' }}>
                   {(policies.macKeyboardMode ?? true)
@@ -390,8 +390,8 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
               {macKeysBusy
                 ? 'Saving...'
                 : (policies.macKeyboardMode ?? true)
-                  ? 'Mac Keys On'
-                  : 'PC Mode'}
+                  ? '⌘ Keys On'
+                  : 'Ctrl Mode'}
             </button>
           </div>
 
@@ -482,7 +482,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
 
             <p className="muted-text" style={{ fontSize: '0.78rem', margin: '10px 0 12px' }}>
               Daily screen budgets are configured individually per child in the App Catalog tab.
-              Bedtime applies across the entire Mac unless temporarily overridden from the Master Override strip.
+              Bedtime applies across the entire device unless temporarily overridden from the Master Override strip.
             </p>
 
             <button type="submit" className="btn btn-emerald btn-block" disabled={policyBusy}>

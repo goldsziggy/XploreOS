@@ -60,7 +60,7 @@ const state = {
   dojoIdx: 0,
   dojoDoneIds: new Set(),
   dojoClipboard: '',
-  dojoFeedback: 'Focus the editor below and try the highlighted Mac shortcut!',
+  dojoFeedback: 'Focus the editor below and try the highlighted shortcut!',
   dojoTone: '',
   dojoUndoHistory: [],
   // Common round reporting
@@ -172,7 +172,7 @@ function startDojo() {
   state.dojoDoneIds = new Set();
   state.dojoClipboard = '';
   state.dojoUndoHistory = [];
-  state.dojoFeedback = 'Click inside the sandbox editor below and perform the Mac shortcut!';
+  state.dojoFeedback = 'Click inside the sandbox editor below and perform the shortcut!';
   state.dojoTone = '';
   state.attempts = [];
   state.roundStarted = Date.now();
@@ -465,7 +465,7 @@ function paintHome() {
         <h2>Keyboard Meadow</h2>
         <span class="xg-pill">${esc(state.round?.stageLabel || 'Adaptive Typing')}</span>
       </div>
-      <p>Accuracy first — every round adapts to your fingers! Explore Key Garden, Word Wagon, or master real Mac shortcuts in the Mac Key Dojo.</p>
+      <p>Accuracy first — every round adapts to your fingers! Explore Key Garden, Word Wagon, or master real keyboard shortcuts in the Shortcut Key Dojo.</p>
       <div class="km-mode-grid">
         <button class="xg-btn xg-btn-primary km-mode-card" data-go="garden" type="button">
           <span class="km-mode-icon">🌱</span>
@@ -479,7 +479,7 @@ function paintHome() {
         </button>
         <button class="xg-btn xg-btn-warn km-mode-card" data-go="dojo" type="button" data-testid="mac-dojo-btn">
           <span class="km-mode-icon">⌘</span>
-          <strong>Mac Key Dojo</strong>
+          <strong>Shortcut Key Dojo</strong>
           <small>Live sandbox for ⌘←, ⌘→, ⌥←, ⌥→, ⌘⌫, ⌘C/V/Z/S</small>
         </button>
       </div>
@@ -562,7 +562,7 @@ function paintDojo() {
     <section class="panel play km-dojo-main">
       <div class="km-subbar">
         <button class="xg-btn xg-btn-sm" data-go="home" type="button">← Barn</button>
-        <span class="xg-pill ok">Mac Key Dojo · Belt ${state.dojoIdx + 1}/${state.dojoList.length}</span>
+        <span class="xg-pill ok">Shortcut Key Dojo · Belt ${state.dojoIdx + 1}/${state.dojoList.length}</span>
         <button class="xg-btn xg-btn-sm" id="resetDojoStep" type="button">🔄 Reset Editor</button>
       </div>
       <div class="km-dojo-mission">
@@ -573,12 +573,12 @@ function paintDojo() {
         </div>
       </div>
       <label class="km-editor-label" for="dojoEditor">
-        <span>Live Mac Sandbox Editor</span>
+        <span>Live Shortcut Sandbox Editor</span>
         <span id="dojoCaret" class="xg-pill">Caret: col 0</span>
       </label>
       <textarea id="dojoEditor" class="xg-paper km-dojo-editor" rows="3" spellcheck="false" data-testid="dojo-editor"></textarea>
       <div id="dojoFeedback" class="xg-banner ${esc(state.dojoTone)}">${esc(state.dojoFeedback)}</div>
-      <div class="km-dojo-tip">Tip: On Linux/Windows testing keyboards, Ctrl also works as a fallback for ⌘; on MacBook Pro use real Command (⌘) & Option (⌥)!</div>
+      <div class="km-dojo-tip">Tip: On standard PC keyboards, Ctrl also works as a fallback for ⌘; on this device use Command (⌘) & Option (⌥)!</div>
     </section>
     <aside class="panel side">
       <strong>Dojo Belt Checklist</strong>
@@ -602,7 +602,7 @@ function paintResult() {
       <div class="row-actions">
         <button class="xg-btn xg-btn-primary" data-go="garden" type="button">🌱 Key Garden</button>
         <button class="xg-btn xg-btn-ok" data-go="wagon" type="button">🧺 Word Wagon</button>
-        <button class="xg-btn xg-btn-warn" data-go="dojo" type="button">⌘ Mac Key Dojo</button>
+        <button class="xg-btn xg-btn-warn" data-go="dojo" type="button">⌘ Shortcut Key Dojo</button>
         <button class="xg-btn" data-go="home" type="button">Barn Home</button>
       </div>
     </div>

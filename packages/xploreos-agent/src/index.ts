@@ -1759,7 +1759,7 @@ const powerPollTimer = setInterval(() => {
     lowBattery20Warned = true;
     bridge.broadcastShellEvent({
       type: 'SCREEN_BANNER',
-      message: `Battery is very low (${controls.batteryPercent}%)! Please plug in your Mac charger now.`,
+      message: `Battery is very low (${controls.batteryPercent}%)! Please plug in your charger now.`,
       speakTts: true,
     });
   } else if (controls.batteryPercent <= 20 && !lowBattery20Warned) {

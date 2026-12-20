@@ -307,7 +307,7 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
           </div>
           <MetricBar percent={battPct} color={thresholdColor(battPct, true)} />
           <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>
-            {telemetry.acConnected ? 'MagSafe Connected' : 'On Battery'}
+            {telemetry.acConnected ? 'Charger Connected' : 'On Battery'}
             {telemetry.batteryHealthPercent !== null ? ` · Health ${telemetry.batteryHealthPercent}%` : ''}
             {telemetry.batteryCycleCount !== null ? ` · ${telemetry.batteryCycleCount} cycles` : ''}
           </div>

@@ -107,8 +107,8 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
   },
   'mac-tailscale': {
     id: 'mac-tailscale',
-    title: 'Mac & Tailscale',
-    shortTitle: 'Mac',
+    title: 'Device & Tailscale',
+    shortTitle: 'Device',
     accent: 'emerald',
     shortcut: '8',
     pivots: [
@@ -253,7 +253,7 @@ export function computeLiveTileSummaries(params: {
     pillTone: 'neutral',
   };
 
-  // 8. Mac & Tailscale
+  // 8. Device & Tailscale
   const thermal = overview.thermal ?? overview.systemTelemetry?.thermal;
   const cpuTemp = thermal?.cpuTempC ?? overview.systemTelemetry?.cpuTempC ?? null;
   const primaryFan =

@@ -126,7 +126,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
         onToast(
           next.connected ? 'success' : 'info',
           next.loginUrl
-            ? 'Tailscale login URL generated — open it to authorize this Mac.'
+            ? 'Tailscale login URL generated — open it to authorize this device.'
             : next.connected
               ? 'Tailscale connected to your Tailnet.'
               : `Tailscale state: ${next.backendState}`
@@ -523,7 +523,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
             <ExternalLink size={15} style={{ flexShrink: 0 }} />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 600, marginBottom: 3 }}>
-                Authorize this Mac in your Tailscale admin console:
+                Authorize this device in your Tailscale admin console:
               </div>
               <a
                 href={status.loginUrl}

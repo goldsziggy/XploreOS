@@ -297,7 +297,7 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
             </h3>
             <p className="muted-text" style={{ margin: 0, maxWidth: 460 }}>
               <code>grok-bot-cli</code> is connected and authenticated. The remote sign-in stream has
-              automatically closed so the Mac returns to quiet background mode.
+              automatically closed so the device returns to quiet background mode.
             </p>
             <button
               type="button"
@@ -524,7 +524,7 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
       onSessionUpdated(res.session);
       setConfirmReset(false);
       await onRefresh();
-      onToast('info', 'Signed out & reset Grokbot session on this Mac.');
+      onToast('info', 'Signed out & reset Grokbot session on this device.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Session reset failed');
     } finally {

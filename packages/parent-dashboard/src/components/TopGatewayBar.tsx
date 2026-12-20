@@ -375,7 +375,7 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
                 ))}
               </div>
               <div className="muted-text" style={{ fontSize: '0.74rem' }}>
-                System follows your phone or Mac Light / Dark schedule automatically.
+                System follows your phone or computer Light / Dark schedule automatically.
               </div>
             </div>
 

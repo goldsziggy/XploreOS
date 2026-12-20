@@ -733,7 +733,7 @@ export function normalizeSystemTelemetry(rawInput: unknown): SystemTelemetry | u
     hostname: String(raw.hostname ?? 'xploreos.local'),
     osVersion: String(raw.osVersion ?? 'XploreOS v0.3'),
     bootcImage: strOrNull(raw.bootcImage),
-    hardwareModel: String(raw.hardwareModel ?? 'MacBook Pro'),
+    hardwareModel: String(raw.hardwareModel ?? 'XploreOS Device'),
     cpuModel: String(raw.cpuModel ?? 'Intel Core'),
     cpuLoadPercent: Math.max(0, Math.min(100, Number(raw.cpuLoadPercent ?? 0) || 0)),
     memoryUsedMb: Math.max(0, Math.round(Number(raw.memoryUsedMb ?? 0) || 0)),

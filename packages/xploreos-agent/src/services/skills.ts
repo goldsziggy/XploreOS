@@ -179,7 +179,7 @@ const NEXT_STEP: Record<TypingStageId, string> = {
   S2: 'Ready for the arrow keys.',
   S3: 'Ready for Copy and Paste.',
   S4: 'Ready for Undo and Save.',
-  S5: 'Ready for the shortcuts this Mac already uses.',
+  S5: 'Ready for the shortcuts this machine already uses.',
 };
 
 export function nextStepText(stage: TypingStageId): string {

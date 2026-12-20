@@ -105,7 +105,7 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   {
     slug: 'keyboard-meadow',
     title: 'KEYBOARD MEADOW',
-    subtitle: 'Key Garden, Word Wagon, and Mac shortcuts',
+    subtitle: 'Key Garden, Word Wagon, and ⌘ shortcuts',
     runner: 'webapp',
     economyTier: 'learn',
     iconUrl: '/assets/card-keyboard-meadow.svg',

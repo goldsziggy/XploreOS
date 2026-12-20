@@ -94,7 +94,7 @@ const THERMAL_PROFILES: ReadonlyArray<{
   detail: string;
 }> = [
   { id: 'quiet', label: 'Quiet', floor: '62°C floor', detail: 'Whisper-low fan curve for reading & sleep.' },
-  { id: 'balanced', label: 'Balanced', floor: '60°C floor', detail: 'Everyday MacBook Pro acoustic & thermal balance.' },
+  { id: 'balanced', label: 'Balanced', floor: '60°C floor', detail: 'Everyday device acoustic & thermal balance.' },
   { id: 'cool', label: 'Max Cool', floor: '52°C floor', detail: 'Early ramp-up for active games & warm rooms.' },
 ];
 
@@ -823,7 +823,7 @@ export const ParentMode: React.FC<{
     }
     const ssid = effectiveControls?.wifiSsid ?? effectiveTelemetry?.wifiSsid;
     if (ssid) return { text: ssid, tone: 'ok' };
-    return { text: 'Mac Ready', tone: 'neutral' };
+    return { text: 'Device Ready', tone: 'neutral' };
   })();
 
   const hubTiles: HubTileDescriptor[] = [
@@ -860,7 +860,7 @@ export const ParentMode: React.FC<{
     {
       id: 'ask-sparky',
       title: 'Ask Sparky & Grokbot Login',
-      subtitle: 'On-Mac sign-in, CLI proxy & session health',
+      subtitle: 'On-device sign-in, CLI proxy & session health',
       badgeText: sparkyStatus.text,
       tone: sparkyStatus.tone,
       accentBg: 'rgba(129, 140, 248, 0.18)',
@@ -899,7 +899,7 @@ export const ParentMode: React.FC<{
     },
     {
       id: 'mac-tailscale',
-      title: 'Mac, Fan & Wi-Fi',
+      title: 'Device, Fan & Wi-Fi',
       subtitle: 'CPU °C, fan curve, Wi-Fi & TLS console',
       badgeText: macTileStatus.text,
       tone: macTileStatus.tone,
@@ -1747,7 +1747,7 @@ export const ParentMode: React.FC<{
               <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="pm-pivot-bar" role="tablist" aria-label="Ask Sparky views">
                   {[
-                    { id: 'default', label: 'Grokbot Account & On-Mac Login' },
+                    { id: 'default', label: 'Grokbot Account & On-Device Login' },
                     { id: 'activity', label: `Recent Sparky Activity (${overview?.grokbot?.messageCount ?? 0})` },
                   ].map((tab) => (
                     <button
@@ -1883,7 +1883,7 @@ export const ParentMode: React.FC<{
                         </div>
                         <div style={{ fontSize: 14, fontWeight: 700 }}>
                           {effectiveGrokbotSession?.activeAuthMode === 'local_display'
-                            ? 'On-Mac Sign-In Active'
+                            ? 'On-Device Sign-In Active'
                             : effectiveGrokbotSession?.activeAuthMode === 'remote_stream'
                               ? 'Remote Stream Active'
                               : 'Quiet Background Mode'}
@@ -1941,7 +1941,7 @@ export const ParentMode: React.FC<{
                             Grokbot Sign-In Workspace Open (Polling every 3s)
                           </div>
                           <div style={{ fontSize: 13, color: 'var(--xplore-text-secondary, #D1D5DB)' }}>
-                            Grokbot app is open on the secure Parent workspace — sign in with the MacBook keyboard. It will return to quiet background mode automatically once CLI Connected turns green.
+                            Grokbot app is open on the secure Parent workspace — sign in with the built-in keyboard. It will return to quiet background mode automatically once CLI Connected turns green.
                           </div>
                         </div>
                         <button
@@ -1981,9 +1981,9 @@ export const ParentMode: React.FC<{
                     <div className="pm-subcard" style={{ gap: 12 }}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                         <div>
-                          <div style={{ fontSize: 15, fontWeight: 700 }}>On-Mac Grokbot App Sign-In</div>
+                          <div style={{ fontSize: 15, fontWeight: 700 }}>On-Device Grokbot App Sign-In</div>
                           <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
-                            Opens the Grokbot desktop window directly on this MacBook’s secure Parent workspace so you can sign in locally with the keyboard.
+                            Opens the Grokbot desktop window directly on this device’s secure Parent workspace so you can sign in locally with the keyboard.
                           </div>
                         </div>
 
@@ -1997,7 +1997,7 @@ export const ParentMode: React.FC<{
                             void handleGrokbotAction(
                               'start',
                               () => startParentGrokbotAuth(token, 'local_display'),
-                              'Opened Grokbot app on this Mac’s secure Parent workspace.'
+                              'Opened Grokbot app on this device’s secure Parent workspace.'
                             )
                           }
                         >
@@ -2005,8 +2005,8 @@ export const ParentMode: React.FC<{
                           {grokbotBusy === 'start'
                             ? 'Opening Grokbot…'
                             : effectiveGrokbotSession?.activeAuthMode === 'local_display'
-                              ? 'Grokbot Open on This Mac'
-                              : 'Open Grokbot App on This Mac'}
+                              ? 'Grokbot Open on This Device'
+                              : 'Open Grokbot App on This Device'}
                         </button>
                       </div>
 
@@ -2342,7 +2342,7 @@ export const ParentMode: React.FC<{
                   {[
                     { id: 'default', label: 'All Appearance & Keys' },
                     { id: 'themes', label: 'Visual & Age Tier' },
-                    { id: 'avatar-keys', label: 'Avatar & Mac Shortcuts' },
+                    { id: 'avatar-keys', label: 'Avatar & Keyboard Shortcuts' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -2532,9 +2532,9 @@ export const ParentMode: React.FC<{
                             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                               <Keyboard size={18} color="var(--xplore-accent-cyan, #38BDF8)" />
                               <div>
-                                <div style={{ fontSize: 14, fontWeight: 700 }}>Mac Keyboard Shortcuts (⌘+Arrows)</div>
+                                <div style={{ fontSize: 14, fontWeight: 700 }}>Command Keyboard Shortcuts (⌘+Arrows)</div>
                                 <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
-                                  Maps ⌘+C/V/X/Z/A, ⌘+Arrows (line start/end), and ⌥+Arrows word jumps on the MacBook Pro keyboard.
+                                  Maps ⌘+C/V/X/Z/A, ⌘+Arrows (line start/end), and ⌥+Arrows word jumps on the built-in keyboard.
                                 </div>
                               </div>
                             </div>
@@ -2550,7 +2550,7 @@ export const ParentMode: React.FC<{
                                   `/api/kid/parent/children/${child.id}`,
                                   'PATCH',
                                   { macKeyboardMode: nextMode },
-                                  `Mac Keyboard Shortcuts ${nextMode ? 'enabled' : 'disabled'} for ${child.displayName}.`
+                                  `Command Keyboard Shortcuts ${nextMode ? 'enabled' : 'disabled'} for ${child.displayName}.`
                                 );
                               }}
                             >
@@ -2570,7 +2570,7 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'mac-tailscale' ? (
               <div data-testid="parent-mac-fan-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Mac hardware views">
+                <div className="pm-pivot-bar" role="tablist" aria-label="Device hardware views">
                   {[
                     { id: 'default', label: 'All Hardware' },
                     { id: 'thermal', label: 'Thermal & Fan' },
@@ -2676,13 +2676,13 @@ export const ParentMode: React.FC<{
                           border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
                         }}
                       >
-                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Mac Hardware</div>
+                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Device Hardware</div>
                         <div className="pm-tabular" style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>
                           {effectiveTelemetry
                             ? `CPU ${Math.round(effectiveTelemetry.cpuLoadPercent)}% · RAM ${Math.round(
                                 (effectiveTelemetry.memoryUsedMb / Math.max(1, effectiveTelemetry.memoryTotalMb)) * 100
                               )}%`
-                            : 'MacBook Pro'}
+                            : 'XploreOS Device'}
                         </div>
                         <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
                           {effectiveTelemetry?.hardwareModel ?? 'xploreos.local'}
@@ -3027,7 +3027,7 @@ export const ParentMode: React.FC<{
                               color: 'var(--xplore-text-primary, #F3F4F6)',
                             }}
                           >
-                            {overview?.tls?.fingerprintSha256 || 'Waiting for Mac…'}
+                            {overview?.tls?.fingerprintSha256 || 'Waiting for device…'}
                           </code>
                         </div>
                       </div>

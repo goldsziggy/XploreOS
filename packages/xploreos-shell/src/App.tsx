@@ -894,7 +894,7 @@ export const App: React.FC = () => {
       }
       void updateProfilePreferences({ macKeyboardMode: next });
       showToast(
-        next ? 'Mac Keyboard Mode on (⌘ + Arrows)' : 'PC Keyboard Mode on (Ctrl + Arrows)',
+        next ? 'Command Keyboard Mode on (⌘ + Arrows)' : 'Standard Keyboard Mode on (Ctrl + Arrows)',
         2600
       );
     },
@@ -2140,7 +2140,7 @@ export const App: React.FC = () => {
       if (id === 'writer') return 'Story Writer';
       if (id === 'mail') return 'Clubhouse Mail';
       if (id === 'grokbot') return `Ask ${grokbotDisplayName}`;
-      if (id === 'telemetry') return 'About This Mac';
+      if (id === 'telemetry') return 'About This Device';
       if (id === 'personalize') return 'Personalize';
       return activeGame?.title ?? 'App';
     };
@@ -2408,7 +2408,7 @@ export const App: React.FC = () => {
         },
         {
           id: 'telemetry',
-          label: 'About This Mac / Telemetry',
+          label: 'About This Device / Telemetry',
           icon: <Monitor size={14} />,
           onSelect: () => openOrFocus('telemetry'),
         },
@@ -2919,7 +2919,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <Monitor size={14} color="var(--xplore-accent-cyan)" /> About This Mac / Telemetry
+                  <Monitor size={14} color="var(--xplore-accent-cyan)" /> About This Device / Telemetry
                 </span>
               </button>
               <button
@@ -3333,7 +3333,7 @@ export const App: React.FC = () => {
                 items: [
                   { id: 'open', label: `Open ${item.label}`, icon: <Folder size={14} />, onSelect: item.action },
                   { id: 'personalize', label: 'Personalize...', icon: <Palette size={14} />, dividerBefore: true, onSelect: () => openOrFocus('personalize') },
-                  { id: 'telemetry', label: 'About This Mac', icon: <Monitor size={14} />, onSelect: () => openOrFocus('telemetry') },
+                  { id: 'telemetry', label: 'About This Device', icon: <Monitor size={14} />, onSelect: () => openOrFocus('telemetry') },
                 ],
               });
             }}
@@ -3625,7 +3625,7 @@ export const App: React.FC = () => {
               />
               <h2 style={{ margin: 0, fontSize: 20 }}>{activeGame.title}</h2>
               <p style={{ margin: 0, maxWidth: 420, fontSize: 14, color: 'var(--xplore-text-muted)' }}>
-                This native application launches directly in XploreOS Wayland on your MacBook Pro.
+                This native application launches directly in XploreOS Wayland on this machine.
               </p>
               <button type="button" className="xploreos-pill-btn" onClick={() => openOrFocus('apps')}>
                 Back to Apps
@@ -3639,7 +3639,7 @@ export const App: React.FC = () => {
       {openWindows.includes('telemetry') && (
         <MacWindow
           windowId="telemetry"
-          title="About This Mac · System Telemetry"
+          title="About This Device · System Telemetry"
           focused={focusedWindow === 'telemetry'}
           minimized={minimizedWindows.includes('telemetry')}
           zIndex={zIndexFor('telemetry')}
