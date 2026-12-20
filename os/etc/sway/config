@@ -31,4 +31,4 @@ bindsym --locked XF86KbdBrightnessDown exec curl -fsS -m 2 -o /dev/null -X POST 
 
 assign [app_id="xploreos-shell"] workspace number 1
 for_window [app_id="xploreos-shell"] fullscreen enable
-exec /usr/local/libexec/xploreos/launch-shell.sh
+exec /usr/libexec/xploreos/launch-shell.sh

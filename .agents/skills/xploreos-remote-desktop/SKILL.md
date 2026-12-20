@@ -9,14 +9,14 @@ XploreOS supports an **optional, localhost-only** Wayland Remote Desktop view (`
 
 - **Off by default:** `INSTALL_REMOTE_DESKTOP=0` in `os/Containerfile` and `install_remote_desktop: false` in `.github/workflows/build-xploreos-os.yml`. Production kid appliances do **not** include VNC/screenshot tooling unless explicitly opted in.
 - **Security model:** `wayvnc` is **never** auto-started on boot and always binds strictly to **`127.0.0.1:5900`**. Always access it through an SSH tunnel and stop it when finished.
-- **Helper script:** `/usr/local/libexec/xploreos/remote-desktop.sh` (`os/runners/remote-desktop.sh`).
+- **Helper script:** `/usr/libexec/xploreos/remote-desktop.sh` (`os/runners/remote-desktop.sh`).
 
 ## 1. Check Whether It Is Installed
 
 Over SSH as `parentadmin`:
 
 ```bash
-ssh parentadmin@<MAC_IP> "sudo /usr/local/libexec/xploreos/remote-desktop.sh status"
+ssh parentadmin@<MAC_IP> "sudo /usr/libexec/xploreos/remote-desktop.sh status"
 ```
 
 This prints:
@@ -28,7 +28,7 @@ This prints:
 ## 2. Capture a Single Screenshot (Preferred for Agents)
 
 ```bash
-ssh parentadmin@<MAC_IP> "sudo /usr/local/libexec/xploreos/remote-desktop.sh screenshot /tmp/xploreos-screen.png"
+ssh parentadmin@<MAC_IP> "sudo /usr/libexec/xploreos/remote-desktop.sh screenshot /tmp/xploreos-screen.png"
 scp parentadmin@<MAC_IP>:/tmp/xploreos-screen.png ./xploreos-screen.png
 ```
 
@@ -38,7 +38,7 @@ Inspect the saved PNG directly to verify layout, HiDPI scaling, fullscreen bound
 
 1. Start `wayvnc` on localhost only:
    ```bash
-   ssh parentadmin@<MAC_IP> "sudo /usr/local/libexec/xploreos/remote-desktop.sh start 5900"
+   ssh parentadmin@<MAC_IP> "sudo /usr/libexec/xploreos/remote-desktop.sh start 5900"
    ```
 2. Forward port `5900` over SSH from your workstation:
    ```bash
@@ -47,7 +47,7 @@ Inspect the saved PNG directly to verify layout, HiDPI scaling, fullscreen bound
 3. Point any VNC viewer (or Screen Sharing on macOS via `vnc://127.0.0.1:5900`) at `127.0.0.1:5900`.
 4. **Always stop `wayvnc` when done:**
    ```bash
-   ssh parentadmin@<MAC_IP> "sudo /usr/local/libexec/xploreos/remote-desktop.sh stop"
+   ssh parentadmin@<MAC_IP> "sudo /usr/libexec/xploreos/remote-desktop.sh stop"
    ```
 
 ## 4. Fallback When `INSTALL_REMOTE_DESKTOP` Was Not Enabled

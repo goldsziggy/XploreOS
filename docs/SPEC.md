@@ -26,7 +26,7 @@ Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declarati
 * **Display & Session (`greetd` \-\> `Sway`):** Auto-logs into unprivileged child session UID `kid` (`1000`) running a locked Sway configuration owned by `root`. Sway IPC (`/run/user/1000/sway-ipc.*.sock`) gives `xploreos-agent` deterministic window focus tracking, fullscreen space switching, and `wlr-layer-shell` overlay banners.  
 * **Input Escape Prevention (`keyd`):** Evdev remapping blocks `Ctrl+Alt+F1..F12` virtual terminal switching (`NAutoVTs=0` in `logind.conf`). Maps `F12` as a dedicated **Home / Desktop** key to switch cleanly back to the XploreOS desktop space.  
 * **Kernel Network Air-Gap (`nftables`):** Rules in `/etc/nftables/xploreos-sandbox.nft` (`table inet xploreos_wall`) matching `meta skuid kid` drop 100% of direct outbound WAN/LAN traffic. The `kid` session can only reach `127.0.0.1:4000` (`xploreos-agent` loopback server and domain-allowlist proxy).  
-* **`xdg-open` Sinkhole:** Replaces default browser/URI handlers (`/usr/local/libexec/xploreos/xdg-open-sinkhole.sh`) with a silent logger script so legacy CD-ROM "Visit Website" buttons never spawn an unguarded browser.  
+* **`xdg-open` Sinkhole:** Replaces default browser/URI handlers (`/usr/libexec/xploreos/xdg-open-sinkhole.sh`) with a silent logger script so legacy CD-ROM "Visit Website" buttons never spawn an unguarded browser.  
 * **Meltdown-Free `SIGSTOP` Freeze:** When daily time or play-block time expires, `xploreos-agent` fires 5-minute and 1-minute chimes, then sends `SIGSTOP` to freeze the active game intact in RAM behind a lock overlay—preserving unsaved progress until more coins are earned or parent bonus time is granted via MCP.
 
 # **4\. Kids-macOS Desktop Environment (`xploreos-shell`)**
@@ -74,12 +74,12 @@ Relatives use standard Gmail/Apple Mail while the child session remains 100% air
 
 All apps use a unified `/var/lib/xploreos/apps/<slug>/manifest.json` dispatched by `xploreos-agent`:
 
-* **`retro-runner` (`/usr/local/libexec/xploreos/retro-runner.sh`):**  
+* **`retro-runner` (`/usr/libexec/xploreos/retro-runner.sh`):**  
   * *16-bit Win 3.1/95 JumpStart CDs:* `DOSBox-X` booting a stripped Win95/3.11 `.vhd` straight into the game `.exe` via `AUTOEXEC` inside `gamescope`.  
   * *32-bit Win98/XP Edutainment:* `Wine` (`win98` prefix with QuickTime/Indeo codecs) mounted read-only via `fuse-overlayfs` with isolated per-game writable save folders in `/var/home/kid/.local/share/xploreos-saves/<slug>/`.  
   * *Point-and-Click Classics:* Native `ScummVM` (`--fullscreen --no-console`).  
-* **`webapp-runner` (`/usr/local/libexec/xploreos/webapp-runner.sh`):** Serves sideloaded `.zip` HTML5 apps locally from `127.0.0.1:4000/apps/<slug>/` or launches allowlisted remote apps in Chromium `--app` kiosk mode backed by `/etc/chromium/policies/managed/xploreos.json` (`URLBlocklist: ["*"]`, explicit `URLAllowlist`, DevTools disabled).  
-* **`flatpak-runner` (`/usr/local/libexec/xploreos/flatpak-runner.sh`):** System Flatpaks (`org.kde.gcompris`, `org.tuxpaint.Tuxpaint`) locked down with `flatpak run --unshare=network`.
+* **`webapp-runner` (`/usr/libexec/xploreos/webapp-runner.sh`):** Serves sideloaded `.zip` HTML5 apps locally from `127.0.0.1:4000/apps/<slug>/` or launches allowlisted remote apps in Chromium `--app` kiosk mode backed by `/etc/chromium/policies/managed/xploreos.json` (`URLBlocklist: ["*"]`, explicit `URLAllowlist`, DevTools disabled).  
+* **`flatpak-runner` (`/usr/libexec/xploreos/flatpak-runner.sh`):** System Flatpaks (`org.kde.gcompris`, `org.tuxpaint.Tuxpaint`) locked down with `flatpak run --unshare=network`.
 
 # **9\. Control Plane, SQLite Schema & MCP Server (`xploreos-agent`)**
 

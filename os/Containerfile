@@ -49,18 +49,20 @@ RUN set -eu; \
     rm -rf /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* /var/log/hawkey.log /tmp/* /var/tmp/*
 
 # 2. Install XploreOS control plane daemon, parent dashboard SPA, shell binary & static assets
+#    Place binaries/scripts under immutable /usr (NOT /usr/local, which symlinks to mutable
+#    /var/usrlocal on Fedora Atomic / bootc and is not updated across `bootc upgrade`).
 COPY ${AGENT_DIR}/ /usr/lib/xploreos-agent/
 COPY packages/parent-dashboard/dist/ /usr/lib/xploreos-agent/parent-dashboard/dist/
 COPY packages/xploreos-shell/dist/ /usr/share/xploreos/shell-dist/
-COPY ${SHELL_BIN} /usr/local/bin/xploreos-shell
+COPY ${SHELL_BIN} /usr/bin/xploreos-shell
 COPY packages/starter-games/ /usr/share/xploreos/starter-games/
 COPY packages/xploreos-shell/public/assets/ /usr/share/xploreos/assets/
 
 # 3. Install runners & helper scripts
-COPY os/runners/ /usr/local/libexec/xploreos/
+COPY os/runners/ /usr/libexec/xploreos/
 RUN set -eu; \
-    chmod 0755 /usr/local/bin/xploreos-shell /usr/local/libexec/xploreos/*.sh; \
-    ln -sf /usr/local/libexec/xploreos/xdg-open-sinkhole.sh /usr/local/bin/xdg-open
+    chmod 0755 /usr/bin/xploreos-shell /usr/libexec/xploreos/*.sh; \
+    ln -sf /usr/libexec/xploreos/xdg-open-sinkhole.sh /usr/bin/xdg-open
 
 # 4. Install locked OS configs, systemd units, greetd auto-login, tmpfiles & logind drop-in
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf

@@ -11,11 +11,11 @@ done
 
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
 
-if [[ -x /usr/local/bin/xploreos-shell ]]; then
-  if /usr/local/bin/xploreos-shell >>/tmp/xploreos-shell.log 2>&1; then
+if [[ -x /usr/bin/xploreos-shell ]]; then
+  if /usr/bin/xploreos-shell >>/tmp/xploreos-shell.log 2>&1; then
     exit 0
   fi
   echo "[xploreos] Native xploreos-shell exited non-zero; falling back to Chromium kiosk shell" >>/tmp/xploreos-shell.log
 fi
 
-exec /usr/local/libexec/xploreos/xploreos-shell-fallback.sh >>/tmp/xploreos-shell.log 2>&1
+exec /usr/libexec/xploreos/xploreos-shell-fallback.sh >>/tmp/xploreos-shell.log 2>&1

@@ -5,7 +5,7 @@ Before=xploreos-agent.service greetd.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/libexec/xploreos/first-boot-provision.sh
+ExecStart=/usr/libexec/xploreos/first-boot-provision.sh
 RemainAfterExit=yes
 
 [Install]

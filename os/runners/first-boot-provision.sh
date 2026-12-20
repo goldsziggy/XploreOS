@@ -48,7 +48,7 @@ cputype=pentium_mmx
 cycles=max
 
 [autoexec]
-# Mounted ISO path is appended dynamically by /usr/local/libexec/xploreos/retro-runner.sh
+# Mounted ISO path is appended dynamically by /usr/libexec/xploreos/retro-runner.sh
 EOF
   chmod 0644 "${WIN95_CONF}"
 fi

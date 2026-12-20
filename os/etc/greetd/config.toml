@@ -3,9 +3,9 @@
 vt = 1
 
 [initial_session]
-command = "/usr/bin/bash /usr/local/libexec/xploreos/start-sway-session.sh"
+command = "/usr/bin/bash /usr/libexec/xploreos/start-sway-session.sh"
 user = "kid"
 
 [default_session]
-command = "/usr/bin/bash /usr/local/libexec/xploreos/start-sway-session.sh"
+command = "/usr/bin/bash /usr/libexec/xploreos/start-sway-session.sh"
 user = "kid"
