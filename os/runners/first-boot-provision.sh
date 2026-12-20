@@ -70,21 +70,39 @@ if ! id -u kid >/dev/null 2>&1; then
   passwd -l kid >/dev/null 2>&1 || true
 fi
 
-# Provision chrooted Xplore Finder directories for kid
+# Provision per-child POSIX profile directories for kid without stomping existing profiles
 if id -u kid >/dev/null 2>&1; then
-  mkdir -p \
-    "${KID_HOME}/Desk/My Stories" \
-    "${KID_HOME}/Desk/My Art" \
-    "${KID_HOME}/Desk/School" \
-    "${KID_HOME}/Desk/Trash" \
+  DEFAULT_PROFILE_ROOT="${KID_HOME}/profiles/child-explorer"
+  for dir in \
+    "${KID_HOME}/profiles" \
+    "${DEFAULT_PROFILE_ROOT}" \
+    "${DEFAULT_PROFILE_ROOT}/Desk" \
+    "${DEFAULT_PROFILE_ROOT}/Desk/My Stories" \
+    "${DEFAULT_PROFILE_ROOT}/Desk/My Art" \
+    "${DEFAULT_PROFILE_ROOT}/Desk/School" \
+    "${DEFAULT_PROFILE_ROOT}/Desk/Trash" \
+    "${DEFAULT_PROFILE_ROOT}/saves" \
     "${KID_HOME}/.local/share/xploreos-saves" \
-    "${KID_HOME}/.cache"
-  chown -R kid:kid "${KID_HOME}"
+    "${KID_HOME}/.cache"; do
+    if [[ ! -d "${dir}" ]]; then
+      mkdir -p "${dir}"
+      chown kid:kid "${dir}"
+    fi
+  done
+  chown kid:kid "${KID_HOME}" "${KID_HOME}/profiles" "${DEFAULT_PROFILE_ROOT}" "${DEFAULT_PROFILE_ROOT}/Desk" || true
 fi
 
 # Ensure graphical.target stays default so greetd auto-starts XploreOS on boot
 if [[ "$(systemctl get-default 2>/dev/null || true)" != "graphical.target" ]]; then
   systemctl set-default graphical.target || true
+fi
+
+# Ensure Parent Control Plane & MCP HTTPS port (8443/tcp) is allowed through firewalld on LAN
+if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active firewalld >/dev/null 2>&1; then
+  if ! firewall-cmd --quiet --query-port=8443/tcp; then
+    firewall-cmd --permanent --add-port=8443/tcp || true
+    firewall-cmd --reload || true
+  fi
 fi
 
 # Ensure SELinux contexts are intact on auth databases and runtime directories

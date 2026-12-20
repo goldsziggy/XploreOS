@@ -2,10 +2,16 @@
 table inet xploreos_wall
 delete table inet xploreos_wall
 
+# XploreOS Kernel Network Air-Gap for unprivileged UID "kid".
+# Permits ONLY loopback HTTP to xploreos-agent on port 4000 (IPv4 127.0.0.1 and IPv6 ::1).
+# Drops ALL outbound traffic from UID "kid" on EVERY non-loopback interface, explicitly
+# including Tailscale (tailscale0), Wi-Fi, and Ethernet.
 table inet xploreos_wall {
   chain output {
     type filter hook output priority 0; policy accept;
+    meta skuid "kid" oifname "tailscale0" drop
     meta skuid "kid" oifname "lo" ip daddr 127.0.0.1 tcp dport 4000 accept
+    meta skuid "kid" oifname "lo" ip6 daddr ::1 tcp dport 4000 accept
     meta skuid "kid" drop
   }
 }

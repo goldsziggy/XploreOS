@@ -308,4 +308,8 @@ export const DEFAULT_SYSTEM_POLICIES: SystemPolicies = {
   bedtimeEnd: '07:00',
   maxVolumePercent: 75,
   dailyScreenLimitMinutes: 90,
+  freeExploreMode: false,
+  bedtimeOverrideUntilMs: 0,
+  dictationHotkey: 'right_cmd',
+  dictationMode: 'both',
 };

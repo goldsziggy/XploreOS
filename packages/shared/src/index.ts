@@ -53,9 +53,13 @@ export type DeskFolder = z.infer<typeof DeskFolderSchema>;
 export const DeskFileEntrySchema = z.object({
   name: z.string().min(1),
   folder: DeskFolderSchema,
-  extension: z.enum(['.DOC', '.PNG']),
+  subpath: z.string().default(''),
+  isDirectory: z.boolean().default(false),
+  extension: z.enum(['.DOC', '.PNG', 'DIR']),
   sizeBytes: z.number().int().nonnegative(),
+  createdAt: z.string().optional(),
   updatedAt: z.string(),
+  childCount: z.number().int().nonnegative().optional(),
   previewText: z.string().optional(),
   previewImageUrl: z.string().optional(),
 });
@@ -134,13 +138,101 @@ export const ActivePlaySessionSchema = z.object({
 });
 export type ActivePlaySession = z.infer<typeof ActivePlaySessionSchema>;
 
+export const DictationHotkeySchema = z.enum(['right_cmd', 'right_alt', 'f13', 'disabled']);
+export type DictationHotkey = z.infer<typeof DictationHotkeySchema>;
+
+export const DictationModeSchema = z.enum(['hold', 'toggle', 'both']);
+export type DictationMode = z.infer<typeof DictationModeSchema>;
+
 export const SystemPoliciesSchema = z.object({
   bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).default('20:00'),
   bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).default('07:00'),
   maxVolumePercent: z.number().int().min(0).max(100).default(75),
   dailyScreenLimitMinutes: z.number().int().min(10).max(480).default(90),
+  freeExploreMode: z.boolean().default(false),
+  bedtimeOverrideUntilMs: z.number().int().nonnegative().default(0),
+  dictationHotkey: DictationHotkeySchema.default('right_cmd'),
+  dictationMode: DictationModeSchema.default('both'),
 });
 export type SystemPolicies = z.infer<typeof SystemPoliciesSchema>;
+
+export const UnifiedWindowEntrySchema = z.object({
+  id: z.string().min(1),
+  source: z.enum(['builtin', 'wayland']),
+  slug: z.string().min(1),
+  title: z.string().min(1),
+  appId: z.string().optional(),
+  pid: z.number().int().nonnegative().default(0),
+  workspace: z.number().int().default(1),
+  focused: z.boolean().default(false),
+  minimized: z.boolean().default(false),
+  frozen: z.boolean().default(false),
+  iconUrl: z.string().optional(),
+});
+export type UnifiedWindowEntry = z.infer<typeof UnifiedWindowEntrySchema>;
+
+export const DictationStateSchema = z.object({
+  status: z.enum(['idle', 'listening', 'transcribing', 'injected', 'error']),
+  hotkey: DictationHotkeySchema.default('right_cmd'),
+  mode: DictationModeSchema.default('both'),
+  latched: z.boolean().default(false),
+  level: z.number().min(0).max(1).default(0),
+  partialText: z.string().default(''),
+  lastTranscript: z.string().default(''),
+  engine: z.enum(['whisper-cpp', 'sherpa-onnx', 'faster-whisper', 'mock']).default('mock'),
+  engineReady: z.boolean().default(false),
+  targetSurface: z.enum(['dom', 'wayland', 'none']).default('none'),
+  error: z.string().nullable().default(null),
+});
+export type DictationState = z.infer<typeof DictationStateSchema>;
+
+export const TailscaleStatusSchema = z.object({
+  installed: z.boolean(),
+  serviceActive: z.boolean(),
+  backendState: z.string(),
+  connected: z.boolean(),
+  tailnetIp: z.string().nullable(),
+  magicDnsName: z.string().nullable(),
+  magicDnsUrl: z.string().nullable(),
+  loginUrl: z.string().nullable(),
+  kidAirgapVerified: z.boolean(),
+  certIncludesTailscale: z.boolean(),
+  certSans: z.array(z.string()).default([]),
+  lastError: z.string().nullable().default(null),
+});
+export type TailscaleStatus = z.infer<typeof TailscaleStatusSchema>;
+
+export const SystemTelemetrySchema = z.object({
+  hostname: z.string(),
+  osVersion: z.string(),
+  bootcImage: z.string().nullable().default(null),
+  hardwareModel: z.string(),
+  cpuModel: z.string(),
+  cpuLoadPercent: z.number().min(0).max(100),
+  memoryUsedMb: z.number().int().nonnegative(),
+  memoryTotalMb: z.number().int().nonnegative(),
+  storageUsedGb: z.number().nonnegative(),
+  storageTotalGb: z.number().nonnegative(),
+  fanRpm: z.number().int().nonnegative().nullable().default(null),
+  cpuTempC: z.number().nullable().default(null),
+  uptimeSeconds: z.number().int().nonnegative(),
+  displayWidth: z.number().int().positive(),
+  displayHeight: z.number().int().positive(),
+  displayScale: z.number().positive(),
+  batteryPercent: z.number().int().min(0).max(100).nullable().default(null),
+  batteryStatus: z.string().default('unknown'),
+  batteryHealthPercent: z.number().int().min(0).max(100).nullable().default(null),
+  batteryCycleCount: z.number().int().nonnegative().nullable().default(null),
+  acConnected: z.boolean().default(false),
+  wifiSsid: z.string().nullable().default(null),
+  lanIp: z.string().nullable().default(null),
+  tailscaleIp: z.string().nullable().default(null),
+  tailscaleHostname: z.string().nullable().default(null),
+  nftablesActive: z.boolean().default(false),
+  kidAirgapVerified: z.boolean().default(false),
+  activeWorkspace: z.number().int().default(1),
+});
+export type SystemTelemetry = z.infer<typeof SystemTelemetrySchema>;
 
 export const PiggyBankStatusSchema = z.object({
   balance: z.number().int(),
@@ -179,7 +271,14 @@ export const BatteryStatusSchema = z.enum([
 ]);
 export type BatteryStatus = z.infer<typeof BatteryStatusSchema>;
 
-export const HardwareOsdKindSchema = z.enum(['volume', 'brightness', 'keyboard', 'power']);
+export const HardwareOsdKindSchema = z.enum([
+  'volume',
+  'brightness',
+  'keyboard',
+  'power',
+  'dictation',
+  'night_warmth',
+]);
 export type HardwareOsdKind = z.infer<typeof HardwareOsdKindSchema>;
 
 export const DeviceControlsStateSchema = z.object({
@@ -268,6 +367,46 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     bedtimeActive: z.boolean(),
     remainingMinutes: z.number().int().nonnegative(),
   }),
+  z.object({
+    type: z.literal('GROKBOT_STREAM_CHUNK'),
+    messageId: z.string(),
+    chunk: z.string(),
+    fullText: z.string(),
+    done: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('DICTATION_STATE'),
+    dictation: DictationStateSchema,
+  }),
+  z.object({
+    type: z.literal('DICTATION_TEXT'),
+    text: z.string(),
+    target: z.enum(['dom', 'wayland']),
+  }),
+  z.object({
+    type: z.literal('WINDOWS_UPDATED'),
+    windows: z.array(UnifiedWindowEntrySchema),
+    activeWorkspace: z.number().int(),
+  }),
+  z.object({
+    type: z.literal('OVERRIDES_UPDATED'),
+    freeExploreMode: z.boolean(),
+    bedtimeOverrideUntilMs: z.number().int().nonnegative(),
+    unlockedSlugs: z.array(z.string()),
+    dismissedTimeUp: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('TAILSCALE_UPDATED'),
+    tailscale: TailscaleStatusSchema,
+  }),
+  z.object({
+    type: z.literal('PROFILE_UPDATED'),
+    profileId: z.string(),
+    theme: z.enum(['little', 'explorers', 'adventurers']).optional(),
+    guideId: z.string().optional(),
+    displayName: z.string().optional(),
+    avatarUrl: z.string().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -290,6 +429,9 @@ export type GrokbotCloudHardening = z.infer<typeof GrokbotCloudHardeningSchema>;
 export const GrokbotConfigSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(['live', 'mock']),
+  engine: z.enum(['grok-bot-cli', 'connect-rpc', 'mock']).default('grok-bot-cli'),
+  cliAvailable: z.boolean().default(false),
+  cliVersion: z.string().nullable().default(null),
   allowedAgentId: z.string(),
   displayName: z.string(),
   avatarUrl: z.string(),
@@ -299,6 +441,10 @@ export const GrokbotConfigSchema = z.object({
   hasCredentials: z.boolean(),
   connectionStatus: z.enum(['connected', 'mock', 'unconfigured', 'error']),
   lastError: z.string().nullable().optional(),
+  redactPii: z.boolean().default(true),
+  blockExternalLinks: z.boolean().default(true),
+  ageFilterEnabled: z.boolean().default(true),
+  autoModerate: z.boolean().default(true),
   cloudHardeningChecklist: GrokbotCloudHardeningSchema,
 });
 export type GrokbotConfig = z.infer<typeof GrokbotConfigSchema>;
@@ -370,6 +516,12 @@ export const KidBootstrapResponseSchema = z.object({
   mustChangePin: z.boolean().optional(),
   profile: ChildProfileSchema.optional(),
   screenTime: ScreenTimeStatusSchema.optional(),
+  freeExploreMode: z.boolean().optional(),
+  bedtimeOverrideActive: z.boolean().optional(),
+  externalWindows: z.array(UnifiedWindowEntrySchema).optional(),
+  activeWorkspace: z.number().int().optional(),
+  dictation: DictationStateSchema.optional(),
+  telemetry: SystemTelemetrySchema.optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 

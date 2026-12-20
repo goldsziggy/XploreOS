@@ -1,25 +1,73 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DeskFileEntry, DeskFolder } from '@xploreos/shared';
 import {
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Eye,
+  FileText,
+  Folder,
+  FolderPlus,
+  GraduationCap,
+  Grid,
+  Image as ImageIcon,
+  Info,
+  List,
+  Monitor,
+  Pencil,
+  RotateCcw,
+  Search,
+  Send,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
+import { ContextMenu, type ContextMenuState } from '../components/ContextMenu';
+import {
+  createDeskFolder,
+  duplicateDeskEntry,
   fetchDeskDocContent,
+  fetchDeskFileInfo,
   fetchDeskFiles,
-  postTts,
+  renameDeskEntry,
   resolveLoopbackUrl,
   restoreDeskFile,
-  speakBrowserTts,
-  stopBrowserTts,
+  speakText,
+  stopAllSpeech,
   trashDeskFile,
   turnInWork,
+  type DeskFileInfo,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
-const FAVORITE_FOLDERS: { id: DeskFolder; label: string; icon: string }[] = [
-  { id: 'Desktop', label: 'Desktop', icon: '🖥️' },
-  { id: 'My Stories', label: 'My Stories', icon: '📖' },
-  { id: 'My Art', label: 'My Art', icon: '🎨' },
-  { id: 'School', label: 'School', icon: '🎒' },
-  { id: 'Trash', label: 'Trash', icon: '🗑️' },
+const FAVORITE_FOLDERS: Array<{ id: DeskFolder; label: string }> = [
+  { id: 'My Art', label: 'My Art' },
+  { id: 'My Stories', label: 'Stories' },
+  { id: 'School', label: 'School' },
+  { id: 'Desktop', label: 'Desktop' },
+  { id: 'Trash', label: 'Trash' },
 ];
+
+function FolderSidebarIcon({ id, active }: { id: DeskFolder; active: boolean }) {
+  const color = active ? '#F3F4F6' : '#9CA3AF';
+  switch (id) {
+    case 'My Art':
+      return <ImageIcon size={15} color={color} />;
+    case 'My Stories':
+      return <Folder size={15} color={color} />;
+    case 'School':
+      return <GraduationCap size={15} color={color} />;
+    case 'Desktop':
+      return <Monitor size={15} color={color} />;
+    case 'Trash':
+      return <Trash2 size={15} color={color} />;
+  }
+}
+
+interface LocationNode {
+  folder: DeskFolder;
+  subpath: string;
+}
 
 export interface XploreFinderProps {
   initialFolder?: DeskFolder;
@@ -34,7 +82,7 @@ export interface XploreFinderProps {
 }
 
 export const XploreFinder: React.FC<XploreFinderProps> = ({
-  initialFolder = 'My Stories',
+  initialFolder = 'My Art',
   folderRequestNonce = 0,
   preselectFileName = null,
   focused,
@@ -44,56 +92,75 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
   onFilesMutated,
   onNotify,
 }) => {
-  const [history, setHistory] = useState<DeskFolder[]>([initialFolder]);
-  const [historyIdx, setHistoryIdx] = useState<number>(0);
-  const currentFolder = history[historyIdx] ?? 'My Stories';
+  const [history, setHistory] = useState<LocationNode[]>([{ folder: initialFolder, subpath: '' }]);
+  const [historyIdx, setHistoryIdx] = useState(0);
+  const currentLoc = history[historyIdx] ?? { folder: 'My Art', subpath: '' };
+  const currentFolder = currentLoc.folder;
+  const currentSubpath = currentLoc.subpath;
 
-  const [allFiles, setAllFiles] = useState<DeskFileEntry[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [isOffline, setIsOffline] = useState<boolean>(false);
+  const [entries, setEntries] = useState<DeskFileEntry[]>([]);
+  const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<'icons' | 'list'>('icons');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [trashDropActive, setTrashDropActive] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [trashDropActive, setTrashDropActive] = useState(false);
+
+  // Inline rename, Get Info, New Folder & Context Menu state
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [infoEntry, setInfoEntry] = useState<DeskFileInfo | null>(null);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   // Quick Look state
   const [quickLookEntry, setQuickLookEntry] = useState<DeskFileEntry | null>(null);
-  const [quickLookText, setQuickLookText] = useState<string>('');
-  const [quickLookLoading, setQuickLookLoading] = useState<boolean>(false);
+  const [quickLookText, setQuickLookText] = useState('');
+  const [quickLookLoading, setQuickLookLoading] = useState(false);
+
+  // Rubber-band marquee selection
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const marqueeOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  const entryKey = (e: DeskFileEntry) => `${e.folder}/${e.subpath ?? ''}/${e.name}`;
 
   const navigateTo = useCallback(
-    (folder: DeskFolder) => {
+    (folder: DeskFolder, subpath = '') => {
       setHistory((prev) => {
         const sliced = prev.slice(0, historyIdx + 1);
-        if (sliced[sliced.length - 1] === folder) return sliced;
-        return [...sliced, folder];
+        const top = sliced[sliced.length - 1];
+        if (top && top.folder === folder && top.subpath === subpath) return sliced;
+        return [...sliced, { folder, subpath }];
       });
-      setHistoryIdx((idx) => (history[idx] === folder ? idx : idx + 1));
-      setSelectedKey(null);
+      setHistoryIdx((idx) => {
+        const top = history[idx];
+        return top && top.folder === folder && top.subpath === subpath ? idx : idx + 1;
+      });
+      setSelectedKeys([]);
+      setRenamingKey(null);
       setQuickLookEntry(null);
+      setInfoEntry(null);
       onFolderChange?.(folder);
     },
     [history, historyIdx, onFolderChange]
   );
 
-  // Respond to external folder navigation requests (e.g. Desktop icons or Dock Trash)
   useEffect(() => {
     if (folderRequestNonce > 0) {
-      navigateTo(initialFolder);
+      navigateTo(initialFolder, '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [folderRequestNonce, initialFolder]);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
-    const { files, offline } = await fetchDeskFiles();
-    setAllFiles(files);
-    setIsOffline(offline);
+    const { files } = await fetchDeskFiles(currentFolder === 'Desktop' ? undefined : currentFolder, currentSubpath);
+    setEntries(files);
     setLoading(false);
-  }, []);
+  }, [currentFolder, currentSubpath]);
 
   useEffect(() => {
-    loadFiles();
+    void loadFiles();
   }, [loadFiles, refreshNonce]);
 
   useEffect(() => {
@@ -102,37 +169,39 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
 
   const visibleFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const byFolder =
+    const list =
       currentFolder === 'Desktop'
-        ? allFiles.filter((f) => f.folder !== 'Trash')
-        : allFiles.filter((f) => f.folder === currentFolder);
-    if (!q) return byFolder;
-    return byFolder.filter(
+        ? entries.filter((f) => f.folder !== 'Trash')
+        : entries.filter((f) => f.folder === currentFolder && (f.subpath ?? '') === currentSubpath);
+    const sorted = [...list].sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    if (!q) return sorted;
+    return sorted.filter(
       (f) => f.name.toLowerCase().includes(q) || (f.previewText ?? '').toLowerCase().includes(q)
     );
-  }, [allFiles, currentFolder, searchQuery]);
+  }, [currentFolder, currentSubpath, entries, searchQuery]);
 
-  // Preselect a file when jumped to from Spotlight
   useEffect(() => {
     if (!preselectFileName) return;
-    const match = allFiles.find((f) => f.name.toLowerCase() === preselectFileName.toLowerCase());
-    if (match) {
-      setSelectedKey(`${match.folder}/${match.name}`);
-    }
-  }, [preselectFileName, allFiles]);
+    const match = visibleFiles.find((f) => f.name.toLowerCase() === preselectFileName.toLowerCase());
+    if (match) setSelectedKeys([entryKey(match)]);
+  }, [preselectFileName, visibleFiles]);
 
-  const selectedEntry = useMemo(
-    () => visibleFiles.find((f) => `${f.folder}/${f.name}` === selectedKey) ?? null,
-    [visibleFiles, selectedKey]
+  const primarySelected = useMemo(
+    () => visibleFiles.find((f) => selectedKeys.includes(entryKey(f))) ?? null,
+    [selectedKeys, visibleFiles]
   );
 
   const openQuickLook = useCallback(async (entry: DeskFileEntry) => {
+    if (entry.isDirectory || entry.extension === 'DIR') return;
     uiSfx.clickThunk();
     setQuickLookEntry(entry);
     if (entry.extension === '.DOC') {
       setQuickLookLoading(true);
-      const text = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText);
-      setQuickLookText(text || entry.previewText || '(Empty story page)');
+      const text = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText, entry.subpath);
+      setQuickLookText(text || entry.previewText || '(Empty story)');
       setQuickLookLoading(false);
     } else {
       setQuickLookText('');
@@ -140,134 +209,420 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
   }, []);
 
   const closeQuickLook = useCallback(() => {
-    stopBrowserTts();
+    stopAllSpeech();
     setQuickLookEntry(null);
   }, []);
 
-  // Keyboard listener for macOS Quick Look (Spacebar & Escape)
+  const handleOpenEntry = useCallback(
+    async (entry: DeskFileEntry) => {
+      uiSfx.clickThunk();
+      if (entry.isDirectory || entry.extension === 'DIR') {
+        const nextSub = entry.subpath ? `${entry.subpath}/${entry.name}` : entry.name;
+        navigateTo(entry.folder, nextSub);
+        return;
+      }
+      if (entry.extension === '.DOC') {
+        const content = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText, entry.subpath);
+        onOpenDocument(entry, content || entry.previewText || '');
+      } else {
+        void openQuickLook(entry);
+      }
+    },
+    [navigateTo, onOpenDocument, openQuickLook]
+  );
+
+  const handleCreateFolder = useCallback(async () => {
+    const targetFolder: DeskFolder = currentFolder === 'Desktop' || currentFolder === 'Trash' ? 'My Stories' : currentFolder;
+    const baseName = 'New Folder';
+    let candidate = baseName;
+    let suffix = 2;
+    while (visibleFiles.some((f) => f.name.toLowerCase() === candidate.toLowerCase())) {
+      candidate = `${baseName} ${suffix++}`;
+    }
+    const res = await createDeskFolder(targetFolder, candidate, currentSubpath);
+    if (res.ok) {
+      await loadFiles();
+      onFilesMutated();
+    } else if (res.offline) {
+      const localDir: DeskFileEntry = {
+        name: candidate,
+        folder: targetFolder,
+        subpath: currentSubpath,
+        isDirectory: true,
+        extension: 'DIR',
+        sizeBytes: 0,
+        updatedAt: new Date().toISOString(),
+      };
+      setEntries((prev) => [localDir, ...prev]);
+    }
+    const newKey = `${targetFolder}/${currentSubpath}/${candidate}`;
+    setSelectedKeys([newKey]);
+    setRenamingKey(newKey);
+    setRenameDraft(candidate);
+    onNotify(`Created folder "${candidate}"`);
+  }, [currentFolder, currentSubpath, loadFiles, onFilesMutated, onNotify, visibleFiles]);
+
+  const startInlineRename = useCallback((entry: DeskFileEntry) => {
+    const key = entryKey(entry);
+    setSelectedKeys([key]);
+    setRenamingKey(key);
+    setRenameDraft(entry.name);
+  }, []);
+
+  const commitInlineRename = useCallback(
+    async (entry: DeskFileEntry) => {
+      const nextName = renameDraft.trim();
+      setRenamingKey(null);
+      if (!nextName || nextName === entry.name) return;
+      const res = await renameDeskEntry(entry.folder, entry.name, nextName, entry.subpath);
+      if (res.ok) {
+        await loadFiles();
+        onFilesMutated();
+        onNotify(`Renamed to ${res.name ?? nextName}`);
+      } else if (res.offline) {
+        setEntries((prev) =>
+          prev.map((f) => (entryKey(f) === entryKey(entry) ? { ...f, name: nextName } : f))
+        );
+        onNotify(`Renamed to ${nextName}`);
+      } else {
+        uiSfx.lockedRattle();
+        onNotify(res.error ?? 'Could not rename item.');
+      }
+    },
+    [loadFiles, onFilesMutated, onNotify, renameDraft]
+  );
+
+  const handleDuplicate = useCallback(
+    async (entry: DeskFileEntry) => {
+      const res = await duplicateDeskEntry(entry.folder, entry.name, entry.subpath);
+      if (res.ok) {
+        await loadFiles();
+        onFilesMutated();
+        onNotify(`Duplicated ${entry.name}`);
+      } else if (res.offline) {
+        const copyName = entry.name.replace(/(\.[^.]+)?$/, ' copy$1');
+        setEntries((prev) => [...prev, { ...entry, name: copyName }]);
+        onNotify(`Duplicated ${entry.name}`);
+      }
+    },
+    [loadFiles, onFilesMutated, onNotify]
+  );
+
+  const handleGetInfo = useCallback(async (entry: DeskFileEntry) => {
+    const remote = await fetchDeskFileInfo(entry.folder, entry.name, entry.subpath);
+    setInfoEntry(
+      remote ?? {
+        name: entry.name,
+        folder: entry.folder,
+        subpath: entry.subpath,
+        isDirectory: entry.isDirectory,
+        extension: entry.extension,
+        sizeBytes: entry.sizeBytes,
+        createdAt: entry.createdAt,
+        updatedAt: entry.updatedAt,
+        childCount: entry.childCount,
+      }
+    );
+  }, []);
+
+  const handleMoveToTrash = useCallback(
+    async (entry: DeskFileEntry) => {
+      if (entry.folder === 'Trash') return;
+      uiSfx.clickThunk();
+      const res = await trashDeskFile(entry.folder, entry.name, entry.subpath);
+      if (res.ok) {
+        await loadFiles();
+        onFilesMutated();
+      } else {
+        setEntries((prev) => prev.filter((f) => entryKey(f) !== entryKey(entry)));
+      }
+      setSelectedKeys([]);
+      setQuickLookEntry(null);
+      onNotify(`Moved ${entry.name} to Trash`);
+    },
+    [loadFiles, onFilesMutated, onNotify]
+  );
+
+  const handleRestore = useCallback(
+    async (entry: DeskFileEntry) => {
+      if (entry.folder !== 'Trash') return;
+      uiSfx.clickThunk();
+      const targetFolder: DeskFolder = entry.extension === '.PNG' ? 'My Art' : 'My Stories';
+      const res = await restoreDeskFile(entry.name, targetFolder);
+      if (res.ok) {
+        await loadFiles();
+        onFilesMutated();
+      } else {
+        setEntries((prev) => prev.filter((f) => entryKey(f) !== entryKey(entry)));
+      }
+      setSelectedKeys([]);
+      setQuickLookEntry(null);
+      onNotify(`Put ${entry.name} back in ${targetFolder}`);
+    },
+    [loadFiles, onFilesMutated, onNotify]
+  );
+
+  // Keyboard navigation: Arrows, Enter, Space (Quick Look), Backspace/Delete, Escape
   useEffect(() => {
     if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const isTyping =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (isTyping) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (quickLookEntry) {
+          e.preventDefault();
+          closeQuickLook();
+        } else if (infoEntry) {
+          e.preventDefault();
+          setInfoEntry(null);
+        } else if (contextMenu) {
+          setContextMenu(null);
+        }
+        return;
+      }
 
       if (e.code === 'Space') {
         if (quickLookEntry) {
           e.preventDefault();
-          e.stopPropagation();
           closeQuickLook();
-        } else if (selectedEntry) {
+        } else if (primarySelected && !primarySelected.isDirectory) {
           e.preventDefault();
-          e.stopPropagation();
-          openQuickLook(selectedEntry);
+          void openQuickLook(primarySelected);
         }
-      } else if (e.key === 'Escape' && quickLookEntry) {
+        return;
+      }
+
+      if (visibleFiles.length === 0) return;
+
+      if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
         e.preventDefault();
-        e.stopPropagation();
-        closeQuickLook();
+        const curIdx = primarySelected ? visibleFiles.findIndex((f) => entryKey(f) === entryKey(primarySelected)) : -1;
+        const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+        const nextIdx =
+          curIdx < 0
+            ? 0
+            : (curIdx + step + visibleFiles.length) % visibleFiles.length;
+        setSelectedKeys([entryKey(visibleFiles[nextIdx])]);
+        return;
+      }
+
+      if (e.key === 'Enter' && primarySelected) {
+        e.preventDefault();
+        void handleOpenEntry(primarySelected);
+      } else if ((e.key === 'Backspace' || e.key === 'Delete') && primarySelected && currentFolder !== 'Trash') {
+        e.preventDefault();
+        void handleMoveToTrash(primarySelected);
       }
     };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [focused, quickLookEntry, selectedEntry, openQuickLook, closeQuickLook]);
 
-  const handleOpenEntry = async (entry: DeskFileEntry) => {
-    uiSfx.clickThunk();
-    if (entry.extension === '.DOC') {
-      const content = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText);
-      onOpenDocument(entry, content || entry.previewText || '');
-    } else {
-      openQuickLook(entry);
-    }
-  };
-
-  const handleMoveToTrash = async (entry: DeskFileEntry) => {
-    if (entry.folder === 'Trash') return;
-    uiSfx.clickThunk();
-    const res = await trashDeskFile(entry.folder, entry.name);
-    if (res.ok) {
-      await loadFiles();
-      onFilesMutated();
-    } else {
-      // Graceful offline update
-      setAllFiles((prev) =>
-        prev.map((f) => (f.folder === entry.folder && f.name === entry.name ? { ...f, folder: 'Trash' } : f))
-      );
-    }
-    setSelectedKey(null);
-    setQuickLookEntry(null);
-    onNotify(`🗑️ Moved ${entry.name} to Trash (30-day safe backup kept!)`);
-  };
-
-  const handleRestore = async (entry: DeskFileEntry) => {
-    if (entry.folder !== 'Trash') return;
-    uiSfx.clickThunk();
-    const targetFolder: DeskFolder = entry.extension === '.PNG' ? 'My Art' : 'My Stories';
-    const res = await restoreDeskFile(entry.name, targetFolder);
-    if (res.ok) {
-      await loadFiles();
-      onFilesMutated();
-    } else {
-      setAllFiles((prev) =>
-        prev.map((f) => (f.folder === 'Trash' && f.name === entry.name ? { ...f, folder: targetFolder } : f))
-      );
-    }
-    setSelectedKey(null);
-    setQuickLookEntry(null);
-    onNotify(`♻️ Restored ${entry.name} back to ${targetFolder}!`);
-  };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    closeQuickLook,
+    contextMenu,
+    currentFolder,
+    focused,
+    handleMoveToTrash,
+    handleOpenEntry,
+    infoEntry,
+    openQuickLook,
+    primarySelected,
+    quickLookEntry,
+    visibleFiles,
+  ]);
 
   const handleDragStart = (e: React.DragEvent, entry: DeskFileEntry) => {
     e.dataTransfer.effectAllowed = 'copyMove';
-    e.dataTransfer.setData('application/x-xploreos-file', JSON.stringify({ folder: entry.folder, name: entry.name }));
+    e.dataTransfer.setData(
+      'application/x-xploreos-file',
+      JSON.stringify({ folder: entry.folder, subpath: entry.subpath ?? '', name: entry.name })
+    );
     if (entry.extension === '.PNG') {
-      const artUrl = resolveLoopbackUrl(entry.previewImageUrl ?? `/desk-media/${encodeURIComponent(entry.folder)}/${encodeURIComponent(entry.name)}`);
+      const artUrl = resolveLoopbackUrl(
+        entry.previewImageUrl ??
+          `/desk-media/${encodeURIComponent(entry.folder)}/${entry.subpath ? `${entry.subpath}/` : ''}${encodeURIComponent(entry.name)}`
+      );
       e.dataTransfer.setData('text/xploreos-art-url', artUrl);
+      e.dataTransfer.setData('text/xploreos-art-name', entry.name);
     }
   };
 
-  const handleTrashSidebarDrop = async (e: React.DragEvent) => {
+  const handleTrashDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setTrashDropActive(false);
     const raw = e.dataTransfer.getData('application/x-xploreos-file');
     if (!raw) return;
     try {
-      const parsed = JSON.parse(raw) as { folder: DeskFolder; name: string };
-      const match = allFiles.find((f) => f.folder === parsed.folder && f.name === parsed.name);
+      const parsed = JSON.parse(raw) as { folder: DeskFolder; subpath?: string; name: string };
+      const match = entries.find((f) => f.folder === parsed.folder && f.name === parsed.name);
       if (match) await handleMoveToTrash(match);
     } catch {
-      // ignore invalid drag payload
+      // ignore
     }
   };
 
-  const triggerQuickLookReadAloud = () => {
-    if (!quickLookEntry) return;
-    uiSfx.clickThunk();
-    const speech =
-      quickLookEntry.extension === '.DOC'
-        ? quickLookText || quickLookEntry.previewText || quickLookEntry.name
-        : `Artwork ${quickLookEntry.name.replace(/\.png$/i, '')} in ${quickLookEntry.folder}`;
-    speakBrowserTts(speech);
-    postTts(speech);
+  const openEntryContextMenu = (e: React.MouseEvent, entry: DeskFileEntry) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedKeys([entryKey(entry)]);
+    const isTrash = entry.folder === 'Trash';
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          id: 'open',
+          label: entry.isDirectory ? 'Open Folder' : 'Open',
+          icon: <FileText size={14} />,
+          shortcut: '↵',
+          onSelect: () => void handleOpenEntry(entry),
+        },
+        ...(!entry.isDirectory
+          ? [
+              {
+                id: 'quick-look',
+                label: 'Quick Look',
+                icon: <Eye size={14} />,
+                shortcut: 'Space',
+                onSelect: () => void openQuickLook(entry),
+              },
+            ]
+          : []),
+        ...(!isTrash
+          ? [
+              {
+                id: 'rename',
+                label: 'Rename',
+                icon: <Pencil size={14} />,
+                dividerBefore: true,
+                onSelect: () => startInlineRename(entry),
+              },
+              {
+                id: 'duplicate',
+                label: 'Duplicate',
+                icon: <Copy size={14} />,
+                onSelect: () => void handleDuplicate(entry),
+              },
+            ]
+          : []),
+        {
+          id: 'info',
+          label: 'Get Info',
+          icon: <Info size={14} />,
+          onSelect: () => void handleGetInfo(entry),
+        },
+        {
+          id: 'new-folder',
+          label: 'New Folder',
+          icon: <FolderPlus size={14} />,
+          dividerBefore: true,
+          onSelect: () => void handleCreateFolder(),
+        },
+        isTrash
+          ? {
+              id: 'restore',
+              label: 'Put Back',
+              icon: <RotateCcw size={14} />,
+              dividerBefore: true,
+              onSelect: () => void handleRestore(entry),
+            }
+          : {
+              id: 'trash',
+              label: 'Move to Trash',
+              icon: <Trash2 size={14} />,
+              danger: true,
+              dividerBefore: true,
+              onSelect: () => void handleMoveToTrash(entry),
+            },
+      ],
+    });
   };
 
-  const goBack = () => {
-    if (historyIdx <= 0) return;
-    uiSfx.clickThunk();
-    setHistoryIdx((i) => i - 1);
-    setSelectedKey(null);
-    setQuickLookEntry(null);
+  const openCanvasContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        {
+          id: 'new-folder',
+          label: 'New Folder',
+          icon: <FolderPlus size={14} />,
+          onSelect: () => void handleCreateFolder(),
+        },
+        {
+          id: 'view-toggle',
+          label: viewMode === 'icons' ? 'Switch to List View' : 'Switch to Icon View',
+          icon: viewMode === 'icons' ? <List size={14} /> : <Grid size={14} />,
+          onSelect: () => setViewMode((v) => (v === 'icons' ? 'list' : 'icons')),
+        },
+      ],
+    });
   };
 
-  const goForward = () => {
-    if (historyIdx >= history.length - 1) return;
-    uiSfx.clickThunk();
-    setHistoryIdx((i) => i + 1);
-    setSelectedKey(null);
-    setQuickLookEntry(null);
+  // Rubber-band marquee drag on empty canvas
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('[data-finder-item]')) return;
+    setContextMenu(null);
+    setSelectedKeys([]);
+    const container = canvasRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const ox = e.clientX - rect.left + container.scrollLeft;
+    const oy = e.clientY - rect.top + container.scrollTop;
+    marqueeOriginRef.current = { x: ox, y: oy };
+    setMarquee({ x: ox, y: oy, w: 0, h: 0 });
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const origin = marqueeOriginRef.current;
+    const container = canvasRef.current;
+    if (!origin || !container) return;
+    const rect = container.getBoundingClientRect();
+    const cx = e.clientX - rect.left + container.scrollLeft;
+    const cy = e.clientY - rect.top + container.scrollTop;
+    const box = {
+      x: Math.min(origin.x, cx),
+      y: Math.min(origin.y, cy),
+      w: Math.abs(cx - origin.x),
+      h: Math.abs(cy - origin.y),
+    };
+    setMarquee(box);
+
+    if (box.w > 6 || box.h > 6) {
+      const hits: string[] = [];
+      itemRefs.current.forEach((el, key) => {
+        const er = el.getBoundingClientRect();
+        const ex = er.left - rect.left + container.scrollLeft;
+        const ey = er.top - rect.top + container.scrollTop;
+        const intersects = !(
+          ex + er.width < box.x ||
+          ex > box.x + box.w ||
+          ey + er.height < box.y ||
+          ey > box.y + box.h
+        );
+        if (intersects) hits.push(key);
+      });
+      setSelectedKeys(hits);
+    }
+  };
+
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!marqueeOriginRef.current) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    marqueeOriginRef.current = null;
+    setMarquee(null);
+  };
+
+  const breadcrumbs = currentSubpath ? currentSubpath.split('/').filter(Boolean) : [];
 
   return (
     <div
@@ -276,226 +631,186 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: '#FDF6E2',
-        color: '#4A2B0B',
+        background: 'rgba(18, 22, 30, 0.72)',
+        color: '#F3F4F6',
         position: 'relative',
       }}
     >
-      {/* Top Finder Toolbar */}
+      {/* Top Dark-Glass Toolbar */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 8,
           padding: '8px 12px',
-          background: 'linear-gradient(180deg, #FAE9BF 0%, #F2D799 100%)',
-          borderBottom: '2px solid #D1A451',
+          background: 'rgba(22, 28, 39, 0.86)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.09)',
           flexWrap: 'wrap',
         }}
       >
-        <div style={{ display: 'flex', gap: 5 }}>
+        <div style={{ display: 'flex', gap: 4 }}>
           <button
+            type="button"
             className="xploreos-pill-btn"
             aria-label="Back"
             disabled={historyIdx <= 0}
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={goBack}
-            style={{ padding: '4px 10px', fontSize: 14 }}
+            style={{ padding: '4px 7px' }}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setHistoryIdx((i) => Math.max(0, i - 1));
+            }}
           >
-            ◀
+            <ChevronLeft size={14} />
           </button>
           <button
+            type="button"
             className="xploreos-pill-btn"
             aria-label="Forward"
             disabled={historyIdx >= history.length - 1}
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={goForward}
-            style={{ padding: '4px 10px', fontSize: 14 }}
+            style={{ padding: '4px 7px' }}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setHistoryIdx((i) => Math.min(history.length - 1, i + 1));
+            }}
           >
-            ▶
+            <ChevronRight size={14} />
           </button>
         </div>
 
-        <span
-          style={{
-            fontWeight: 900,
-            fontSize: 15,
-            padding: '4px 12px',
-            borderRadius: 10,
-            background: '#FFFDF6',
-            border: '2px solid #C8963E',
-          }}
-        >
-          {currentFolder.toUpperCase()}
-        </span>
-
-        {/* Icon / List View Toggle */}
-        <div style={{ display: 'flex', gap: 4 }}>
+        {/* Clickable Subfolder Breadcrumbs */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, fontWeight: 600 }}>
           <button
-            className="xploreos-pill-btn"
-            aria-label="Icon View"
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={() => {
-              uiSfx.clickThunk();
-              setViewMode('icons');
-            }}
-            style={{
-              padding: '4px 10px',
-              fontSize: 13,
-              background: viewMode === 'icons' ? 'linear-gradient(180deg, #FFE082, #E8B243)' : undefined,
-            }}
+            type="button"
+            className="xploreos-menu-item"
+            style={{ padding: '3px 7px', color: breadcrumbs.length === 0 ? '#F3F4F6' : '#9CA3AF' }}
+            onClick={() => navigateTo(currentFolder, '')}
           >
-            ⊞ Icons
+            {currentFolder}
           </button>
-          <button
-            className="xploreos-pill-btn"
-            aria-label="List View"
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={() => {
-              uiSfx.clickThunk();
-              setViewMode('list');
-            }}
-            style={{
-              padding: '4px 10px',
-              fontSize: 13,
-              background: viewMode === 'list' ? 'linear-gradient(180deg, #FFE082, #E8B243)' : undefined,
-            }}
-          >
-            ☰ List
-          </button>
+          {breadcrumbs.map((seg, i) => {
+            const pathUpTo = breadcrumbs.slice(0, i + 1).join('/');
+            return (
+              <React.Fragment key={pathUpTo}>
+                <ChevronRight size={12} color="#6B7280" />
+                <button
+                  type="button"
+                  className="xploreos-menu-item"
+                  style={{ padding: '3px 7px', color: i === breadcrumbs.length - 1 ? '#F3F4F6' : '#9CA3AF' }}
+                  onClick={() => navigateTo(currentFolder, pathUpTo)}
+                >
+                  {seg}
+                </button>
+              </React.Fragment>
+            );
+          })}
         </div>
 
-        {/* Contextual Actions */}
-        {selectedEntry && (
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+          {primarySelected && !primarySelected.isDirectory && primarySelected.folder !== 'Trash' && (
             <button
-              className="xploreos-pill-btn xploreos-pill-blue"
-              onMouseEnter={() => uiSfx.hoverPop()}
-              onClick={() => openQuickLook(selectedEntry)}
-              title="Quick Look (Spacebar)"
-              style={{ padding: '4px 10px', fontSize: 13 }}
+              type="button"
+              data-testid="finder-turn-in-btn"
+              className="xploreos-pill-btn xploreos-pill-green"
+              style={{ padding: '4px 9px', fontSize: 12 }}
+              onClick={() => {
+                uiSfx.clickThunk();
+                const tool = primarySelected.extension === '.PNG' ? 'paint' : 'story-writer';
+                void turnInWork({
+                  tool,
+                  title: primarySelected.name.replace(/\.(DOC|PNG)$/i, ''),
+                  subject: tool === 'paint' ? 'science' : 'writing',
+                  folder: primarySelected.folder,
+                  filename: primarySelected.name,
+                }).then((res) => onNotify(res.ok ? `Turned in ${primarySelected.name}` : res.error ?? 'Could not turn in'));
+              }}
             >
-              👁️ Quick Look
+              <Send size={12} /> Turn In
             </button>
-            {selectedEntry.folder !== 'Trash' ? (
-              <button
-                type="button"
-                data-testid="finder-turn-in-btn"
-                className="xploreos-pill-btn xploreos-pill-green"
-                onMouseEnter={() => uiSfx.hoverPop()}
-                onClick={() => {
-                  uiSfx.clickThunk();
-                  const tool = selectedEntry.extension === '.PNG' ? 'paint' : 'story-writer';
-                  void turnInWork({
-                    tool,
-                    title: selectedEntry.name.replace(/\.(DOC|PNG)$/i, ''),
-                    subject: tool === 'paint' ? 'science' : 'writing',
-                    folder: selectedEntry.folder,
-                    filename: selectedEntry.name,
-                  }).then((result) => onNotify(result.ok ? `📬 Turned in ${selectedEntry.name}` : result.error ?? 'Could not turn that in'));
-                }}
-                style={{ padding: '4px 10px', fontSize: 13 }}
-              >
-                📬 Turn in
-              </button>
-            ) : null}
-            {selectedEntry.extension === '.DOC' && (
-              <button
-                className="xploreos-pill-btn xploreos-pill-green"
-                onMouseEnter={() => uiSfx.hoverPop()}
-                onClick={() => handleOpenEntry(selectedEntry)}
-                style={{ padding: '4px 10px', fontSize: 13 }}
-              >
-                ✏️ Open
-              </button>
-            )}
-            {currentFolder === 'Trash' ? (
-              <button
-                className="xploreos-pill-btn xploreos-pill-green"
-                onMouseEnter={() => uiSfx.hoverPop()}
-                onClick={() => handleRestore(selectedEntry)}
-                style={{ padding: '4px 10px', fontSize: 13 }}
-              >
-                ♻️ Restore
-              </button>
-            ) : (
-              <button
-                className="xploreos-pill-btn xploreos-pill-danger"
-                onMouseEnter={() => uiSfx.hoverPop()}
-                onClick={() => handleMoveToTrash(selectedEntry)}
-                style={{ padding: '4px 10px', fontSize: 13 }}
-              >
-                🗑️ Move to Trash
-              </button>
-            )}
-          </div>
-        )}
+          )}
 
-        {/* Inline Finder Search */}
-        <div
-          style={{
-            marginLeft: 'auto',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 5,
-            background: '#FFFDF7',
-            border: '2px solid #C8963E',
-            borderRadius: 10,
-            padding: '3px 9px',
-          }}
-        >
-          <span style={{ fontSize: 13 }}>🔍</span>
-          <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search..."
-            style={{
-              width: 110,
-              border: 'none',
-              background: 'transparent',
-              outline: 'none',
-              fontWeight: 700,
-              fontSize: 13,
-              color: '#4A2B0B',
+          {currentFolder !== 'Trash' && (
+            <button
+              type="button"
+              data-testid="finder-new-folder-btn"
+              className="xploreos-pill-btn"
+              style={{ padding: '4px 8px', fontSize: 12 }}
+              title="New Folder"
+              onClick={() => void handleCreateFolder()}
+            >
+              <FolderPlus size={14} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="xploreos-pill-btn"
+            aria-label="Toggle View"
+            style={{ padding: '4px 8px' }}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setViewMode((m) => (m === 'icons' ? 'list' : 'icons'));
             }}
-          />
+          >
+            {viewMode === 'icons' ? <List size={14} /> : <Grid size={14} />}
+          </button>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '4px 9px',
+              borderRadius: 8,
+              background: 'rgba(14, 17, 23, 0.72)',
+              border: '1px solid rgba(255,255,255,0.1)',
+            }}
+          >
+            <Search size={13} color="#9CA3AF" />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search"
+              style={{
+                width: 92,
+                border: 'none',
+                background: 'transparent',
+                color: '#F3F4F6',
+                fontSize: 12.5,
+                outline: 'none',
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      {/* Main Split: Sidebar + Content */}
+      {/* Main Split: Dark-Glass Favorites Sidebar + File Canvas (Mock 16) */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        {/* Left Favorites Sidebar */}
         <aside
           style={{
-            width: 162,
+            width: 152,
             flexShrink: 0,
-            background: 'linear-gradient(180deg, #F8EAC3 0%, #F1DCAA 100%)',
-            borderRight: '2px solid #D1A451',
-            padding: '10px 8px',
+            background: 'rgba(16, 20, 28, 0.65)',
+            borderRight: '1px solid rgba(255, 255, 255, 0.09)',
+            padding: '12px 8px',
             display: 'flex',
             flexDirection: 'column',
-            gap: 4,
+            gap: 3,
           }}
         >
-          <div style={{ fontSize: 11, fontWeight: 900, color: '#8A5D20', padding: '2px 8px 6px', letterSpacing: 0.6 }}>
-            FAVORITES
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#6B7280', padding: '0 8px 6px' }}>
+            Favorites
           </div>
           {FAVORITE_FOLDERS.map((item) => {
-            const isActive = currentFolder === item.id;
+            const active = currentFolder === item.id;
             const isTrash = item.id === 'Trash';
-            const folderCount =
-              item.id === 'Desktop'
-                ? allFiles.filter((f) => f.folder !== 'Trash').length
-                : allFiles.filter((f) => f.folder === item.id).length;
-
             return (
               <button
                 key={item.id}
-                className="xploreos-menu-item"
-                onMouseEnter={() => uiSfx.hoverPop()}
+                type="button"
+                data-testid={`finder-sidebar-${item.id.toLowerCase().replace(/\s+/g, '-')}`}
                 onClick={() => {
                   uiSfx.clickThunk();
-                  navigateTo(item.id);
+                  navigateTo(item.id, '');
                 }}
                 onDragOver={
                   isTrash
@@ -506,177 +821,140 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                     : undefined
                 }
                 onDragLeave={isTrash ? () => setTrashDropActive(false) : undefined}
-                onDrop={isTrash ? handleTrashSidebarDrop : undefined}
+                onDrop={isTrash ? handleTrashDrop : undefined}
                 style={{
+                  width: '100%',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  width: '100%',
-                  textAlign: 'left',
+                  gap: 9,
                   padding: '8px 10px',
-                  borderRadius: 11,
-                  border:
-                    isTrash && trashDropActive
-                      ? '2px dashed #EF4444'
-                      : isActive
-                        ? '2px solid #C8963E'
-                        : '2px solid transparent',
-                  background:
-                    isTrash && trashDropActive
-                      ? '#FEE2E2'
-                      : isActive
-                        ? 'linear-gradient(180deg, #FFF5CC, #EFC86E)'
-                        : 'transparent',
+                  borderRadius: 9,
+                  border: isTrash && trashDropActive ? '1px dashed #EF4444' : '1px solid transparent',
+                  background: isTrash && trashDropActive
+                    ? 'rgba(239, 68, 68, 0.18)'
+                    : active
+                      ? 'rgba(255, 255, 255, 0.1)'
+                      : 'transparent',
+                  color: active ? '#F3F4F6' : '#D1D5DB',
+                  fontSize: 13.5,
+                  fontWeight: active ? 600 : 500,
+                  cursor: 'pointer',
+                  textAlign: 'left',
                 }}
               >
-                <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13 }}>
-                  <span>{item.icon}</span>
-                  <span>{item.label}</span>
-                </span>
-                <span
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 900,
-                    padding: '1px 6px',
-                    borderRadius: 999,
-                    background: isActive ? '#FFFDF7' : 'rgba(138,93,32,0.14)',
-                    color: '#6C4211',
-                  }}
-                >
-                  {folderCount}
-                </span>
+                <FolderSidebarIcon id={item.id} active={active} />
+                <span>{item.label}</span>
               </button>
             );
           })}
-
-          {isOffline && (
-            <div
-              style={{
-                marginTop: 'auto',
-                fontSize: 11,
-                fontWeight: 800,
-                color: '#8C5918',
-                background: '#FFF8E3',
-                border: '1px solid #D5A243',
-                borderRadius: 10,
-                padding: '6px 8px',
-              }}
-            >
-              Offline preview mode
-            </div>
-          )}
         </aside>
 
-        {/* File Canvas */}
+        {/* File Canvas with Rubber-Band Marquee & Right-Click Menu */}
         <div
-          onClick={() => setSelectedKey(null)}
+          ref={canvasRef}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onContextMenu={openCanvasContextMenu}
           style={{
             flex: 1,
             minHeight: 0,
             overflow: 'auto',
             padding: 14,
-            background: '#FFFBF0',
+            position: 'relative',
+            userSelect: 'none',
           }}
         >
-          {/* Desktop Folder Shortcuts Row */}
-          {currentFolder === 'Desktop' && !searchQuery && (
-            <div style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12, fontWeight: 900, color: '#8A5D20', marginBottom: 8 }}>MY DESK FOLDERS</div>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                {(['My Stories', 'My Art', 'School'] as DeskFolder[]).map((folderName) => (
-                  <button
-                    key={folderName}
-                    className="xploreos-finder-card"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      uiSfx.clickThunk();
-                      navigateTo(folderName);
-                    }}
-                    onMouseEnter={() => uiSfx.hoverPop()}
-                    style={{ width: 120, padding: '10px 8px', borderColor: '#DFC285' }}
-                  >
-                    <span style={{ fontSize: 34 }}>
-                      {folderName === 'My Stories' ? '📖' : folderName === 'My Art' ? '🎨' : '🎒'}
-                    </span>
-                    <span style={{ fontSize: 12, fontWeight: 900, color: '#4A2B0B' }}>{folderName}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+          {marquee && (marquee.w > 4 || marquee.h > 4) && (
+            <div
+              className="xploreos-marquee"
+              style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+            />
           )}
 
           {loading ? (
-            <div style={{ padding: 28, textAlign: 'center', fontWeight: 800, color: '#8A5D20' }}>
-              Opening My Desk...
-            </div>
+            <div style={{ padding: 28, textAlign: 'center', color: '#9CA3AF', fontSize: 13.5 }}>Loading...</div>
           ) : visibleFiles.length === 0 ? (
             <div
               style={{
-                padding: 32,
+                padding: 36,
                 textAlign: 'center',
-                border: '2px dashed #D7B46E',
-                borderRadius: 16,
-                background: '#FFFDF7',
-                color: '#7A501C',
+                border: '1px dashed rgba(255,255,255,0.12)',
+                borderRadius: 14,
+                color: '#9CA3AF',
               }}
             >
-              <div style={{ fontSize: 38, marginBottom: 8 }}>{currentFolder === 'Trash' ? '✨' : '📂'}</div>
-              <div style={{ fontWeight: 900, fontSize: 16 }}>
-                {currentFolder === 'Trash' ? 'Trash is squeaky clean!' : `Nothing in ${currentFolder} yet!`}
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: '#D1D5DB' }}>
+                {currentFolder === 'Trash' ? 'Trash is empty' : `Nothing in ${currentFolder} yet`}
               </div>
-              <div style={{ fontSize: 13, marginTop: 4 }}>
-                {currentFolder === 'Trash'
-                  ? 'Items moved to Trash stay safe for 30 days so you can always restore them.'
-                  : 'Save a story in Story Writer or draw art to see it right here!'}
+              <div style={{ fontSize: 12.5, marginTop: 4 }}>
+                Right-click to create a folder, or save work from Story Writer &amp; Paint.
               </div>
             </div>
           ) : viewMode === 'icons' ? (
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(136px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(122px, 1fr))',
                 gap: 12,
               }}
             >
               {visibleFiles.map((entry) => {
-                const key = `${entry.folder}/${entry.name}`;
-                const isSelected = selectedKey === key;
+                const key = entryKey(entry);
+                const isSelected = selectedKeys.includes(key);
+                const isRenaming = renamingKey === key;
                 const imgSrc = entry.previewImageUrl ? resolveLoopbackUrl(entry.previewImageUrl) : '';
                 return (
-                  <button
+                  <div
                     key={key}
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(key, el);
+                      else itemRefs.current.delete(key);
+                    }}
+                    data-finder-item={key}
                     data-testid={`finder-item-${entry.name}`}
                     className={`xploreos-finder-card ${isSelected ? 'selected' : ''}`}
-                    draggable
+                    draggable={!isRenaming}
                     onDragStart={(e) => handleDragStart(e, entry)}
-                    onMouseEnter={() => uiSfx.hoverPop()}
                     onClick={(e) => {
                       e.stopPropagation();
+                      setContextMenu(null);
                       uiSfx.clickThunk();
-                      setSelectedKey(key);
+                      if (e.metaKey || e.ctrlKey) {
+                        setSelectedKeys((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
+                      } else {
+                        setSelectedKeys([key]);
+                      }
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      handleOpenEntry(entry);
+                      if (!isRenaming) void handleOpenEntry(entry);
                     }}
-                    title={
-                      entry.extension === '.PNG'
-                        ? 'Drag onto Story Writer or press Space for Quick Look'
-                        : 'Double-click to open in Story Writer or press Space for Quick Look'
-                    }
+                    onContextMenu={(e) => openEntryContextMenu(e, entry)}
                   >
-                    {entry.extension === '.PNG' ? (
+                    {entry.isDirectory || entry.extension === 'DIR' ? (
                       <div
                         style={{
-                          width: 104,
-                          height: 86,
+                          width: 96,
+                          height: 82,
                           borderRadius: 10,
-                          overflow: 'hidden',
-                          border: '3px solid #FFFDF7',
-                          boxShadow: '0 3px 10px rgba(74, 43, 11, 0.22)',
-                          background: '#E8F3FF',
+                          background: 'rgba(34, 42, 56, 0.82)',
+                          border: '1px solid rgba(255,255,255,0.12)',
                           display: 'grid',
                           placeItems: 'center',
+                        }}
+                      >
+                        <Folder size={38} color="#E5C07B" />
+                      </div>
+                    ) : entry.extension === '.PNG' ? (
+                      <div
+                        style={{
+                          width: 98,
+                          height: 84,
+                          borderRadius: 10,
+                          overflow: 'hidden',
+                          background: '#FAF7F0',
+                          border: '1px solid rgba(255,255,255,0.16)',
                         }}
                       >
                         {imgSrc ? (
@@ -684,167 +962,163 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                             src={imgSrc}
                             alt={entry.name}
                             draggable={false}
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                           />
                         ) : (
-                          <span style={{ fontSize: 38 }}>🎨</span>
+                          <div style={{ height: '100%', display: 'grid', placeItems: 'center' }}>
+                            <ImageIcon size={30} color="#52525B" />
+                          </div>
                         )}
                       </div>
                     ) : (
                       <div
                         style={{
-                          width: 96,
-                          height: 86,
-                          borderRadius: '8px 18px 8px 8px',
-                          border: '2px solid #A8C4E0',
-                          background: 'repeating-linear-gradient(#FFFFFF, #FFFFFF 14px, #D7E7F8 15px)',
-                          boxShadow: '0 3px 8px rgba(74, 43, 11, 0.16)',
-                          padding: '8px 8px 6px',
+                          width: 88,
+                          height: 84,
+                          borderRadius: 9,
+                          background: '#FAF7F0',
+                          color: '#18181B',
+                          padding: 8,
                           textAlign: 'left',
                           overflow: 'hidden',
-                          position: 'relative',
+                          border: '1px solid rgba(255,255,255,0.18)',
                         }}
                       >
-                        <div style={{ fontSize: 10, fontWeight: 900, color: '#2B4C7E', marginBottom: 3 }}>
-                          📝 STORY
-                        </div>
+                        <div style={{ fontSize: 9.5, fontWeight: 700, color: '#52525B', marginBottom: 3 }}>STORY</div>
                         <div
                           style={{
-                            fontSize: 10,
-                            lineHeight: '13px',
-                            color: '#4A3820',
+                            fontSize: 9.5,
+                            lineHeight: 1.35,
                             display: '-webkit-box',
                             WebkitLineClamp: 4,
                             WebkitBoxOrient: 'vertical',
                             overflow: 'hidden',
                           }}
                         >
-                          {entry.previewText ?? 'Double-click to read your story!'}
+                          {entry.previewText ?? 'Story Document'}
                         </div>
                       </div>
                     )}
-                    <div
-                      style={{
-                        fontSize: 12,
-                        fontWeight: 900,
-                        color: '#3F2309',
-                        wordBreak: 'break-word',
-                        textAlign: 'center',
-                      }}
-                    >
-                      {entry.name}
-                    </div>
-                    {currentFolder === 'Desktop' && (
-                      <span
+
+                    {isRenaming ? (
+                      <input
+                        autoFocus
+                        data-testid="finder-rename-input"
+                        value={renameDraft}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={() => void commitInlineRename(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void commitInlineRename(entry);
+                          } else if (e.key === 'Escape') {
+                            setRenamingKey(null);
+                          }
+                        }}
                         style={{
-                          fontSize: 10,
-                          fontWeight: 800,
-                          color: '#875A1D',
-                          background: '#F6E4B7',
-                          padding: '1px 6px',
+                          width: '100%',
+                          padding: '2px 5px',
                           borderRadius: 6,
+                          border: '1px solid #38BDF8',
+                          background: '#0E1117',
+                          color: '#F3F4F6',
+                          fontSize: 12,
+                          textAlign: 'center',
+                          outline: 'none',
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 500,
+                          color: '#E5E7EB',
+                          wordBreak: 'break-word',
+                          textAlign: 'center',
                         }}
                       >
-                        {entry.folder}
-                      </span>
+                        {entry.name}
+                      </div>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               {visibleFiles.map((entry) => {
-                const key = `${entry.folder}/${entry.name}`;
-                const isSelected = selectedKey === key;
-                const imgSrc = entry.previewImageUrl ? resolveLoopbackUrl(entry.previewImageUrl) : '';
+                const key = entryKey(entry);
+                const isSelected = selectedKeys.includes(key);
+                const isRenaming = renamingKey === key;
                 return (
                   <div
                     key={key}
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(key, el);
+                      else itemRefs.current.delete(key);
+                    }}
+                    data-finder-item={key}
                     data-testid={`finder-item-${entry.name}`}
-                    draggable
+                    draggable={!isRenaming}
                     onDragStart={(e) => handleDragStart(e, entry)}
-                    onMouseEnter={() => uiSfx.hoverPop()}
                     onClick={(e) => {
                       e.stopPropagation();
-                      uiSfx.clickThunk();
-                      setSelectedKey(key);
+                      setSelectedKeys([key]);
                     }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
-                      handleOpenEntry(entry);
+                      if (!isRenaming) void handleOpenEntry(entry);
                     }}
+                    onContextMenu={(e) => openEntryContextMenu(e, entry)}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 10,
-                      padding: '8px 12px',
-                      borderRadius: 12,
+                      padding: '8px 10px',
+                      borderRadius: 9,
                       cursor: 'pointer',
-                      border: isSelected ? '2px solid #C88A1E' : '2px solid #EAD29A',
-                      background: isSelected ? '#FFF1B8' : '#FFFDF7',
+                      border: `1px solid ${isSelected ? 'rgba(56, 189, 248, 0.5)' : 'transparent'}`,
+                      background: isSelected ? 'rgba(56, 189, 248, 0.14)' : 'rgba(28, 35, 48, 0.45)',
                     }}
                   >
-                    {entry.extension === '.PNG' && imgSrc ? (
-                      <img
-                        src={imgSrc}
-                        alt={entry.name}
-                        draggable={false}
-                        style={{ width: 34, height: 34, borderRadius: 8, objectFit: 'cover', border: '1px solid #C8963E' }}
-                      />
+                    {entry.isDirectory ? (
+                      <Folder size={17} color="#E5C07B" />
+                    ) : entry.extension === '.PNG' ? (
+                      <ImageIcon size={17} color="#38BDF8" />
                     ) : (
-                      <span style={{ fontSize: 24 }}>{entry.extension === '.DOC' ? '📄' : '🎨'}</span>
+                      <FileText size={17} color="#9CA3AF" />
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 900, fontSize: 14 }}>{entry.name}</div>
-                      <div
-                        style={{
-                          fontSize: 12,
-                          color: '#7B5422',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                        }}
-                      >
-                        {entry.extension === '.DOC' ? (entry.previewText ?? 'Story Document') : `Drawing in ${entry.folder}`}
-                      </div>
+                      {isRenaming ? (
+                        <input
+                          autoFocus
+                          data-testid="finder-rename-input"
+                          value={renameDraft}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onBlur={() => void commitInlineRename(entry)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') void commitInlineRename(entry);
+                            else if (e.key === 'Escape') setRenamingKey(null);
+                          }}
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: 5,
+                            border: '1px solid #38BDF8',
+                            background: '#0E1117',
+                            color: '#F3F4F6',
+                            fontSize: 13,
+                            outline: 'none',
+                          }}
+                        />
+                      ) : (
+                        <span style={{ fontSize: 13.5, fontWeight: 500 }}>{entry.name}</span>
+                      )}
                     </div>
-                    <span style={{ fontSize: 11, fontWeight: 800, color: '#8A5D20' }}>
-                      {Math.max(1, Math.round(entry.sizeBytes / 1024))} KB
+                    <span style={{ fontSize: 11.5, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}>
+                      {entry.isDirectory ? 'Folder' : `${Math.max(1, Math.round(entry.sizeBytes / 1024))} KB`}
                     </span>
-                    <button
-                      className="xploreos-pill-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openQuickLook(entry);
-                      }}
-                      style={{ padding: '3px 8px', fontSize: 12 }}
-                    >
-                      👁️
-                    </button>
-                    {currentFolder === 'Trash' ? (
-                      <button
-                        className="xploreos-pill-btn xploreos-pill-green"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRestore(entry);
-                        }}
-                        style={{ padding: '3px 9px', fontSize: 12 }}
-                      >
-                        ♻️ Restore
-                      </button>
-                    ) : (
-                      <button
-                        className="xploreos-pill-btn xploreos-pill-danger"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMoveToTrash(entry);
-                        }}
-                        style={{ padding: '3px 9px', fontSize: 12 }}
-                      >
-                        🗑️
-                      </button>
-                    )}
                   </div>
                 );
               })}
@@ -853,31 +1127,57 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
         </div>
       </div>
 
-      {/* Bottom Breadcrumb Bar */}
-      <div
-        style={{
-          height: 34,
-          flexShrink: 0,
-          background: 'linear-gradient(180deg, #F6E2B3 0%, #EBD094 100%)',
-          borderTop: '2px solid #D1A451',
-          padding: '0 14px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 12,
-          fontWeight: 800,
-          color: '#5C3811',
-        }}
-      >
-        <span>📁 My Desk - {currentFolder}</span>
-        <span style={{ color: '#7D511B' }}>
-          {selectedEntry
-            ? 'Press Space for Quick Look • Drag art to Story Writer or Trash'
-            : `${visibleFiles.length} item${visibleFiles.length === 1 ? '' : 's'}`}
-        </span>
-      </div>
+      {/* Context Menu */}
+      <ContextMenu menu={contextMenu} onClose={() => setContextMenu(null)} />
 
-      {/* macOS Quick Look Overlay (Spacebar) */}
+      {/* Get Info Popover */}
+      {infoEntry && (
+        <div
+          data-testid="finder-get-info"
+          onClick={() => setInfoEntry(null)}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(8, 11, 16, 0.55)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 45,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="xploreos-cc-tile xploreos-save-sheet"
+            style={{ width: 320, background: 'var(--xplore-surface-elevated)', padding: 16, gap: 10 }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: 600, fontSize: 14.5 }}>Info · {infoEntry.name}</span>
+              <button type="button" className="xploreos-menu-item" onClick={() => setInfoEntry(null)}>
+                <X size={14} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 6, fontSize: 12.5 }}>
+              <span style={{ color: '#9CA3AF' }}>Kind</span>
+              <span>{infoEntry.isDirectory ? 'Folder' : infoEntry.extension === '.PNG' ? 'PNG Image' : 'Story Document'}</span>
+              <span style={{ color: '#9CA3AF' }}>Location</span>
+              <span>{infoEntry.folder}{infoEntry.subpath ? `/${infoEntry.subpath}` : ''}</span>
+              <span style={{ color: '#9CA3AF' }}>Size</span>
+              <span style={{ fontFamily: 'var(--xplore-font-mono)' }}>
+                {infoEntry.isDirectory
+                  ? `${infoEntry.childCount ?? 0} items`
+                  : `${Math.max(1, Math.round(infoEntry.sizeBytes / 1024))} KB`}
+              </span>
+              {infoEntry.updatedAt && (
+                <>
+                  <span style={{ color: '#9CA3AF' }}>Modified</span>
+                  <span>{new Date(infoEntry.updatedAt).toLocaleString()}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Look Modal (Spacebar) */}
       {quickLookEntry && (
         <div
           data-testid="quick-look-modal"
@@ -885,8 +1185,8 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(42, 24, 6, 0.56)',
-            backdropFilter: 'blur(4px)',
+            background: 'rgba(8, 11, 16, 0.68)',
+            backdropFilter: 'blur(6px)',
             display: 'grid',
             placeItems: 'center',
             padding: 18,
@@ -898,15 +1198,15 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
             className="xploreos-save-sheet"
             style={{
               width: '100%',
-              maxWidth: 520,
-              maxHeight: '92%',
-              background: '#FFFDF6',
-              border: '4px solid #C8963E',
-              borderRadius: 20,
-              boxShadow: '0 22px 48px rgba(36, 18, 4, 0.45)',
+              maxWidth: 480,
+              maxHeight: '90%',
+              background: 'var(--xplore-surface-elevated)',
+              border: '1px solid var(--xplore-border-strong)',
+              borderRadius: 16,
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
             }}
           >
             <div
@@ -915,89 +1215,66 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: '10px 14px',
-                background: 'linear-gradient(180deg, #F8DF9D, #E6BA60)',
-                borderBottom: '2px solid #C8963E',
+                borderBottom: '1px solid rgba(255,255,255,0.1)',
               }}
             >
-              <div style={{ fontWeight: 900, fontSize: 15 }}>
-                👁️ Quick Look — {quickLookEntry.name}
-              </div>
-              <button
-                className="xploreos-pill-btn"
-                onClick={() => {
-                  uiSfx.clickThunk();
-                  closeQuickLook();
-                }}
-                style={{ padding: '2px 10px', fontSize: 13 }}
-              >
-                ✕ Space / Esc
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{quickLookEntry.name}</span>
+              <button type="button" className="xploreos-menu-item" onClick={closeQuickLook}>
+                <X size={14} />
               </button>
             </div>
-
             <div style={{ flex: 1, overflow: 'auto', padding: 16 }}>
               {quickLookEntry.extension === '.PNG' ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-                  <img
-                    src={resolveLoopbackUrl(quickLookEntry.previewImageUrl)}
-                    alt={quickLookEntry.name}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: 270,
-                      borderRadius: 14,
-                      border: '4px solid #DFB154',
-                      boxShadow: '0 8px 20px rgba(60,34,8,0.2)',
-                    }}
-                  />
-                  <div style={{ fontSize: 13, fontWeight: 800, color: '#7D511B' }}>
-                    Saved in My Desk - {quickLookEntry.folder}
-                  </div>
-                </div>
+                <img
+                  src={resolveLoopbackUrl(quickLookEntry.previewImageUrl)}
+                  alt={quickLookEntry.name}
+                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10, background: '#FAF7F0' }}
+                />
               ) : quickLookLoading ? (
-                <div style={{ padding: 24, textAlign: 'center', fontWeight: 800 }}>Loading story...</div>
+                <div style={{ textAlign: 'center', color: '#9CA3AF', padding: 24 }}>Loading...</div>
               ) : (
                 <div
+                  className="xploreos-ivory-paper"
                   style={{
-                    background: 'repeating-linear-gradient(#FFFDF8, #FFFDF8 30px, #CFE2F5 31px, #CFE2F5 32px)',
-                    border: '2px solid #D5B87A',
-                    borderRadius: 12,
-                    padding: '14px 18px 14px 36px',
-                    position: 'relative',
+                    background: '#FAF7F0',
+                    color: '#18181B',
+                    borderRadius: 10,
+                    padding: 16,
                     whiteSpace: 'pre-wrap',
-                    fontSize: 16,
-                    lineHeight: '32px',
-                    fontWeight: 700,
-                    color: '#2B1B0E',
-                    minHeight: 160,
+                    fontSize: 15,
+                    lineHeight: 1.6,
                   }}
                 >
-                  <div style={{ position: 'absolute', left: 24, top: 0, bottom: 0, width: 2, background: '#F29B9B' }} />
                   {quickLookText}
                 </div>
               )}
             </div>
-
             <div
               style={{
                 display: 'flex',
-                gap: 8,
                 justifyContent: 'space-between',
                 padding: '10px 14px',
-                background: '#FAF0D4',
-                borderTop: '2px solid #D8B46A',
+                borderTop: '1px solid rgba(255,255,255,0.1)',
               }}
             >
               <button
-                className="xploreos-pill-btn xploreos-pill-blue"
-                onMouseEnter={() => uiSfx.hoverPop()}
-                onClick={triggerQuickLookReadAloud}
+                type="button"
+                className="xploreos-pill-btn"
+                onClick={() => {
+                  const speech =
+                    quickLookEntry.extension === '.DOC'
+                      ? quickLookText || quickLookEntry.previewText || quickLookEntry.name
+                      : `Drawing ${quickLookEntry.name.replace(/\.png$/i, '')}`;
+                  void speakText(speech);
+                }}
               >
-                🔊 Read Aloud
+                <Volume2 size={14} /> Read Aloud
               </button>
               <div style={{ display: 'flex', gap: 8 }}>
                 {quickLookEntry.extension === '.DOC' && (
                   <button
+                    type="button"
                     className="xploreos-pill-btn xploreos-pill-green"
-                    onMouseEnter={() => uiSfx.hoverPop()}
                     onClick={() => {
                       const target = quickLookEntry;
                       const txt = quickLookText;
@@ -1005,24 +1282,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                       onOpenDocument(target, txt);
                     }}
                   >
-                    ✏️ Open in Story Writer
-                  </button>
-                )}
-                {quickLookEntry.folder === 'Trash' ? (
-                  <button
-                    className="xploreos-pill-btn xploreos-pill-green"
-                    onMouseEnter={() => uiSfx.hoverPop()}
-                    onClick={() => handleRestore(quickLookEntry)}
-                  >
-                    ♻️ Restore
-                  </button>
-                ) : (
-                  <button
-                    className="xploreos-pill-btn xploreos-pill-danger"
-                    onMouseEnter={() => uiSfx.hoverPop()}
-                    onClick={() => handleMoveToTrash(quickLookEntry)}
-                  >
-                    🗑️ Trash
+                    Open in Writer
                   </button>
                 )}
               </div>

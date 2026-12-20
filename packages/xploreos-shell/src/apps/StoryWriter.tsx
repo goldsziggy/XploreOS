@@ -1,25 +1,22 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { THEME_TOKENS, type AgeTheme, type DeskFileEntry } from '@xploreos/shared';
+import { FilePlus2, Image as ImageIcon, Send, Square, Volume2, X } from 'lucide-react';
 import {
   fetchDeskFiles,
-  postTts,
   resolveLoopbackUrl,
-  stopBrowserTts,
+  speakText,
+  stopAllSpeech,
   turnInWork,
   type StorySaveResult,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
-const RAINBOW_INKS = [
-  { name: 'Espresso', color: '#22170B' },
-  { name: 'Sky Blue', color: '#1D4ED8' },
-  { name: 'Forest', color: '#15803D' },
-  { name: 'Grape', color: '#7E22CE' },
-  { name: 'Tangerine', color: '#C2410C' },
-  { name: 'Berry', color: '#BE123C' },
+const INK_SWATCHES = [
+  { name: 'Ink', color: '#18181B' },
+  { name: 'Slate Blue', color: '#1E3A8A' },
+  { name: 'Forest', color: '#14532D' },
+  { name: 'Plum', color: '#581C87' },
 ];
-
-const STORY_STAMPS = ['🚀', '🦕', '🏰', '🌟', '🐱', '🦄', '🌈', '🤖', '🏴‍☠️', '👑'];
 
 export interface ExternalStoryDoc {
   filename: string;
@@ -36,6 +33,19 @@ export interface ActiveWritingPrompt {
   nonce: number;
 }
 
+interface AttachedIllustration {
+  src: string;
+  name: string;
+}
+
+function splitSentences(text: string): string[] {
+  const cleaned = text.trim();
+  if (!cleaned) return [];
+  const matches = cleaned.match(/[^.!?\n]+[.!?]*\s*/g);
+  if (!matches) return [cleaned];
+  return matches.map((s) => s.trim()).filter(Boolean);
+}
+
 export const StoryWriter: React.FC<{
   theme?: AgeTheme;
   initialTitle?: string;
@@ -44,56 +54,57 @@ export const StoryWriter: React.FC<{
   externalDocument?: ExternalStoryDoc | null;
   activePrompt?: ActiveWritingPrompt | null;
   artRefreshNonce?: number;
+  onTitleChange?: (title: string) => void;
   onSave: (folder: 'My Stories' | 'School', filename: string, content: string) => Promise<StorySaveResult>;
-  onReadAloud: (text: string) => void;
   onNotify?: (msg: string) => void;
 }> = ({
   theme = 'explorers',
-  initialTitle = 'THE RED ROCKET',
-  initialBody = 'Once upon a time my rocket flew past the moon!',
+  initialTitle = 'THE SECRET TREEHOUSE',
+  initialBody =
+    'My dad and I are building a secret treehouse in the big oak tree at the edge of the forest. We hauled up three thick wood boards, a bucket of nails, and a rope ladder.\n\nWe made a lookout window facing the stream where birds drink.\n\nSoon we will add a flag and a secret code so only friends can come inside.',
   focused = true,
   externalDocument = null,
   activePrompt = null,
   artRefreshNonce = 0,
+  onTitleChange,
   onSave,
-  onReadAloud,
   onNotify,
 }) => {
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState(initialBody);
   const [undoStack, setUndoStack] = useState<string[]>([]);
-  const [isNamed, setIsNamed] = useState<boolean>(true);
+  const [isNamed, setIsNamed] = useState(true);
   const [saveFolder, setSaveFolder] = useState<'My Stories' | 'School'>('My Stories');
-  const [showSaveSheet, setShowSaveSheet] = useState<boolean>(false);
-  const [sheetFilename, setSheetFilename] = useState<string>(initialTitle);
+  const [showSaveSheet, setShowSaveSheet] = useState(false);
+  const [sheetFilename, setSheetFilename] = useState(initialTitle);
 
-  const paperFloor = Math.max(THEME_TOKENS[theme].type.body, THEME_TOKENS[theme].type.label);
+  const paperFloor = Math.max(THEME_TOKENS[theme].type.body, 18);
   const [fontSize, setFontSize] = useState<number>(paperFloor);
-  const [inkColor, setInkColor] = useState<string>('#22170B');
-  const [showSidebar, setShowSidebar] = useState<boolean>(true);
+  const [inkColor, setInkColor] = useState<string>('#18181B');
+  const [showArtDrawer, setShowArtDrawer] = useState<boolean>(false);
   const [artGallery, setArtGallery] = useState<DeskFileEntry[]>([]);
   const [isDragOver, setIsDragOver] = useState<boolean>(false);
 
   const [activeKeyFlash, setActiveKeyFlash] = useState<'save' | 'undo' | null>(null);
-  const [droppedImages, setDroppedImages] = useState<string[]>([]);
-  const [speakingWordIdx, setSpeakingWordIdx] = useState<number | null>(null);
+  const [droppedImages, setDroppedImages] = useState<AttachedIllustration[]>([]);
+  const [speakingSentenceIdx, setSpeakingSentenceIdx] = useState<number | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'bonus' | 'saved'; text: string } | null>(null);
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
-
-  const readTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
     setFontSize(paperFloor);
   }, [paperFloor]);
 
-  // Load My Art/ thumbnails for Stamps & Art sidebar
   useEffect(() => {
-    fetchDeskFiles('My Art').then(({ files }) => {
+    onTitleChange?.(title.trim() || 'Untitled Story');
+  }, [title, onTitleChange]);
+
+  useEffect(() => {
+    void fetchDeskFiles('My Art').then(({ files }) => {
       setArtGallery(files.filter((f) => f.extension === '.PNG'));
     });
   }, [artRefreshNonce]);
 
-  // Open an existing .DOC selected from Xplore Finder
   useEffect(() => {
     if (!externalDocument) return;
     setTitle(externalDocument.title);
@@ -103,14 +114,12 @@ export const StoryWriter: React.FC<{
     setIsNamed(true);
     setUndoStack([]);
     setShowSaveSheet(false);
-    setSaveFeedback({ kind: 'saved', text: `📖 Opened ${externalDocument.filename} from ${externalDocument.folder}` });
+    setSaveFeedback({ kind: 'saved', text: `Opened ${externalDocument.filename}` });
   }, [externalDocument]);
 
   const stopReadAloud = useCallback(() => {
-    readTimersRef.current.forEach((t) => window.clearTimeout(t));
-    readTimersRef.current = [];
-    stopBrowserTts();
-    setSpeakingWordIdx(null);
+    stopAllSpeech();
+    setSpeakingSentenceIdx(null);
   }, []);
 
   useEffect(() => () => stopReadAloud(), [stopReadAloud]);
@@ -123,7 +132,7 @@ export const StoryWriter: React.FC<{
   const handleUndo = useCallback(() => {
     uiSfx.clickThunk();
     setActiveKeyFlash('undo');
-    setTimeout(() => setActiveKeyFlash(null), 320);
+    window.setTimeout(() => setActiveKeyFlash(null), 260);
     setUndoStack((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
@@ -138,41 +147,35 @@ export const StoryWriter: React.FC<{
       setTitle(cleanTitle);
       setIsNamed(true);
       setShowSaveSheet(false);
-
       const content = `${cleanTitle}\n\n${body}`;
       const result = await onSave(folder, cleanTitle, content);
 
       if (result.authorBonusAwarded) {
         uiSfx.coinMintFanfare();
-        const msg = `🎉 Saved ${result.savedName}! +10 Magic Coins! Story Author Bonus!`;
+        const msg = `Saved ${result.savedName} · +10 Coins Author Bonus`;
         setSaveFeedback({ kind: 'bonus', text: msg });
         onNotify?.(msg);
-      } else if (result.offline) {
-        const msg = `💾 Saved ${result.savedName} locally (offline preview).`;
-        setSaveFeedback({ kind: 'saved', text: msg });
-        onNotify?.(msg);
       } else {
-        const msg = `💾 Saved ${result.savedName} in ${folder}! Tip: write 2+ full sentences with real words to earn +10 Magic Coins!`;
+        const msg = `Saved ${result.savedName} in ${folder}`;
         setSaveFeedback({ kind: 'saved', text: msg });
         onNotify?.(msg);
       }
     },
-    [body, onSave, onNotify]
+    [body, onNotify, onSave]
   );
 
   const triggerSave = useCallback(() => {
     uiSfx.clickThunk();
     setActiveKeyFlash('save');
-    setTimeout(() => setActiveKeyFlash(null), 320);
+    window.setTimeout(() => setActiveKeyFlash(null), 260);
     if (!isNamed || !title.trim() || title.trim().toUpperCase() === 'UNTITLED STORY') {
       setSheetFilename(title.trim().toUpperCase() === 'UNTITLED STORY' ? '' : title);
       setShowSaveSheet(true);
     } else {
-      performSave(saveFolder, title);
+      void performSave(saveFolder, title);
     }
-  }, [isNamed, title, saveFolder, performSave]);
+  }, [isNamed, performSave, saveFolder, title]);
 
-  // Hardware Cmd+S / Cmd+Z shortcut coaching
   useEffect(() => {
     if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -186,56 +189,23 @@ export const StoryWriter: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focused, triggerSave, handleUndo]);
+  }, [focused, handleUndo, triggerSave]);
 
+  const sentences = useMemo(() => splitSentences(body), [body]);
+
+  // Single-channel Read Aloud (ZERO double/triple TTS!)
   const triggerReadAloud = () => {
     uiSfx.clickThunk();
-    if (speakingWordIdx !== null) {
+    if (speakingSentenceIdx !== null) {
       stopReadAloud();
       return;
     }
-    const textToSpeak = `${title}. ${body}`;
-    onReadAloud(textToSpeak);
-    postTts(textToSpeak);
-
-    const words = body.split(/\s+/).filter(Boolean);
-    if (words.length === 0) return;
-
-    // Schedule gentle fallback word highlight progression
-    const timers: number[] = [];
-    words.forEach((_, idx) => {
-      const id = window.setTimeout(() => setSpeakingWordIdx(idx), idx * 350);
-      timers.push(id);
+    if (sentences.length === 0) return;
+    void speakText(`${title}. ${body}`, {
+      sentences,
+      onSentence: (idx) => setSpeakingSentenceIdx(idx),
+      onEnd: () => setSpeakingSentenceIdx(null),
     });
-    timers.push(window.setTimeout(() => setSpeakingWordIdx(null), words.length * 350 + 450));
-    readTimersRef.current = timers;
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(body);
-        utt.rate = 0.9;
-        utt.pitch = 1.08;
-        utt.onboundary = (ev) => {
-          if (ev.name === 'word') {
-            // Cancel fallback timers once real speech boundary events arrive
-            readTimersRef.current.forEach((t) => window.clearTimeout(t));
-            readTimersRef.current = [];
-            const prefix = body.slice(0, ev.charIndex);
-            const wordIndex = prefix.trim() ? prefix.trim().split(/\s+/).length : 0;
-            setSpeakingWordIdx(Math.min(words.length - 1, wordIndex));
-          }
-        };
-        utt.onend = () => {
-          readTimersRef.current.forEach((t) => window.clearTimeout(t));
-          readTimersRef.current = [];
-          setSpeakingWordIdx(null);
-        };
-        window.speechSynthesis.speak(utt);
-      } catch {
-        // fallback timers already scheduled
-      }
-    }
   };
 
   const handleNewDraft = () => {
@@ -250,192 +220,197 @@ export const StoryWriter: React.FC<{
     setSaveFeedback(null);
   };
 
-  const lineHeight = fontSize + 16;
+  const lineHeight = Math.round(fontSize * 1.72);
 
   return (
-    <div data-testid="story-writer" style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 10, position: 'relative' }}>
-      {/* Top Toolbar */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
-        <button
-          data-testid="writer-save-btn"
-          className={`xploreos-pill-btn ${activeKeyFlash === 'save' ? 'key-depressed' : ''}`}
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={triggerSave}
-        >
-          ⌘+S SAVE
-        </button>
+    <div
+      data-testid="story-writer"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        position: 'relative',
+        background: 'rgba(18, 22, 30, 0.72)',
+      }}
+    >
+      {/* Dark-Glass Matte Keycap Toolbar (Mock 16) */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '10px 14px',
+          background: 'rgba(22, 28, 39, 0.88)',
+          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+          flexWrap: 'wrap',
+        }}
+      >
         <button
           type="button"
-          data-testid="writer-turn-in-btn"
-          className="xploreos-pill-btn xploreos-pill-green"
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={() => {
-            uiSfx.clickThunk();
-            const cleanTitle = title.trim() || 'MY_STORY';
-            void onSave(saveFolder, cleanTitle, `${cleanTitle}\n\n${body}`).then(async (result) => {
-              const turned = await turnInWork({
-                tool: 'story-writer',
-                title: cleanTitle,
-                subject: 'writing',
-                folder: result.ok ? saveFolder : undefined,
-                filename: result.ok ? result.savedName : undefined,
-                bodyText: `${cleanTitle}\n\n${body}`,
-              });
-              onNotify?.(turned.ok ? '📬 Turned in for a grown-up.' : turned.error ?? 'Could not turn that in');
-            });
-          }}
+          data-testid="writer-save-btn"
+          className={`xploreos-keycap ${activeKeyFlash === 'save' ? 'key-depressed' : ''}`}
+          onClick={triggerSave}
         >
-          📬 TURN IN
+          <span style={{ color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘S</span>
+          <span>Save</span>
         </button>
+
         <button
+          type="button"
           data-testid="writer-undo-btn"
-          className={`xploreos-pill-btn ${activeKeyFlash === 'undo' ? 'key-depressed' : ''}`}
-          onMouseEnter={() => uiSfx.hoverPop()}
+          className={`xploreos-keycap ${activeKeyFlash === 'undo' ? 'key-depressed' : ''}`}
           onClick={handleUndo}
           disabled={undoStack.length === 0}
         >
-          ⌘+Z UNDO
+          <span style={{ color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘Z</span>
+          <span>Undo</span>
         </button>
+
         <button
-          className="xploreos-pill-btn"
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={handleNewDraft}
-          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
-          title="Start a brand-new story"
+          type="button"
+          data-testid="writer-read-aloud-btn"
+          className={`xploreos-keycap ${speakingSentenceIdx !== null ? 'active' : ''}`}
+          onClick={triggerReadAloud}
         >
-          📄 NEW
+          {speakingSentenceIdx !== null ? <Square size={13} /> : <Volume2 size={14} />}
+          <span>{speakingSentenceIdx !== null ? 'Stop' : 'Read Aloud'}</span>
         </button>
+
         <button
-          className="xploreos-pill-btn"
-          onMouseEnter={() => uiSfx.hoverPop()}
+          type="button"
+          className="xploreos-keycap"
           onClick={() => {
             uiSfx.clickThunk();
             setFontSize((s) => {
-              const steps = [paperFloor, paperFloor + 4, paperFloor + 8];
-              const index = steps.findIndex((step) => step >= s);
-              return steps[(Math.max(index, 0) + 1) % steps.length] ?? paperFloor;
+              const steps = [paperFloor, paperFloor + 3, paperFloor + 6];
+              const idx = steps.findIndex((v) => v >= s);
+              return steps[(Math.max(idx, 0) + 1) % steps.length] ?? paperFloor;
             });
           }}
-          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
-          title="Boost text size"
+          title="Adjust text size"
         >
-          A+ {fontSize}pt
+          A+
         </button>
 
-        {/* Rainbow Ink Swatches */}
-        <div
-          style={{
-            display: 'flex',
-            gap: 4,
-            alignItems: 'center',
-            background: '#FFFDF6',
-            border: '2px solid #D5B87A',
-            borderRadius: 999,
-            padding: '3px 7px',
-          }}
-        >
-          {RAINBOW_INKS.map((ink) => (
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 4 }}>
+          {INK_SWATCHES.map((ink) => (
             <button
               key={ink.name}
-              aria-label={`Ink color ${ink.name}`}
-              onMouseEnter={() => uiSfx.hoverPop()}
+              type="button"
+              aria-label={`Ink ${ink.name}`}
               onClick={() => {
                 uiSfx.clickThunk();
                 setInkColor(ink.color);
               }}
               style={{
-                width: 18,
-                height: 18,
+                width: 16,
+                height: 16,
                 borderRadius: '50%',
                 background: ink.color,
-                border: inkColor === ink.color ? '3px solid #F59E0B' : '2px solid #FFFDF6',
+                border: inkColor === ink.color ? '2px solid #F59E0B' : '1.5px solid rgba(255,255,255,0.45)',
                 cursor: 'pointer',
-                transform: inkColor === ink.color ? 'scale(1.18)' : 'scale(1)',
-                transition: 'transform 120ms ease',
               }}
             />
           ))}
         </div>
 
-        <button
-          className="xploreos-pill-btn"
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={() => {
-            uiSfx.clickThunk();
-            setShowSidebar((s) => !s);
-          }}
-          style={{ padding: '6px 10px', fontSize: 'var(--xplore-type-label)' }}
-        >
-          🎨 {showSidebar ? 'Hide Art' : 'Stamps & Art'}
-        </button>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            type="button"
+            className="xploreos-keycap"
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowArtDrawer((s) => !s);
+            }}
+            title="Toggle My Art drawer"
+          >
+            <ImageIcon size={14} />
+            <span>Art</span>
+          </button>
 
-        <button
-          className="xploreos-pill-btn xploreos-pill-blue"
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={triggerReadAloud}
-          style={{ marginLeft: 'auto' }}
-        >
-          {speakingWordIdx !== null ? '⏹️ STOP' : '🔊 READ ALOUD'}
-        </button>
+          <button type="button" className="xploreos-keycap" onClick={handleNewDraft} title="New Story">
+            <FilePlus2 size={14} />
+          </button>
+
+          <button
+            type="button"
+            data-testid="writer-turn-in-btn"
+            className="xploreos-pill-btn xploreos-pill-green"
+            style={{ padding: '5px 11px', fontSize: 12.5 }}
+            onClick={() => {
+              uiSfx.clickThunk();
+              const cleanTitle = title.trim() || 'MY_STORY';
+              void onSave(saveFolder, cleanTitle, `${cleanTitle}\n\n${body}`).then(async (result) => {
+                const turned = await turnInWork({
+                  tool: 'story-writer',
+                  title: cleanTitle,
+                  subject: 'writing',
+                  folder: result.ok ? saveFolder : undefined,
+                  filename: result.ok ? result.savedName : undefined,
+                  bodyText: `${cleanTitle}\n\n${body}`,
+                });
+                onNotify?.(turned.ok ? 'Turned in for a grown-up.' : turned.error ?? 'Could not turn that in.');
+              });
+            }}
+          >
+            <Send size={12} />
+            Turn In
+          </button>
+        </div>
       </div>
 
-      {/* Parent Writing Prompt Banner */}
+      {/* Optional Writing Quest / Save Toast */}
       {activePrompt && activePrompt.nonce !== promptDismissedNonce && (
         <div
           data-testid="writing-prompt-banner"
           style={{
-            background: 'linear-gradient(90deg, #FFF3C4, #FDE68A)',
-            border: '2px solid #D97706',
-            borderRadius: 12,
-            padding: '8px 12px',
+            padding: '8px 14px',
+            background: 'rgba(245, 158, 11, 0.14)',
+            borderBottom: '1px solid rgba(245, 158, 11, 0.35)',
+            color: '#FDE68A',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            fontSize: 'var(--xplore-type-label)',
-            fontWeight: 800,
-            color: '#4A2B0B',
+            fontSize: 13,
           }}
         >
-          <div>
-            <strong>📝 Parent Story Quest (+{activePrompt.rewardCoins} 🪙):</strong>{' '}
-            <span>{activePrompt.title} — {activePrompt.prompt}</span>
-          </div>
+          <span>
+            <strong>Story Quest (+{activePrompt.rewardCoins} Coins):</strong> {activePrompt.title} — {activePrompt.prompt}
+          </span>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
             <button
-              className="xploreos-pill-btn"
+              type="button"
+              className="xploreos-pill-btn xploreos-pill-amber"
+              style={{ padding: '3px 9px', fontSize: 12 }}
               onClick={() => {
-                uiSfx.clickThunk();
                 setTitle(activePrompt.title.toUpperCase());
                 setIsNamed(true);
               }}
-              style={{ padding: '3px 9px', fontSize: 'var(--xplore-type-label)' }}
             >
               Use Title
             </button>
             <button
+              type="button"
               className="xploreos-menu-item"
               onClick={() => setPromptDismissedNonce(activePrompt.nonce)}
-              style={{ fontSize: 'var(--xplore-type-label)' }}
             >
-              ✕
+              <X size={13} />
             </button>
           </div>
         </div>
       )}
 
-      {/* Anti-Mash / Save Toast Banner */}
       {saveFeedback && (
         <div
           data-testid="writer-save-feedback"
           style={{
-            padding: '7px 12px',
-            borderRadius: 12,
-            fontSize: 'var(--xplore-type-label)',
-            fontWeight: 800,
-            background: saveFeedback.kind === 'bonus' ? '#DCFCE7' : '#FEF3C7',
-            border: saveFeedback.kind === 'bonus' ? '2px solid #22C55E' : '2px solid #E5A93B',
-            color: '#3B220A',
+            padding: '6px 14px',
+            background: saveFeedback.kind === 'bonus' ? 'rgba(16, 185, 129, 0.16)' : 'rgba(56, 189, 248, 0.12)',
+            borderBottom: '1px solid rgba(255,255,255,0.08)',
+            color: saveFeedback.kind === 'bonus' ? '#6EE7B7' : '#BAE6FD',
+            fontSize: 12.5,
+            fontWeight: 600,
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
@@ -443,18 +418,19 @@ export const StoryWriter: React.FC<{
         >
           <span>{saveFeedback.text}</span>
           <button
-            className="xploreos-menu-item"
+            type="button"
             onClick={() => setSaveFeedback(null)}
-            style={{ fontSize: 'var(--xplore-type-label)', padding: '2px 6px' }}
+            style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer' }}
           >
-            ✕
+            <X size={13} />
           </button>
         </div>
       )}
 
-      {/* Main Split: Lined Paper + Stamps & Art Sidebar */}
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', gap: 10 }}>
+      {/* Main Split: Warm Daylight Ivory Lined Paper (#FAF7F0) + Optional Art Drawer (Mock 16) */}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <div
+          className="xploreos-ivory-paper"
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragOver(true);
@@ -464,24 +440,26 @@ export const StoryWriter: React.FC<{
             e.preventDefault();
             setIsDragOver(false);
             const artUrl = e.dataTransfer.getData('text/xploreos-art-url');
+            const artName = e.dataTransfer.getData('text/xploreos-art-name') || 'drawing.png';
             if (artUrl) {
               uiSfx.coinMintFanfare();
-              setDroppedImages((prev) => [...prev, resolveLoopbackUrl(artUrl)]);
+              setDroppedImages((prev) => [...prev, { src: resolveLoopbackUrl(artUrl), name: artName }]);
             }
           }}
           style={{
             flex: 1,
             minHeight: 0,
-            overflow: 'auto',
-            background: `repeating-linear-gradient(#FFFDF8, #FFFDF8 ${lineHeight - 2}px, #C7DCF2 ${lineHeight - 1}px, #C7DCF2 ${lineHeight}px)`,
-            border: isDragOver ? '3px dashed #22C55E' : '2px solid #D5B87A',
-            borderRadius: 14,
-            padding: '16px 22px 18px 52px',
-            position: 'relative',
-            boxShadow: isDragOver ? '0 0 18px rgba(34, 197, 94, 0.35)' : 'none',
+            overflowY: 'auto',
+            backgroundColor: '#FAF7F0',
+            backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight}px)`,
+            backgroundPosition: '0 22px',
+            padding: '22px 26px 28px',
+            color: '#18181B',
+            outline: isDragOver ? '3px dashed #10B981' : 'none',
+            outlineOffset: -6,
           }}
         >
-          <div style={{ position: 'absolute', left: 36, top: 0, bottom: 0, width: 2, background: '#F29B9B' }} />
+          {/* Story Title */}
           <input
             aria-label="Story Title"
             value={title}
@@ -494,257 +472,252 @@ export const StoryWriter: React.FC<{
               width: '100%',
               border: 'none',
               background: 'transparent',
-              fontSize: Math.min(30, fontSize + 4),
-              fontWeight: 900,
-              color: '#2B1B0E',
+              fontSize: Math.min(28, fontSize + 4),
+              fontWeight: 800,
+              letterSpacing: '0.02em',
+              color: '#1E293B',
               outline: 'none',
-              marginBottom: 8,
+              marginBottom: 14,
+              fontFamily: 'inherit',
             }}
           />
 
-          {speakingWordIdx !== null ? (
-            <div style={{ fontSize, lineHeight: `${lineHeight}px`, color: inkColor, fontWeight: 700 }}>
-              {body.split(/(\s+)/).map((chunk, i) => {
-                const wordOrder = Math.floor(i / 2);
-                const isHighlighted = Boolean(chunk.trim()) && wordOrder === speakingWordIdx;
-                return (
-                  <span
-                    key={i}
-                    style={{
-                      background: isHighlighted ? '#FEF08A' : 'transparent',
-                      borderRadius: 6,
-                      padding: isHighlighted ? '2px 4px' : 0,
-                    }}
-                  >
-                    {chunk}
-                  </span>
-                );
-              })}
-            </div>
-          ) : (
-            <textarea
-              aria-label="Story Body"
-              value={body}
-              onChange={(e) => handleBodyChange(e.target.value)}
-              placeholder="Write your adventure here! Write 2 or more sentences and press ⌘+S to earn +10 Magic Coins!"
-              className="xploreos-story-input"
-              style={{
-                width: '100%',
-                minHeight: 170,
-                border: 'none',
-                background: 'transparent',
-                fontSize,
-                lineHeight: `${lineHeight}px`,
-                color: inkColor,
-                fontWeight: 700,
-                outline: 'none',
-                resize: 'none',
-                fontFamily: 'inherit',
-              }}
-            />
-          )}
-
-          {droppedImages.length > 0 && (
-            <div style={{ display: 'flex', gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
-              {droppedImages.map((src, idx) => (
-                <div key={idx} style={{ position: 'relative' }}>
-                  <img
-                    src={src}
-                    alt="Story art"
-                    style={{ height: 104, borderRadius: 12, border: '3px solid #D5A243', background: '#fff' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setDroppedImages((prev) => prev.filter((_, i) => i !== idx))}
-                    style={{
-                      position: 'absolute',
-                      top: -6,
-                      right: -6,
-                      width: 22,
-                      height: 22,
-                      borderRadius: '50%',
-                      border: '2px solid #FFFDF6',
-                      background: '#EF4444',
-                      color: '#fff',
-                      fontWeight: 900,
-                      fontSize: 'var(--xplore-type-label)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    ✕
-                  </button>
+          {/* Flow container so dragged .PNG illustrations sit cleanly on the right like Mock 16 */}
+          <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+              {speakingSentenceIdx !== null ? (
+                <div style={{ fontSize, lineHeight: `${lineHeight}px`, color: inkColor, fontWeight: 500 }}>
+                  {sentences.map((sentence, idx) => {
+                    const active = idx === speakingSentenceIdx;
+                    return (
+                      <span
+                        key={idx}
+                        data-highlighted={active ? 'true' : 'false'}
+                        style={{
+                          background: active ? 'rgba(245, 158, 11, 0.28)' : 'transparent',
+                          borderRadius: 6,
+                          padding: active ? '2px 5px' : 0,
+                          marginRight: 4,
+                        }}
+                      >
+                        {sentence}
+                        {active && (
+                          <Volume2
+                            size={15}
+                            color="#D97706"
+                            style={{ display: 'inline', verticalAlign: 'middle', marginLeft: 5 }}
+                          />
+                        )}
+                      </span>
+                    );
+                  })}
                 </div>
-              ))}
+              ) : (
+                <textarea
+                  aria-label="Story Body"
+                  value={body}
+                  onChange={(e) => handleBodyChange(e.target.value)}
+                  placeholder="Write your story here... Drag artwork from Finder — My Art right onto this page, or hold Right ⌘ to dictate!"
+                  className="xploreos-story-input"
+                  rows={9}
+                  style={{
+                    width: '100%',
+                    minHeight: 240,
+                    border: 'none',
+                    background: 'transparent',
+                    fontSize,
+                    lineHeight: `${lineHeight}px`,
+                    color: inkColor,
+                    fontWeight: 500,
+                    outline: 'none',
+                    resize: 'none',
+                    fontFamily: 'inherit',
+                  }}
+                />
+              )}
             </div>
-          )}
+
+            {droppedImages.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: 172, flexShrink: 0 }}>
+                {droppedImages.map((img, idx) => (
+                  <figure
+                    key={`${img.name}-${idx}`}
+                    style={{
+                      margin: 0,
+                      position: 'relative',
+                      background: '#FFFFFF',
+                      border: '1px solid rgba(24, 24, 27, 0.14)',
+                      borderRadius: 12,
+                      padding: 6,
+                      boxShadow: '0 6px 16px rgba(24, 24, 27, 0.08)',
+                    }}
+                  >
+                    <img
+                      src={img.src}
+                      alt={img.name}
+                      style={{ width: '100%', height: 146, objectFit: 'cover', borderRadius: 8, display: 'block' }}
+                    />
+                    <figcaption
+                      style={{
+                        marginTop: 5,
+                        fontSize: 11.5,
+                        color: '#52525B',
+                        textAlign: 'center',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {img.name}
+                    </figcaption>
+                    <button
+                      type="button"
+                      aria-label="Remove illustration"
+                      onClick={() => setDroppedImages((prev) => prev.filter((_, i) => i !== idx))}
+                      style={{
+                        position: 'absolute',
+                        top: -7,
+                        right: -7,
+                        width: 22,
+                        height: 22,
+                        borderRadius: '50%',
+                        border: '1.5px solid #FAF7F0',
+                        background: '#18181B',
+                        color: '#F3F4F6',
+                        display: 'grid',
+                        placeItems: 'center',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <X size={11} />
+                    </button>
+                  </figure>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Stamps & Art Sidebar */}
-        {showSidebar && (
+        {/* Collapsible Dark-Glass My Art Drawer */}
+        {showArtDrawer && (
           <aside
             style={{
               width: 158,
               flexShrink: 0,
-              background: '#FAF0D4',
-              border: '2px solid #D5B87A',
-              borderRadius: 14,
+              background: 'rgba(20, 25, 34, 0.92)',
+              borderLeft: '1px solid rgba(255,255,255,0.1)',
               padding: 10,
+              overflowY: 'auto',
               display: 'flex',
               flexDirection: 'column',
-              gap: 10,
-              overflowY: 'auto',
+              gap: 8,
             }}
           >
-            <div>
-              <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>⭐ STAMPS</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 5 }}>
-                {STORY_STAMPS.map((stamp) => (
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: '#9CA3AF', textTransform: 'uppercase' }}>
+              My Art
+            </div>
+            {artGallery.length === 0 ? (
+              <div style={{ fontSize: 12, color: '#9CA3AF' }}>Drag .png files from Finder onto your story!</div>
+            ) : (
+              artGallery.map((art) => {
+                const src = resolveLoopbackUrl(art.previewImageUrl);
+                return (
                   <button
-                    key={stamp}
+                    key={art.name}
                     type="button"
-                    className="xploreos-menu-item"
-                    onMouseEnter={() => uiSfx.hoverPop()}
+                    className="xploreos-finder-card"
+                    style={{ padding: 6, gap: 5 }}
                     onClick={() => {
                       uiSfx.clickThunk();
-                      handleBodyChange(`${body}${body && !body.endsWith(' ') ? ' ' : ''}${stamp} `);
-                    }}
-                    style={{
-                      fontSize: 22,
-                      padding: '4px 0',
-                      background: '#FFFDF7',
-                      border: '1px solid #DFC285',
+                      if (src) setDroppedImages((prev) => [...prev, { src, name: art.name }]);
                     }}
                   >
-                    {stamp}
+                    <img
+                      src={src}
+                      alt={art.name}
+                      style={{ width: '100%', height: 64, objectFit: 'cover', borderRadius: 7 }}
+                    />
+                    <span style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{art.name}</span>
                   </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#7D511B', marginBottom: 6 }}>🎨 MY ART</div>
-              {artGallery.length === 0 ? (
-                <div style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 700, color: '#8A5D20' }}>Drag art from Finder!</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {artGallery.map((art) => {
-                    const src = resolveLoopbackUrl(art.previewImageUrl);
-                    return (
-                      <button
-                        key={art.name}
-                        type="button"
-                        className="xploreos-finder-card"
-                        onMouseEnter={() => uiSfx.hoverPop()}
-                        onClick={() => {
-                          uiSfx.clickThunk();
-                          if (src) setDroppedImages((prev) => [...prev, src]);
-                        }}
-                        style={{ padding: 5, gap: 3 }}
-                      >
-                        <img
-                          src={src}
-                          alt={art.name}
-                          style={{ width: '100%', height: 54, objectFit: 'cover', borderRadius: 7 }}
-                        />
-                        <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 900, color: '#4A2B0B' }}>{art.name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                );
+              })
+            )}
           </aside>
         )}
       </div>
 
-      {/* Inline macOS Save Sheet */}
+      {/* Dark-Glass Save Sheet */}
       {showSaveSheet && (
         <div
           data-testid="writer-save-sheet"
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(42, 24, 6, 0.35)',
+            background: 'rgba(8, 11, 16, 0.58)',
+            backdropFilter: 'blur(4px)',
             display: 'flex',
             justifyContent: 'center',
             alignItems: 'flex-start',
-            paddingTop: 12,
+            paddingTop: 22,
             zIndex: 30,
           }}
         >
           <div
-            className="xploreos-save-sheet"
+            className="xploreos-cc-tile xploreos-save-sheet"
             style={{
-              width: 390,
-              background: '#FFFDF6',
-              border: '4px solid #C8963E',
-              borderRadius: 18,
-              padding: 16,
-              boxShadow: '0 18px 40px rgba(42, 24, 6, 0.38)',
-              display: 'flex',
-              flexDirection: 'column',
+              width: 380,
+              background: 'var(--xplore-surface-elevated)',
+              borderColor: 'var(--xplore-border-strong)',
+              padding: 18,
               gap: 12,
+              boxShadow: '0 24px 54px rgba(0, 0, 0, 0.62)',
             }}
           >
-            <div style={{ fontWeight: 900, fontSize: 'var(--xplore-type-label)', color: '#4A2B0B' }}>💾 Name Your Story (.DOC)</div>
+            <div style={{ fontWeight: 600, fontSize: 15 }}>Save Story</div>
             <input
               autoFocus
               value={sheetFilename}
               onChange={(e) => setSheetFilename(e.target.value)}
-              placeholder="e.g. SPACE_DRAGON"
+              placeholder="e.g. THE_SECRET_TREEHOUSE"
               className="xploreos-story-input"
               onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  performSave(saveFolder, sheetFilename || 'MY_STORY');
-                } else if (e.key === 'Escape') {
-                  setShowSaveSheet(false);
-                }
+                if (e.key === 'Enter') void performSave(saveFolder, sheetFilename || 'MY_STORY');
+                else if (e.key === 'Escape') setShowSaveSheet(false);
               }}
               style={{
                 padding: '9px 12px',
-                borderRadius: 10,
-                border: '2px solid #C8963E',
-                fontSize: 'var(--xplore-type-label)',
-                fontWeight: 800,
-                color: '#341E09',
+                borderRadius: 9,
+                border: '1px solid rgba(255,255,255,0.18)',
+                background: 'rgba(14, 17, 23, 0.85)',
+                fontSize: 14,
+                color: '#F3F4F6',
                 outline: 'none',
               }}
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 'var(--xplore-type-label)', fontWeight: 800 }}>Save in:</span>
+              <span style={{ fontSize: 12.5, color: '#9CA3AF' }}>Folder:</span>
               {(['My Stories', 'School'] as const).map((f) => (
                 <button
                   key={f}
                   type="button"
-                  className="xploreos-pill-btn"
+                  className={`xploreos-pill-btn ${saveFolder === f ? 'xploreos-pill-amber' : ''}`}
+                  style={{ padding: '4px 10px', fontSize: 12.5 }}
                   onClick={() => setSaveFolder(f)}
-                  style={{
-                    padding: '4px 10px',
-                    fontSize: 'var(--xplore-type-label)',
-                    background: saveFolder === f ? '#FFE082' : '#FFFDF6',
-                  }}
                 >
-                  {f === 'My Stories' ? '📖 My Stories' : '🎒 School'}
+                  {f}
                 </button>
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="xploreos-pill-btn"
-                onClick={() => {
-                  uiSfx.clickThunk();
-                  setShowSaveSheet(false);
-                }}
-              >
+              <button type="button" className="xploreos-pill-btn" onClick={() => setShowSaveSheet(false)}>
                 Cancel
               </button>
               <button
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-green"
-                onClick={() => performSave(saveFolder, sheetFilename || 'MY_STORY')}
+                onClick={() => void performSave(saveFolder, sheetFilename || 'MY_STORY')}
               >
-                💾 Save Story
+                Save
               </button>
             </div>
           </div>

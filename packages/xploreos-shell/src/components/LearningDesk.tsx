@@ -56,7 +56,14 @@ export const LearningDesk: React.FC<{ token: string; childId: string }> = ({ tok
                 else setNote(result.error ?? 'Could not save the guide');
               });
             }}
-            style={{ border: id === guideId ? '3px solid #3E5C86' : '1px solid #CBD5E1', background: '#fff' }}
+            style={{
+              border: id === guideId ? '1.5px solid #38BDF8' : '1px solid rgba(255,255,255,0.14)',
+              background: id === guideId ? 'rgba(56,189,248,0.16)' : 'rgba(20,25,34,0.85)',
+              color: '#F3F4F6',
+              borderRadius: 10,
+              padding: 6,
+              cursor: 'pointer',
+            }}
           >
             <img src={`/games/guides/${id}/portrait.jpg`} alt="" width={64} height={64} style={{ objectFit: 'cover', display: 'block' }} />
             {id[0].toUpperCase() + id.slice(1)}

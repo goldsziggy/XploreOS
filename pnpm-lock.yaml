@@ -75,6 +75,9 @@ importers:
       fastify:
         specifier: ^5.2.0
         version: 5.12.9
+      grok-bot-cli:
+        specifier: ^0.12.5
+        version: 0.12.5
       imapflow:
         specifier: ^1.0.171
         version: 1.7.8
@@ -1333,6 +1336,11 @@ packages:
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
     engines: {node: '>= 0.4'}
+
+  grok-bot-cli@0.12.5:
+    resolution: {integrity: sha512-NkEvKmbCaPf3T4zvRVyqcS1ONgwcLSskec0zhn7thzOuoHhASgg/gIn/vMAF6P+WQ8P4RjSXzrXVCcgSxlcysg==}
+    engines: {node: '>=22.19.0'}
+    hasBin: true
 
   has-symbols@1.1.0:
     resolution: {integrity: sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==}
@@ -2953,6 +2961,8 @@ snapshots:
       path-scurry: 2.0.2
 
   gopd@1.2.0: {}
+
+  grok-bot-cli@0.12.5: {}
 
   has-symbols@1.1.0: {}
 

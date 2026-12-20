@@ -12,12 +12,14 @@ EnvironmentFile=-/etc/xploreos/grokbot.env
 Environment=NODE_ENV=production
 Environment=XPLOREOS_DB_PATH=/var/lib/xploreos/xploreos.sqlite
 Environment=XPLOREOS_DESK_ROOT=/var/home/kid/Desk
+Environment=XPLOREOS_PROFILES_ROOT=/var/home/kid/profiles
 Environment=XPLOREOS_BACKUP_ROOT=/var/lib/xploreos/backups
 Environment=XPLOREOS_APPS_ROOT=/var/lib/xploreos/apps
 Environment=XPLOREOS_MAIL_MEDIA_DIR=/var/lib/xploreos/mail-media
 Environment=XPLOREOS_GROKBOT_MEDIA_DIR=/var/lib/xploreos/grokbot-media
 Environment=XPLOREOS_STARTER_GAMES_DIR=/usr/share/xploreos/starter-games
 Environment=XPLOREOS_ASSETS_DIR=/usr/share/xploreos/assets
+Environment=XPLOREOS_SHELL_DIST_DIR=/usr/share/xploreos/shell-dist
 Environment=XPLOREOS_PARENT_DASHBOARD_DIR=/usr/lib/xploreos-agent/parent-dashboard/dist
 Environment=XPLOREOS_CHROMIUM_POLICY_PATH=/etc/chromium/policies/managed/xploreos.json
 ExecStart=/usr/bin/node /usr/lib/xploreos-agent/dist/index.js

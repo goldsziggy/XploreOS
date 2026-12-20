@@ -1,0 +1,77 @@
+param(
+  [string]$HostIp = "192.168.1.156",
+  [string]$User = "parentadmin",
+  [switch]$SkipBuild
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Push-Location $repoRoot
+try {
+  if (-not $SkipBuild) {
+    Write-Host "[1/4] Building XploreOS v0.3 monorepo..."
+    pnpm -r build
+    if ($LASTEXITCODE -ne 0) { throw "pnpm -r build failed" }
+  }
+
+  $stageDir = Join-Path $env:TEMP "xploreos-v03-stage"
+  $archivePath = Join-Path $env:TEMP "xploreos-v03-live.tar.gz"
+  if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+  if (Test-Path $archivePath) { Remove-Item -Force $archivePath }
+
+  Write-Host "[2/4] Staging v0.3 release bundle..."
+  New-Item -ItemType Directory -Force -Path `
+    "$stageDir\agent", `
+    "$stageDir\shared", `
+    "$stageDir\grok-bot-cli", `
+    "$stageDir\parent-dashboard", `
+    "$stageDir\shell-dist", `
+    "$stageDir\assets", `
+    "$stageDir\starter-games-overlay\_sdk", `
+    "$stageDir\runners", `
+    "$stageDir\etc\sway", `
+    "$stageDir\etc\keyd", `
+    "$stageDir\etc\nftables", `
+    "$stageDir\etc\pam.d", `
+    "$stageDir\etc\chromium\policies\managed" | Out-Null
+
+  Copy-Item -Recurse -Force "packages\xploreos-agent\dist" "$stageDir\agent\dist"
+  Copy-Item -Force "packages\xploreos-agent\package.json" "$stageDir\agent\package.json"
+  Copy-Item -Recurse -Force "packages\shared\dist" "$stageDir\shared\dist"
+  Copy-Item -Force "packages\shared\package.json" "$stageDir\shared\package.json"
+  Copy-Item -Recurse -Force "packages\xploreos-agent\node_modules\grok-bot-cli\dist" "$stageDir\grok-bot-cli\dist"
+  Copy-Item -Force "packages\xploreos-agent\node_modules\grok-bot-cli\package.json" "$stageDir\grok-bot-cli\package.json"
+  Copy-Item -Recurse -Force "packages\parent-dashboard\dist" "$stageDir\parent-dashboard\dist"
+  Copy-Item -Recurse -Force "packages\xploreos-shell\dist\*" "$stageDir\shell-dist\"
+  Copy-Item -Recurse -Force "packages\xploreos-shell\public\assets\*" "$stageDir\assets\"
+  Copy-Item -Force "packages\starter-games\_sdk\xploreos-sdk.js" "$stageDir\starter-games-overlay\_sdk\xploreos-sdk.js"
+  Copy-Item -Recurse -Force "os\runners\*" "$stageDir\runners\"
+  Copy-Item -Force "os\etc\sway\config" "$stageDir\etc\sway\config"
+  Copy-Item -Force "os\etc\keyd\default.conf" "$stageDir\etc\keyd\default.conf"
+  Copy-Item -Force "os\etc\nftables\xploreos-sandbox.nft" "$stageDir\etc\nftables\xploreos-sandbox.nft"
+  Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
+  Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"
+
+  # Normalize LF line endings on all staged scripts & config files
+  Get-ChildItem "$stageDir\runners", "$stageDir\etc" -Recurse -File | ForEach-Object {
+    $raw = [System.IO.File]::ReadAllText($_.FullName)
+    $lf = $raw.Replace("`r`n", "`n")
+    [System.IO.File]::WriteAllText($_.FullName, $lf, (New-Object System.Text.UTF8Encoding($false)))
+  }
+
+  # Also normalize LF on install-live-mac.sh
+  $installShLocal = Join-Path $env:TEMP "install-live-mac.sh"
+  $installRaw = [System.IO.File]::ReadAllText((Join-Path $repoRoot "scripts\install-live-mac.sh")).Replace("`r`n", "`n")
+  [System.IO.File]::WriteAllText($installShLocal, $installRaw, (New-Object System.Text.UTF8Encoding($false)))
+
+  Write-Host "[3/4] Packing tarball -> $archivePath"
+  tar.exe -czf $archivePath -C $stageDir .
+  if ($LASTEXITCODE -ne 0) { throw "tar failed" }
+
+  Write-Host "[4/4] Uploading archive & installer to ${User}@${HostIp}:/tmp/"
+  scp -o BatchMode=yes $archivePath "${User}@${HostIp}:/tmp/xploreos-v03-live.tar.gz"
+  scp -o BatchMode=yes $installShLocal "${User}@${HostIp}:/tmp/install-live-mac.sh"
+  Write-Host "Uploaded! Run on Mac: sudo bash /tmp/install-live-mac.sh /tmp/xploreos-v03-live.tar.gz"
+} finally {
+  Pop-Location
+}

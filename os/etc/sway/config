@@ -1,5 +1,6 @@
-# XploreOS Locked Wayland Compositor Configuration (2015 Retina MacBook Pro)
-output * scale 2 bg /usr/share/xploreos/assets/wallpaper-parchment-desk.jpg fill
+# XploreOS v0.3 Locked Wayland Compositor Configuration (2015 Retina MacBook Pro)
+# Matte Obsidian substrate (#0E1117) aligned with SpaceX/xAI avionics palette
+output * scale 2 bg #0E1117 solid_color
 seat * xcursor_theme Adwaita 32
 
 input type:touchpad {
@@ -12,11 +13,39 @@ input type:touchpad {
 default_border none
 default_floating_border none
 
-bindsym XF86Tools workspace number 1
-bindsym XF86LaunchA workspace number 1
-bindsym F24 workspace number 1
-bindgesture swipe:4:left workspace number 2
-bindgesture swipe:4:right workspace number 1
+# Persistent SpaceX/xAI Obsidian Top Telemetry Bar for native Wayland apps on Workspace 2+.
+# Hidden on Workspace 1 so xploreos-shell owns 100% of the desktop; toggled to `mode dock`
+# by SwayIpcService / workspace switches whenever Workspace 2+ is focused.
+bar xploreos-native-bar {
+    position top
+    height 36
+    mode hide
+    hidden_state hide
+    modifier none
+    status_command /usr/libexec/xploreos/xploreos-swaybar.py
+    workspace_buttons no
+    binding_mode_indicator no
+    strip_workspace_numbers yes
+    font pango:DejaVu Sans 11
+    colors {
+        background #0E1117
+        statusline #F3F4F6
+        separator #2A3342
+        focused_workspace #0E1117 #1C2330 #F3F4F6
+        active_workspace #0E1117 #141922 #9CA3AF
+        inactive_workspace #0E1117 #0E1117 #6B7280
+        urgent_workspace #EF4444 #EF4444 #FFFFFF
+    }
+}
+
+# Deterministic Home return (F12 / keyd F24 / Launchpad / Tools)
+bindsym --locked F12 workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
+bindsym --locked F24 workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
+bindsym --locked XF86LaunchA workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
+bindsym --locked XF86Tools workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
+
+bindgesture swipe:4:left workspace number 2; bar xploreos-native-bar mode dock
+bindgesture swipe:4:right workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
 
 # 2015 MacBook Pro Hardware Media, Display Brightness & Keyboard Backlight Keys
 # (Requires hid_apple.fnmode=1 so F1/F2, F5/F6, F10-F12 emit XF86* directly like macOS)
@@ -29,6 +58,19 @@ bindsym --locked XF86MonBrightnessDown exec curl -fsS -m 2 -o /dev/null -X POST 
 bindsym --locked XF86KbdBrightnessUp exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":20}' http://127.0.0.1:4000/api/kid/controls/brightness
 bindsym --locked XF86KbdBrightnessDown exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"keyboardDelta":-20}' http://127.0.0.1:4000/api/kid/controls/brightness
 
+# Workspace 1: XploreOS Shell (native Tauri or loopback Chromium fallback)
 assign [app_id="xploreos-shell"] workspace number 1
+assign [app_id="^chrome-127\.0\.0\.1.*__-Default$"] workspace number 1
 for_window [app_id="xploreos-shell"] fullscreen enable
+for_window [app_id="^chrome-127\.0\.0\.1.*__-Default$"] fullscreen enable
+
+# Workspace 2: Native Wayland / Flatpak / Retro / Webapp surfaces (kept non-fullscreen so xploreos-native-bar stays visible)
+assign [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|gamescope|chromium|chromium-browser)$"] workspace number 2
+assign [app_id="^xploreos-webapp-"] workspace number 2
+assign [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] workspace number 2
+
+for_window [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|gamescope|chromium|chromium-browser)$"] fullscreen disable
+for_window [app_id="^xploreos-webapp-"] fullscreen disable
+for_window [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] fullscreen disable
+
 exec /usr/libexec/xploreos/launch-shell.sh

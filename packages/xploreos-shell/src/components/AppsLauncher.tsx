@@ -1,0 +1,307 @@
+import React from 'react';
+import type { AppManifest } from '@xploreos/shared';
+import { Lock, Sparkles } from 'lucide-react';
+import { resolveLoopbackUrl } from '../utils/api';
+import { uiSfx } from '../utils/sound-fx';
+
+export type AppsFilter = 'all' | 'learn' | 'create' | 'play';
+
+export interface AppsLauncherProps {
+  apps: AppManifest[];
+  filter: AppsFilter;
+  unlockedSlugs: string[];
+  freeExploreMode: boolean;
+  rattlingSlug: string | null;
+  onFilterChange: (filter: AppsFilter) => void;
+  onLaunch: (app: AppManifest) => void;
+}
+
+const FILTER_TABS: Array<{ id: AppsFilter; label: string }> = [
+  { id: 'all', label: 'All' },
+  { id: 'learn', label: 'Learn · +15' },
+  { id: 'create', label: 'Create' },
+  { id: 'play', label: 'Play · 20' },
+];
+
+export const AppsLauncher: React.FC<AppsLauncherProps> = ({
+  apps,
+  filter,
+  unlockedSlugs,
+  freeExploreMode,
+  rattlingSlug,
+  onFilterChange,
+  onLaunch,
+}) => {
+  const filteredApps = apps.filter((app) => filter === 'all' || app.economyTier === filter);
+
+  return (
+    <div
+      data-testid="xplore-launchpad"
+      style={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+        padding: '14px 18px 18px',
+        background: 'rgba(18, 22, 30, 0.45)',
+      }}
+    >
+      {/* Centered Segmented Filter Pill Bar (Mock 15) */}
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div
+          role="tablist"
+          aria-label="Filter Apps"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: 4,
+            borderRadius: 999,
+            background: 'rgba(14, 17, 23, 0.72)',
+            border: '1px solid rgba(255, 255, 255, 0.11)',
+          }}
+        >
+          {FILTER_TABS.map((tab) => {
+            const active = filter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-testid={`apps-filter-${tab.id}`}
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  onFilterChange(tab.id);
+                }}
+                style={{
+                  border: 'none',
+                  borderRadius: 999,
+                  padding: '6px 18px',
+                  fontSize: 13.5,
+                  fontWeight: active ? 700 : 500,
+                  cursor: 'pointer',
+                  background: active ? '#F2B866' : 'transparent',
+                  color: active ? '#18181B' : '#D1D5DB',
+                  transition: 'background 110ms ease, color 110ms ease',
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {freeExploreMode && (
+          <span
+            data-testid="apps-free-explore-badge"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '5px 11px',
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 600,
+              background: 'rgba(16, 185, 129, 0.16)',
+              border: '1px solid rgba(16, 185, 129, 0.42)',
+              color: '#6EE7B7',
+            }}
+          >
+            <Sparkles size={13} />
+            Free Explore Active
+          </span>
+        )}
+      </div>
+
+      {/* Unified App Artwork Grid (Mock 15) */}
+      {filteredApps.length === 0 ? (
+        <div
+          style={{
+            margin: 'auto',
+            textAlign: 'center',
+            color: '#9CA3AF',
+            padding: 32,
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600, color: '#F3F4F6' }}>No apps in this category yet</div>
+          <div style={{ fontSize: 13, marginTop: 4 }}>Try switching back to All to see every world and tool.</div>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))',
+            gap: 14,
+            overflowY: 'auto',
+            padding: '2px 2px 6px',
+            flex: 1,
+            alignContent: 'start',
+          }}
+        >
+          {filteredApps.map((card) => {
+            const isPlay = card.economyTier === 'play';
+            const isUnlocked = !isPlay || freeExploreMode || unlockedSlugs.includes(card.slug);
+            const isLocked = isPlay && !isUnlocked;
+            const coverSrc = resolveLoopbackUrl(card.iconUrl || '/assets/icon-launchpad.jpg');
+            const cost = card.unlockCostCoins || 20;
+            const earn = card.earnCoinsPer15Min || 15;
+
+            return (
+              <button
+                key={card.slug}
+                type="button"
+                data-testid={`launchpad-card-${card.slug}`}
+                className={`xploreos-app-card ${rattlingSlug === card.slug ? 'xploreos-card-rattle' : ''}`}
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => onLaunch(card)}
+              >
+                <div
+                  style={{
+                    width: '100%',
+                    aspectRatio: '16 / 10',
+                    flexShrink: 0,
+                    overflow: 'hidden',
+                    background: '#161C27',
+                    position: 'relative',
+                  }}
+                >
+                  <img
+                    src={coverSrc}
+                    alt={card.title}
+                    draggable={false}
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block',
+                      opacity: isLocked ? 0.68 : 1,
+                    }}
+                  />
+                  {card.runner === 'flatpak' || card.runner === 'retro' ? (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        right: 8,
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        fontSize: 10,
+                        fontWeight: 600,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        background: 'rgba(14, 17, 23, 0.78)',
+                        border: '1px solid rgba(255, 255, 255, 0.14)',
+                        color: '#D1D5DB',
+                      }}
+                    >
+                      {card.runner === 'retro' ? 'Classic' : 'Native'}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div
+                  style={{
+                    padding: '11px 10px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 8,
+                    flex: 1,
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: '#F3F4F6',
+                      lineHeight: 1.25,
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      textAlign: 'center',
+                      maxWidth: '100%',
+                    }}
+                  >
+                    {card.title}
+                  </div>
+
+                  {isLocked ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        padding: '3px 11px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: 'rgba(245, 158, 11, 0.16)',
+                        border: '1px solid rgba(245, 158, 11, 0.48)',
+                        color: '#FBBF24',
+                      }}
+                    >
+                      <Lock size={11} />
+                      {cost} Coins
+                    </span>
+                  ) : card.economyTier === 'learn' ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '3px 11px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: 'rgba(16, 185, 129, 0.16)',
+                        border: '1px solid rgba(16, 185, 129, 0.42)',
+                        color: '#34D399',
+                      }}
+                    >
+                      +{earn} Coins
+                    </span>
+                  ) : card.economyTier === 'play' ? (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '3px 11px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: 'rgba(16, 185, 129, 0.16)',
+                        border: '1px solid rgba(16, 185, 129, 0.42)',
+                        color: '#34D399',
+                      }}
+                    >
+                      {freeExploreMode ? 'Free Explore' : 'Unlocked'}
+                    </span>
+                  ) : (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '3px 11px',
+                        borderRadius: 999,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        background: 'rgba(56, 189, 248, 0.14)',
+                        border: '1px solid rgba(56, 189, 248, 0.36)',
+                        color: '#7DD3FC',
+                      }}
+                    >
+                      Create
+                    </span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

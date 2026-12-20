@@ -1,0 +1,1344 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
+import {
+  createReadStream,
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  type ReadStream,
+} from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type {
+  DictationHotkey,
+  DictationMode,
+  DictationState,
+  ShellWsEvent,
+} from '@xploreos/shared';
+
+const execFileAsync = promisify(execFile);
+
+// Linux input-event-codes.h constants
+export const EV_KEY = 1;
+export const KEY_RIGHTALT = 100;
+export const KEY_LEFTMETA = 125; // Strictly ignored so Left Cmd shortcuts never collide!
+export const KEY_RIGHTMETA = 126;
+export const KEY_F13 = 183;
+
+export const EVDEV_EVENT_SIZE_64 = 24;
+
+const DEFAULT_DOUBLE_TAP_WINDOW_MS = 350;
+const QUICK_TAP_MAX_HOLD_MS = 220;
+const DEFAULT_MAX_RECORD_DURATION_MS = 60_000;
+const LEVEL_EMIT_INTERVAL_MS = 100;
+const INJECTED_RESET_DELAY_MS = 1_200;
+const PCM_SAMPLE_RATE = 16_000;
+const PCM_CHANNELS = 1;
+const PCM_BYTES_PER_SECOND = PCM_SAMPLE_RATE * PCM_CHANNELS * 2;
+
+export interface EvdevInputEvent {
+  type: number;
+  code: number;
+  value: number;
+}
+
+export interface HandyDictationDeps {
+  broadcastShellEvent: (event: ShellWsEvent) => void;
+  getTargetSurface?: () => Promise<'dom' | 'wayland'>;
+  initialHotkey?: DictationHotkey;
+  initialMode?: DictationMode;
+  sttModelDir?: string;
+  doubleTapWindowMs?: number;
+  maxRecordDurationMs?: number;
+  platform?: NodeJS.Platform;
+  transcribeWavOverride?: (wavPath: string) => Promise<string>;
+  injectWaylandOverride?: (text: string) => Promise<boolean>;
+}
+
+export interface TranscribeBufferResult {
+  ok: boolean;
+  text: string;
+  engine: DictationState['engine'];
+  error?: string;
+}
+
+interface DetectedSttEngine {
+  engine: DictationState['engine'];
+  ready: boolean;
+  binPath?: string;
+  modelPath?: string;
+  sherpaModelDir?: string;
+  pythonModule?: 'faster_whisper' | 'whisper';
+  detail?: string;
+}
+
+const HOTKEY_TO_CODE: Record<Exclude<DictationHotkey, 'disabled'>, number> = {
+  right_cmd: KEY_RIGHTMETA,
+  right_alt: KEY_RIGHTALT,
+  f13: KEY_F13,
+};
+
+/**
+ * Pure 64-bit Linux `struct input_event` (24-byte) parser:
+ * bytes 0..7: tv_sec (int64 LE), bytes 8..15: tv_usec (int64 LE),
+ * bytes 16..17: type (uint16 LE), bytes 18..19: code (uint16 LE), bytes 20..23: value (int32 LE).
+ */
+export function parseEvdevEvents(buf: Buffer): {
+  events: EvdevInputEvent[];
+  remainder: Buffer;
+} {
+  const usableBytes = Math.floor(buf.length / EVDEV_EVENT_SIZE_64) * EVDEV_EVENT_SIZE_64;
+  const events: EvdevInputEvent[] = [];
+  for (let offset = 0; offset < usableBytes; offset += EVDEV_EVENT_SIZE_64) {
+    const type = buf.readUInt16LE(offset + 16);
+    const code = buf.readUInt16LE(offset + 18);
+    const value = buf.readInt32LE(offset + 20);
+    events.push({ type, code, value });
+  }
+  const remainder = usableBytes < buf.length ? Buffer.from(buf.subarray(usableBytes)) : Buffer.alloc(0);
+  return { events, remainder };
+}
+
+/**
+ * Computes normalized 0..1 audio RMS amplitude from signed 16-bit little-endian PCM data.
+ */
+export function computePcm16Rms(chunk: Buffer): number {
+  const sampleCount = Math.floor(chunk.length / 2);
+  if (sampleCount === 0) return 0;
+  let sumSquares = 0;
+  for (let i = 0; i < sampleCount; i += 1) {
+    const sample = chunk.readInt16LE(i * 2) / 32768;
+    sumSquares += sample * sample;
+  }
+  const rms = Math.sqrt(sumSquares / sampleCount);
+  // Apply gentle speech-level gain curve so quiet kid voices still animate the waveform pill
+  return Math.min(1, Math.max(0, Number((Math.sqrt(rms) * 1.35).toFixed(3))));
+}
+
+/**
+ * Wraps raw signed 16-bit LE PCM samples in a valid 44-byte RIFF/WAVE header.
+ */
+export function buildWavFromPcm16(
+  pcm: Buffer,
+  sampleRate = PCM_SAMPLE_RATE,
+  channels = PCM_CHANNELS
+): Buffer {
+  const bitsPerSample = 16;
+  const byteRate = sampleRate * channels * (bitsPerSample / 8);
+  const blockAlign = channels * (bitsPerSample / 8);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = PCM
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+function isAlready16kMonoPcmWav(buf: Buffer): boolean {
+  if (buf.length < 44) return false;
+  if (buf.toString('ascii', 0, 4) !== 'RIFF') return false;
+  if (buf.toString('ascii', 8, 12) !== 'WAVE') return false;
+  if (buf.toString('ascii', 12, 16) !== 'fmt ') return false;
+  const format = buf.readUInt16LE(20);
+  const channels = buf.readUInt16LE(22);
+  const sampleRate = buf.readUInt32LE(24);
+  const bitsPerSample = buf.readUInt16LE(34);
+  return format === 1 && channels === 1 && sampleRate === 16_000 && bitsPerSample === 16;
+}
+
+function findBinary(candidates: string[], nameOnPath?: string): string | null {
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  if (nameOnPath) {
+    const pathDirs = (process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin').split(path.delimiter);
+    for (const dir of pathDirs) {
+      if (!dir) continue;
+      const full = path.join(dir, nameOnPath);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
+}
+
+function resolveKidUid(): number {
+  try {
+    const passwd = readFileSync('/etc/passwd', 'utf8');
+    for (const line of passwd.split(/\r?\n/)) {
+      const parts = line.split(':');
+      if (parts[0] === 'kid' && parts[2] && /^\d+$/.test(parts[2])) {
+        return Number(parts[2]);
+      }
+    }
+  } catch {
+    // Fallback to default UID 1000
+  }
+  return 1000;
+}
+
+function detectWaylandDisplay(runtimeDir: string): string {
+  try {
+    const entries = readdirSync(runtimeDir);
+    const sockets = entries.filter((name) => /^wayland-\d+$/.test(name)).sort();
+    if (sockets.length > 0) return sockets[0];
+  } catch {
+    // ignore
+  }
+  return process.env.WAYLAND_DISPLAY || 'wayland-1';
+}
+
+function discoverLinuxKeyboardEvdevPaths(): string[] {
+  const resolvedPaths = new Set<string>();
+
+  const addCandidate = (p: string) => {
+    if (!existsSync(p)) return;
+    try {
+      const real = realpathSync(p);
+      if (/^\/dev\/input\/event\d+$/.test(real)) {
+        resolvedPaths.add(real);
+      }
+    } catch {
+      if (/^\/dev\/input\/event\d+$/.test(p)) {
+        resolvedPaths.add(p);
+      }
+    }
+  };
+
+  // 1. /dev/input/by-id/*kbd* symlinks
+  const byIdDir = '/dev/input/by-id';
+  if (existsSync(byIdDir)) {
+    try {
+      for (const entry of readdirSync(byIdDir)) {
+        if (/kbd/i.test(entry)) {
+          addCandidate(path.join(byIdDir, entry));
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 2. /proc/bus/input/devices entries with `kbd` handler (captures Apple SPI/USB keyboard & keyd virtual kbd)
+  const procDevices = '/proc/bus/input/devices';
+  if (existsSync(procDevices)) {
+    try {
+      const text = readFileSync(procDevices, 'utf8');
+      for (const block of text.split(/\n\n+/)) {
+        const handlersLine = block
+          .split('\n')
+          .find((line) => line.startsWith('H: Handlers='));
+        if (!handlersLine || !/\bkbd\b/.test(handlersLine)) continue;
+        const match = /\b(event\d+)\b/.exec(handlersLine);
+        if (match) {
+          addCandidate(`/dev/input/${match[1]}`);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  return [...resolvedPaths];
+}
+
+function cleanSttTranscript(raw: string): string {
+  return raw
+    .replace(/\[[0-9:.]+\s*-->\s*[0-9:.]+\]/g, ' ')
+    .replace(/\[(?:BLANK_AUDIO|SILENCE|MUSIC|APPLAUSE|INAUDIBLE)\]/gi, ' ')
+    .replace(/\((?:silence|blank audio|music)\)/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const UINPUT_TYPER_PY = `
+import fcntl, os, struct, sys, time
+
+EV_SYN = 0x00
+EV_KEY = 0x01
+SYN_REPORT = 0
+KEY_LEFTSHIFT = 42
+UI_SET_EVBIT = 0x40045564
+UI_SET_KEYBIT = 0x40045565
+UI_DEV_SETUP = 0x405c5503
+UI_DEV_CREATE = 0x5501
+UI_DEV_DESTROY = 0x5502
+
+KEYMAP = {
+  'a': (30, 0), 'b': (48, 0), 'c': (46, 0), 'd': (32, 0), 'e': (18, 0),
+  'f': (33, 0), 'g': (34, 0), 'h': (35, 0), 'i': (23, 0), 'j': (36, 0),
+  'k': (37, 0), 'l': (38, 0), 'm': (50, 0), 'n': (49, 0), 'o': (24, 0),
+  'p': (25, 0), 'q': (16, 0), 'r': (19, 0), 's': (31, 0), 't': (20, 0),
+  'u': (22, 0), 'v': (47, 0), 'w': (17, 0), 'x': (45, 0), 'y': (21, 0),
+  'z': (44, 0),
+  '1': (2, 0), '2': (3, 0), '3': (4, 0), '4': (5, 0), '5': (6, 0),
+  '6': (7, 0), '7': (8, 0), '8': (9, 0), '9': (10, 0), '0': (11, 0),
+  ' ': (57, 0), '\\n': (28, 0), '-': (12, 0), '=': (13, 0), '[': (26, 0),
+  ']': (27, 0), ';': (39, 0), "'": (40, 0), '\`': (41, 0), '\\\\': (43, 0),
+  ',': (51, 0), '.': (52, 0), '/': (53, 0),
+  '!': (2, 1), '@': (3, 1), '#': (4, 1), '$': (5, 1), '%': (6, 1),
+  '^': (7, 1), '&': (8, 1), '*': (9, 1), '(': (10, 1), ')': (11, 1),
+  '_': (12, 1), '+': (13, 1), '{': (26, 1), '}': (27, 1), ':': (39, 1),
+  '"': (40, 1), '~': (41, 1), '|': (43, 1), '<': (51, 1), '>': (52, 1),
+  '?': (53, 1),
+}
+for ch in 'abcdefghijklmnopqrstuvwxyz':
+  KEYMAP[ch.upper()] = (KEYMAP[ch][0], 1)
+
+text = sys.stdin.read()
+if not text:
+  sys.exit(0)
+
+fd = os.open('/dev/uinput', os.O_WRONLY | os.O_NONBLOCK)
+try:
+  fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
+  fcntl.ioctl(fd, UI_SET_EVBIT, EV_SYN)
+  fcntl.ioctl(fd, UI_SET_KEYBIT, KEY_LEFTSHIFT)
+  for code, _ in set(KEYMAP.values()):
+    fcntl.ioctl(fd, UI_SET_KEYBIT, code)
+  name = b'xploreos-dictation-kbd'.ljust(80, b'\\x00')
+  setup = struct.pack('HHHH80sI', 0x03, 0x1234, 0x5678, 1, name, 0)
+  fcntl.ioctl(fd, UI_DEV_SETUP, setup)
+  fcntl.ioctl(fd, UI_DEV_CREATE)
+  time.sleep(0.05)
+
+  def emit(ev_type, code, val):
+    os.write(fd, struct.pack('qqHHi', 0, 0, ev_type, code, val))
+
+  for ch in text:
+    entry = KEYMAP.get(ch)
+    if not entry:
+      continue
+    code, shift = entry
+    if shift:
+      emit(EV_KEY, KEY_LEFTSHIFT, 1)
+      emit(EV_SYN, SYN_REPORT, 0)
+    emit(EV_KEY, code, 1)
+    emit(EV_SYN, SYN_REPORT, 0)
+    emit(EV_KEY, code, 0)
+    emit(EV_SYN, SYN_REPORT, 0)
+    if shift:
+      emit(EV_KEY, KEY_LEFTSHIFT, 0)
+      emit(EV_SYN, SYN_REPORT, 0)
+    time.sleep(0.004)
+finally:
+  try:
+    fcntl.ioctl(fd, UI_DEV_DESTROY)
+  except Exception:
+    pass
+  os.close(fd)
+`;
+
+export class HandyDictationService {
+  private readonly broadcastShellEvent: (event: ShellWsEvent) => void;
+  private readonly getTargetSurface: () => Promise<'dom' | 'wayland'>;
+  private readonly sttModelDir: string;
+  private readonly doubleTapWindowMs: number;
+  private readonly maxRecordDurationMs: number;
+  private readonly platform: NodeJS.Platform;
+  private readonly transcribeWavOverride?: (wavPath: string) => Promise<string>;
+  private readonly injectWaylandOverride?: (text: string) => Promise<boolean>;
+
+  private state: DictationState;
+  private started = false;
+  private disposed = false;
+  private evdevStreams: ReadStream[] = [];
+  private evdevProc: ChildProcess | null = null;
+  private detectedEngine: DetectedSttEngine | null = null;
+
+  // Press/release & latch tracking
+  private pressStartedAtMs = 0;
+  private lastQuickTapReleaseMs = 0;
+
+  // Audio capture state
+  private captureProc: ChildProcess | null = null;
+  private pcmChunks: Buffer[] = [];
+  private pcmTotalBytes = 0;
+  private latestRms = 0;
+  private levelTimer: NodeJS.Timeout | null = null;
+  private maxDurationTimer: NodeJS.Timeout | null = null;
+  private resetToIdleTimer: NodeJS.Timeout | null = null;
+  private activeSessionId = 0;
+
+  constructor(deps: HandyDictationDeps) {
+    this.broadcastShellEvent = deps.broadcastShellEvent;
+    this.getTargetSurface = deps.getTargetSurface ?? (async () => 'dom');
+    this.sttModelDir = deps.sttModelDir ?? process.env.XPLOREOS_STT_DIR ?? '/var/lib/xploreos/stt';
+    this.doubleTapWindowMs = deps.doubleTapWindowMs ?? DEFAULT_DOUBLE_TAP_WINDOW_MS;
+    this.maxRecordDurationMs = deps.maxRecordDurationMs ?? DEFAULT_MAX_RECORD_DURATION_MS;
+    this.platform = deps.platform ?? process.platform;
+    this.transcribeWavOverride = deps.transcribeWavOverride;
+    this.injectWaylandOverride = deps.injectWaylandOverride;
+
+    this.state = {
+      status: 'idle',
+      hotkey: deps.initialHotkey ?? 'right_cmd',
+      mode: deps.initialMode ?? 'both',
+      latched: false,
+      level: 0,
+      partialText: '',
+      lastTranscript: '',
+      engine: 'mock',
+      engineReady: this.platform !== 'linux',
+      targetSurface: 'none',
+      error: null,
+    };
+  }
+
+  getState(): DictationState {
+    return { ...this.state };
+  }
+
+  setConfig(input: { hotkey?: DictationHotkey; mode?: DictationMode }): DictationState {
+    if (input.hotkey) {
+      this.state.hotkey = input.hotkey;
+    }
+    if (input.mode) {
+      this.state.mode = input.mode;
+    }
+    this.lastQuickTapReleaseMs = 0;
+
+    if (this.state.hotkey === 'disabled' && this.state.status === 'listening') {
+      this.cancelCaptureToIdle();
+    } else {
+      this.emitState();
+    }
+    return this.getState();
+  }
+
+  async start(): Promise<void> {
+    if (this.disposed) return;
+    this.detectedEngine = await this.detectSttEngine();
+    this.state.engine = this.detectedEngine.engine;
+    this.state.engineReady = this.detectedEngine.ready;
+
+    if (!this.started && this.platform === 'linux') {
+      this.attachLinuxEvdevListeners();
+    }
+    this.started = true;
+    this.emitState();
+  }
+
+  async stop(): Promise<void> {
+    this.started = false;
+    this.detachEvdevListeners();
+    this.clearTimers();
+    this.killCaptureProcess();
+    this.state = {
+      ...this.state,
+      status: 'idle',
+      latched: false,
+      level: 0,
+      partialText: '',
+    };
+    this.emitState();
+  }
+
+  async dispose(): Promise<void> {
+    this.disposed = true;
+    await this.stop();
+  }
+
+  /**
+   * Processes a decoded Linux EV_KEY event `(code, value)` from evdev (or unit tests).
+   * Strictly ignores `KEY_LEFTMETA` (125) and repeat (`value === 2`).
+   */
+  handleEvdevKeyEvent(code: number, value: number, nowMs = Date.now()): void {
+    if (this.disposed) return;
+    if (this.state.hotkey === 'disabled') return;
+    // Left Command MUST NEVER collide with macOS/Sway shortcuts (Cmd+S, Cmd+Z, Cmd+Space, Cmd+Tab)
+    if (code === KEY_LEFTMETA) return;
+    const expectedCode = HOTKEY_TO_CODE[this.state.hotkey];
+    if (code !== expectedCode) return;
+    // Ignore auto-repeat
+    if (value !== 0 && value !== 1) return;
+
+    const mode = this.state.mode;
+
+    if (mode === 'hold') {
+      if (value === 1 && this.state.status !== 'listening' && this.state.status !== 'transcribing') {
+        this.pressStartedAtMs = nowMs;
+        void this.beginListening(false);
+      } else if (value === 0 && this.state.status === 'listening') {
+        void this.finishListeningAndTranscribe();
+      }
+      return;
+    }
+
+    if (mode === 'toggle') {
+      if (value === 1) {
+        if (this.state.status === 'listening') {
+          void this.finishListeningAndTranscribe();
+        } else if (this.state.status !== 'transcribing') {
+          this.pressStartedAtMs = nowMs;
+          void this.beginListening(true);
+        }
+      }
+      return;
+    }
+
+    // mode === 'both': Hold-to-Talk + Double-Tap-to-Latch (< doubleTapWindowMs)
+    if (value === 1) {
+      if (this.state.status === 'listening' && this.state.latched) {
+        // Next tap ends latched dictation and transcribes
+        this.lastQuickTapReleaseMs = 0;
+        void this.finishListeningAndTranscribe();
+        return;
+      }
+
+      if (this.state.status !== 'listening' && this.state.status !== 'transcribing') {
+        const isDoubleTap =
+          this.lastQuickTapReleaseMs > 0 &&
+          nowMs - this.lastQuickTapReleaseMs < this.doubleTapWindowMs;
+        this.pressStartedAtMs = nowMs;
+        if (isDoubleTap) {
+          this.lastQuickTapReleaseMs = 0;
+          void this.beginListening(true);
+        } else {
+          void this.beginListening(false);
+        }
+      }
+      return;
+    }
+
+    // Release (value === 0) in 'both' mode
+    if (this.state.status === 'listening') {
+      if (this.state.latched) {
+        // Stay listening until next tap
+        return;
+      }
+      const heldMs = Math.max(0, nowMs - this.pressStartedAtMs);
+      const quickTapCutoff = Math.min(QUICK_TAP_MAX_HOLD_MS, this.doubleTapWindowMs);
+      if (heldMs < quickTapCutoff) {
+        // Quick tap candidate for double-tap latch: cancel empty capture without running STT
+        this.lastQuickTapReleaseMs = nowMs;
+        this.cancelCaptureToIdle();
+      } else {
+        this.lastQuickTapReleaseMs = 0;
+        void this.finishListeningAndTranscribe();
+      }
+    }
+  }
+
+  async startManualListening(): Promise<DictationState> {
+    if (this.state.status !== 'listening' && this.state.status !== 'transcribing') {
+      this.pressStartedAtMs = Date.now();
+      await this.beginListening(false);
+    }
+    return this.getState();
+  }
+
+  async stopManualListening(): Promise<DictationState> {
+    if (this.state.status === 'listening') {
+      await this.finishListeningAndTranscribe();
+    }
+    return this.getState();
+  }
+
+  /**
+   * Direct audio buffer transcription endpoint (for shell `Hold to Talk` webm/ogg/wav uploads).
+   */
+  async transcribeAudioBuffer(buf: Buffer, mimeType?: string): Promise<TranscribeBufferResult> {
+    if (!buf || buf.length === 0) {
+      return { ok: false, text: '', engine: this.state.engine, error: 'Audio buffer is empty' };
+    }
+
+    const engineInfo = this.detectedEngine ?? (await this.detectSttEngine());
+    this.detectedEngine = engineInfo;
+    this.state.engine = engineInfo.engine;
+    this.state.engineReady = engineInfo.ready;
+
+    this.clearResetTimer();
+    this.state.status = 'transcribing';
+    this.state.level = 0;
+    this.state.error = null;
+    this.emitState();
+
+    const tmpBase = path.join(os.tmpdir(), `xploreos-stt-${crypto.randomUUID()}`);
+    const ext = extensionForMime(mimeType);
+    const inPath = `${tmpBase}${ext}`;
+    const wavPath = `${tmpBase}-16k.wav`;
+
+    try {
+      let targetWavPath = wavPath;
+      if (isAlready16kMonoPcmWav(buf)) {
+        await fs.writeFile(wavPath, buf);
+      } else {
+        await fs.writeFile(inPath, buf);
+        if (this.transcribeWavOverride || engineInfo.engine === 'mock') {
+          // Dev/mock path does not require ffmpeg binary
+          targetWavPath = inPath;
+        } else {
+          await this.convertTo16kMonoWav(inPath, wavPath);
+        }
+      }
+
+      const rawText = await this.runSttOnWav(targetWavPath, engineInfo);
+      const text = cleanSttTranscript(rawText);
+
+      if (!text) {
+        this.state.status = 'idle';
+        this.state.partialText = '';
+        this.emitState();
+        return { ok: true, text: '', engine: engineInfo.engine };
+      }
+
+      this.state.lastTranscript = text;
+      this.state.status = 'idle';
+      this.state.partialText = '';
+      this.state.error = null;
+      this.emitState();
+      return { ok: true, text, engine: engineInfo.engine };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Transcription failed';
+      this.state.status = 'error';
+      this.state.error = msg;
+      this.emitState();
+      this.scheduleResetToIdle();
+      return { ok: false, text: '', engine: engineInfo.engine, error: msg };
+    } finally {
+      await fs.unlink(inPath).catch(() => {});
+      await fs.unlink(wavPath).catch(() => {});
+    }
+  }
+
+  private async beginListening(latched: boolean): Promise<void> {
+    this.clearTimers();
+    this.killCaptureProcess();
+    this.activeSessionId += 1;
+    const sessionId = this.activeSessionId;
+
+    this.pcmChunks = [];
+    this.pcmTotalBytes = 0;
+    this.latestRms = 0;
+
+    // Transition synchronously so rapid release / double-tap events never race getTargetSurface()
+    this.state = {
+      ...this.state,
+      status: 'listening',
+      latched,
+      level: 0,
+      partialText: '',
+      error: null,
+    };
+    this.emitState();
+
+    if (this.platform === 'linux') {
+      this.spawnLinuxAudioCapture(sessionId);
+    }
+
+    this.levelTimer = setInterval(() => {
+      if (this.state.status !== 'listening' || this.activeSessionId !== sessionId) return;
+      this.state.level = this.latestRms;
+      this.emitState();
+    }, LEVEL_EMIT_INTERVAL_MS);
+
+    this.maxDurationTimer = setTimeout(() => {
+      if (this.state.status === 'listening' && this.activeSessionId === sessionId) {
+        void this.finishListeningAndTranscribe();
+      }
+    }, this.maxRecordDurationMs);
+
+    let target: 'dom' | 'wayland' = 'dom';
+    try {
+      target = await this.getTargetSurface();
+    } catch {
+      target = 'dom';
+    }
+
+    if (this.activeSessionId === sessionId && this.state.status === 'listening' && !this.disposed) {
+      this.state.targetSurface = target;
+    }
+  }
+
+  private cancelCaptureToIdle(): void {
+    this.activeSessionId += 1;
+    this.clearTimers();
+    this.killCaptureProcess();
+    this.pcmChunks = [];
+    this.pcmTotalBytes = 0;
+    this.latestRms = 0;
+    this.state = {
+      ...this.state,
+      status: 'idle',
+      latched: false,
+      level: 0,
+      partialText: '',
+    };
+    this.emitState();
+  }
+
+  private async finishListeningAndTranscribe(): Promise<void> {
+    const sessionId = this.activeSessionId;
+    this.clearTimers();
+    await this.stopCaptureProcessGracefully();
+
+    if (this.activeSessionId !== sessionId || this.disposed) return;
+
+    const pcm = Buffer.concat(this.pcmChunks);
+    this.pcmChunks = [];
+    this.pcmTotalBytes = 0;
+    this.latestRms = 0;
+
+    const engineInfo = this.detectedEngine ?? (await this.detectSttEngine());
+    this.detectedEngine = engineInfo;
+    this.state.engine = engineInfo.engine;
+    this.state.engineReady = engineInfo.ready;
+    this.state.status = 'transcribing';
+    this.state.latched = false;
+    this.state.level = 0;
+    this.state.error = null;
+    this.emitState();
+
+    const wavPath = path.join(os.tmpdir(), `xploreos-dictation-${crypto.randomUUID()}.wav`);
+    try {
+      const wavBuffer = buildWavFromPcm16(pcm);
+      await fs.writeFile(wavPath, wavBuffer);
+
+      const rawText = await this.runSttOnWav(wavPath, engineInfo);
+      if (this.activeSessionId !== sessionId || this.disposed) return;
+
+      const text = cleanSttTranscript(rawText);
+      if (!text) {
+        this.state.status = 'idle';
+        this.state.partialText = '';
+        this.emitState();
+        return;
+      }
+
+      await this.injectTranscript(text);
+    } catch (err) {
+      if (this.activeSessionId !== sessionId || this.disposed) return;
+      this.state.status = 'error';
+      this.state.error = err instanceof Error ? err.message : 'Dictation transcription failed';
+      this.emitState();
+      this.scheduleResetToIdle();
+    } finally {
+      await fs.unlink(wavPath).catch(() => {});
+    }
+  }
+
+  private async injectTranscript(text: string): Promise<void> {
+    let target: 'dom' | 'wayland' = 'dom';
+    try {
+      target = await this.getTargetSurface();
+    } catch {
+      target = 'dom';
+    }
+
+    if (target === 'wayland') {
+      const injected = this.injectWaylandOverride
+        ? await this.injectWaylandOverride(text)
+        : await this.injectViaWayland(text);
+      if (!injected) {
+        // Fallback to DOM WS broadcast if Wayland injector fails
+        target = 'dom';
+      }
+    }
+
+    this.broadcastShellEvent({
+      type: 'DICTATION_TEXT',
+      text,
+      target,
+    });
+
+    this.state = {
+      ...this.state,
+      status: 'injected',
+      latched: false,
+      level: 0,
+      partialText: '',
+      lastTranscript: text,
+      targetSurface: target,
+      error: null,
+    };
+    this.emitState();
+    this.scheduleResetToIdle();
+  }
+
+  private async injectViaWayland(text: string): Promise<boolean> {
+    if (this.platform !== 'linux') return false;
+
+    const wtypeBin = findBinary(['/usr/bin/wtype', '/usr/local/bin/wtype'], 'wtype');
+    if (wtypeBin) {
+      try {
+        const kidUid = resolveKidUid();
+        const runtimeDir = `/run/user/${kidUid}`;
+        const waylandDisplay = detectWaylandDisplay(runtimeDir);
+        const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+        const runuserBin = findBinary(['/usr/sbin/runuser', '/sbin/runuser', '/usr/bin/runuser'], 'runuser');
+
+        if (isRoot && runuserBin && existsSync(runtimeDir)) {
+          await execFileAsync(
+            runuserBin,
+            [
+              '-u',
+              'kid',
+              '--',
+              'env',
+              `XDG_RUNTIME_DIR=${runtimeDir}`,
+              `WAYLAND_DISPLAY=${waylandDisplay}`,
+              wtypeBin,
+              '--',
+              text,
+            ],
+            { timeout: 6_000 }
+          );
+        } else {
+          await execFileAsync(wtypeBin, ['--', text], {
+            timeout: 6_000,
+            env: {
+              ...process.env,
+              XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || runtimeDir,
+              WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY || waylandDisplay,
+            },
+          });
+        }
+        return true;
+      } catch {
+        // Fall through to /dev/uinput python3 virtual keyboard fallback
+      }
+    }
+
+    // Fallback: inline python3 /dev/uinput virtual keyboard typer (printable ASCII)
+    const python3Bin = findBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
+    if (!python3Bin || !existsSync('/dev/uinput')) return false;
+
+    return new Promise<boolean>((resolve) => {
+      const child = spawn(python3Bin, ['-c', UINPUT_TYPER_PY], {
+        stdio: ['pipe', 'ignore', 'ignore'],
+      });
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        resolve(false);
+      }, 8_000);
+
+      child.on('error', () => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        resolve(code === 0);
+      });
+
+      child.stdin?.write(text, 'utf8');
+      child.stdin?.end();
+    });
+  }
+
+  private attachLinuxEvdevListeners(): void {
+    this.detachEvdevListeners();
+
+    // Use a single lightweight Python select() watcher instead of Node fs.createReadStream
+    // so blocking character-device reads on /dev/input/event* NEVER saturate libuv's threadpool.
+    // Periodically rescans /proc/bus/input/devices so hot-plugged USB keyboards and /dev/uinput
+    // virtual keyboards are attached automatically within ~400ms!
+    const python3Bin = findBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
+    if (!python3Bin) return;
+
+    const watcherPy = [
+      'import glob, os, re, select, struct, sys, time',
+      'FMT = "llHHi"',
+      'SZ = struct.calcsize(FMT)',
+      'fds = {}',
+      'def discover_kbd_paths():',
+      '  paths = set()',
+      '  try:',
+      '    with open("/proc/bus/input/devices", "r", encoding="utf-8", errors="ignore") as f:',
+      '      text = f.read()',
+      '    for block in re.split(r"\\n\\n+", text):',
+      '      if "xploreos-dictation-kbd" in block:',
+      '        continue',
+      '      ev_m = re.search(r"^B: EV=([0-9a-fA-F]+)", block, re.M)',
+      '      has_key_bit = bool(ev_m and (int(ev_m.group(1), 16) & 0x2))',
+      '      h_m = re.search(r"^H: Handlers=(.*)$", block, re.M)',
+      '      if not h_m:',
+      '        continue',
+      '      handlers = h_m.group(1)',
+      '      if not (re.search(r"\\bkbd\\b", handlers) or has_key_bit):',
+      '        continue',
+      '      e_m = re.search(r"\\b(event\\d+)\\b", handlers)',
+      '      if e_m:',
+      '        paths.add("/dev/input/" + e_m.group(1))',
+      '  except Exception:',
+      '    for p in glob.glob("/dev/input/event*"):',
+      '      paths.add(p)',
+      '  return paths',
+      'def sync_devices():',
+      '  wanted = discover_kbd_paths()',
+      '  for p in list(fds.keys()):',
+      '    if p not in wanted:',
+      '      try:',
+      '        os.close(fds.pop(p))',
+      '      except Exception:',
+      '        fds.pop(p, None)',
+      '  for p in wanted:',
+      '    if p not in fds:',
+      '      try:',
+      '        fds[p] = os.open(p, os.O_RDONLY | os.O_NONBLOCK)',
+      '      except Exception:',
+      '        pass',
+      'sync_devices()',
+      'last_scan = time.monotonic()',
+      'while True:',
+      '  now = time.monotonic()',
+      '  if now - last_scan >= 0.4:',
+      '    sync_devices()',
+      '    last_scan = now',
+      '  fd_list = list(fds.values())',
+      '  if not fd_list:',
+      '    time.sleep(0.4)',
+      '    continue',
+      '  try:',
+      '    r, _, _ = select.select(fd_list, [], [], 0.4)',
+      '  except Exception:',
+      '    sync_devices()',
+      '    time.sleep(0.2)',
+      '    continue',
+      '  for fd in r:',
+      '    try:',
+      '      data = os.read(fd, SZ * 32)',
+      '      if not data:',
+      '        raise OSError("eof")',
+      '      for off in range(0, len(data) - (len(data) % SZ), SZ):',
+      '        _, _, typ, code, val = struct.unpack_from(FMT, data, off)',
+      '        if typ == 1:',
+      '          sys.stdout.write(f"{code} {val}\\n")',
+      '      sys.stdout.flush()',
+      '    except BlockingIOError:',
+      '      pass',
+      '    except Exception:',
+      '      for k, v in list(fds.items()):',
+      '        if v == fd:',
+      '          fds.pop(k, None)',
+      '      try:',
+      '        os.close(fd)',
+      '      except Exception:',
+      '        pass',
+    ].join('\n');
+
+    try {
+      const child = spawn(python3Bin, ['-u', '-c', watcherPy], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      this.evdevProc = child;
+      let lineBuf = '';
+      child.stdout?.on('data', (chunk: Buffer | string) => {
+        lineBuf += chunk.toString('utf8');
+        let idx = lineBuf.indexOf('\n');
+        while (idx !== -1) {
+          const line = lineBuf.slice(0, idx).trim();
+          lineBuf = lineBuf.slice(idx + 1);
+          if (line) {
+            const [codeStr, valStr] = line.split(/\s+/);
+            const code = Number(codeStr);
+            const val = Number(valStr);
+            if (Number.isInteger(code) && Number.isInteger(val)) {
+              this.handleEvdevKeyEvent(code, val);
+            }
+          }
+          idx = lineBuf.indexOf('\n');
+        }
+      });
+      child.on('error', () => {
+        if (this.evdevProc === child) this.evdevProc = null;
+      });
+      child.on('exit', () => {
+        if (this.evdevProc === child) this.evdevProc = null;
+      });
+    } catch {
+      this.evdevProc = null;
+    }
+  }
+
+  private detachEvdevListeners(): void {
+    if (this.evdevProc) {
+      try {
+        this.evdevProc.kill('SIGTERM');
+      } catch {
+        // ignore
+      }
+      this.evdevProc = null;
+    }
+    for (const stream of this.evdevStreams) {
+      try {
+        stream.destroy();
+      } catch {
+        // ignore
+      }
+    }
+    this.evdevStreams = [];
+  }
+
+  private spawnLinuxAudioCapture(sessionId: number): void {
+    const pwRecord = findBinary(['/usr/bin/pw-record', '/usr/local/bin/pw-record'], 'pw-record');
+    const arecord = findBinary(['/usr/bin/arecord', '/usr/local/bin/arecord'], 'arecord');
+    const runuserBin = findBinary(['/usr/sbin/runuser', '/sbin/runuser', '/usr/bin/runuser'], 'runuser');
+    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+    const kidUid = resolveKidUid();
+    const runtimeDir = `/run/user/${kidUid}`;
+
+    let cmd: string | null = null;
+    let args: string[] = [];
+
+    if (pwRecord) {
+      if (isRoot && runuserBin && existsSync(runtimeDir)) {
+        cmd = runuserBin;
+        args = [
+          '-u',
+          'kid',
+          '--',
+          'env',
+          `XDG_RUNTIME_DIR=${runtimeDir}`,
+          `PIPEWIRE_RUNTIME_DIR=${runtimeDir}`,
+          pwRecord,
+          '--format',
+          's16',
+          '--rate',
+          String(PCM_SAMPLE_RATE),
+          '--channels',
+          String(PCM_CHANNELS),
+          '-',
+        ];
+      } else {
+        cmd = pwRecord;
+        args = [
+          '--format',
+          's16',
+          '--rate',
+          String(PCM_SAMPLE_RATE),
+          '--channels',
+          String(PCM_CHANNELS),
+          '-',
+        ];
+      }
+    } else if (arecord) {
+      cmd = arecord;
+      args = ['-q', '-f', 'S16_LE', '-r', String(PCM_SAMPLE_RATE), '-c', String(PCM_CHANNELS), '-t', 'raw', '-'];
+    }
+
+    if (!cmd) return;
+
+    const maxBytes = Math.ceil((this.maxRecordDurationMs / 1000) * PCM_BYTES_PER_SECOND);
+    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    this.captureProc = proc;
+
+    proc.stdout?.on('data', (chunk: Buffer) => {
+      if (this.activeSessionId !== sessionId) return;
+      this.latestRms = computePcm16Rms(chunk);
+      if (this.pcmTotalBytes < maxBytes) {
+        const remaining = maxBytes - this.pcmTotalBytes;
+        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        this.pcmChunks.push(Buffer.from(slice));
+        this.pcmTotalBytes += slice.length;
+      }
+    });
+
+    proc.on('error', () => {
+      if (this.captureProc === proc) this.captureProc = null;
+    });
+
+    proc.on('close', () => {
+      if (this.captureProc === proc) this.captureProc = null;
+    });
+  }
+
+  private killCaptureProcess(): void {
+    const proc = this.captureProc;
+    this.captureProc = null;
+    if (proc && proc.exitCode === null && !proc.killed) {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  private async stopCaptureProcessGracefully(): Promise<void> {
+    const proc = this.captureProc;
+    this.captureProc = null;
+    if (!proc || proc.exitCode !== null || proc.killed) return;
+
+    await new Promise<void>((resolve) => {
+      const killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        resolve();
+      }, 450);
+
+      proc.once('close', () => {
+        clearTimeout(killTimer);
+        resolve();
+      });
+
+      try {
+        proc.kill('SIGTERM');
+      } catch {
+        clearTimeout(killTimer);
+        resolve();
+      }
+    });
+  }
+
+  private async detectSttEngine(): Promise<DetectedSttEngine> {
+    if (this.transcribeWavOverride) {
+      return { engine: 'whisper-cpp', ready: true, detail: 'override' };
+    }
+
+    if (this.platform !== 'linux') {
+      return { engine: 'mock', ready: true, detail: 'non-linux-dev-mock' };
+    }
+
+    // 1. whisper-cli / whisper-cpp
+    const whisperBin =
+      findBinary(
+        [
+          '/usr/local/bin/whisper-cli',
+          '/usr/bin/whisper-cli',
+          '/opt/xploreos/bin/whisper-cli',
+          '/usr/local/bin/whisper-cpp',
+          '/usr/bin/whisper-cpp',
+        ],
+        'whisper-cli'
+      ) ?? findBinary([], 'whisper-cpp');
+
+    if (whisperBin) {
+      const modelCandidates = [
+        path.join(this.sttModelDir, 'ggml-base.en-q5_1.bin'),
+        path.join(this.sttModelDir, 'ggml-tiny.en-q5_1.bin'),
+        path.join(this.sttModelDir, 'ggml-base.en.bin'),
+        path.join(this.sttModelDir, 'ggml-tiny.en.bin'),
+      ];
+      const modelPath = modelCandidates.find((m) => existsSync(m));
+      if (modelPath) {
+        return {
+          engine: 'whisper-cpp',
+          ready: true,
+          binPath: whisperBin,
+          modelPath,
+        };
+      }
+    }
+
+    // 2. sherpa-onnx-offline
+    const sherpaBin = findBinary(
+      [
+        '/usr/local/bin/sherpa-onnx-offline',
+        '/usr/bin/sherpa-onnx-offline',
+        path.join(this.sttModelDir, 'sherpa-onnx-offline'),
+      ],
+      'sherpa-onnx-offline'
+    );
+    if (sherpaBin && existsSync(this.sttModelDir)) {
+      const files = readdirSync(this.sttModelDir);
+      const hasTokens = files.some((f) => /tokens\.txt$/i.test(f));
+      if (hasTokens) {
+        return {
+          engine: 'sherpa-onnx',
+          ready: true,
+          binPath: sherpaBin,
+          sherpaModelDir: this.sttModelDir,
+        };
+      }
+    }
+
+    // 3. python3 with faster_whisper or whisper
+    const python3Bin = findBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
+    if (python3Bin) {
+      for (const mod of ['faster_whisper', 'whisper'] as const) {
+        try {
+          await execFileAsync(python3Bin, ['-c', `import ${mod}`], { timeout: 3_000 });
+          return {
+            engine: 'faster-whisper',
+            ready: true,
+            binPath: python3Bin,
+            pythonModule: mod,
+          };
+        } catch {
+          // Try next python module
+        }
+      }
+    }
+
+    // 4. Clean descriptive fallback when Linux STT binaries/models are not installed yet
+    return {
+      engine: 'mock',
+      ready: false,
+      detail: `Offline STT engine not installed (expected whisper-cli + model in ${this.sttModelDir})`,
+    };
+  }
+
+  private async convertTo16kMonoWav(inPath: string, outWavPath: string): Promise<void> {
+    const ffmpegBin = findBinary(['/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg'], 'ffmpeg');
+    if (!ffmpegBin) {
+      throw new Error('ffmpeg is required to transcode uploaded audio to 16kHz mono WAV');
+    }
+    await execFileAsync(
+      ffmpegBin,
+      ['-y', '-i', inPath, '-ar', String(PCM_SAMPLE_RATE), '-ac', String(PCM_CHANNELS), '-c:a', 'pcm_s16le', outWavPath],
+      { timeout: 15_000 }
+    );
+  }
+
+  private async runSttOnWav(wavPath: string, engineInfo: DetectedSttEngine): Promise<string> {
+    if (this.transcribeWavOverride) {
+      return this.transcribeWavOverride(wavPath);
+    }
+
+    if (engineInfo.engine === 'whisper-cpp' && engineInfo.binPath && engineInfo.modelPath) {
+      const { stdout } = await execFileAsync(
+        engineInfo.binPath,
+        ['-m', engineInfo.modelPath, '-t', '4', '--no-timestamps', '-nt', '-l', 'en', '-f', wavPath],
+        { timeout: 30_000 }
+      );
+      return stdout;
+    }
+
+    if (engineInfo.engine === 'sherpa-onnx' && engineInfo.binPath && engineInfo.sherpaModelDir) {
+      const files = existsSync(engineInfo.sherpaModelDir) ? readdirSync(engineInfo.sherpaModelDir) : [];
+      const tokensFile = files.find((f) => /^tokens\.txt$/i.test(f)) ?? files.find((f) => /tokens\.txt$/i.test(f));
+      const tokens = path.join(engineInfo.sherpaModelDir, tokensFile ?? 'tokens.txt');
+      const args = [`--tokens=${tokens}`, '--num-threads=4'];
+      const joiner = files.find((f) => /joiner.*\.onnx$/i.test(f));
+      const encoder = files.find((f) => /encoder.*\.onnx$/i.test(f));
+      const decoder = files.find((f) => /decoder.*\.onnx$/i.test(f));
+      const moonPre = files.find((f) => /preprocess.*\.onnx$/i.test(f));
+      const moonEnc = files.find((f) => /encode.*\.onnx$/i.test(f));
+      const moonUncached = files.find((f) => /uncached_decode.*\.onnx$/i.test(f));
+      const moonCached = files.find((f) => /cached_decode.*\.onnx$/i.test(f));
+
+      if (moonPre && moonEnc && moonUncached && moonCached) {
+        args.push(
+          `--moonshine-preprocessor=${path.join(engineInfo.sherpaModelDir, moonPre)}`,
+          `--moonshine-encoder=${path.join(engineInfo.sherpaModelDir, moonEnc)}`,
+          `--moonshine-uncached-decoder=${path.join(engineInfo.sherpaModelDir, moonUncached)}`,
+          `--moonshine-cached-decoder=${path.join(engineInfo.sherpaModelDir, moonCached)}`
+        );
+      } else if (encoder && decoder && joiner) {
+        args.push(
+          `--encoder=${path.join(engineInfo.sherpaModelDir, encoder)}`,
+          `--decoder=${path.join(engineInfo.sherpaModelDir, decoder)}`,
+          `--joiner=${path.join(engineInfo.sherpaModelDir, joiner)}`
+        );
+      } else if (encoder && decoder) {
+        args.push(
+          `--whisper-encoder=${path.join(engineInfo.sherpaModelDir, encoder)}`,
+          `--whisper-decoder=${path.join(engineInfo.sherpaModelDir, decoder)}`,
+          '--whisper-language=en',
+          '--whisper-task=transcribe'
+        );
+      }
+      args.push(wavPath);
+      const { stdout, stderr } = await execFileAsync(engineInfo.binPath, args, { timeout: 30_000 });
+      const combined = `${stdout}\n${stderr}`;
+      for (const rawLine of combined.split(/\r?\n/)) {
+        const trimmed = rawLine.trim();
+        if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+          try {
+            const parsed = JSON.parse(trimmed) as { text?: unknown };
+            if (typeof parsed.text === 'string' && parsed.text.trim()) {
+              return parsed.text.trim();
+            }
+          } catch {
+            // Try next line
+          }
+        }
+      }
+      const jsonMatch = /"text"\s*:\s*"((?:\\.|[^"\\])*)"/.exec(combined);
+      if (jsonMatch) {
+        try {
+          return JSON.parse(`"${jsonMatch[1]}"`).trim();
+        } catch {
+          return jsonMatch[1].trim();
+        }
+      }
+      return stdout.trim();
+    }
+
+    if (engineInfo.engine === 'faster-whisper' && engineInfo.binPath) {
+      const pyScript =
+        engineInfo.pythonModule === 'faster_whisper'
+          ? `import sys; from faster_whisper import WhisperModel; m = WhisperModel('base.en', compute_type='int8'); segs, _ = m.transcribe(sys.argv[1]); print(' '.join(s.text.strip() for s in segs))`
+          : `import sys, whisper; m = whisper.load_model('base.en'); print(m.transcribe(sys.argv[1]).get('text', '').strip())`;
+      const { stdout } = await execFileAsync(engineInfo.binPath, ['-c', pyScript, wavPath], {
+        timeout: 45_000,
+      });
+      return stdout;
+    }
+
+    if (this.platform !== 'linux') {
+      return 'Hello Sparky, tell me a space story!';
+    }
+
+    throw new Error(
+      engineInfo.detail ?? 'Offline STT engine unavailable on this appliance'
+    );
+  }
+
+  private clearTimers(): void {
+    if (this.levelTimer) {
+      clearInterval(this.levelTimer);
+      this.levelTimer = null;
+    }
+    if (this.maxDurationTimer) {
+      clearTimeout(this.maxDurationTimer);
+      this.maxDurationTimer = null;
+    }
+    this.clearResetTimer();
+  }
+
+  private clearResetTimer(): void {
+    if (this.resetToIdleTimer) {
+      clearTimeout(this.resetToIdleTimer);
+      this.resetToIdleTimer = null;
+    }
+  }
+
+  private scheduleResetToIdle(): void {
+    this.clearResetTimer();
+    this.resetToIdleTimer = setTimeout(() => {
+      if (this.state.status === 'injected' || this.state.status === 'error') {
+        this.state.status = 'idle';
+        this.state.level = 0;
+        this.emitState();
+      }
+    }, INJECTED_RESET_DELAY_MS);
+    this.resetToIdleTimer.unref?.();
+  }
+
+  private emitState(): void {
+    this.broadcastShellEvent({
+      type: 'DICTATION_STATE',
+      dictation: this.getState(),
+    });
+  }
+}
+
+function extensionForMime(mimeType?: string): string {
+  const lower = (mimeType ?? '').toLowerCase();
+  if (lower.includes('webm')) return '.webm';
+  if (lower.includes('ogg')) return '.ogg';
+  if (lower.includes('mp4') || lower.includes('m4a')) return '.m4a';
+  if (lower.includes('mpeg') || lower.includes('mp3')) return '.mp3';
+  return '.wav';
+}

@@ -88,6 +88,8 @@ export function evaluateAdminCors(input: {
 }
 
 const DEFAULT_KID_ORIGINS = [
+  'http://127.0.0.1:4000',
+  'http://localhost:4000',
   'http://127.0.0.1:5173',
   'http://localhost:5173',
   'tauri://localhost',
@@ -120,13 +122,20 @@ export function createPinAttemptGuard(maxFailures = 8, lockMs = 60_000) {
       failures = 0;
       lockedUntil = 0;
     },
+    reset(): void {
+      failures = 0;
+      lockedUntil = 0;
+    },
+    isLocked(now = Date.now()): boolean {
+      return now < lockedUntil;
+    },
   };
 }
 
 export function isPublicAdminPath(urlPath: string, method: string): boolean {
   const path = urlPath.split('?')[0] ?? urlPath;
   if (path === '/api/admin/auth/status' && method === 'GET') return true;
-  if (path === '/api/admin/tls/cert.pem' && method === 'GET') return true;
+  if ((path === '/api/admin/tls/cert.pem' || path === '/api/admin/tls/cert.crt') && method === 'GET') return true;
   if (path === '/api/admin/session' && method === 'POST') return true;
   if (path === '/api/admin/pin/first-run' && method === 'POST') return true;
   return false;

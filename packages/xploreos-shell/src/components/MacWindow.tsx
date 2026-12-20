@@ -1,11 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { uiSfx } from '../utils/sound-fx';
+
+type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+type SnapZone = 'left' | 'right' | 'maximize' | null;
+
+interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+const DOCK_RESERVE = 86;
+
+function getMenuBarHeight(): number {
+  if (typeof document === 'undefined') return 36;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--xplore-menubar-h').trim();
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 20 ? parsed : 36;
+}
 
 export const MacWindow: React.FC<{
   title: string;
   focused: boolean;
-  width?: number | string;
-  height?: number | string;
+  minimized?: boolean;
+  zIndex?: number;
+  width?: number;
+  height?: number;
+  minWidth?: number;
+  minHeight?: number;
   left?: number;
   top?: number;
   noPadding?: boolean;
@@ -18,10 +41,14 @@ export const MacWindow: React.FC<{
 }> = ({
   title,
   focused,
-  width = 760,
+  minimized = false,
+  zIndex = 20,
+  width = 740,
   height = 500,
-  left = 120,
-  top = 74,
+  minWidth = 340,
+  minHeight = 240,
+  left = 140,
+  top = 64,
   noPadding = false,
   windowId,
   onFocus,
@@ -30,126 +57,364 @@ export const MacWindow: React.FC<{
   onZoom,
   children,
 }) => {
-  const [zoomed, setZoomed] = useState(false);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
 
+  const clampRect = useCallback(
+    (r: Rect, vw: number, vh: number): Rect => {
+      const topMin = getMenuBarHeight() + 6;
+      const maxW = Math.max(minWidth, vw - 16);
+      const maxH = Math.max(minHeight, vh - topMin - DOCK_RESERVE);
+      const w = Math.max(minWidth, Math.min(r.width, maxW));
+      const h = Math.max(minHeight, Math.min(r.height, maxH));
+      const l = Math.max(8, Math.min(r.left, Math.max(8, vw - w - 8)));
+      const t = Math.max(topMin, Math.min(r.top, Math.max(topMin, vh - h - DOCK_RESERVE)));
+      return { left: l, top: t, width: w, height: h };
+    },
+    [minWidth, minHeight]
+  );
+
+  const [rect, setRect] = useState<Rect>(() =>
+    clampRect({ left, top, width, height }, viewport.w, viewport.h)
+  );
+  const rectRef = useRef<Rect>(rect);
+  rectRef.current = rect;
+
+  const [savedRect, setSavedRect] = useState<Rect | null>(null);
+  const [isInteracting, setIsInteracting] = useState(false);
+  const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originRect: Rect;
+    wasSnappedOrZoomed: boolean;
+  } | null>(null);
+
+  const resizeRef = useRef<{
+    pointerId: number;
+    dir: ResizeDir;
+    startX: number;
+    startY: number;
+    originRect: Rect;
+  } | null>(null);
+
   useEffect(() => {
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    const onResize = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setViewport({ w: vw, h: vh });
+      setRect((prev) => clampRect(prev, vw, vh));
+    };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [clampRect]);
 
-  const handleZoom = () => {
-    setZoomed((z) => !z);
+  const computeSnapRect = useCallback((zone: Exclude<SnapZone, null>, vw: number, vh: number): Rect => {
+    const topMin = getMenuBarHeight() + 8;
+    const availH = Math.max(minHeight, vh - topMin - DOCK_RESERVE);
+    const pad = 10;
+    if (zone === 'maximize') {
+      return { left: pad, top: topMin, width: Math.max(minWidth, vw - pad * 2), height: availH };
+    }
+    const halfW = Math.max(minWidth, Math.floor((vw - pad * 3) / 2));
+    if (zone === 'left') {
+      return { left: pad, top: topMin, width: halfW, height: availH };
+    }
+    return { left: vw - pad - halfW, top: topMin, width: halfW, height: availH };
+  }, [minHeight, minWidth]);
+
+  const handleZoom = useCallback(() => {
+    uiSfx.windowSnap();
+    if (savedRect) {
+      setRect(clampRect(savedRect, viewport.w, viewport.h));
+      setSavedRect(null);
+    } else {
+      setSavedRect(rectRef.current);
+      setRect(computeSnapRect('maximize', viewport.w, viewport.h));
+    }
     onZoom?.();
+  }, [clampRect, computeSnapRect, onZoom, savedRect, viewport.h, viewport.w]);
+
+  const handleTitlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    onFocus();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsInteracting(true);
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originRect: rectRef.current,
+      wasSnappedOrZoomed: savedRect !== null,
+    };
   };
 
-  const clampedLeft =
-    typeof width === 'number' ? Math.max(12, Math.min(left, Math.max(12, viewport.w - width - 12))) : left;
-  const clampedTop =
-    typeof height === 'number' ? Math.max(50, Math.min(top, Math.max(50, viewport.h - height - 104))) : top;
+  const handleTitlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    const menuH = getMenuBarHeight();
+
+    // If dragging a maximized/snapped window far enough, restore custom size centered under cursor
+    let base = drag.originRect;
+    if (drag.wasSnappedOrZoomed && savedRect && Math.hypot(dx, dy) > 10) {
+      const ratioX = Math.max(0.15, Math.min(0.85, (drag.startX - drag.originRect.left) / Math.max(1, drag.originRect.width)));
+      const restoredLeft = e.clientX - savedRect.width * ratioX;
+      base = {
+        left: restoredLeft,
+        top: Math.max(menuH + 4, e.clientY - 20),
+        width: savedRect.width,
+        height: savedRect.height,
+      };
+      drag.originRect = base;
+      drag.startX = e.clientX;
+      drag.startY = e.clientY;
+      drag.wasSnappedOrZoomed = false;
+      setSavedRect(null);
+    }
+
+    const nextLeft = Math.max(4, Math.min(viewport.w - 180, base.left + (e.clientX - drag.startX)));
+    const nextTop = Math.max(menuH + 2, Math.min(viewport.h - 70, base.top + (e.clientY - drag.startY)));
+    setRect({ ...base, left: nextLeft, top: nextTop });
+
+    // Edge / Half-screen snap detection
+    if (e.clientX <= 18) {
+      setSnapPreview('left');
+    } else if (e.clientX >= viewport.w - 18) {
+      setSnapPreview('right');
+    } else if (e.clientY <= menuH + 12) {
+      setSnapPreview('maximize');
+    } else {
+      setSnapPreview(null);
+    }
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    dragRef.current = null;
+    setIsInteracting(false);
+
+    if (snapPreview) {
+      const target = computeSnapRect(snapPreview, viewport.w, viewport.h);
+      if (!savedRect) {
+        setSavedRect(drag.originRect);
+      }
+      setRect(target);
+      setSnapPreview(null);
+      uiSfx.windowSnap();
+    }
+  };
+
+  const startResize = (dir: ResizeDir) => (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onFocus();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setIsInteracting(true);
+    setSavedRect(null);
+    resizeRef.current = {
+      pointerId: e.pointerId,
+      dir,
+      startX: e.clientX,
+      startY: e.clientY,
+      originRect: rectRef.current,
+    };
+  };
+
+  const handleResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = resizeRef.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    const dx = e.clientX - r.startX;
+    const dy = e.clientY - r.startY;
+    const menuH = getMenuBarHeight() + 4;
+    const maxBottom = viewport.h - 28;
+    let { left: nl, top: nt, width: nw, height: nh } = r.originRect;
+
+    if (r.dir.includes('e')) {
+      nw = Math.max(minWidth, Math.min(viewport.w - nl - 6, r.originRect.width + dx));
+    }
+    if (r.dir.includes('s')) {
+      nh = Math.max(minHeight, Math.min(maxBottom - nt, r.originRect.height + dy));
+    }
+    if (r.dir.includes('w')) {
+      const proposedLeft = Math.max(6, Math.min(r.originRect.left + r.originRect.width - minWidth, r.originRect.left + dx));
+      nw = r.originRect.left + r.originRect.width - proposedLeft;
+      nl = proposedLeft;
+    }
+    if (r.dir.includes('n')) {
+      const proposedTop = Math.max(menuH, Math.min(r.originRect.top + r.originRect.height - minHeight, r.originRect.top + dy));
+      nh = r.originRect.top + r.originRect.height - proposedTop;
+      nt = proposedTop;
+    }
+
+    setRect({ left: nl, top: nt, width: nw, height: nh });
+  };
+
+  const finishResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = resizeRef.current;
+    if (!r || r.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    resizeRef.current = null;
+    setIsInteracting(false);
+  };
+
+  const snapGhostRect = snapPreview ? computeSnapRect(snapPreview, viewport.w, viewport.h) : null;
+
+  const resizeHandles: Array<{ dir: ResizeDir; style: React.CSSProperties }> = [
+    { dir: 'n', style: { top: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
+    { dir: 's', style: { bottom: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
+    { dir: 'e', style: { right: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
+    { dir: 'w', style: { left: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
+    { dir: 'nw', style: { top: -4, left: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
+    { dir: 'ne', style: { top: -4, right: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
+    { dir: 'sw', style: { bottom: -4, left: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
+    { dir: 'se', style: { bottom: -4, right: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
+  ];
 
   return (
-    <div
-      data-window-id={windowId}
-      onMouseDown={onFocus}
-      style={{
-        position: 'absolute',
-        left: zoomed ? 12 : clampedLeft,
-        top: zoomed ? 50 : clampedTop,
-        width: zoomed ? 'calc(100vw - 24px)' : width,
-        height: zoomed ? 'calc(100vh - 154px)' : height,
-        maxWidth: 'calc(100vw - 24px)',
-        maxHeight: 'calc(100vh - 154px)',
-        background: 'linear-gradient(180deg, #FDF6E2 0%, #F7E8C3 100%)',
-        border: '4px solid #C8963E',
-        borderRadius: 20,
-        boxShadow: focused
-          ? '0 22px 48px rgba(59, 36, 12, 0.38), inset 0 2px 0 #FFFDF7'
-          : '0 10px 24px rgba(59, 36, 12, 0.2)',
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        zIndex: focused ? 35 : 15,
-        transition: 'left 180ms ease, top 180ms ease, width 180ms ease, height 180ms ease',
-      }}
-    >
+    <>
+      {snapGhostRect && !minimized && (
+        <div
+          className="xploreos-snap-ghost"
+          aria-hidden="true"
+          style={{
+            left: snapGhostRect.left,
+            top: snapGhostRect.top,
+            width: snapGhostRect.width,
+            height: snapGhostRect.height,
+          }}
+        />
+      )}
       <div
-        onDoubleClick={handleZoom}
+        data-window-id={windowId}
+        data-focused={focused ? 'true' : 'false'}
+        onPointerDown={onFocus}
+        className={`xploreos-window ${focused ? 'focused' : ''} ${isInteracting ? '' : 'animated'}`}
         style={{
-          height: 46,
-          flexShrink: 0,
-          background: 'linear-gradient(180deg, #F6D88B 0%, #E2B354 100%)',
-          borderBottom: '3px solid #C8963E',
-          display: 'flex',
-          alignItems: 'center',
-          padding: '0 16px',
-          position: 'relative',
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+          zIndex,
+          display: minimized ? 'none' : 'flex',
         }}
       >
-        <div className="xploreos-traffic-cluster" onMouseEnter={() => uiSfx.hoverPop()}>
-          <button
-            className="xploreos-traffic-gem"
-            aria-label="Close"
-            onClick={(e) => {
-              e.stopPropagation();
-              uiSfx.clickThunk();
-              onClose();
-            }}
-            style={{ background: '#FF5F57', border: '2px solid #C93B32' }}
-          >
-            ×
-          </button>
-          <button
-            className="xploreos-traffic-gem"
-            aria-label="Minimize"
-            onClick={(e) => {
-              e.stopPropagation();
-              uiSfx.clickThunk();
-              onMinimize();
-            }}
-            style={{ background: '#FEBC2E', border: '2px solid #C68D12' }}
-          >
-            −
-          </button>
-          <button
-            className="xploreos-traffic-gem"
-            aria-label="Zoom"
-            onClick={(e) => {
-              e.stopPropagation();
-              uiSfx.clickThunk();
-              handleZoom();
-            }}
-            style={{ background: '#28C840', border: '2px solid #18922A' }}
-          >
-            +
-          </button>
-        </div>
+        {/* Titlebar with pointer-capture 60fps drag + double-click zoom */}
         <div
-          style={{
-            position: 'absolute',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            fontWeight: 900,
-            fontSize: 17,
-            letterSpacing: 0.6,
-            color: '#5A3410',
-            textShadow: '0 1px 0 rgba(255,255,255,0.7)',
-            whiteSpace: 'nowrap',
-            maxWidth: '68%',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+          className="xploreos-window-titlebar"
+          onPointerDown={handleTitlePointerDown}
+          onPointerMove={handleTitlePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
+          onDoubleClick={(e) => {
+            if ((e.target as HTMLElement).closest('button')) return;
+            handleZoom();
           }}
         >
-          {title}
+          <div className="xploreos-traffic-cluster" onMouseEnter={() => uiSfx.hoverPop()}>
+            <button
+              type="button"
+              className="xploreos-traffic-gem"
+              aria-label="Close"
+              onClick={(e) => {
+                e.stopPropagation();
+                uiSfx.clickThunk();
+                onClose();
+              }}
+              style={{ background: '#EF4444' }}
+            >
+              ×
+            </button>
+            <button
+              type="button"
+              className="xploreos-traffic-gem"
+              aria-label="Minimize"
+              onClick={(e) => {
+                e.stopPropagation();
+                uiSfx.clickThunk();
+                onMinimize();
+              }}
+              style={{ background: '#F59E0B' }}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="xploreos-traffic-gem"
+              aria-label="Zoom"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleZoom();
+              }}
+              style={{ background: '#10B981' }}
+            >
+              +
+            </button>
+          </div>
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              fontWeight: 600,
+              fontSize: 13.5,
+              letterSpacing: '0.01em',
+              color: focused ? '#F3F4F6' : '#9CA3AF',
+              whiteSpace: 'nowrap',
+              maxWidth: '64%',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              pointerEvents: 'none',
+            }}
+          >
+            {title}
+          </div>
         </div>
+
+        {/* Content body */}
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: 'auto',
+            padding: noPadding ? 0 : 14,
+            position: 'relative',
+          }}
+        >
+          {children}
+        </div>
+
+        {/* 8-Edge & Corner Resize Hit Handles */}
+        {resizeHandles.map((handle) => (
+          <div
+            key={handle.dir}
+            data-resize-handle={handle.dir}
+            onPointerDown={startResize(handle.dir)}
+            onPointerMove={handleResizeMove}
+            onPointerUp={finishResize}
+            onPointerCancel={finishResize}
+            style={{
+              position: 'absolute',
+              zIndex: 10,
+              touchAction: 'none',
+              ...handle.style,
+            }}
+          />
+        ))}
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: noPadding ? 0 : 16, position: 'relative' }}>
-        {children}
-      </div>
-    </div>
+    </>
   );
 };

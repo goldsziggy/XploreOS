@@ -4,6 +4,15 @@ use serde::Serialize;
 use tauri::Manager;
 
 const WAYLAND_APP_ID: &str = "xploreos-shell";
+const DEFAULT_AGENT_URL: &str = "http://127.0.0.1:4000";
+
+fn resolve_agent_url() -> String {
+    std::env::var("XPLOREOS_AGENT_URL")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_AGENT_URL.to_string())
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,9 +35,20 @@ fn get_platform_info() -> PlatformInfo {
         product_name: "XploreOS Shell",
         version: env!("CARGO_PKG_VERSION"),
         is_wayland: std::env::var_os("WAYLAND_DISPLAY").is_some(),
-        agent_url: std::env::var("XPLOREOS_AGENT_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:4000".to_string()),
+        agent_url: resolve_agent_url(),
     }
+}
+
+#[tauri::command]
+fn focus_shell_window(app: tauri::AppHandle) -> bool {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_fullscreen(true);
+        let _ = window.set_focus();
+        return true;
+    }
+    false
 }
 
 #[cfg(target_os = "linux")]
@@ -44,6 +64,14 @@ fn configure_linux_wayland_environment() {
         std::env::set_var("GDK_BACKEND", "wayland");
     }
 
+    // Safe WebKitGTK default on 2015 Intel i915 unless explicitly opted into XPLOREOS_DMABUF=1.
+    let dmabuf_enabled = std::env::var("XPLOREOS_DMABUF")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false);
+    if !dmabuf_enabled && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+
     // GTK/GLib derives the Wayland xdg_toplevel app_id from prgname when no GtkApplication ID is set.
     // SAFETY: Static NUL-terminated UTF-8 C strings passed before starting the GTK/Tauri event loop.
     unsafe {
@@ -56,7 +84,7 @@ fn configure_linux_wayland_environment() {
 fn configure_linux_wayland_environment() {}
 
 #[cfg(target_os = "linux")]
-fn configure_linux_window(window: &tauri::WebviewWindow) {
+fn configure_window(window: &tauri::WebviewWindow) {
     // SAFETY: Re-assert prgname after Tauri/GTK initialization so Sway app_id stays `xploreos-shell`.
     unsafe {
         g_set_prgname(c"xploreos-shell".as_ptr());
@@ -64,10 +92,15 @@ fn configure_linux_window(window: &tauri::WebviewWindow) {
     let _ = window.set_decorations(false);
     let _ = window.set_resizable(true);
     let _ = window.set_fullscreen(true);
+    let _ = window.show();
+    let _ = window.set_focus();
 }
 
 #[cfg(not(target_os = "linux"))]
-fn configure_linux_window(_window: &tauri::WebviewWindow) {}
+fn configure_window(window: &tauri::WebviewWindow) {
+    let _ = window.show();
+    let _ = window.set_focus();
+}
 
 fn main() {
     configure_linux_wayland_environment();
@@ -75,11 +108,11 @@ fn main() {
     tauri::Builder::default()
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {
-                configure_linux_window(&window);
+                configure_window(&window);
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_platform_info])
+        .invoke_handler(tauri::generate_handler![get_platform_info, focus_shell_window])
         .run(tauri::generate_context!())
         .expect("error while running XploreOS Shell");
 }

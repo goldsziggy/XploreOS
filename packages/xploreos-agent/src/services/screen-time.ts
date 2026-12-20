@@ -159,15 +159,21 @@ export class ScreenTimeStore {
     profileId: string,
     bedtimeStart: string,
     bedtimeEnd: string,
-    now = new Date()
+    now = new Date(),
+    overrides?: { freeExploreMode?: boolean; bedtimeOverrideUntilMs?: number }
   ): ScreenTimeStatus {
     const day = localDayKey(now);
     const limit = this.limitFor(profileId);
     const used = this.usedFor(profileId, day);
     const grants = this.grantsFor(profileId, day);
     const extensionMinutes = grants.reduce((sum, grant) => sum + grant.appliedMinutes, 0);
-    const bedtimeActive = isBedtime(now, bedtimeStart, bedtimeEnd);
+    const bedtimeOverridden = Boolean(
+      overrides?.bedtimeOverrideUntilMs && overrides.bedtimeOverrideUntilMs > now.getTime()
+    );
+    const rawBedtime = isBedtime(now, bedtimeStart, bedtimeEnd);
+    const bedtimeActive = bedtimeOverridden ? false : rawBedtime;
     const remaining = remainingMinutes(limit, used, extensionMinutes);
+    const timeUp = overrides?.freeExploreMode ? false : isTimeUp(bedtimeActive, remaining);
     return {
       profileId,
       limitMinutes: limit,
@@ -175,7 +181,7 @@ export class ScreenTimeStore {
       extensionMinutes,
       remainingMinutes: remaining,
       bedtimeActive,
-      timeUp: isTimeUp(bedtimeActive, remaining),
+      timeUp,
       bedtimeStart,
       bedtimeEnd,
       grants,
@@ -191,12 +197,16 @@ export class ScreenTimeStore {
     visible: boolean,
     bedtimeStart: string,
     bedtimeEnd: string,
-    now = new Date()
+    now = new Date(),
+    overrides?: { freeExploreMode?: boolean; bedtimeOverrideUntilMs?: number }
   ): ScreenTimeStatus {
-    const bedtimeActive = isBedtime(now, bedtimeStart, bedtimeEnd);
+    const bedtimeOverridden = Boolean(
+      overrides?.bedtimeOverrideUntilMs && overrides.bedtimeOverrideUntilMs > now.getTime()
+    );
+    const bedtimeActive = bedtimeOverridden ? false : isBedtime(now, bedtimeStart, bedtimeEnd);
     const state = this.memory.get(profileId) ?? { lastPingMs: null, remainderSec: 0 };
     const nowMs = now.getTime();
-    if (visible && !bedtimeActive) {
+    if (visible && !bedtimeActive && !overrides?.freeExploreMode) {
       state.remainderSec += accrueAwakeSeconds(state.lastPingMs, nowMs, false);
       const whole = Math.floor(state.remainderSec / 60);
       if (whole > 0) {
@@ -208,7 +218,44 @@ export class ScreenTimeStore {
       state.lastPingMs = null;
     }
     this.memory.set(profileId, state);
-    return this.status(profileId, bedtimeStart, bedtimeEnd, now);
+    return this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides);
+  }
+
+  /** Parent master override: unconditionally grant bonus minutes even during bedtime or when clamped. */
+  grantOverride(input: {
+    profileId: string;
+    minutes: number;
+    source: ScreenTimeGrantSource;
+    bedtimeStart: string;
+    bedtimeEnd: string;
+    now?: Date;
+    overrides?: { freeExploreMode?: boolean; bedtimeOverrideUntilMs?: number };
+  }): ScreenTimeStatus {
+    const now = input.now ?? new Date();
+    const safeMinutes = Math.max(5, Math.min(480, Math.floor(input.minutes)));
+    const day = localDayKey(now);
+    const current = this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now, input.overrides);
+    // Ensure remaining becomes at least safeMinutes even if usedAwakeMinutes exceeded limit
+    const deficit = Math.max(0, current.usedAwakeMinutes - (current.limitMinutes + current.extensionMinutes));
+    const applied = safeMinutes + deficit;
+    const kind: ScreenTimeGrantKind =
+      safeMinutes <= 15 ? 'plus_15' : safeMinutes <= 30 ? 'plus_30' : 'plus_60';
+    this.sqlite
+      .prepare(
+        `INSERT INTO screen_time_grants
+          (profile_id, day, kind, requested_minutes, applied_minutes, source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        input.profileId,
+        day,
+        kind,
+        safeMinutes,
+        applied,
+        input.source,
+        Math.floor(now.getTime() / 1000)
+      );
+    return this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now, input.overrides);
   }
 
   grant(input: {

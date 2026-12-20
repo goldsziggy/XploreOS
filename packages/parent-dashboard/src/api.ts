@@ -5,6 +5,9 @@ import type {
   AppManifest,
   CoinLedgerEntry,
   DeviceControlsState,
+  DictationHotkey,
+  DictationMode,
+  DictationState,
   EconomyTier,
   GrokbotAttachment,
   GrokbotCloudHardening,
@@ -15,7 +18,11 @@ import type {
   MailContact,
   PiggyBankStatus,
   QuarantinedMailItem,
+  SanitizedMailCard,
   SystemPolicies,
+  SystemTelemetry,
+  TailscaleStatus,
+  UnifiedWindowEntry,
 } from '@xploreos/shared';
 
 export interface DeviceStatus {
@@ -41,6 +48,23 @@ export interface TelemetrySummary {
   storiesSavedToday?: number;
 }
 
+export interface AdminOverridesState {
+  freeExploreMode: boolean;
+  bedtimeOverrideUntilMs: number;
+  unlockedSlugs: string[];
+  pinLockoutActive?: boolean;
+  dismissedTimeUp?: boolean;
+}
+
+export interface SystemLogEntry {
+  id: string;
+  timestamp: string;
+  level: 'info' | 'warn' | 'error' | 'audit' | string;
+  source: string;
+  message: string;
+  details?: string;
+}
+
 export interface GrokbotOverviewSummary {
   config: GrokbotConfig;
   messageCount: number;
@@ -50,34 +74,21 @@ export interface GrokbotOverviewSummary {
 export interface GrokbotConfigUpdatePayload {
   enabled?: boolean;
   mode?: 'live' | 'mock';
+  engine?: 'grok-bot-cli' | 'connect-rpc' | 'mock';
   allowedAgentId?: string;
   displayName?: string;
   avatarUrl?: string;
   economyTier?: 'learn' | 'create';
   maxMessagesPerHour?: number;
   earnCoinsPerQuest?: number;
+  redactPii?: boolean;
+  blockExternalLinks?: boolean;
+  ageFilterEnabled?: boolean;
+  autoModerate?: boolean;
   cloudHardeningChecklist?: GrokbotCloudHardening;
   accessToken?: string;
   refreshToken?: string;
   clearCredentials?: boolean;
-}
-
-export interface AdminOverview {
-  balance: number;
-  piggyBank: PiggyBankStatus;
-  ledger: CoinLedgerEntry[];
-  frozenSession: ActivePlaySession | null;
-  apps: AppManifest[];
-  contacts: MailContact[];
-  quarantine: QuarantinedMailItem[];
-  policies: SystemPolicies;
-  deviceStatus: DeviceStatus;
-  deviceControls?: DeviceControlsState;
-  telemetry: TelemetrySummary;
-  grokbot: GrokbotOverviewSummary;
-  activeProfileId?: string;
-  children?: DashboardChild[];
-  tls?: DeviceTlsInfo;
 }
 
 export interface DashboardChild {
@@ -99,11 +110,40 @@ export interface DashboardChild {
   };
 }
 
+export interface AdminOverview {
+  balance: number;
+  piggyBank: PiggyBankStatus;
+  ledger: CoinLedgerEntry[];
+  frozenSession: ActivePlaySession | null;
+  apps: AppManifest[];
+  contacts: MailContact[];
+  quarantine: QuarantinedMailItem[];
+  recentDeliveredMail?: SanitizedMailCard[];
+  policies: SystemPolicies;
+  deviceStatus: DeviceStatus;
+  deviceControls?: DeviceControlsState;
+  telemetry: TelemetrySummary;
+  systemTelemetry?: SystemTelemetry;
+  tailscale?: TailscaleStatus;
+  dictation?: DictationState;
+  windows?: UnifiedWindowEntry[];
+  overrides?: AdminOverridesState;
+  systemLogs?: SystemLogEntry[];
+  grokbot: GrokbotOverviewSummary;
+  activeProfileId?: string;
+  children?: DashboardChild[];
+  tls?: DeviceTlsInfo;
+}
+
 export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeStart: '20:00',
   bedtimeEnd: '07:00',
   maxVolumePercent: 75,
   dailyScreenLimitMinutes: 90,
+  freeExploreMode: false,
+  bedtimeOverrideUntilMs: 0,
+  dictationHotkey: 'right_cmd',
+  dictationMode: 'both',
 };
 
 export const DEFAULT_DEVICE_CONTROLS: DeviceControlsState = {
@@ -137,6 +177,9 @@ export const DEFAULT_GROKBOT_HARDENING: GrokbotCloudHardening = {
 export const DEFAULT_GROKBOT_CONFIG: GrokbotConfig = {
   enabled: true,
   mode: 'mock',
+  engine: 'grok-bot-cli',
+  cliAvailable: false,
+  cliVersion: null,
   allowedAgentId: 'bot-sparky-tutor',
   displayName: 'Sparky',
   avatarUrl: '/assets/avatar-grokbot-pal.jpg',
@@ -146,11 +189,64 @@ export const DEFAULT_GROKBOT_CONFIG: GrokbotConfig = {
   hasCredentials: false,
   connectionStatus: 'mock',
   lastError: null,
+  redactPii: true,
+  blockExternalLinks: true,
+  ageFilterEnabled: true,
+  autoModerate: true,
   cloudHardeningChecklist: { ...DEFAULT_GROKBOT_HARDENING },
+};
+
+export const DEFAULT_TAILSCALE_STATUS: TailscaleStatus = {
+  installed: false,
+  serviceActive: false,
+  backendState: 'Stopped',
+  connected: false,
+  tailnetIp: null,
+  magicDnsName: null,
+  magicDnsUrl: null,
+  loginUrl: null,
+  kidAirgapVerified: false,
+  certIncludesTailscale: false,
+  certSans: [],
+  lastError: null,
+};
+
+export const DEFAULT_DICTATION_STATE: DictationState = {
+  status: 'idle',
+  hotkey: 'right_cmd',
+  mode: 'both',
+  latched: false,
+  level: 0,
+  partialText: '',
+  lastTranscript: '',
+  engine: 'mock',
+  engineReady: false,
+  targetSurface: 'none',
+  error: null,
 };
 
 function asArray<T>(val: unknown): T[] {
   return Array.isArray(val) ? (val as T[]) : [];
+}
+
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function normalizeDictationHotkey(raw: unknown): DictationHotkey {
+  if (raw === 'right_cmd' || raw === 'right_alt' || raw === 'f13' || raw === 'disabled') {
+    return raw;
+  }
+  return 'right_cmd';
+}
+
+function normalizeDictationMode(raw: unknown): DictationMode {
+  if (raw === 'hold' || raw === 'toggle' || raw === 'both') {
+    return raw;
+  }
+  return 'both';
 }
 
 function normalizeAttachments(raw: unknown): MailAttachment[] {
@@ -225,6 +321,18 @@ function normalizeQuarantineItem(raw: Record<string, unknown>): QuarantinedMailI
     attachments: normalizeAttachments(raw.attachments ?? raw.attachmentsJson ?? raw.attachments_json),
     reason: String(raw.reason ?? raw.quarantineReason ?? raw.quarantine_reason ?? 'Held by CDR policy'),
     createdAt: String(raw.createdAt ?? raw.created_at ?? new Date().toISOString()),
+    profileId:
+      typeof raw.profileId === 'string'
+        ? raw.profileId
+        : typeof raw.profile_id === 'string'
+          ? raw.profile_id
+          : undefined,
+    childName:
+      typeof raw.childName === 'string'
+        ? raw.childName
+        : typeof raw.child_name === 'string'
+          ? raw.child_name
+          : undefined,
   };
 }
 
@@ -286,9 +394,22 @@ function normalizeGrokbotConfig(rawInput: unknown): GrokbotConfig {
         ? 'mock'
         : 'unconfigured';
 
+  const rawEngine = String(raw.engine ?? 'grok-bot-cli');
+  const engine: GrokbotConfig['engine'] =
+    rawEngine === 'grok-bot-cli' || rawEngine === 'connect-rpc' || rawEngine === 'mock'
+      ? rawEngine
+      : mode === 'mock'
+        ? 'mock'
+        : 'grok-bot-cli';
+
+  const cliVersionRaw = raw.cliVersion ?? raw.cli_version;
+
   return {
     enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : DEFAULT_GROKBOT_CONFIG.enabled,
     mode,
+    engine,
+    cliAvailable: Boolean(raw.cliAvailable ?? raw.cli_available ?? false),
+    cliVersion: typeof cliVersionRaw === 'string' && cliVersionRaw.trim() ? cliVersionRaw.trim() : null,
     allowedAgentId: String(raw.allowedAgentId ?? raw.allowed_agent_id ?? DEFAULT_GROKBOT_CONFIG.allowedAgentId),
     displayName: String(raw.displayName ?? raw.display_name ?? DEFAULT_GROKBOT_CONFIG.displayName),
     avatarUrl: String(raw.avatarUrl ?? raw.avatar_url ?? DEFAULT_GROKBOT_CONFIG.avatarUrl),
@@ -309,6 +430,30 @@ function normalizeGrokbotConfig(rawInput: unknown): GrokbotConfig {
         : raw.last_error != null
           ? String(raw.last_error)
           : null,
+    redactPii:
+      raw.redactPii !== undefined
+        ? Boolean(raw.redactPii)
+        : raw.redact_pii !== undefined
+          ? Boolean(raw.redact_pii)
+          : true,
+    blockExternalLinks:
+      raw.blockExternalLinks !== undefined
+        ? Boolean(raw.blockExternalLinks)
+        : raw.block_external_links !== undefined
+          ? Boolean(raw.block_external_links)
+          : true,
+    ageFilterEnabled:
+      raw.ageFilterEnabled !== undefined
+        ? Boolean(raw.ageFilterEnabled)
+        : raw.age_filter_enabled !== undefined
+          ? Boolean(raw.age_filter_enabled)
+          : true,
+    autoModerate:
+      raw.autoModerate !== undefined
+        ? Boolean(raw.autoModerate)
+        : raw.auto_moderate !== undefined
+          ? Boolean(raw.auto_moderate)
+          : true,
     cloudHardeningChecklist: normalizeGrokbotHardening(
       raw.cloudHardeningChecklist ?? raw.cloud_hardening_checklist
     ),
@@ -384,10 +529,153 @@ function normalizeGrokbotAgent(raw: Record<string, unknown>): GrokbotRemoteAgent
   };
 }
 
-function clampInt(val: unknown, min: number, max: number, fallback: number): number {
-  const num = Number(val);
-  if (!Number.isFinite(num)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(num)));
+export function normalizeTailscaleStatus(rawInput: unknown): TailscaleStatus {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const strOrNull = (val: unknown): string | null =>
+    typeof val === 'string' && val.trim().length > 0 ? val.trim() : null;
+  const certSans = asArray<unknown>(raw.certSans ?? raw.cert_sans)
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+
+  return {
+    installed: Boolean(raw.installed ?? false),
+    serviceActive: Boolean(raw.serviceActive ?? raw.service_active ?? false),
+    backendState: String(raw.backendState ?? raw.backend_state ?? 'Stopped'),
+    connected: Boolean(raw.connected ?? false),
+    tailnetIp: strOrNull(raw.tailnetIp ?? raw.tailnet_ip),
+    magicDnsName: strOrNull(raw.magicDnsName ?? raw.magic_dns_name),
+    magicDnsUrl: strOrNull(raw.magicDnsUrl ?? raw.magic_dns_url),
+    loginUrl: strOrNull(raw.loginUrl ?? raw.login_url),
+    kidAirgapVerified: Boolean(raw.kidAirgapVerified ?? raw.kid_airgap_verified ?? false),
+    certIncludesTailscale: Boolean(raw.certIncludesTailscale ?? raw.cert_includes_tailscale ?? false),
+    certSans,
+    lastError: strOrNull(raw.lastError ?? raw.last_error),
+  };
+}
+
+export function normalizeDictationState(rawInput: unknown): DictationState {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const rawStatus = String(raw.status ?? 'idle');
+  const status: DictationState['status'] =
+    rawStatus === 'idle' ||
+    rawStatus === 'listening' ||
+    rawStatus === 'transcribing' ||
+    rawStatus === 'injected' ||
+    rawStatus === 'error'
+      ? rawStatus
+      : 'idle';
+  const rawEngine = String(raw.engine ?? 'mock');
+  const engine: DictationState['engine'] =
+    rawEngine === 'whisper-cpp' ||
+    rawEngine === 'sherpa-onnx' ||
+    rawEngine === 'faster-whisper' ||
+    rawEngine === 'mock'
+      ? rawEngine
+      : 'mock';
+  const rawTarget = String(raw.targetSurface ?? raw.target_surface ?? 'none');
+  const targetSurface: DictationState['targetSurface'] =
+    rawTarget === 'dom' || rawTarget === 'wayland' || rawTarget === 'none' ? rawTarget : 'none';
+
+  return {
+    status,
+    hotkey: normalizeDictationHotkey(raw.hotkey),
+    mode: normalizeDictationMode(raw.mode),
+    latched: Boolean(raw.latched ?? false),
+    level: Math.max(0, Math.min(1, Number(raw.level ?? 0) || 0)),
+    partialText: String(raw.partialText ?? raw.partial_text ?? ''),
+    lastTranscript: String(raw.lastTranscript ?? raw.last_transcript ?? ''),
+    engine,
+    engineReady: Boolean(raw.engineReady ?? raw.engine_ready ?? false),
+    targetSurface,
+    error: typeof raw.error === 'string' && raw.error.trim() ? raw.error : null,
+  };
+}
+
+export function normalizeSystemTelemetry(rawInput: unknown): SystemTelemetry | undefined {
+  if (!rawInput || typeof rawInput !== 'object') return undefined;
+  const raw = rawInput as Record<string, unknown>;
+  const hasHardware =
+    raw.hardwareModel !== undefined ||
+    raw.cpuLoadPercent !== undefined ||
+    raw.memoryTotalMb !== undefined ||
+    raw.osVersion !== undefined ||
+    raw.displayWidth !== undefined;
+  if (!hasHardware) return undefined;
+
+  const numOrNull = (v: unknown): number | null => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const strOrNull = (v: unknown): string | null =>
+    typeof v === 'string' && v.trim() ? v.trim() : null;
+
+  return {
+    hostname: String(raw.hostname ?? 'xploreos.local'),
+    osVersion: String(raw.osVersion ?? 'XploreOS v0.3'),
+    bootcImage: strOrNull(raw.bootcImage),
+    hardwareModel: String(raw.hardwareModel ?? 'MacBook Pro'),
+    cpuModel: String(raw.cpuModel ?? 'Intel Core'),
+    cpuLoadPercent: Math.max(0, Math.min(100, Number(raw.cpuLoadPercent ?? 0) || 0)),
+    memoryUsedMb: Math.max(0, Math.round(Number(raw.memoryUsedMb ?? 0) || 0)),
+    memoryTotalMb: Math.max(0, Math.round(Number(raw.memoryTotalMb ?? 0) || 0)),
+    storageUsedGb: Math.max(0, Number(raw.storageUsedGb ?? 0) || 0),
+    storageTotalGb: Math.max(0, Number(raw.storageTotalGb ?? 0) || 0),
+    fanRpm: numOrNull(raw.fanRpm),
+    cpuTempC: numOrNull(raw.cpuTempC),
+    uptimeSeconds: Math.max(0, Math.round(Number(raw.uptimeSeconds ?? 0) || 0)),
+    displayWidth: Math.max(1, Math.round(Number(raw.displayWidth ?? 2560) || 2560)),
+    displayHeight: Math.max(1, Math.round(Number(raw.displayHeight ?? 1600) || 1600)),
+    displayScale: Math.max(0.5, Number(raw.displayScale ?? 2) || 2),
+    batteryPercent: numOrNull(raw.batteryPercent),
+    batteryStatus: String(raw.batteryStatus ?? 'unknown'),
+    batteryHealthPercent: numOrNull(raw.batteryHealthPercent),
+    batteryCycleCount: numOrNull(raw.batteryCycleCount),
+    acConnected: Boolean(raw.acConnected ?? false),
+    wifiSsid: strOrNull(raw.wifiSsid),
+    lanIp: strOrNull(raw.lanIp),
+    tailscaleIp: strOrNull(raw.tailscaleIp),
+    tailscaleHostname: strOrNull(raw.tailscaleHostname),
+    nftablesActive: Boolean(raw.nftablesActive ?? false),
+    kidAirgapVerified: Boolean(raw.kidAirgapVerified ?? false),
+    activeWorkspace: Number(raw.activeWorkspace ?? 1) || 1,
+  };
+}
+
+function normalizeWindowEntry(raw: Record<string, unknown>): UnifiedWindowEntry {
+  return {
+    id: String(raw.id ?? raw.slug ?? ''),
+    source: raw.source === 'wayland' ? 'wayland' : 'builtin',
+    slug: String(raw.slug ?? raw.appId ?? raw.id ?? 'window'),
+    title: String(raw.title ?? raw.slug ?? 'Window'),
+    appId: typeof raw.appId === 'string' ? raw.appId : undefined,
+    pid: Math.max(0, Math.round(Number(raw.pid ?? 0) || 0)),
+    workspace: Number(raw.workspace ?? 1) || 1,
+    focused: Boolean(raw.focused ?? false),
+    minimized: Boolean(raw.minimized ?? false),
+    frozen: Boolean(raw.frozen ?? false),
+    iconUrl: typeof raw.iconUrl === 'string' ? raw.iconUrl : undefined,
+  };
+}
+
+function normalizeLogEntry(raw: Record<string, unknown>, idx: number): SystemLogEntry {
+  const detailsRaw = raw.details ?? raw.meta ?? raw.data;
+  const details =
+    typeof detailsRaw === 'string'
+      ? detailsRaw
+      : detailsRaw && typeof detailsRaw === 'object'
+        ? JSON.stringify(detailsRaw)
+        : undefined;
+  return {
+    id: String(raw.id ?? `${raw.timestamp ?? raw.ts ?? idx}-${idx}`),
+    timestamp: String(raw.timestamp ?? raw.ts ?? raw.createdAt ?? raw.created_at ?? new Date().toISOString()),
+    level: String(raw.level ?? raw.severity ?? 'info').toLowerCase(),
+    source: String(raw.source ?? raw.component ?? raw.category ?? 'agent'),
+    message: String(raw.message ?? raw.msg ?? raw.event ?? ''),
+    details,
+  };
 }
 
 function normalizeDeviceControls(
@@ -618,13 +906,15 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     raw.activeSession ??
     null) as ActivePlaySession | null;
 
+  const unlockedSlugs = asArray<string>(rawPiggy.unlockedSlugs ?? raw.unlockedSlugs);
+
   const piggyBank: PiggyBankStatus = {
     balance,
     dailyEarned: Number(rawPiggy.dailyEarned ?? raw.dailyEarned ?? 0),
     level: Number(rawPiggy.level ?? Math.max(1, Math.floor(balance / 50) + 1)),
     xpProgress: Number(rawPiggy.xpProgress ?? (Math.max(0, balance) % 50) * 2),
     frozenSession,
-    unlockedSlugs: asArray<string>(rawPiggy.unlockedSlugs ?? raw.unlockedSlugs),
+    unlockedSlugs,
   };
 
   const appsRaw = asArray<Record<string, unknown>>(raw.apps ?? raw.catalog);
@@ -635,6 +925,26 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
   );
 
   const rawPolicies = (raw.policies ?? raw.systemPolicies ?? {}) as Record<string, unknown>;
+  const rawOverrides =
+    raw.overrides && typeof raw.overrides === 'object'
+      ? (raw.overrides as Record<string, unknown>)
+      : undefined;
+
+  const freeExploreMode = Boolean(
+    rawOverrides?.freeExploreMode ??
+      rawPolicies.freeExploreMode ??
+      raw.freeExploreMode ??
+      DEFAULT_POLICIES.freeExploreMode
+  );
+  const bedtimeOverrideUntilMs = Math.max(
+    0,
+    Number(
+      rawOverrides?.bedtimeOverrideUntilMs ??
+        rawPolicies.bedtimeOverrideUntilMs ??
+        DEFAULT_POLICIES.bedtimeOverrideUntilMs
+    ) || 0
+  );
+
   const policies: SystemPolicies = {
     bedtimeStart: String(rawPolicies.bedtimeStart ?? DEFAULT_POLICIES.bedtimeStart),
     bedtimeEnd: String(rawPolicies.bedtimeEnd ?? DEFAULT_POLICIES.bedtimeEnd),
@@ -642,6 +952,24 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     dailyScreenLimitMinutes: Number(
       rawPolicies.dailyScreenLimitMinutes ?? DEFAULT_POLICIES.dailyScreenLimitMinutes
     ),
+    freeExploreMode,
+    bedtimeOverrideUntilMs,
+    dictationHotkey: normalizeDictationHotkey(rawPolicies.dictationHotkey),
+    dictationMode: normalizeDictationMode(rawPolicies.dictationMode),
+  };
+
+  const overrides: AdminOverridesState = {
+    freeExploreMode,
+    bedtimeOverrideUntilMs,
+    unlockedSlugs: asArray<string>(rawOverrides?.unlockedSlugs ?? unlockedSlugs),
+    pinLockoutActive:
+      rawOverrides?.pinLockoutActive !== undefined
+        ? Boolean(rawOverrides.pinLockoutActive)
+        : undefined,
+    dismissedTimeUp:
+      rawOverrides?.dismissedTimeUp !== undefined
+        ? Boolean(rawOverrides.dismissedTimeUp)
+        : undefined,
   };
 
   const rawDevice = (raw.deviceStatus ?? raw.device ?? {}) as Record<string, unknown>;
@@ -687,6 +1015,26 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
         : undefined,
   };
 
+  const systemTelemetry =
+    normalizeSystemTelemetry(raw.systemTelemetry ?? raw.hardwareTelemetry) ??
+    normalizeSystemTelemetry(rawTelemetry);
+
+  const tailscale =
+    raw.tailscale && typeof raw.tailscale === 'object'
+      ? normalizeTailscaleStatus(raw.tailscale)
+      : undefined;
+
+  const dictation =
+    raw.dictation && typeof raw.dictation === 'object'
+      ? normalizeDictationState(raw.dictation)
+      : undefined;
+
+  const windowsRaw = asArray<Record<string, unknown>>(raw.windows ?? raw.externalWindows);
+  const windows = windowsRaw.map(normalizeWindowEntry);
+
+  const logsRaw = asArray<Record<string, unknown>>(raw.systemLogs ?? raw.logs);
+  const systemLogs = logsRaw.length > 0 ? logsRaw.map(normalizeLogEntry) : undefined;
+
   const rawGrokbot = (raw.grokbot ?? {}) as Record<string, unknown>;
   const grokbotRecent = asArray<Record<string, unknown>>(
     rawGrokbot.recentMessages ?? rawGrokbot.messages
@@ -711,16 +1059,167 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     apps,
     contacts,
     quarantine,
+    recentDeliveredMail: asArray<SanitizedMailCard>(raw.recentDeliveredMail ?? raw.deliveredMail),
     policies,
     deviceStatus,
     deviceControls,
     telemetry,
+    systemTelemetry,
+    tailscale,
+    dictation,
+    windows,
+    overrides,
+    systemLogs,
     grokbot,
     activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
     children: asArray<DashboardChild>(raw.children),
     tls: raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined,
   };
 }
+
+/* ============================================================================
+ * Master Lock Overrides (v0.3 Absolute Parent Override Plane)
+ * ============================================================================ */
+
+export async function clearAllLocks(profileId?: string) {
+  return apiRequest<{ ok?: boolean; message?: string }>('/api/admin/overrides/clear-all', {
+    method: 'POST',
+    body: JSON.stringify(profileId ? { profileId } : {}),
+  });
+}
+
+export async function setFreeExploreMode(enabled: boolean) {
+  return apiRequest<{ ok?: boolean; freeExploreMode?: boolean }>('/api/admin/overrides/free-explore', {
+    method: 'POST',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function setBedtimeOverride(overrideMinutes: number) {
+  return apiRequest<{ ok?: boolean; bedtimeOverrideUntilMs?: number }>('/api/admin/overrides/bedtime', {
+    method: 'POST',
+    body: JSON.stringify({ overrideMinutes }),
+  });
+}
+
+export async function dismissTimeUp(payload?: { profileId?: string; bonusMinutes?: number }) {
+  return apiRequest<{ ok?: boolean }>('/api/admin/overrides/dismiss-timeup', {
+    method: 'POST',
+    body: JSON.stringify(payload ?? {}),
+  });
+}
+
+export async function unlockAppOverride(payload: { slug: string; durationMinutes?: number }) {
+  return apiRequest<{ ok?: boolean; unlockedSlugs?: string[] }>('/api/admin/overrides/unlock-app', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function launchAppOverride(slug: string) {
+  return apiRequest<{ ok?: boolean; pid?: number }>('/api/admin/overrides/launch-app', {
+    method: 'POST',
+    body: JSON.stringify({ slug }),
+  });
+}
+
+export async function closeAppOverride(payload: { slug?: string; pid?: number }) {
+  return apiRequest<{ ok?: boolean }>('/api/admin/overrides/close-app', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function clearPinLockout() {
+  return apiRequest<{ ok?: boolean }>('/api/admin/overrides/clear-pin-lockout', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+/* ============================================================================
+ * Dictation ("Handy"-Style STT), Tailscale Remote Access, TLS, Telemetry & Logs
+ * ============================================================================ */
+
+export async function updateDictationConfig(payload: {
+  hotkey?: DictationHotkey;
+  mode?: DictationMode;
+}): Promise<{ ok: boolean; dictation?: DictationState }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/dictation/config', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    dictation:
+      raw.dictation && typeof raw.dictation === 'object'
+        ? normalizeDictationState(raw.dictation)
+        : undefined,
+  };
+}
+
+export async function fetchTailscaleStatus(): Promise<TailscaleStatus> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/tailscale/status');
+  return normalizeTailscaleStatus(raw.tailscale ?? raw.status ?? raw);
+}
+
+export async function tailscaleUp(authKey?: string): Promise<TailscaleStatus> {
+  const trimmed = authKey?.trim();
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/tailscale/up', {
+    method: 'POST',
+    body: JSON.stringify(trimmed ? { authKey: trimmed } : {}),
+  });
+  return normalizeTailscaleStatus(raw.tailscale ?? raw.status ?? raw);
+}
+
+export async function tailscaleDown(): Promise<TailscaleStatus> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/tailscale/down', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return normalizeTailscaleStatus(raw.tailscale ?? raw.status ?? raw);
+}
+
+export async function regenerateTlsCert(): Promise<{
+  ok: boolean;
+  tls?: DeviceTlsInfo;
+  certSans?: string[];
+  message?: string;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/tls/regenerate', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    tls: raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined,
+    certSans: asArray<string>(raw.certSans ?? (raw.tls as Record<string, unknown> | undefined)?.sans),
+    message: typeof raw.message === 'string' ? raw.message : undefined,
+  };
+}
+
+export async function fetchSystemTelemetry(): Promise<SystemTelemetry | undefined> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/telemetry');
+  return normalizeSystemTelemetry(raw.telemetry ?? raw.systemTelemetry ?? raw);
+}
+
+export async function fetchSystemLogs(): Promise<SystemLogEntry[]> {
+  const raw = await apiRequest<Record<string, unknown> | unknown[]>('/api/admin/logs');
+  const list = Array.isArray(raw)
+    ? raw
+    : asArray<Record<string, unknown>>(
+        (raw as Record<string, unknown>).logs ??
+          (raw as Record<string, unknown>).entries ??
+          (raw as Record<string, unknown>).systemLogs
+      );
+  return list
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map(normalizeLogEntry);
+}
+
+/* ============================================================================
+ * Children, Economy, Policies, Hardware Controls, Mail, Apps & GrokBot
+ * ============================================================================ */
 
 export async function setDashboardChildApps(id: string, slugs: string[]) {
   return apiRequest<{ ok?: boolean }>(`/api/admin/children/${encodeURIComponent(id)}/apps`, {

@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import type {
+  AgeTheme,
   GrokbotAttachment,
   GrokbotBootstrapSummary,
   GrokbotCloudHardening,
@@ -19,6 +20,15 @@ import type {
 } from '@xploreos/shared';
 import * as schema from '../db/schema.js';
 import { scrubUrlsAndDomains, stripHtmlToPlainText } from './mail-cdr.js';
+import {
+  GrokBotCliAdapter,
+  buildKidSafePromptEnvelope,
+  redactOutboundPii,
+  type GrokBotCliCredentials,
+  type GrokBotCliProbeResult,
+} from './grokbot-cli-adapter.js';
+
+export { buildKidSafePromptEnvelope, redactOutboundPii };
 
 const DEFAULT_API_BASE = 'https://api2.cursor.sh';
 const DEFAULT_DISPLAY_NAME = 'Sparky';
@@ -159,11 +169,16 @@ export interface GrokbotBridgeDeps {
   addLedgerEntry: (delta: number, reasonType: string, note: string, appSlug?: string | null) => number;
   broadcastShellEvent: (event: ShellWsEvent) => void;
   readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
+  cliAdapter?: GrokBotCliAdapter;
+  getChildFirstName?: (profileId: string) => string | undefined;
 }
+
+export type GrokbotEngine = GrokbotConfig['engine'];
 
 export interface GrokbotConfigUpdateInput {
   enabled?: boolean;
   mode?: 'live' | 'mock';
+  engine?: GrokbotEngine;
   allowedAgentId?: string;
   displayName?: string;
   avatarUrl?: string;
@@ -173,7 +188,13 @@ export interface GrokbotConfigUpdateInput {
   apiBase?: string;
   accessToken?: string;
   refreshToken?: string;
+  gatewayUrl?: string;
+  gatewayToken?: string;
   clearCredentials?: boolean;
+  redactPii?: boolean;
+  blockExternalLinks?: boolean;
+  ageFilterEnabled?: boolean;
+  autoModerate?: boolean;
   cloudHardeningChecklist?: Partial<GrokbotCloudHardening>;
 }
 
@@ -195,12 +216,34 @@ export interface GrokbotSendResult {
 interface EnvCredentials {
   accessToken?: string;
   refreshToken?: string;
+  gatewayUrl?: string;
+  gatewayToken?: string;
+  xdgConfigHome?: string;
   allowedAgentId?: string;
   displayName?: string;
   avatarUrl?: string;
   apiBase?: string;
   mode?: 'live' | 'mock';
+  engine?: GrokbotEngine;
 }
+
+interface PersistedHardeningBundle extends GrokbotCloudHardening {
+  engine: GrokbotEngine;
+  redactPii: boolean;
+  blockExternalLinks: boolean;
+  ageFilterEnabled: boolean;
+  autoModerate: boolean;
+  gatewayUrl?: string;
+  gatewayToken?: string;
+}
+
+const DEFAULT_GUARDRAILS = {
+  engine: 'grok-bot-cli' as GrokbotEngine,
+  redactPii: true,
+  blockExternalLinks: true,
+  ageFilterEnabled: true,
+  autoModerate: true,
+};
 
 export function sanitizeGrokbotText(rawText: string, maxLength = 2000): string {
   const input = String(rawText ?? '');
@@ -238,6 +281,8 @@ function parseMinutes(hhmm: string): number {
 
 export function isBedtimeLockedNow(policies: SystemPolicies, now = new Date()): boolean {
   if (process.env.XPLOREOS_IGNORE_BEDTIME === '1') return false;
+  if (policies.freeExploreMode) return false;
+  if (policies.bedtimeOverrideUntilMs && policies.bedtimeOverrideUntilMs > now.getTime()) return false;
   const start = parseMinutes(policies.bedtimeStart);
   const end = parseMinutes(policies.bedtimeEnd);
   if (start < 0 || end < 0 || start === end) return false;
@@ -306,18 +351,84 @@ function parseJsonArray<T>(raw: string): T[] {
   }
 }
 
-function parseCloudHardening(raw: string): GrokbotCloudHardening {
+function parseHardeningBundle(raw: string): PersistedHardeningBundle {
   try {
-    const parsed = JSON.parse(raw) as Partial<GrokbotCloudHardening>;
+    const parsed = JSON.parse(raw) as Partial<PersistedHardeningBundle>;
+    const rawEngine = parsed.engine;
+    const engine: GrokbotEngine =
+      rawEngine === 'grok-bot-cli' || rawEngine === 'connect-rpc' || rawEngine === 'mock'
+        ? rawEngine
+        : DEFAULT_GUARDRAILS.engine;
     return {
       noVaultPayments: Boolean(parsed.noVaultPayments),
       noPersonalConnectors: Boolean(parsed.noPersonalConnectors),
       noLocalExec: Boolean(parsed.noLocalExec),
       kidSafePrompt: Boolean(parsed.kidSafePrompt),
+      engine,
+      redactPii: parsed.redactPii ?? DEFAULT_GUARDRAILS.redactPii,
+      blockExternalLinks: parsed.blockExternalLinks ?? DEFAULT_GUARDRAILS.blockExternalLinks,
+      ageFilterEnabled: parsed.ageFilterEnabled ?? DEFAULT_GUARDRAILS.ageFilterEnabled,
+      autoModerate: parsed.autoModerate ?? DEFAULT_GUARDRAILS.autoModerate,
+      ...(typeof parsed.gatewayUrl === 'string' && parsed.gatewayUrl.trim()
+        ? { gatewayUrl: parsed.gatewayUrl.trim() }
+        : {}),
+      ...(typeof parsed.gatewayToken === 'string' && parsed.gatewayToken.trim()
+        ? { gatewayToken: parsed.gatewayToken.trim() }
+        : {}),
     };
   } catch {
-    return { ...DEFAULT_CLOUD_HARDENING };
+    return {
+      ...DEFAULT_CLOUD_HARDENING,
+      ...DEFAULT_GUARDRAILS,
+    };
   }
+}
+
+function parseCloudHardening(raw: string): GrokbotCloudHardening {
+  const bundle = parseHardeningBundle(raw);
+  return {
+    noVaultPayments: bundle.noVaultPayments,
+    noPersonalConnectors: bundle.noPersonalConnectors,
+    noLocalExec: bundle.noLocalExec,
+    kidSafePrompt: bundle.kidSafePrompt,
+  };
+}
+
+function applyAutoModeration(text: string, buddyName: string): string {
+  const unsafePattern =
+    /\b(?:kill yourself|commit suicide|self[- ]harm|send me your (?:home )?address|tell me your (?:phone number|password|credit card))\b/i;
+  if (unsafePattern.test(text)) {
+    return `${buddyName} keeps our clubhouse safe and kind! Let's ask a fun science, space, dinosaur, math, or story question instead!`;
+  }
+  return text;
+}
+
+function sanitizeInboundBotText(
+  rawText: string,
+  guardrails: Pick<PersistedHardeningBundle, 'blockExternalLinks' | 'autoModerate'>,
+  buddyName: string,
+  maxLength = 2000
+): string {
+  const input = String(rawText ?? '');
+  const cleaned = guardrails.blockExternalLinks
+    ? sanitizeGrokbotText(input, maxLength)
+    : (/<[a-z!/][^>]*>/i.test(input) ? stripHtmlToPlainText(input) : input).slice(0, maxLength).trim();
+  if (!cleaned) return '';
+  return guardrails.autoModerate ? applyAutoModeration(cleaned, buddyName) : cleaned;
+}
+
+function splitIntoStreamChunks(text: string): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  const words = trimmed.split(/\s+/);
+  if (words.length <= 4) return [trimmed];
+  const chunkWordCount = Math.max(3, Math.ceil(words.length / 6));
+  const chunks: string[] = [];
+  for (let i = 0; i < words.length; i += chunkWordCount) {
+    const segment = words.slice(i, i + chunkWordCount).join(' ');
+    chunks.push(i === 0 ? segment : ` ${segment}`);
+  }
+  return chunks;
 }
 
 function normalizeApiBase(raw?: string): string {
@@ -445,16 +556,55 @@ export class GrokbotBridgeService {
   ) => number;
   private readonly broadcastShellEvent: (event: ShellWsEvent) => void;
   private readonly readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
+  private readonly getChildFirstName?: (profileId: string) => string | undefined;
+  private readonly cliAdapter: GrokBotCliAdapter;
 
   private isThinking = false;
   private activeAbortController: AbortController | null = null;
   private mockTurnCounter = 0;
   private activeProfileId = 'child-explorer';
+  private activeAgeTheme: AgeTheme = 'explorers';
+  private readonly profileAgeThemes = new Map<string, AgeTheme>();
+  private readonly profileThreadCursors = new Map<string, string>();
+  private cliProbe: GrokBotCliProbeResult | null = null;
+  private envXdgConfigHome: string | undefined;
 
-  setActiveProfile(profileId: string): void {
+  setActiveProfile(profileId: string, ageTheme?: AgeTheme): void {
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(profileId)) return;
     this.activeProfileId = profileId;
+    if (ageTheme === 'little' || ageTheme === 'explorers' || ageTheme === 'adventurers') {
+      this.profileAgeThemes.set(profileId, ageTheme);
+      this.activeAgeTheme = ageTheme;
+    } else {
+      this.activeAgeTheme = this.profileAgeThemes.get(profileId) ?? 'explorers';
+    }
     this.ensureWelcomeGreeting();
+  }
+
+  getActiveAgeTheme(profileId = this.activeProfileId): AgeTheme {
+    return this.profileAgeThemes.get(profileId) ?? this.activeAgeTheme;
+  }
+
+  getThreadCursor(profileId = this.activeProfileId): string | null {
+    return this.profileThreadCursors.get(profileId) ?? null;
+  }
+
+  setThreadCursor(profileId: string, cursor: string | null): void {
+    if (!cursor?.trim()) {
+      this.profileThreadCursors.delete(profileId);
+    } else {
+      this.profileThreadCursors.set(profileId, cursor.trim());
+    }
+  }
+
+  getCliAdapter(): GrokBotCliAdapter {
+    return this.cliAdapter;
+  }
+
+  async probeCli(): Promise<GrokBotCliProbeResult> {
+    const probe = await this.cliAdapter.probeCli(this.buildCliCredentials());
+    this.cliProbe = probe;
+    return probe;
   }
 
   constructor(deps: GrokbotBridgeDeps) {
@@ -466,17 +616,53 @@ export class GrokbotBridgeService {
     this.addLedgerEntry = deps.addLedgerEntry;
     this.broadcastShellEvent = deps.broadcastShellEvent;
     this.readKidArtFile = deps.readKidArtFile;
+    this.getChildFirstName = deps.getChildFirstName;
+    this.cliAdapter =
+      deps.cliAdapter ??
+      new GrokBotCliAdapter({
+        getCredentials: () => this.buildCliCredentials(),
+      });
+  }
+
+  private buildCliCredentials(): GrokBotCliCredentials {
+    const row = this.getConfigRow();
+    const bundle = row ? parseHardeningBundle(row.cloudHardeningJson) : null;
+    const accessToken = row?.accessToken.trim() || process.env.CURSOR_ACCESS_TOKEN?.trim() || undefined;
+    const apiBase = row?.apiBase.trim() || process.env.CURSOR_API_BASE_URL?.trim() || undefined;
+    const gatewayUrl = bundle?.gatewayUrl || process.env.GROK_BOT_GATEWAY_URL?.trim() || undefined;
+    const gatewayToken = bundle?.gatewayToken || process.env.GROK_BOT_GATEWAY_TOKEN?.trim() || undefined;
+    const xdgConfigHome = this.envXdgConfigHome || process.env.XDG_CONFIG_HOME?.trim() || undefined;
+    return {
+      ...(accessToken ? { accessToken } : {}),
+      ...(apiBase ? { apiBase } : {}),
+      ...(gatewayUrl ? { gatewayUrl } : {}),
+      ...(gatewayToken ? { gatewayToken } : {}),
+      ...(xdgConfigHome ? { xdgConfigHome } : {}),
+    };
   }
 
   async init(): Promise<void> {
     await fs.mkdir(this.mediaDir, { recursive: true });
     const envCreds = await this.loadEnvCredentials();
+    this.envXdgConfigHome = envCreds.xdgConfigHome;
     const existing = this.getConfigRow();
 
     if (!existing) {
-      const hasEnvCreds = Boolean(envCreds.accessToken || envCreds.refreshToken);
+      const hasEnvCreds = Boolean(
+        envCreds.accessToken ||
+          envCreds.refreshToken ||
+          (envCreds.gatewayUrl && envCreds.gatewayToken)
+      );
       const initialMode: 'live' | 'mock' =
         envCreds.mode ?? (hasEnvCreds && envCreds.allowedAgentId ? 'live' : 'mock');
+
+      const initialBundle: PersistedHardeningBundle = {
+        ...DEFAULT_CLOUD_HARDENING,
+        ...DEFAULT_GUARDRAILS,
+        engine: envCreds.engine ?? DEFAULT_GUARDRAILS.engine,
+        ...(envCreds.gatewayUrl ? { gatewayUrl: envCreds.gatewayUrl } : {}),
+        ...(envCreds.gatewayToken ? { gatewayToken: envCreds.gatewayToken } : {}),
+      };
 
       this.db
         .insert(schema.grokbotConfig)
@@ -493,7 +679,7 @@ export class GrokbotBridgeService {
           apiBase: normalizeApiBase(envCreds.apiBase),
           accessToken: envCreds.accessToken ?? '',
           refreshToken: envCreds.refreshToken ?? '',
-          cloudHardeningJson: JSON.stringify(DEFAULT_CLOUD_HARDENING),
+          cloudHardeningJson: JSON.stringify(initialBundle),
           lastError: null,
           updatedAt: new Date(),
         })
@@ -513,6 +699,15 @@ export class GrokbotBridgeService {
         .run();
     }
 
+    // Probe installed grok-bot-cli (bounded to 3s so boot stays fast while populating version immediately)
+    const probePromise = this.cliAdapter.probeCli(this.buildCliCredentials()).catch(() => null);
+    this.cliProbe = await Promise.race([
+      probePromise,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+    ]);
+    void probePromise.then((p) => {
+      if (p) this.cliProbe = p;
+    });
     this.ensureWelcomeGreeting();
   }
 
@@ -536,14 +731,22 @@ export class GrokbotBridgeService {
     };
 
     const rawMode = pick('GROKBOT_MODE');
+    const rawEngine = pick('GROKBOT_ENGINE');
     return {
-      accessToken: pick('GROKBOT_ACCESS_TOKEN'),
+      accessToken: pick('GROKBOT_ACCESS_TOKEN') ?? pick('CURSOR_ACCESS_TOKEN'),
       refreshToken: pick('GROKBOT_REFRESH_TOKEN'),
+      gatewayUrl: pick('GROK_BOT_GATEWAY_URL'),
+      gatewayToken: pick('GROK_BOT_GATEWAY_TOKEN'),
+      xdgConfigHome: pick('GROKBOT_XDG_CONFIG_HOME') ?? pick('XDG_CONFIG_HOME'),
       allowedAgentId: pick('GROKBOT_ALLOWED_AGENT_ID'),
       displayName: pick('GROKBOT_DISPLAY_NAME'),
       avatarUrl: pick('GROKBOT_AVATAR_URL'),
-      apiBase: pick('GROKBOT_API_BASE'),
+      apiBase: pick('GROKBOT_API_BASE') ?? pick('CURSOR_API_BASE_URL'),
       mode: rawMode === 'live' || rawMode === 'mock' ? rawMode : undefined,
+      engine:
+        rawEngine === 'grok-bot-cli' || rawEngine === 'connect-rpc' || rawEngine === 'mock'
+          ? rawEngine
+          : undefined,
     };
   }
 
@@ -599,7 +802,7 @@ export class GrokbotBridgeService {
       apiBase: DEFAULT_API_BASE,
       accessToken: '',
       refreshToken: '',
-      cloudHardeningJson: JSON.stringify(DEFAULT_CLOUD_HARDENING),
+      cloudHardeningJson: JSON.stringify({ ...DEFAULT_CLOUD_HARDENING, ...DEFAULT_GUARDRAILS }),
       lastError: null,
       updatedAt: now,
     };
@@ -636,7 +839,26 @@ export class GrokbotBridgeService {
 
   getPublicConfig(): GrokbotConfig {
     const row = this.requireConfigRow();
-    const hasCredentials = Boolean(row.accessToken.trim() || row.refreshToken.trim());
+    const bundle = parseHardeningBundle(row.cloudHardeningJson);
+    const cliAvailable = this.cliProbe ? this.cliProbe.available : this.cliAdapter.isAvailable();
+    const cliVersion = this.cliProbe?.version ?? null;
+    const hasGatewayCreds = Boolean(
+      (bundle.gatewayUrl && bundle.gatewayToken) ||
+        (process.env.GROK_BOT_GATEWAY_URL?.trim() && process.env.GROK_BOT_GATEWAY_TOKEN?.trim())
+    );
+    const hasCredentials = Boolean(
+      row.accessToken.trim() ||
+        row.refreshToken.trim() ||
+        hasGatewayCreds ||
+        this.cliProbe?.appSessionUsable
+    );
+    const effectiveEngine: GrokbotEngine =
+      row.mode === 'mock'
+        ? 'mock'
+        : bundle.engine === 'mock'
+          ? 'grok-bot-cli'
+          : bundle.engine;
+
     let connectionStatus: GrokbotConfig['connectionStatus'];
     if (row.mode === 'mock') {
       connectionStatus = 'mock';
@@ -651,6 +873,9 @@ export class GrokbotBridgeService {
     return {
       enabled: row.enabled,
       mode: row.mode,
+      engine: effectiveEngine,
+      cliAvailable,
+      cliVersion,
       allowedAgentId: row.allowedAgentId,
       displayName: row.displayName,
       avatarUrl: row.avatarUrl,
@@ -660,6 +885,10 @@ export class GrokbotBridgeService {
       hasCredentials,
       connectionStatus,
       lastError: row.lastError ?? null,
+      redactPii: bundle.redactPii,
+      blockExternalLinks: bundle.blockExternalLinks,
+      ageFilterEnabled: bundle.ageFilterEnabled,
+      autoModerate: bundle.autoModerate,
       cloudHardeningChecklist: parseCloudHardening(row.cloudHardeningJson),
     };
   }
@@ -676,25 +905,38 @@ export class GrokbotBridgeService {
 
   async updateConfig(input: GrokbotConfigUpdateInput): Promise<GrokbotConfig> {
     const current = this.requireConfigRow();
-    const currentHardening = parseCloudHardening(current.cloudHardeningJson);
-    const nextHardening: GrokbotCloudHardening = input.cloudHardeningChecklist
-      ? {
-          noVaultPayments: input.cloudHardeningChecklist.noVaultPayments ?? currentHardening.noVaultPayments,
-          noPersonalConnectors:
-            input.cloudHardeningChecklist.noPersonalConnectors ?? currentHardening.noPersonalConnectors,
-          noLocalExec: input.cloudHardeningChecklist.noLocalExec ?? currentHardening.noLocalExec,
-          kidSafePrompt: input.cloudHardeningChecklist.kidSafePrompt ?? currentHardening.kidSafePrompt,
-        }
-      : currentHardening;
+    const currentBundle = parseHardeningBundle(current.cloudHardeningJson);
+    const nextBundle: PersistedHardeningBundle = {
+      noVaultPayments: input.cloudHardeningChecklist?.noVaultPayments ?? currentBundle.noVaultPayments,
+      noPersonalConnectors:
+        input.cloudHardeningChecklist?.noPersonalConnectors ?? currentBundle.noPersonalConnectors,
+      noLocalExec: input.cloudHardeningChecklist?.noLocalExec ?? currentBundle.noLocalExec,
+      kidSafePrompt: input.cloudHardeningChecklist?.kidSafePrompt ?? currentBundle.kidSafePrompt,
+      engine: input.engine ?? currentBundle.engine,
+      redactPii: input.redactPii ?? currentBundle.redactPii,
+      blockExternalLinks: input.blockExternalLinks ?? currentBundle.blockExternalLinks,
+      ageFilterEnabled: input.ageFilterEnabled ?? currentBundle.ageFilterEnabled,
+      autoModerate: input.autoModerate ?? currentBundle.autoModerate,
+      ...(currentBundle.gatewayUrl ? { gatewayUrl: currentBundle.gatewayUrl } : {}),
+      ...(currentBundle.gatewayToken ? { gatewayToken: currentBundle.gatewayToken } : {}),
+    };
 
     let nextAccessToken = current.accessToken;
     let nextRefreshToken = current.refreshToken;
     let nextMode = input.mode ?? current.mode;
     let nextLastError = current.lastError;
 
+    if (input.engine === 'mock' && !input.mode) {
+      nextMode = 'mock';
+    } else if ((input.engine === 'grok-bot-cli' || input.engine === 'connect-rpc') && !input.mode) {
+      nextMode = 'live';
+    }
+
     if (input.clearCredentials) {
       nextAccessToken = '';
       nextRefreshToken = '';
+      delete nextBundle.gatewayUrl;
+      delete nextBundle.gatewayToken;
       nextLastError = null;
       if (!input.mode) nextMode = 'mock';
     } else {
@@ -704,6 +946,14 @@ export class GrokbotBridgeService {
       }
       if (typeof input.refreshToken === 'string' && input.refreshToken.trim().length > 0) {
         nextRefreshToken = input.refreshToken.trim();
+        nextLastError = null;
+      }
+      if (typeof input.gatewayUrl === 'string' && input.gatewayUrl.trim().length > 0) {
+        nextBundle.gatewayUrl = input.gatewayUrl.trim();
+        nextLastError = null;
+      }
+      if (typeof input.gatewayToken === 'string' && input.gatewayToken.trim().length > 0) {
+        nextBundle.gatewayToken = input.gatewayToken.trim();
         nextLastError = null;
       }
     }
@@ -747,12 +997,18 @@ export class GrokbotBridgeService {
         apiBase: input.apiBase ? normalizeApiBase(input.apiBase) : current.apiBase,
         accessToken: nextAccessToken,
         refreshToken: nextRefreshToken,
-        cloudHardeningJson: JSON.stringify(nextHardening),
+        cloudHardeningJson: JSON.stringify(nextBundle),
         lastError: nextLastError,
         updatedAt: new Date(),
       })
       .where(eq(schema.grokbotConfig.id, 'default'))
       .run();
+
+    // Instant Kill-Switch: when Parent triggers "Pause AI", halt active inference immediately!
+    if (input.enabled === false) {
+      this.cliAdapter.killActiveProcess();
+      await this.interruptRun();
+    }
 
     const updatedRow = this.requireConfigRow();
     await this.persistEnvFileBestEffort(updatedRow);
@@ -979,6 +1235,29 @@ export class GrokbotBridgeService {
       };
     }
 
+    const bundle = parseHardeningBundle(row.cloudHardeningJson);
+    const preferCli = bundle.engine !== 'connect-rpc' && this.cliAdapter.isAvailable();
+
+    if (preferCli) {
+      try {
+        const agents = await this.cliAdapter.listBots(this.buildCliCredentials());
+        this.recordLastError(null);
+        return {
+          mode: 'live',
+          agents,
+          allowedAgentId: row.allowedAgentId,
+        };
+      } catch (cliErr) {
+        const hasRpcTokens = Boolean(row.accessToken.trim() || row.refreshToken.trim());
+        if (!hasRpcTokens) {
+          const msg = cliErr instanceof Error ? cliErr.message : 'grok-bot-cli list failed';
+          this.recordLastError(msg);
+          throw cliErr;
+        }
+        // Fall through to Connect-RPC fallback when OAuth tokens are configured
+      }
+    }
+
     const resp = await this.callConnectRpc<{ agents?: Array<Record<string, unknown>> }>('ListGrokBotAgents', {
       includeTeamAgents: false,
     });
@@ -1159,23 +1438,43 @@ export class GrokbotBridgeService {
     // Abort any overlapping previous run before starting this turn
     if (this.activeAbortController) {
       this.activeAbortController.abort();
+      this.cliAdapter.killActiveProcess();
     }
     const controller = new AbortController();
     this.activeAbortController = controller;
     this.isThinking = true;
+    const botMsgId = crypto.randomUUID();
+    const guardrails = parseHardeningBundle(cfg.cloudHardeningJson);
     this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: true, latestMessageId: kidMsgId });
 
     let rawBotText = '';
     let rawSuggestions: string[] = [];
     let botAttachments: GrokbotAttachment[] = [];
     let status: GrokbotMessage['status'] = 'complete';
+    let emittedAnyStreamChunk = false;
+
+    const emitStreamDelta = (delta: string, fullTextSoFar: string) => {
+      emittedAnyStreamChunk = true;
+      const safeFull = sanitizeInboundBotText(fullTextSoFar, guardrails, cfg.displayName);
+      const safeDelta = guardrails.blockExternalLinks ? sanitizeGrokbotText(delta, 1000) : delta;
+      this.broadcastShellEvent({
+        type: 'GROKBOT_STREAM_CHUNK',
+        messageId: botMsgId,
+        chunk: safeDelta,
+        fullText: safeFull,
+        done: false,
+      });
+    };
 
     try {
       if (cfg.mode === 'live') {
         const liveResult = await this.runLiveTurn(
           cfg,
+          guardrails,
           rawText || kidTextSanitized,
           attachedArtLabel,
+          botMsgId,
+          emitStreamDelta,
           controller.signal
         );
         rawBotText = liveResult.text;
@@ -1187,6 +1486,7 @@ export class GrokbotBridgeService {
           cfg.displayName,
           rawText || kidTextSanitized,
           attachedArtLabel,
+          emitStreamDelta,
           controller.signal
         );
         rawBotText = mockResult.text;
@@ -1212,11 +1512,22 @@ export class GrokbotBridgeService {
       this.isThinking = false;
     }
 
-    // Full CDR sanitization on EVERY bot reply & suggested reply!
-    const textSanitized = sanitizeGrokbotText(rawBotText) || `Hi Explorer! Let's keep exploring together!`;
+    // Full CDR sanitization & moderation on EVERY bot reply & suggested reply!
+    const textSanitized =
+      sanitizeInboundBotText(rawBotText, guardrails, cfg.displayName) ||
+      `Hi Explorer! Let's keep exploring together!`;
     const suggestedReplies = sanitizeSuggestedReplies(
       rawSuggestions.length > 0 ? rawSuggestions : DEFAULT_WELCOME_SUGGESTIONS
     );
+
+    // Emit final stream completion chunk so streaming UIs lock in sanitized final text
+    this.broadcastShellEvent({
+      type: 'GROKBOT_STREAM_CHUNK',
+      messageId: botMsgId,
+      chunk: emittedAnyStreamChunk ? '' : textSanitized,
+      fullText: textSanitized,
+      done: true,
+    });
 
     // Award Curiosity Coins (+5 default, capped at 30/hr, anti-mash checked)
     let coinsAwarded = 0;
@@ -1257,7 +1568,6 @@ export class GrokbotBridgeService {
       }
     }
 
-    const botMsgId = crypto.randomUUID();
     const botCreatedAt = new Date(Math.max(Date.now(), kidCreatedAt.getTime() + 1));
     this.db
       .insert(schema.grokbotMessages)
@@ -1297,7 +1607,8 @@ export class GrokbotBridgeService {
   }
 
   async interruptRun(): Promise<{ interrupted: boolean; state: GrokbotKidState }> {
-    const wasThinking = this.isThinking || Boolean(this.activeAbortController);
+    const killedCli = this.cliAdapter.killActiveProcess();
+    const wasThinking = this.isThinking || Boolean(this.activeAbortController) || killedCli;
     if (this.activeAbortController) {
       this.activeAbortController.abort();
       this.activeAbortController = null;
@@ -1318,7 +1629,66 @@ export class GrokbotBridgeService {
 
   async refreshTranscript(): Promise<GrokbotMessage[]> {
     const cfg = this.requireConfigRow();
-    if (cfg.mode !== 'live' || !cfg.allowedAgentId || (!cfg.accessToken && !cfg.refreshToken)) {
+    if (cfg.mode !== 'live' || !cfg.allowedAgentId) {
+      return this.getMessages(60);
+    }
+
+    const bundle = parseHardeningBundle(cfg.cloudHardeningJson);
+    const existingRemoteIds = new Set(
+      this.db
+        .select({ remoteEntryId: schema.grokbotMessages.remoteEntryId })
+        .from(schema.grokbotMessages)
+        .where(eq(schema.grokbotMessages.profileId, this.activeProfileId))
+        .all()
+        .map((r) => r.remoteEntryId)
+        .filter((id): id is string => Boolean(id))
+    );
+
+    if (bundle.engine !== 'connect-rpc' && this.cliAdapter.isAvailable()) {
+      try {
+        const cursor = this.getThreadCursor(this.activeProfileId);
+        const thread = await this.cliAdapter.fetchThread(cfg.allowedAgentId, {
+          after: cursor,
+          limit: 30,
+          creds: this.buildCliCredentials(),
+        });
+        if (thread.cursor) {
+          this.setThreadCursor(this.activeProfileId, thread.cursor);
+        }
+        for (const entry of thread.entries) {
+          if ((entry.role !== 'kid' && entry.role !== 'bot') || !entry.text.trim()) continue;
+          const remoteId = entry.id || crypto.randomUUID();
+          if (existingRemoteIds.has(remoteId)) continue;
+          const sanitized = sanitizeInboundBotText(entry.text, bundle, cfg.displayName);
+          if (!sanitized) continue;
+          const attachments =
+            entry.attachmentPaths.length > 0
+              ? await this.resolveAndSanitizeRemoteAttachments(entry.attachmentPaths)
+              : [];
+          this.db
+            .insert(schema.grokbotMessages)
+            .values({
+              id: crypto.randomUUID(),
+              remoteEntryId: remoteId,
+              role: entry.role,
+              textSanitized: sanitized,
+              attachmentsJson: JSON.stringify(attachments),
+              suggestedRepliesJson: '[]',
+              status: 'complete',
+              coinsAwarded: 0,
+              createdAt: new Date(),
+              profileId: this.activeProfileId,
+            })
+            .run();
+          existingRemoteIds.add(remoteId);
+        }
+        return this.getMessages(60);
+      } catch {
+        // Fall through to Connect-RPC if configured
+      }
+    }
+
+    if (!cfg.accessToken && !cfg.refreshToken) {
       return this.getMessages(60);
     }
 
@@ -1331,21 +1701,11 @@ export class GrokbotBridgeService {
       }
     );
 
-    const existingRemoteIds = new Set(
-      this.db
-        .select({ remoteEntryId: schema.grokbotMessages.remoteEntryId })
-        .from(schema.grokbotMessages)
-        .where(eq(schema.grokbotMessages.profileId, this.activeProfileId))
-        .all()
-        .map((r) => r.remoteEntryId)
-        .filter((id): id is string => Boolean(id))
-    );
-
     for (const rawEntry of resp.entries ?? []) {
       const decoded = decodeTranscriptBody(rawEntry);
       if (!decoded.role || !decoded.text.trim()) continue;
       if (existingRemoteIds.has(decoded.entryId)) continue;
-      const sanitized = sanitizeGrokbotText(decoded.text);
+      const sanitized = sanitizeInboundBotText(decoded.text, bundle, cfg.displayName);
       if (!sanitized) continue;
       const attachments =
         decoded.attachmentPaths.length > 0
@@ -1402,10 +1762,31 @@ export class GrokbotBridgeService {
     }
   }
 
+  private prepareOutboundPrompt(
+    userText: string,
+    guardrails: PersistedHardeningBundle,
+    attachedArtLabel: string
+  ): string {
+    const scrubbed = guardrails.redactPii ? redactOutboundPii(userText).redacted : userText;
+    if (guardrails.ageFilterEnabled || guardrails.kidSafePrompt) {
+      const firstName = this.getChildFirstName?.(this.activeProfileId);
+      return buildKidSafePromptEnvelope(
+        scrubbed,
+        this.getActiveAgeTheme(this.activeProfileId),
+        firstName,
+        attachedArtLabel || undefined
+      );
+    }
+    return attachedArtLabel ? `${scrubbed}\n[Child attached drawing: ${attachedArtLabel}]` : scrubbed;
+  }
+
   private async runLiveTurn(
     cfg: typeof schema.grokbotConfig.$inferSelect,
+    guardrails: PersistedHardeningBundle,
     userText: string,
     attachedArtLabel: string,
+    _botMsgId: string,
+    onChunk: (delta: string, fullText: string) => void,
     signal: AbortSignal
   ): Promise<{
     text: string;
@@ -1418,6 +1799,97 @@ export class GrokbotBridgeService {
       throw new Error('No child buddy agent has been pinned by a Parent yet');
     }
 
+    const promptText = this.prepareOutboundPrompt(userText, guardrails, attachedArtLabel);
+    const preferredEngine = guardrails.engine === 'connect-rpc' ? 'connect-rpc' : 'grok-bot-cli';
+    let lastFallbackReason: string | null = null;
+
+    // 1. Primary live engine: grok-bot-cli subprocess inside root agent network context
+    if (preferredEngine === 'grok-bot-cli' && this.cliAdapter.isAvailable()) {
+      try {
+        const res = await this.cliAdapter.sendAndPoll({
+          target: allowedAgentId,
+          prompt: promptText,
+          cursor: this.getThreadCursor(this.activeProfileId),
+          onChunk,
+          signal,
+          creds: this.buildCliCredentials(),
+        });
+
+        if (res.cursor) {
+          this.setThreadCursor(this.activeProfileId, res.cursor);
+        }
+        if (res.interrupted || signal.aborted) {
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+        }
+
+        this.recordLastError(null);
+        const attachments =
+          res.attachmentPaths.length > 0
+            ? await this.resolveAndSanitizeRemoteAttachments(res.attachmentPaths, signal)
+            : [];
+        const suggestions =
+          cfg.accessToken.trim() || cfg.refreshToken.trim()
+            ? await this.fetchSuggestedRepliesLive(res.text, signal)
+            : [];
+
+        return {
+          text: res.text,
+          suggestedReplies: suggestions.length > 0 ? suggestions : DEFAULT_WELCOME_SUGGESTIONS,
+          attachments,
+          interrupted: false,
+        };
+      } catch (err) {
+        if (signal.aborted) {
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+        }
+        lastFallbackReason = err instanceof Error ? err.message : 'grok-bot-cli unavailable';
+      }
+    }
+
+    // 2. Fallback engine: direct Connect-RPC when OAuth tokens are present
+    if (cfg.accessToken.trim() || cfg.refreshToken.trim()) {
+      try {
+        return await this.runConnectRpcTurn(cfg, promptText, onChunk, signal);
+      } catch (err) {
+        if (signal.aborted) {
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+        }
+        lastFallbackReason = err instanceof Error ? err.message : 'Connect-RPC unavailable';
+      }
+    }
+
+    // 3. Graceful offline fallback: local mock streaming turn if CLI/credentials/WAN unavailable
+    if (lastFallbackReason) {
+      this.recordLastError(`Offline fallback (${lastFallbackReason})`);
+    } else {
+      this.recordLastError('Offline fallback (Grok Bot credentials or CLI unavailable)');
+    }
+    const mockRes = await this.runMockTurn(
+      cfg.displayName,
+      userText,
+      attachedArtLabel,
+      onChunk,
+      signal
+    );
+    return {
+      ...mockRes,
+      attachments: [],
+    };
+  }
+
+  private async runConnectRpcTurn(
+    cfg: typeof schema.grokbotConfig.$inferSelect,
+    promptText: string,
+    onChunk: (delta: string, fullText: string) => void,
+    signal: AbortSignal
+  ): Promise<{
+    text: string;
+    suggestedReplies: string[];
+    attachments: GrokbotAttachment[];
+    interrupted: boolean;
+  }> {
+    const allowedAgentId = cfg.allowedAgentId.trim();
+
     // Snapshot latest remote entry IDs before sending so we detect the new bot reply cleanly
     const beforeResp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
       'ListGrokBotTranscriptEntries',
@@ -1428,10 +1900,6 @@ export class GrokbotBridgeService {
     const seenEntryIds = new Set<string>(
       (beforeResp.entries ?? []).map((e) => decodeTranscriptBody(e).entryId)
     );
-
-    const promptText = attachedArtLabel
-      ? `${userText}\n[Child attached drawing: ${attachedArtLabel}]`
-      : userText;
 
     await this.callConnectRpc(
       'SendGrokBotUserMessage',
@@ -1465,6 +1933,7 @@ export class GrokbotBridgeService {
       for (const rawEntry of [...(poll.entries ?? [])].reverse()) {
         const decoded = decodeTranscriptBody(rawEntry);
         if (decoded.role === 'bot' && decoded.text.trim() && !seenEntryIds.has(decoded.entryId)) {
+          onChunk(decoded.text, decoded.text);
           const attachments =
             decoded.attachmentPaths.length > 0
               ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, signal)
@@ -1487,6 +1956,7 @@ export class GrokbotBridgeService {
     buddyName: string,
     rawText: string,
     attachedArtLabel: string,
+    onChunk: (delta: string, fullText: string) => void,
     signal: AbortSignal
   ): Promise<{ text: string; suggestedReplies: string[]; interrupted: boolean }> {
     await sleepWithSignal(MOCK_THINKING_MS, signal);
@@ -1494,6 +1964,37 @@ export class GrokbotBridgeService {
       return { text: '', suggestedReplies: [], interrupted: true };
     }
 
+    const generated = this.generateMockReply(buddyName, rawText, attachedArtLabel);
+    const chunks = splitIntoStreamChunks(generated.text);
+    let accumulated = '';
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (signal.aborted) {
+        return { text: accumulated, suggestedReplies: [], interrupted: true };
+      }
+      const delta = chunks[i];
+      accumulated += delta;
+      onChunk(delta, accumulated);
+      if (i < chunks.length - 1) {
+        await sleepWithSignal(20, signal);
+      }
+    }
+
+    if (signal.aborted) {
+      return { text: accumulated, suggestedReplies: [], interrupted: true };
+    }
+
+    return {
+      text: generated.text,
+      suggestedReplies: generated.suggestedReplies,
+      interrupted: false,
+    };
+  }
+
+  private generateMockReply(
+    buddyName: string,
+    rawText: string,
+    attachedArtLabel: string
+  ): { text: string; suggestedReplies: string[] } {
     const lower = rawText.toLowerCase();
     this.mockTurnCounter += 1;
 
@@ -1508,7 +2009,6 @@ export class GrokbotBridgeService {
           'Tell me a silly dino joke!',
           'Give me a fun math puzzle!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1520,7 +2020,50 @@ export class GrokbotBridgeService {
           'Give me another drawing idea!',
           'Tell me a funny art riddle!',
         ],
-        interrupted: false,
+      };
+    }
+
+    if (/\bchlorophyll\b/i.test(lower)) {
+      return {
+        text: `Chlorophyll is like tiny green solar panels inside every leaf! It catches sunlight and helps the tree turn water and air into sweet food so the tree can grow tall and strong.`,
+        suggestedReplies: [
+          'Why do leaves fall?',
+          'How do trees sleep?',
+          'How do roots drink water?',
+        ],
+      };
+    }
+
+    if (/leaves?\s+fall|why do leaves drop/i.test(lower)) {
+      return {
+        text: `Trees drop their leaves in autumn to save water and protect their branches from heavy winter snow! A tiny cork-like layer grows at the stem so each leaf lets go gently without hurting the tree.`,
+        suggestedReplies: [
+          'How do trees sleep?',
+          'What is chlorophyll?',
+          'Where do squirrels hide acorns?',
+        ],
+      };
+    }
+
+    if (/trees?\s+sleep|winter.*tree|tree.*winter/i.test(lower)) {
+      return {
+        text: `Trees take a cozy winter rest called dormancy! They slow down their sap, tuck tiny new leaf buds inside waterproof scales, and wait until warm spring sunlight wakes them back up.`,
+        suggestedReplies: [
+          'What is chlorophyll?',
+          'Why do leaves fall?',
+          'How do clouds float?',
+        ],
+      };
+    }
+
+    if (/(leaf|leaves|autumn|fall|tree|trees|season)/i.test(lower)) {
+      return {
+        text: `In autumn, trees stop making green chlorophyll because the days get shorter and cooler. As the green fades, beautiful yellow, orange, and red colors that were hidden inside the leaves finally show through!`,
+        suggestedReplies: [
+          'What is chlorophyll?',
+          'Why do leaves fall?',
+          'How do trees sleep?',
+        ],
       };
     }
 
@@ -1533,7 +2076,6 @@ export class GrokbotBridgeService {
             'Start a dinosaur adventure story!',
             'How big was a T-Rex tooth?',
           ],
-          interrupted: false,
         };
       }
       return {
@@ -1543,7 +2085,6 @@ export class GrokbotBridgeService {
           'Tell me a silly dino joke!',
           'Help me write a dino story!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1555,7 +2096,6 @@ export class GrokbotBridgeService {
           'What is on Mars?',
           'Help me start a space story!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1567,7 +2107,6 @@ export class GrokbotBridgeService {
       return {
         text: puzzles[this.mockTurnCounter % puzzles.length],
         suggestedReplies: ['The answer is 12!', 'The answer is 9!', 'Give me another math puzzle!'],
-        interrupted: false,
       };
     }
 
@@ -1579,7 +2118,6 @@ export class GrokbotBridgeService {
           'Help me start a space story!',
           'Tell me a silly dino joke!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1591,7 +2129,6 @@ export class GrokbotBridgeService {
           'Give me a rhyming game!',
           'Help me start a story!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1603,7 +2140,6 @@ export class GrokbotBridgeService {
           'Add a funny robot sidekick!',
           'Give me a space story idea!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1615,7 +2151,6 @@ export class GrokbotBridgeService {
           'Help me write a story about my art!',
           'Tell me a silly joke!',
         ],
-        interrupted: false,
       };
     }
 
@@ -1626,7 +2161,6 @@ export class GrokbotBridgeService {
         'Tell me a silly dino joke!',
         'Help me start a story!',
       ],
-      interrupted: false,
     };
   }
 }

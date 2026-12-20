@@ -7,6 +7,7 @@ import type {
 } from '@xploreos/shared';
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
   CheckCircle2,
   ChevronDown,
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   Sparkles,
   Star,
+  Terminal,
   Trash2,
   Unlink,
   WifiOff,
@@ -34,6 +36,7 @@ import {
   getGrokbotConfig,
   getGrokbotTranscript,
   updateGrokbotConfig,
+  type DashboardChild,
   type GrokbotOverviewSummary,
 } from '../api';
 import type { ToastSender } from './PiggyBankCard';
@@ -41,6 +44,10 @@ import type { ToastSender } from './PiggyBankCard';
 interface GrokbotCardProps {
   grokbot: GrokbotOverviewSummary;
   connected: boolean;
+  mode?: 'compact' | 'full';
+  activeChild?: DashboardChild;
+  lastUpdated?: Date | null;
+  onOpenFullConfig?: () => void;
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
 }
@@ -73,11 +80,11 @@ const HARDENING_ITEMS: Array<{
 ];
 
 function renderSanitizedText(text: string): React.ReactNode {
-  const parts = text.split(/(\[link hidden by Parent\])/gi);
+  const parts = text.split(/(\[link hidden(?: by Parent)?\])/gi);
   return parts.map((part, idx) =>
-    part.toLowerCase() === '[link hidden by parent]' ? (
+    /^\[link hidden/i.test(part) ? (
       <span className="link-hidden-badge" key={idx}>
-        [link hidden by Parent]
+        {part}
       </span>
     ) : (
       <React.Fragment key={idx}>{part}</React.Fragment>
@@ -91,33 +98,83 @@ function formatMessageTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function SparkyEmblem({ size = 50, active = true }: { size?: number; active?: boolean }) {
+  const id = size > 36 ? 'sparkyHero' : 'sparkyMini';
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      fill="none"
+      aria-hidden="true"
+      className={`sparky-emblem ${active ? 'active' : 'paused'}`}
+    >
+      <defs>
+        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor={active ? '#34D399' : '#64748B'} stopOpacity="0.32" />
+          <stop offset="68%" stopColor={active ? '#38BDF8' : '#475569'} stopOpacity="0.12" />
+          <stop offset="100%" stopColor="#0E1117" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-ring`} x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={active ? '#6EE7B7' : '#94A3B8'} />
+          <stop offset="50%" stopColor={active ? '#38BDF8' : '#64748B'} />
+          <stop offset="100%" stopColor={active ? '#F59E0B' : '#475569'} />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="32" r="30" fill={`url(#${id}-glow)`} />
+      <circle
+        cx="32"
+        cy="32"
+        r="24"
+        stroke={`url(#${id}-ring)`}
+        strokeWidth="1.6"
+        strokeOpacity="0.72"
+      />
+      <circle
+        cx="32"
+        cy="32"
+        r="17.5"
+        stroke={active ? '#E2E8F0' : '#94A3B8'}
+        strokeWidth="1.2"
+        strokeOpacity="0.45"
+      />
+      <path
+        d="M32 19L35.2 28.8L45 32L35.2 35.2L32 45L28.8 35.2L19 32L28.8 28.8L32 19Z"
+        fill={active ? '#F3F4F6' : '#9CA3AF'}
+      />
+    </svg>
+  );
+}
+
+type GuardrailKey = 'redactPii' | 'blockExternalLinks' | 'ageFilterEnabled' | 'autoModerate';
+
 export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   grokbot,
   connected,
+  mode = 'full',
+  activeChild,
+  lastUpdated,
+  onOpenFullConfig,
   onRefresh,
   onToast,
 }) => {
   const [config, setConfig] = useState<GrokbotConfig>(grokbot.config);
-  const [avatarBroken, setAvatarBroken] = useState(false);
 
-  // Instant kill switch & mode switch busy flags
   const [toggleBusy, setToggleBusy] = useState(false);
   const [modeBusy, setModeBusy] = useState(false);
+  const [guardrailBusy, setGuardrailBusy] = useState<GuardrailKey | null>(null);
 
-  // Collapsible parent account credentials
   const [showCredentials, setShowCredentials] = useState(false);
   const [accessTokenInput, setAccessTokenInput] = useState('');
   const [refreshTokenInput, setRefreshTokenInput] = useState('');
   const [credBusy, setCredBusy] = useState(false);
 
-  // Parent-only remote bot list (strictly 1 bot pinned)
   const [agents, setAgents] = useState<GrokbotRemoteAgent[]>([]);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
   const [agentsBusy, setAgentsBusy] = useState(false);
   const [pinBusyId, setPinBusyId] = useState<string | null>(null);
   const autoFetchedAgentsRef = useRef(false);
 
-  // Editable buddy settings (guarded by dirty flag against 4s polling overwrite)
   const [displayName, setDisplayName] = useState(grokbot.config.displayName);
   const [economyTier, setEconomyTier] = useState<'learn' | 'create'>(grokbot.config.economyTier);
   const [maxMessagesPerHour, setMaxMessagesPerHour] = useState(grokbot.config.maxMessagesPerHour);
@@ -125,21 +182,18 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [settingsBusy, setSettingsBusy] = useState(false);
 
-  // Cloud-side hardening checklist busy state
   const [hardeningBusyKey, setHardeningBusyKey] = useState<keyof GrokbotCloudHardening | null>(
     null
   );
 
-  // Live Transcript Audit Log
   const [transcript, setTranscript] = useState<GrokbotMessage[]>(grokbot.recentMessages);
   const [transcriptCount, setTranscriptCount] = useState<number>(grokbot.messageCount);
   const [transcriptBusy, setTranscriptBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
   const initialSyncDoneRef = useRef(false);
 
-  // Sync config & overview messages from 4s overview poll
   useEffect(() => {
-    if (!toggleBusy && !modeBusy && !credBusy && !pinBusyId && !hardeningBusyKey) {
+    if (!toggleBusy && !modeBusy && !credBusy && !pinBusyId && !hardeningBusyKey && !guardrailBusy) {
       setConfig(grokbot.config);
     }
     if (!settingsDirty) {
@@ -156,11 +210,8 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     credBusy,
     pinBusyId,
     hardeningBusyKey,
+    guardrailBusy,
   ]);
-
-  useEffect(() => {
-    setAvatarBroken(false);
-  }, [config.avatarUrl]);
 
   const latestOverviewMsgId =
     grokbot.recentMessages.length > 0
@@ -228,15 +279,12 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
           const hiddenCount = Math.max(0, res.agents.length - (config.allowedAgentId ? 1 : 0));
           onToast(
             'success',
-            `Loaded ${res.agents.length} Grok Bots (${res.mode === 'live' ? 'Connect-RPC' : 'Mock'}) — strictly 1 pinned, ${hiddenCount} hidden server-side.`
+            `Loaded ${res.agents.length} bots — strictly 1 pinned, ${hiddenCount} hidden server-side.`
           );
         }
       } catch (err) {
         if (!silent) {
-          onToast(
-            'error',
-            err instanceof Error ? err.message : 'Could not fetch parent Grok Bots'
-          );
+          onToast('error', err instanceof Error ? err.message : 'Could not fetch parent Grok Bots');
         }
       } finally {
         setAgentsBusy(false);
@@ -245,7 +293,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     [config.allowedAgentId, onToast]
   );
 
-  // Initial sync once connected to :8443
   useEffect(() => {
     if (!connected) return;
     if (!initialSyncDoneRef.current) {
@@ -261,18 +308,29 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             setEarnCoinsPerQuest(freshConfig.earnCoinsPerQuest);
           }
         } catch {
-          // Overview poll will keep config populated
+          // Overview poll keeps config populated
         }
       })();
       void loadFullTranscript(true);
     }
-    if (!autoFetchedAgentsRef.current && (config.mode === 'mock' || config.hasCredentials)) {
+    if (
+      mode === 'full' &&
+      !autoFetchedAgentsRef.current &&
+      (config.mode === 'mock' || config.hasCredentials)
+    ) {
       autoFetchedAgentsRef.current = true;
       void handleLoadAgents(true);
     }
-  }, [connected, config.mode, config.hasCredentials, handleLoadAgents, loadFullTranscript, settingsDirty]);
+  }, [
+    connected,
+    mode,
+    config.mode,
+    config.hasCredentials,
+    handleLoadAgents,
+    loadFullTranscript,
+    settingsDirty,
+  ]);
 
-  // Instant Kill Switch
   const handleToggleEnabled = async () => {
     const nextEnabled = !config.enabled;
     setToggleBusy(true);
@@ -283,22 +341,41 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       onToast(
         nextEnabled ? 'success' : 'info',
         nextEnabled
-          ? `${res.config.displayName} AI Buddy is now LIVE for your child.`
-          : `${res.config.displayName} AI Buddy paused immediately (Kill Switch active).`
+          ? `Ask ${res.config.displayName} is now active with kid-safe guardrails.`
+          : `Ask ${res.config.displayName} paused immediately (Kill Switch active).`
       );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to toggle AI Buddy');
+      onToast('error', err instanceof Error ? err.message : 'Failed to toggle Sparky AI');
     } finally {
       setToggleBusy(false);
     }
   };
 
-  // Live vs Mock Mode switch
+  const handleToggleGuardrail = async (key: GuardrailKey, label: string) => {
+    const nextVal = !config[key];
+    setGuardrailBusy(key);
+    setConfig((prev) => ({ ...prev, [key]: nextVal }));
+    try {
+      const res = await updateGrokbotConfig({ [key]: nextVal });
+      setConfig(res.config);
+      await onRefresh();
+      onToast('info', `${label} ${nextVal ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      setConfig((prev) => ({ ...prev, [key]: !nextVal }));
+      onToast('error', err instanceof Error ? err.message : `Failed to update ${label}`);
+    } finally {
+      setGuardrailBusy(null);
+    }
+  };
+
   const handleSwitchMode = async (nextMode: 'live' | 'mock') => {
     if (nextMode === config.mode) return;
     setModeBusy(true);
     try {
-      const res = await updateGrokbotConfig({ mode: nextMode });
+      const res = await updateGrokbotConfig({
+        mode: nextMode,
+        engine: nextMode === 'live' ? 'grok-bot-cli' : 'mock',
+      });
       setConfig(res.config);
       if (nextMode === 'live' && !res.config.hasCredentials) {
         setShowCredentials(true);
@@ -307,7 +384,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       onToast(
         'info',
         nextMode === 'live'
-          ? 'Switched to Live Connect-RPC (api2.cursor.sh). Store credentials & review Cloud Hardening.'
+          ? 'Switched to Live grok-bot-cli adapter (privileged agent network).'
           : 'Switched to Local Mock Mode (offline demo).'
       );
       if (nextMode === 'mock' || res.config.hasCredentials) {
@@ -320,7 +397,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     }
   };
 
-  // Save / rotate parent account tokens (never echoed back)
   const handleSaveCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     const access = accessTokenInput.trim();
@@ -339,10 +415,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setAccessTokenInput('');
       setRefreshTokenInput('');
       await onRefresh();
-      onToast(
-        'success',
-        'Credentials saved root-only to /etc/xploreos/grokbot.env (never echoed back).'
-      );
+      onToast('success', 'Credentials stored root-only (mode 0600, never echoed back).');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to save credentials');
     } finally {
@@ -358,7 +431,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setAccessTokenInput('');
       setRefreshTokenInput('');
       await onRefresh();
-      onToast('info', 'Parent Grok Bot tokens removed from server.');
+      onToast('info', 'Parent Grok Bot tokens removed from device.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to disconnect credentials');
     } finally {
@@ -366,7 +439,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     }
   };
 
-  // Pin strictly ONE bot for child
   const handlePinAgent = async (agent: GrokbotRemoteAgent) => {
     setPinBusyId(agent.agentId);
     try {
@@ -375,7 +447,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       await onRefresh();
       onToast(
         'success',
-        `Pinned "${agent.name}" as Child Buddy — all other bots are hidden & blocked server-side.`
+        `Pinned "${agent.name}" — all other bots remain hidden & blocked server-side.`
       );
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to pin Grok Bot');
@@ -384,7 +456,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     }
   };
 
-  // Save kid-friendly buddy settings
   const handleSaveBuddySettings = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = displayName.trim();
@@ -403,15 +474,14 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setConfig(res.config);
       setSettingsDirty(false);
       await onRefresh();
-      onToast('success', `Saved Buddy Settings for ${res.config.displayName}.`);
+      onToast('success', `Saved settings for ${res.config.displayName}.`);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to save buddy settings');
+      onToast('error', err instanceof Error ? err.message : 'Failed to save settings');
     } finally {
       setSettingsBusy(false);
     }
   };
 
-  // Toggle individual cloud-side hardening checkbox
   const handleToggleHardening = async (key: keyof GrokbotCloudHardening) => {
     const prevChecklist = config.cloudHardeningChecklist;
     const nextChecklist: GrokbotCloudHardening = {
@@ -426,7 +496,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       await onRefresh();
       const count = HARDENING_ITEMS.filter((i) => res.config.cloudHardeningChecklist[i.key]).length;
       if (count === 4) {
-        onToast('success', 'Cloud-Side Hardening Checklist Complete ✓');
+        onToast('success', 'Cloud-Side Hardening Checklist Complete.');
       }
     } catch (err) {
       setConfig((c) => ({ ...c, cloudHardeningChecklist: prevChecklist }));
@@ -436,7 +506,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     }
   };
 
-  // Clear transcript history
   const handleClearTranscript = async () => {
     setClearBusy(true);
     try {
@@ -444,7 +513,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setTranscript([]);
       setTranscriptCount(0);
       await onRefresh();
-      onToast('info', 'Cleared AI Buddy chat history.');
+      onToast('info', 'Cleared Ask Sparky transcript history.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to clear chat history');
     } finally {
@@ -460,140 +529,292 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
 
   const pinnedAgent = agents.find((a) => a.agentId === config.allowedAgentId);
   const blockedCount = agents.filter((a) => a.agentId !== config.allowedAgentId).length;
-  const avatarSrc = config.avatarUrl || '/assets/avatar-grokbot-pal.jpg';
+  const ageLabel =
+    activeChild?.theme === 'little'
+      ? 'Age 4–6'
+      : activeChild?.theme === 'adventurers'
+        ? 'Age 9–12'
+        : 'Age 6–8';
 
-  return (
-    <section
-      className="control-card grokbot-featured-card"
-      aria-label="Single-Bot Grok Bot Buddy Control"
-    >
-      <div className="card-plaque">
-        <h2>SINGLE-BOT GROK BOT BUDDY</h2>
+  const guardrailPills: Array<{ key: GuardrailKey; label: string; value: boolean }> = [
+    { key: 'redactPii', label: 'Redact PII', value: config.redactPii },
+    { key: 'blockExternalLinks', label: 'Block External Links', value: config.blockExternalLinks },
+    { key: 'ageFilterEnabled', label: `Age Filter (${ageLabel})`, value: config.ageFilterEnabled },
+    { key: 'autoModerate', label: 'Auto-Moderate', value: config.autoModerate },
+  ];
+
+  const displayedMessages = mode === 'compact' ? transcript.slice(-4) : transcript;
+  const lastSyncStr = lastUpdated
+    ? lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    : 'Live';
+
+  const renderHeroHeader = () => (
+    <div className="sparky-hero-header">
+      <div className="sparky-hero-left">
+        <SparkyEmblem size={54} active={config.enabled} />
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <div className="sparky-title-row">
+            <h2 className="sparky-title">
+              Ask {config.displayName || 'Sparky'} · Safety &amp; Live Transcript
+            </h2>
+            <span
+              className={`pill-badge ${config.enabled ? 'pill-emerald' : 'pill-amber'}`}
+              data-testid="grokbot-enabled-badge"
+            >
+              {config.enabled ? 'Active · Kid-Safe Guardrails' : 'Paused · Kill Switch'}
+            </span>
+            <span
+              className={`pill-badge ${
+                config.mode === 'live'
+                  ? config.cliAvailable
+                    ? 'pill-emerald'
+                    : 'pill-amber'
+                  : 'pill-slate'
+              }`}
+              data-testid="grokbot-mode-pill"
+              title={
+                config.cliAvailable
+                  ? `grok-bot-cli ${config.cliVersion ?? ''} detected`
+                  : 'Running via managed agent bridge'
+              }
+            >
+              <Terminal size={11} />
+              {config.engine === 'grok-bot-cli' ? 'grok-bot-cli' : config.engine}
+              {config.cliVersion ? ` v${config.cliVersion.replace(/^v/, '')}` : ''}
+              {config.mode === 'mock' ? ' · Mock' : ''}
+            </span>
+            {config.connectionStatus === 'error' && (
+              <span className="pill-badge pill-crimson">
+                <WifiOff size={11} /> Error
+              </span>
+            )}
+          </div>
+
+          {/* Inline Guardrail Toggle Pills */}
+          <div className="guardrail-pills-row">
+            {guardrailPills.map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                className={`guardrail-toggle ${pill.value ? 'on' : 'off'}`}
+                disabled={!connected || guardrailBusy === pill.key}
+                onClick={() => void handleToggleGuardrail(pill.key, pill.label)}
+                aria-pressed={pill.value}
+              >
+                <span className="guardrail-label">{pill.label}</span>
+                <span className={`guardrail-state ${pill.value ? 'on' : 'off'}`}>
+                  <span className={`status-dot ${pill.value ? 'dot-emerald' : 'dot-slate'}`} />
+                  {pill.value ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {/* Hero Header & Instant Kill Switch */}
-      <div className="grokbot-hero-bar">
-        <div className="grokbot-hero-identity">
-          <div className={`grokbot-avatar-frame ${config.enabled ? 'active' : 'paused'}`}>
-            {!avatarBroken ? (
-              <img
-                src={avatarSrc}
-                alt={`${config.displayName} AI Buddy Avatar`}
-                className="grokbot-avatar-img"
-                onError={() => setAvatarBroken(true)}
-              />
-            ) : (
-              <div className="grokbot-avatar-fallback" aria-hidden="true">
-                <Bot size={32} />
-              </div>
-            )}
-          </div>
+      <div className="sparky-hero-right">
+        <button
+          type="button"
+          className={`btn ${config.enabled ? 'btn-crimson' : 'btn-emerald'} sparky-kill-btn`}
+          disabled={toggleBusy}
+          onClick={() => void handleToggleEnabled()}
+          data-testid="grokbot-kill-switch"
+        >
+          {config.enabled ? (
+            <>
+              <PauseCircle size={15} />
+              {toggleBusy ? 'Pausing...' : 'Pause AI'}
+            </>
+          ) : (
+            <>
+              <PlayCircle size={15} />
+              {toggleBusy ? 'Resuming...' : 'Resume AI'}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
 
-          <div className="grokbot-hero-meta">
-            <div className="grokbot-hero-title-row">
-              <h3 className="grokbot-buddy-name">{config.displayName || 'Sparky'}</h3>
-              <span
-                className={`grokbot-status-badge ${config.enabled ? 'enabled' : 'paused'}`}
-                data-testid="grokbot-enabled-badge"
-              >
-                {config.enabled ? 'BUDDY LIVE' : 'PAUSED'}
-              </span>
-            </div>
-
-            <div className="grokbot-pills-row">
-              <span
-                className={`grokbot-mode-pill ${config.mode === 'live' ? 'live' : 'mock'}`}
-                data-testid="grokbot-mode-pill"
-              >
-                {config.mode === 'live' ? (
-                  <>
-                    <Radio size={12} /> LIVE CONNECT-RPC
-                  </>
+  const renderTranscriptBox = (isCompact: boolean) => (
+    <div className={`sparky-transcript-box ${isCompact ? 'compact' : 'full'}`} role="log" aria-live="polite">
+      {displayedMessages.length === 0 ? (
+        <div className="empty-state" style={{ border: 'none', background: 'transparent' }}>
+          No conversation turns recorded yet. Questions asked to {config.displayName || 'Sparky'} and
+          CDR-sanitized answers stream here in real time.
+        </div>
+      ) : (
+        displayedMessages.map((msg) => {
+          const isKid = msg.role === 'kid';
+          return (
+            <article key={msg.id} className={`sparky-turn ${isKid ? 'kid' : 'bot'}`}>
+              <div className="sparky-turn-avatar">
+                {isKid ? (
+                  activeChild?.avatarUrl ? (
+                    <img
+                      src={activeChild.avatarUrl}
+                      alt={activeChild.displayName}
+                      className="turn-avatar-img"
+                    />
+                  ) : (
+                    <div className="turn-avatar-fallback">
+                      {(activeChild?.displayName || 'E').slice(0, 1).toUpperCase()}
+                    </div>
+                  )
                 ) : (
-                  <>
-                    <Sparkles size={12} /> LOCAL MOCK MODE
-                  </>
+                  <SparkyEmblem size={28} active={config.enabled} />
                 )}
-              </span>
+              </div>
 
-              <span className="grokbot-isolation-pill">
-                <Lock size={12} /> 🔒 1 BOT EXPOSED · ALL OTHERS HIDDEN
-              </span>
+              <div className="sparky-turn-content">
+                <div className="sparky-turn-body">
+                  <div className="sparky-turn-text">
+                    {renderSanitizedText(msg.textSanitized || '(Empty message)')}
+                  </div>
+                  <div className="sparky-turn-meta">
+                    {msg.coinsAwarded > 0 && (
+                      <span className="pill-badge pill-emerald">+{msg.coinsAwarded} Coins</span>
+                    )}
+                    {msg.status !== 'complete' && msg.status !== 'sent' && (
+                      <span className="pill-badge pill-amber">{msg.status}</span>
+                    )}
+                    <span className="turn-time">{formatMessageTime(msg.createdAt)}</span>
+                  </div>
+                </div>
 
-              {config.allowedAgentId && (
-                <span className="mini-stat-pill" title={`Pinned agentId: ${config.allowedAgentId}`}>
-                  Pinned: <code>{pinnedAgent?.name || config.allowedAgentId}</code>
-                </span>
-              )}
+                {msg.attachments.length > 0 && (
+                  <div className="attachment-strip" style={{ marginTop: 8 }}>
+                    {msg.attachments.map((att, attIdx) =>
+                      att.type === 'image' ? (
+                        <a
+                          key={`${msg.id}-att-${attIdx}`}
+                          href={att.localUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="attachment-thumb-wrap"
+                          title={att.caption || att.filename}
+                        >
+                          <img src={att.localUrl} alt={att.caption || att.filename} className="attachment-thumb" />
+                          <span className="attachment-name">{att.filename}</span>
+                        </a>
+                      ) : (
+                        <div key={`${msg.id}-att-${attIdx}`} className="attachment-thumb-wrap">
+                          <audio controls src={att.localUrl} style={{ height: 28, maxWidth: 200 }} />
+                          <span className="attachment-name">{att.filename}</span>
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
 
-              {config.connectionStatus === 'error' && (
-                <span className="status-pill status-quarantined">
-                  <WifiOff size={11} /> CONNECTION ERROR
-                </span>
-              )}
-            </div>
+                {!isKid && msg.suggestedReplies.length > 0 && (
+                  <div className="sparky-followup-row">
+                    {msg.suggestedReplies.map((reply, rIdx) => (
+                      <span key={rIdx} className="sparky-followup-chip">
+                        {reply}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </article>
+          );
+        })
+      )}
+    </div>
+  );
+
+  // COMPACT MODE (Dashboard Bento Hero Card — Matches Mock 17)
+  if (mode === 'compact') {
+    return (
+      <section
+        className="panel-card sparky-hero-card"
+        aria-label="Ask Sparky Safety and Live Transcript"
+        data-testid="sparky-compact-card"
+      >
+        {renderHeroHeader()}
+
+        {config.lastError && (
+          <div className="alert-banner alert-amber" role="alert">
+            <AlertTriangle size={15} />
+            <span>
+              <strong>Upstream Notice:</strong> {config.lastError}
+            </span>
+          </div>
+        )}
+
+        {renderTranscriptBox(true)}
+
+        <div className="sparky-card-footer">
+          <span className="muted-text">
+            Live Transcript · Text-to-Speech Active · Safety Audit Verified · {transcriptCount} turns
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span className="muted-text mono-value">Last updated {lastSyncStr}</span>
+            {onOpenFullConfig && (
+              <button type="button" className="link-btn" onClick={onOpenFullConfig}>
+                Full AI Config <ArrowRight size={13} />
+              </button>
+            )}
           </div>
         </div>
+      </section>
+    );
+  }
 
-        {/* Prominent Tactile Enable / Pause Instant Kill Switch */}
-        <div className="grokbot-kill-switch-wrap">
-          <button
-            type="button"
-            className={`btn ${config.enabled ? 'btn-crimson' : 'btn-emerald'} grokbot-kill-btn`}
-            disabled={toggleBusy}
-            onClick={handleToggleEnabled}
-            data-testid="grokbot-kill-switch"
-          >
-            {config.enabled ? (
-              <>
-                <PauseCircle size={18} />
-                {toggleBusy ? 'Pausing...' : 'Pause AI Buddy'}
-              </>
-            ) : (
-              <>
-                <PlayCircle size={18} />
-                {toggleBusy ? 'Enabling...' : 'Enable AI Buddy'}
-              </>
-            )}
-          </button>
-          <span className="grokbot-kill-caption">
-            Instant Kill Switch · {config.enabled ? 'Kid can chat on :4000' : 'Hidden / sleeping on kid desk'}
+  // FULL MODE (Sparky AI Tab)
+  return (
+    <section
+      className="panel-card sparky-full-card"
+      aria-label="Ask Sparky Full Configuration and Audit"
+      data-testid="sparky-full-card"
+    >
+      {renderHeroHeader()}
+
+      <div className="telemetry-badges-row">
+        <span className="pill-badge pill-slate">
+          <Lock size={12} /> 1 Bot Exposed · All Others Hidden Server-Side
+        </span>
+        {config.allowedAgentId && (
+          <span className="pill-badge pill-slate" title={`Pinned agentId: ${config.allowedAgentId}`}>
+            Pinned: <code style={{ marginLeft: 4 }}>{pinnedAgent?.name || config.allowedAgentId}</code>
           </span>
-        </div>
+        )}
+        <span className={`pill-badge ${config.cliAvailable ? 'pill-emerald' : 'pill-amber'}`}>
+          <Terminal size={12} />
+          grok-bot-cli: {config.cliAvailable ? `Available ${config.cliVersion ?? ''}` : 'Not on PATH (Mock/RPC)'}
+        </span>
       </div>
 
       {config.lastError && (
-        <div className="grokbot-amber-warning" role="alert">
-          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-          <div>
+        <div className="alert-banner alert-amber" role="alert">
+          <AlertTriangle size={15} />
+          <span>
             <strong>Upstream Notice:</strong> {config.lastError}
-          </div>
+          </span>
         </div>
       )}
 
-      {/* Two-Column Centerpiece Control Workspace */}
-      <div className="grokbot-body-grid">
-        {/* LEFT COLUMN: Parent Connection, Single-Bot Picker & Buddy Settings */}
-        <div className="grokbot-col">
-          {/* Mode Toggle & Collapsible Account Credentials */}
+      <div className="bento-two-col">
+        {/* LEFT COLUMN */}
+        <div className="stack-col">
+          {/* Adapter Mode & Account Credentials */}
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                <KeyRound size={15} /> Parent Account Connection
+                <KeyRound size={14} /> Bridge Engine &amp; Parent Credentials
               </h3>
-              {config.hasCredentials ? (
-                <span className="tier-pill tier-learn">Token Stored ✓</span>
-              ) : (
-                <span className="runner-badge">No Token Stored</span>
-              )}
+              <span className={`pill-badge ${config.hasCredentials ? 'pill-emerald' : 'pill-slate'}`}>
+                {config.hasCredentials ? 'Token Stored' : 'No Token Stored'}
+              </span>
             </div>
 
-            <div className="tab-strip" role="tablist" aria-label="Grok Bot Bridge Mode">
+            <div className="segmented-tabs" role="tablist" aria-label="Grok Bot Bridge Mode">
               <button
                 type="button"
                 role="tab"
                 aria-selected={config.mode === 'mock'}
-                className={`tab-btn ${config.mode === 'mock' ? 'active' : ''}`}
+                className={`seg-tab-btn ${config.mode === 'mock' ? 'active' : ''}`}
                 disabled={modeBusy}
                 onClick={() => void handleSwitchMode('mock')}
               >
@@ -603,18 +824,18 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                 type="button"
                 role="tab"
                 aria-selected={config.mode === 'live'}
-                className={`tab-btn ${config.mode === 'live' ? 'active' : ''}`}
+                className={`seg-tab-btn ${config.mode === 'live' ? 'active' : ''}`}
                 disabled={modeBusy}
                 onClick={() => void handleSwitchMode('live')}
               >
-                <Radio size={13} /> Live Connect-RPC (api2.cursor.sh)
+                <Radio size={13} /> Live grok-bot-cli
               </button>
             </div>
 
-            <div className="grokbot-cred-bar">
+            <div className="panel-actions-row" style={{ marginTop: 10 }}>
               <button
                 type="button"
-                className="btn btn-cream btn-sm"
+                className="btn btn-secondary btn-sm"
                 onClick={() => setShowCredentials((v) => !v)}
                 aria-expanded={showCredentials}
               >
@@ -625,9 +846,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               {config.hasCredentials && (
                 <button
                   type="button"
-                  className="btn btn-crimson btn-sm"
+                  className="btn btn-crimson-ghost btn-sm"
                   disabled={credBusy}
-                  onClick={handleDisconnectCredentials}
+                  onClick={() => void handleDisconnectCredentials()}
                 >
                   <Unlink size={13} />
                   Disconnect
@@ -636,125 +857,117 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             </div>
 
             {showCredentials && (
-              <form onSubmit={handleSaveCredentials} className="grokbot-cred-form">
+              <form onSubmit={handleSaveCredentials} className="stack-col" style={{ marginTop: 10 }}>
                 <div className="info-callout">
-                  <Lock size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+                  <Lock size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                   Tokens are stored root-only in <code>/etc/xploreos/grokbot.env</code> (mode{' '}
-                  <code>0600</code>) and are <strong>never echoed back</strong> to the browser or
-                  accessible to the air-gapped child session.
+                  <code>0600</code>) and are never echoed back or readable by <code>kid</code>.
                 </div>
 
                 <label className="field-label">
-                  Access Token {config.hasCredentials ? '(enter new token to rotate)' : ''}
+                  Access Token / API Key {config.hasCredentials ? '(enter new token to rotate)' : ''}
                   <input
                     type="password"
                     className="field-input"
                     autoComplete="off"
                     value={accessTokenInput}
                     onChange={(e) => setAccessTokenInput(e.target.value)}
-                    placeholder={config.hasCredentials ? '•••••••••••••••• (stored on device)' : 'Paste Connect-RPC Access Token'}
+                    placeholder={
+                      config.hasCredentials ? '•••••••••••••••• (stored on device)' : 'Paste token'
+                    }
                   />
                 </label>
 
                 <label className="field-label">
-                  Refresh Token (optional, for automatic token refresh)
+                  Refresh Token (optional)
                   <input
                     type="password"
                     className="field-input"
                     autoComplete="off"
                     value={refreshTokenInput}
                     onChange={(e) => setRefreshTokenInput(e.target.value)}
-                    placeholder={config.hasCredentials ? '•••••••••••••••• (optional rotation)' : 'Paste Refresh Token'}
+                    placeholder={config.hasCredentials ? '•••••••••••••••• (optional)' : 'Paste refresh token'}
                   />
                 </label>
 
-                <button type="submit" className="btn btn-gold btn-sm btn-block" disabled={credBusy}>
-                  <KeyRound size={14} />
-                  {credBusy ? 'Saving Root-Only Credentials...' : 'Save Account Credentials'}
+                <button type="submit" className="btn btn-emerald btn-sm btn-block" disabled={credBusy}>
+                  <KeyRound size={13} />
+                  {credBusy ? 'Saving Credentials...' : 'Save Root-Only Credentials'}
                 </button>
               </form>
             )}
           </div>
 
-          {/* Single-Bot Picker (Parent-Only) */}
+          {/* Single-Bot Picker */}
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                <Bot size={15} /> Single-Bot Picker
+                <Bot size={14} /> Single-Bot Isolation Picker
               </h3>
               {agentsLoaded && agents.length > 0 && (
-                <span className="mini-stat-pill">
-                  1 Visible · {blockedCount} Blocked
-                </span>
+                <span className="pill-badge pill-slate">1 Visible · {blockedCount} Blocked</span>
               )}
             </div>
 
             <button
               type="button"
-              className="btn btn-gold btn-block"
+              className="btn btn-secondary btn-sm btn-block"
               style={{ marginBottom: 10 }}
               disabled={agentsBusy}
               onClick={() => void handleLoadAgents(false)}
               data-testid="load-grokbot-agents-btn"
             >
-              <RefreshCw size={15} className={agentsBusy ? 'spin' : ''} />
-              {agentsBusy ? 'Loading Parent Grok Bots...' : '🔄 Load My Grok Bots'}
+              <RefreshCw size={13} className={agentsBusy ? 'spin' : ''} />
+              {agentsBusy ? 'Loading Bots...' : 'Load My Grok Bots'}
             </button>
 
             {agents.length === 0 ? (
               <div className="empty-state">
-                Click <strong>&ldquo;🔄 Load My Grok Bots&rdquo;</strong> to list bots privately on{' '}
-                <code>:8443</code> and pin strictly ONE bot for your child.
+                Click <strong>Load My Grok Bots</strong> to inspect available bots on <code>:8443</code>{' '}
+                and pin strictly one companion for your child.
               </div>
             ) : (
-              <div className="grokbot-agent-list" role="list">
+              <div className="compact-list" role="list">
                 {agents.map((agent) => {
                   const isPinned = agent.agentId === config.allowedAgentId;
                   return (
                     <div
                       key={agent.agentId}
                       role="listitem"
-                      className={`grokbot-agent-item ${isPinned ? 'pinned' : 'blocked'}`}
+                      className={`agent-row ${isPinned ? 'pinned' : ''}`}
                     >
-                      <div className="grokbot-agent-top">
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div className="grokbot-agent-name-row">
-                            <span className="grokbot-agent-name">{agent.name}</span>
-                            {isPinned ? (
-                              <span className="grokbot-badge-visible">
-                                <CheckCircle2 size={11} /> VISIBLE TO CHILD
-                              </span>
-                            ) : (
-                              <span className="grokbot-badge-blocked">
-                                <Lock size={11} /> HIDDEN &amp; BLOCKED SERVER-SIDE
-                              </span>
-                            )}
-                          </div>
-                          {agent.description && (
-                            <p className="grokbot-agent-desc">{agent.description}</p>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="agent-row-top">
+                          <span className="row-primary-text">{agent.name}</span>
+                          {isPinned ? (
+                            <span className="pill-badge pill-emerald">
+                              <CheckCircle2 size={11} /> Visible to Child
+                            </span>
+                          ) : (
+                            <span className="pill-badge pill-slate">
+                              <Lock size={11} /> Hidden Server-Side
+                            </span>
                           )}
-                          <div className="grokbot-agent-id">ID: {agent.agentId}</div>
                         </div>
+                        {agent.description && (
+                          <div className="row-secondary-text">{agent.description}</div>
+                        )}
+                        <div className="mono-muted">ID: {agent.agentId}</div>
                       </div>
 
-                      <div className="grokbot-agent-actions">
-                        {isPinned ? (
-                          <span className="grokbot-pinned-indicator">
-                            <Star size={13} fill="#d99520" color="#966318" />
-                            Active Child Buddy (Pinned)
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-cream btn-sm"
-                            disabled={pinBusyId !== null}
-                            onClick={() => void handlePinAgent(agent)}
-                          >
-                            <Star size={13} />
-                            {pinBusyId === agent.agentId ? 'Pinning...' : '⭐ Pin as Child Buddy'}
-                          </button>
-                        )}
-                      </div>
+                      {!isPinned ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          disabled={pinBusyId !== null}
+                          onClick={() => void handlePinAgent(agent)}
+                        >
+                          <Star size={12} />
+                          {pinBusyId === agent.agentId ? 'Pinning...' : 'Pin'}
+                        </button>
+                      ) : (
+                        <span className="pill-badge pill-amber">Pinned</span>
+                      )}
                     </div>
                   );
                 })}
@@ -762,18 +975,18 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             )}
           </div>
 
-          {/* Kid-Friendly Buddy Settings */}
+          {/* Buddy Settings & Limits */}
           <form className="sub-panel" onSubmit={handleSaveBuddySettings}>
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                <Sparkles size={15} /> Buddy Settings &amp; Limits
+                <Sparkles size={14} /> Companion Settings &amp; Quotas
               </h3>
-              {settingsDirty && <span className="runner-badge">Unsaved</span>}
+              {settingsDirty && <span className="pill-badge pill-amber">Unsaved</span>}
             </div>
 
-            <div className="field-grid" style={{ marginBottom: 9 }}>
+            <div className="field-grid" style={{ marginBottom: 10 }}>
               <label className="field-label">
-                Kid-Friendly Display Name
+                Display Name
                 <input
                   type="text"
                   className="field-input"
@@ -799,19 +1012,19 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                   }}
                 >
                   <option value="learn">Learn (Earn Coins)</option>
-                  <option value="create">Create (Creative Studio)</option>
+                  <option value="create">Create (Studio)</option>
                 </select>
               </label>
             </div>
 
-            <label className="field-label" style={{ marginBottom: 9 }}>
-              <span style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <label className="field-label" style={{ marginBottom: 10 }}>
+              <span className="field-label-spread">
                 <span>Max Messages / Hour</span>
-                <strong>{maxMessagesPerHour} msg/hr</strong>
+                <strong className="mono-value">{maxMessagesPerHour} msg/hr</strong>
               </span>
               <input
                 type="range"
-                className="range-slider"
+                className="pill-slider"
                 min={5}
                 max={60}
                 step={5}
@@ -823,17 +1036,17 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               />
             </label>
 
-            <label className="field-label" style={{ marginBottom: 11 }}>
-              <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <label className="field-label" style={{ marginBottom: 12 }}>
+              <span className="field-label-spread">
                 <span>Curiosity Coin Bonus</span>
-                <span className="tier-pill tier-learn">
+                <span className="pill-badge pill-amber">
                   <Coins size={11} /> +{earnCoinsPerQuest} Coins
                 </span>
               </span>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <div className="inline-form-row">
                 <input
                   type="range"
-                  className="range-slider"
+                  className="pill-slider"
                   min={0}
                   max={20}
                   step={1}
@@ -845,8 +1058,8 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                 />
                 <input
                   type="number"
-                  className="field-input"
-                  style={{ width: 68, flexShrink: 0 }}
+                  className="field-input field-input-sm"
+                  style={{ width: 64, flexShrink: 0 }}
                   min={0}
                   max={50}
                   value={earnCoinsPerQuest}
@@ -859,63 +1072,42 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               </div>
             </label>
 
-            <button
-              type="submit"
-              className="btn btn-emerald btn-sm btn-block"
-              disabled={settingsBusy}
-            >
-              <Save size={14} />
-              {settingsBusy ? 'Saving Buddy Settings...' : '💾 Save Buddy Settings'}
+            <button type="submit" className="btn btn-emerald btn-sm btn-block" disabled={settingsBusy}>
+              <Save size={13} />
+              {settingsBusy ? 'Saving...' : 'Save Companion Settings'}
             </button>
           </form>
         </div>
 
-        {/* RIGHT COLUMN: Cloud-Side Hardening Checklist & Live Transcript Audit Log */}
-        <div className="grokbot-col">
-          {/* Cloud-Side Hardening Checklist (4 Interactive Checkboxes) */}
+        {/* RIGHT COLUMN */}
+        <div className="stack-col">
+          {/* Cloud-Side Hardening Checklist */}
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                {allHardened ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}
+                {allHardened ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}
                 Cloud-Side Hardening Checklist
               </h3>
-              {allHardened ? (
-                <span className="tier-pill tier-learn">Hardening Checklist Complete ✓</span>
-              ) : (
-                <span className="runner-badge">{checkedCount}/4 Checked</span>
-              )}
+              <span className={`pill-badge ${allHardened ? 'pill-emerald' : 'pill-slate'}`}>
+                {allHardened ? '4/4 Verified' : `${checkedCount}/4 Checked`}
+              </span>
             </div>
 
             {showLiveAmberWarning && (
-              <div className="grokbot-amber-warning" role="alert">
-                <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
-                <div>
-                  <strong>Live Mode Safety Reminder:</strong> Only {checkedCount} of 4 cloud-side
-                  safeguards are confirmed. Verify Vault, Connectors, Local-Exec, and Kid-Safe
-                  Instructions inside your Grok Bot settings before giving your child live access!
-                </div>
-              </div>
-            )}
-
-            {allHardened && (
-              <div className="grokbot-green-complete" role="status">
-                <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+              <div className="alert-banner alert-amber" role="alert" style={{ marginBottom: 10 }}>
+                <AlertTriangle size={15} />
                 <span>
-                  <strong>Hardening Checklist Complete ✓</strong> — All 4 cloud-side bot guardrails
-                  verified by Parent.
+                  Only {checkedCount}/4 cloud-side safeguards confirmed. Verify all items before live access.
                 </span>
               </div>
             )}
 
-            <div className="grokbot-hardening-list">
+            <div className="compact-list">
               {HARDENING_ITEMS.map((item) => {
                 const checked = config.cloudHardeningChecklist[item.key];
                 const busy = hardeningBusyKey === item.key;
                 return (
-                  <label
-                    key={item.key}
-                    className={`grokbot-hardening-item ${checked ? 'checked' : ''}`}
-                  >
+                  <label key={item.key} className={`hardening-row ${checked ? 'checked' : ''}`}>
                     <input
                       type="checkbox"
                       checked={checked}
@@ -923,8 +1115,8 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                       onChange={() => void handleToggleHardening(item.key)}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="grokbot-hardening-label">{item.label}</div>
-                      <div className="grokbot-hardening-detail">{item.detail}</div>
+                      <div className="row-primary-text">{item.label}</div>
+                      <div className="row-secondary-text">{item.detail}</div>
                     </div>
                   </label>
                 );
@@ -932,136 +1124,36 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             </div>
           </div>
 
-          {/* Live Transcript Audit Log */}
-          <div className="sub-panel grokbot-transcript-panel">
+          {/* Full Transcript Audit Log */}
+          <div className="sub-panel" style={{ flex: 1 }}>
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                <MessageSquareText size={15} /> Live Transcript Audit Log
+                <MessageSquareText size={14} /> Full Transcript Audit ({transcriptCount})
               </h3>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <span className="mini-stat-pill">{transcriptCount} msgs</span>
+              <div className="panel-head-actions">
                 <button
                   type="button"
-                  className="btn btn-cream btn-sm"
+                  className="btn btn-ghost btn-xs"
                   onClick={() => void loadFullTranscript(false)}
                   disabled={transcriptBusy}
-                  title="Refresh transcript log"
                   aria-label="Refresh transcript log"
                 >
                   <RefreshCw size={12} className={transcriptBusy ? 'spin' : ''} />
                 </button>
                 <button
                   type="button"
-                  className="btn btn-crimson btn-sm"
+                  className="btn btn-crimson-ghost btn-xs"
                   disabled={clearBusy || transcript.length === 0}
-                  onClick={handleClearTranscript}
+                  onClick={() => void handleClearTranscript()}
                   data-testid="clear-grokbot-transcript-btn"
                 >
                   <Trash2 size={12} />
-                  {clearBusy ? 'Clearing...' : '🗑️ Clear Chat History'}
+                  {clearBusy ? 'Clearing...' : 'Clear History'}
                 </button>
               </div>
             </div>
 
-            {transcript.length === 0 ? (
-              <div className="empty-state">
-                No conversation turns recorded yet. Child questions and CDR-sanitized bot replies
-                will stream here in real time.
-              </div>
-            ) : (
-              <div className="grokbot-transcript-list" role="log" aria-live="polite">
-                {transcript.map((msg) => {
-                  const isKid = msg.role === 'kid';
-                  return (
-                    <article
-                      key={msg.id}
-                      className={`grokbot-msg ${isKid ? 'kid' : 'bot'}`}
-                    >
-                      <div className="grokbot-msg-header">
-                        <span className="grokbot-msg-author">
-                          {isKid ? '🧒 Explorer (Child)' : `✨ ${config.displayName || 'Sparky'} (CDR-Sanitized)`}
-                        </span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                          {msg.coinsAwarded > 0 && (
-                            <span className="tier-pill tier-learn">
-                              +{msg.coinsAwarded} Coins
-                            </span>
-                          )}
-                          {msg.status !== 'complete' && msg.status !== 'sent' && (
-                            <span className="runner-badge">{msg.status.toUpperCase()}</span>
-                          )}
-                          <span className="grokbot-msg-time">{formatMessageTime(msg.createdAt)}</span>
-                        </div>
-                      </div>
-
-                      <div className="grokbot-msg-body">
-                        {renderSanitizedText(msg.textSanitized || '(Empty message)')}
-                      </div>
-
-                      {msg.attachments.length > 0 && (
-                        <div className="attachment-strip" style={{ marginTop: 6 }}>
-                          {msg.attachments.map((att, attIdx) =>
-                            att.type === 'image' ? (
-                              <a
-                                key={`${msg.id}-att-${attIdx}`}
-                                href={att.localUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="attachment-thumb-wrap"
-                                title={att.caption || `CDR-reconstructed image: ${att.filename}`}
-                              >
-                                <img
-                                  src={att.localUrl}
-                                  alt={att.caption || att.filename}
-                                  className="attachment-thumb"
-                                />
-                                <span
-                                  style={{
-                                    fontSize: '0.66rem',
-                                    fontWeight: 800,
-                                    color: 'var(--ink-secondary)',
-                                  }}
-                                >
-                                  {att.filename}
-                                </span>
-                              </a>
-                            ) : (
-                              <div key={`${msg.id}-att-${attIdx}`} className="attachment-thumb-wrap">
-                                <audio
-                                  controls
-                                  src={att.localUrl}
-                                  style={{ height: 30, maxWidth: 210 }}
-                                />
-                                <span
-                                  style={{
-                                    fontSize: '0.66rem',
-                                    fontWeight: 800,
-                                    color: 'var(--ink-secondary)',
-                                  }}
-                                >
-                                  {att.filename}
-                                </span>
-                              </div>
-                            )
-                          )}
-                        </div>
-                      )}
-
-                      {!isKid && msg.suggestedReplies.length > 0 && (
-                        <div className="grokbot-suggested-preview">
-                          <span className="grokbot-suggested-label">Quick chips:</span>
-                          {msg.suggestedReplies.map((reply, rIdx) => (
-                            <span key={rIdx} className="grokbot-suggested-chip">
-                              {reply}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
+            {renderTranscriptBox(false)}
           </div>
         </div>
       </div>

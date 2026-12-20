@@ -48,7 +48,6 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
 
   const maxVolume = Math.max(0, Math.min(100, controls.maxVolumePercent ?? policyMaxVolumePercent));
 
-  // Local draft slider states prevent the 4s polling cycle from snapping thumbs mid-drag
   const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
   const [brightnessDraft, setBrightnessDraft] = useState<number | null>(null);
   const [kbdDraft, setKbdDraft] = useState<number | null>(null);
@@ -79,11 +78,8 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     const clamped = Math.max(0, Math.min(maxVolume, Math.round(nextVol)));
     try {
       const res = await setAdminVolume({ volumePercent: clamped });
-      if (res.controls) {
-        onControlsUpdated(res.controls);
-      } else {
-        await onRefresh();
-      }
+      if (res.controls) onControlsUpdated(res.controls);
+      else await onRefresh();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update volume');
     } finally {
@@ -114,11 +110,8 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     setMuteBusy(true);
     try {
       const res = await setAdminVolume({ muted: nextMuted });
-      if (res.controls) {
-        onControlsUpdated(res.controls);
-      } else {
-        await onRefresh();
-      }
+      if (res.controls) onControlsUpdated(res.controls);
+      else await onRefresh();
       onToast('info', nextMuted ? 'Device audio muted.' : `Device audio unmuted (${displayVolume}%).`);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Mute toggle failed');
@@ -131,11 +124,8 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     const clamped = Math.max(15, Math.min(100, Math.round(nextBrightness)));
     try {
       const res = await setAdminBrightness({ brightnessPercent: clamped });
-      if (res.controls) {
-        onControlsUpdated(res.controls);
-      } else {
-        await onRefresh();
-      }
+      if (res.controls) onControlsUpdated(res.controls);
+      else await onRefresh();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update display brightness');
     } finally {
@@ -165,11 +155,8 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     const clamped = Math.max(0, Math.min(100, Math.round(nextKbd)));
     try {
       const res = await setAdminBrightness({ keyboardBacklightPercent: clamped });
-      if (res.controls) {
-        onControlsUpdated(res.controls);
-      } else {
-        await onRefresh();
-      }
+      if (res.controls) onControlsUpdated(res.controls);
+      else await onRefresh();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update keyboard backlight');
     } finally {
@@ -200,11 +187,8 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     setWifiBusy(true);
     try {
       const res = await toggleAdminWifi(nextEnabled);
-      if (res.controls) {
-        onControlsUpdated(res.controls);
-      } else {
-        await onRefresh();
-      }
+      if (res.controls) onControlsUpdated(res.controls);
+      else await onRefresh();
       onToast('info', nextEnabled ? 'Device Wi-Fi radio turned ON.' : 'Device Wi-Fi radio turned OFF.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Wi-Fi toggle failed');
@@ -226,7 +210,7 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
       await updateParentPin(sanitized);
       setPinInput('');
       await onRefresh();
-      onToast('success', 'On-device Parent Wi-Fi PIN updated successfully.');
+      onToast('success', 'On-device Parent PIN rotated successfully.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update Parent PIN');
     } finally {
@@ -235,12 +219,6 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
   };
 
   const pinValid = /^\d{4,8}$/.test(pinInput);
-  const wifiStatusClass = !controls.wifiEnabled
-    ? 'off'
-    : controls.wifiConnected
-      ? 'connected'
-      : 'disconnected';
-
   const batteryPct = controls.batteryPercent;
   const batteryPluggedIn =
     controls.acConnected ||
@@ -250,13 +228,11 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
     controls.batteryPresent && !batteryPluggedIn && batteryPct !== null && batteryPct <= 12;
   const batteryLow =
     controls.batteryPresent && !batteryPluggedIn && batteryPct !== null && batteryPct <= 20;
-  const batteryToneClass = batteryCritical
-    ? 'critical'
+  const batteryPillTone = batteryCritical
+    ? 'pill-crimson'
     : batteryLow
-      ? 'low'
-      : batteryPluggedIn
-        ? 'charging'
-        : 'healthy';
+      ? 'pill-amber'
+      : 'pill-emerald';
   const batteryEtaText =
     controls.batteryTimeRemainingMinutes && controls.batteryTimeRemainingMinutes > 0
       ? controls.batteryTimeRemainingMinutes >= 60
@@ -271,88 +247,79 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
 
   return (
     <section
-      className="device-controls-strip"
+      className="panel-card"
       aria-label="Device Hardware and Quick Controls"
       data-testid="device-controls-strip"
     >
-      <div className="device-controls-header">
-        <div className="device-controls-heading">
-          <SlidersHorizontal size={16} className="device-controls-heading-icon" />
-          <h2 className="device-controls-title">DEVICE HARDWARE &amp; QUICK CONTROLS</h2>
+      <div className="panel-head">
+        <div className="panel-title-group">
+          <SlidersHorizontal size={17} className="panel-icon" />
+          <div>
+            <h2 className="panel-title">Hardware Controls, Wi-Fi &amp; Parent PIN</h2>
+            <p className="panel-subtitle">
+              Live audio, backlight, radio &amp; on-device PIN rotation
+            </p>
+          </div>
         </div>
 
-        <div className="device-controls-badges">
+        <div className="panel-head-actions">
           {(controls.batteryPresent || controls.acConnected) && (
             <span
-              className={`device-battery-pill ${batteryToneClass}`}
+              className={`pill-badge ${batteryPillTone}`}
               data-testid="device-battery-badge"
-              title={
-                batteryPluggedIn
-                  ? 'MagSafe 2 AC power connected'
-                  : 'Running on internal MacBook Pro battery'
-              }
             >
               {batteryPluggedIn ? (
-                <BatteryCharging size={14} />
+                <BatteryCharging size={13} />
               ) : batteryLow ? (
-                <BatteryLow size={14} />
+                <BatteryLow size={13} />
               ) : (
-                <Battery size={14} />
+                <Battery size={13} />
               )}
               {batterySummaryLabel}
             </span>
           )}
-          <span
-            className={`grokbot-mode-pill ${controls.mode === 'linux' ? 'live' : 'mock'}`}
-            title={
-              controls.mode === 'linux'
-                ? 'Controlling live Linux hardware via wpctl / brightnessctl / sysfs / nmcli'
-                : 'Running in Windows/dev hardware mock mode'
-            }
-          >
-            {controls.mode === 'linux' ? 'LINUX HARDWARE' : 'DEV MOCK MODE'}
+          <span className={`pill-badge ${controls.mode === 'linux' ? 'pill-emerald' : 'pill-slate'}`}>
+            {controls.mode === 'linux' ? 'Linux Hardware' : 'Dev Mock'}
           </span>
           {controls.adminUrl && (
-            <span className="device-lan-pill" title="Parent Control Plane URL">
+            <code className="san-chip" title="Parent Control Plane URL">
               {controls.adminUrl}
-            </span>
+            </code>
           )}
         </div>
       </div>
 
       <div className="device-controls-grid">
         {/* 1. Live Volume + Mute */}
-        <div className="device-control-tile">
-          <div className="device-control-top">
-            <span className="device-control-label">
-              {controls.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+        <div className="inset-metric-box">
+          <div className="sub-panel-header" style={{ marginBottom: 10 }}>
+            <span className="sub-panel-title">
+              {controls.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
               Volume
             </span>
-            <div className="device-control-meta">
-              <span className="device-control-value" data-testid="device-volume-value">
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <span className="mono-value" data-testid="device-volume-value">
                 {controls.muted ? 'Muted' : `${displayVolume}%`}
               </span>
-              <span className="runner-badge" title="Parent volume ceiling from System Policies">
-                Max {maxVolume}%
-              </span>
+              <span className="pill-badge pill-slate">Max {maxVolume}%</span>
             </div>
           </div>
 
-          <div className="device-slider-row">
+          <div className="inline-form-row">
             <button
               type="button"
-              className={`btn btn-sm ${controls.muted ? 'btn-crimson' : 'btn-cream'}`}
+              className={`btn btn-xs ${controls.muted ? 'btn-crimson' : 'btn-secondary'}`}
               disabled={!connected || muteBusy}
               onClick={() => void handleToggleMute()}
               aria-pressed={controls.muted}
               data-testid="device-mute-btn"
             >
-              {controls.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              {controls.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
               {controls.muted ? 'Unmute' : 'Mute'}
             </button>
             <input
               type="range"
-              className="range-slider"
+              className="pill-slider"
               min={0}
               max={Math.max(0, maxVolume)}
               step={1}
@@ -367,46 +334,39 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
           </div>
         </div>
 
-        {/* 2. Live Display Brightness & Keyboard Glow */}
-        <div className="device-control-tile">
-          <div className="device-control-top">
-            <span className="device-control-label">
-              <Sun size={15} />
-              Display Brightness
+        {/* 2. Display Brightness & Keyboard Glow */}
+        <div className="inset-metric-box">
+          <div className="sub-panel-header" style={{ marginBottom: 8 }}>
+            <span className="sub-panel-title">
+              <Sun size={14} /> Display
             </span>
-            <div className="device-control-meta">
-              <span className="device-control-value" data-testid="device-brightness-value">
-                {displayBrightness}%
-              </span>
-              <span className="runner-badge">15%–100%</span>
-            </div>
+            <span className="mono-value" data-testid="device-brightness-value">
+              {displayBrightness}%
+            </span>
           </div>
 
-          <div className="device-slider-row">
-            <input
-              type="range"
-              className="range-slider"
-              min={15}
-              max={100}
-              step={1}
-              value={displayBrightness}
-              disabled={!connected}
-              aria-label="Live display brightness"
-              onChange={(e) => handleBrightnessSlide(Number(e.target.value))}
-              onPointerUp={flushBrightnessSlide}
-              onKeyUp={flushBrightnessSlide}
-              onBlur={flushBrightnessSlide}
-            />
-          </div>
+          <input
+            type="range"
+            className="pill-slider"
+            min={15}
+            max={100}
+            step={1}
+            value={displayBrightness}
+            disabled={!connected}
+            aria-label="Live display brightness"
+            onChange={(e) => handleBrightnessSlide(Number(e.target.value))}
+            onPointerUp={flushBrightnessSlide}
+            onKeyUp={flushBrightnessSlide}
+            onBlur={flushBrightnessSlide}
+          />
 
-          <div className="device-kbd-row">
-            <span className="device-kbd-label">
-              <Keyboard size={13} />
-              Keys {displayKbd}%
+          <div className="inline-form-row" style={{ marginTop: 10 }}>
+            <span className="muted-text" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.74rem', minWidth: 74 }}>
+              <Keyboard size={13} /> Keys {displayKbd}%
             </span>
             <input
               type="range"
-              className="range-slider"
+              className="pill-slider"
               min={0}
               max={100}
               step={5}
@@ -421,68 +381,70 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
           </div>
         </div>
 
-        {/* 3. Wi-Fi Status Pill + Radio Toggle */}
-        <div className="device-control-tile">
-          <div className="device-control-top">
-            <span className="device-control-label">
-              {controls.wifiEnabled ? <Wifi size={15} /> : <WifiOff size={15} />}
-              Wi-Fi Status
+        {/* 3. Wi-Fi Status + Radio Toggle */}
+        <div className="inset-metric-box">
+          <div className="sub-panel-header" style={{ marginBottom: 8 }}>
+            <span className="sub-panel-title">
+              {controls.wifiEnabled ? <Wifi size={14} /> : <WifiOff size={14} />}
+              Wi-Fi Radio
             </span>
-            <div className="device-wifi-toggle-wrap">
-              <span className="device-wifi-toggle-state">
-                {controls.wifiEnabled ? 'ON' : 'OFF'}
-              </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={controls.wifiEnabled}
-                aria-label="Toggle device Wi-Fi radio"
-                className={`gold-switch ${controls.wifiEnabled ? 'checked' : ''}`}
-                disabled={!connected || wifiBusy}
-                onClick={() => void handleToggleWifi()}
-                data-testid="device-wifi-toggle"
-              >
-                <span className="gold-switch-thumb" />
-              </button>
-            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={controls.wifiEnabled}
+              aria-label="Toggle device Wi-Fi radio"
+              className={`toggle-pill ${controls.wifiEnabled ? 'on' : 'off'}`}
+              disabled={!connected || wifiBusy}
+              onClick={() => void handleToggleWifi()}
+              data-testid="device-wifi-toggle"
+            >
+              <span>{controls.wifiEnabled ? 'ON' : 'OFF'}</span>
+              <span className="toggle-pill-dot" />
+            </button>
           </div>
 
-          <div className={`device-wifi-pill ${wifiStatusClass}`} data-testid="device-wifi-status">
+          <div
+            className={`pill-badge ${
+              !controls.wifiEnabled
+                ? 'pill-crimson'
+                : controls.wifiConnected
+                  ? 'pill-emerald'
+                  : 'pill-amber'
+            }`}
+            data-testid="device-wifi-status"
+            style={{ width: '100%', justifyContent: 'flex-start' }}
+          >
             {controls.wifiEnabled && controls.wifiConnected && controls.wifiSsid
-              ? `📶 Connected: ${controls.wifiSsid} (${controls.wifiSignal}%)`
+              ? `Connected: ${controls.wifiSsid} (${controls.wifiSignal}%)`
               : controls.wifiEnabled
-                ? '📶 Radio On · Not Connected'
-                : '📶 Wi-Fi Radio Off'}
+                ? 'Radio On · Not Connected'
+                : 'Wi-Fi Radio Off'}
           </div>
 
-          <div className="device-wifi-meta">
-            <span className="device-lan-pill">
-              LAN IP: {controls.lanIp ?? '127.0.0.1'}
-            </span>
+          <div className="mono-muted" style={{ marginTop: 8 }}>
+            LAN IP: {controls.lanIp ?? '127.0.0.1'}
           </div>
         </div>
 
-        {/* 4. On-Device Parent Wi-Fi PIN */}
-        <form className="device-control-tile" onSubmit={handlePinSubmit}>
-          <div className="device-control-top">
-            <span className="device-control-label">
-              <KeyRound size={15} />
-              Parent Wi-Fi PIN
+        {/* 4. On-Device Parent PIN Rotation */}
+        <form className="inset-metric-box" onSubmit={handlePinSubmit}>
+          <div className="sub-panel-header" style={{ marginBottom: 8 }}>
+            <span className="sub-panel-title">
+              <KeyRound size={14} /> Parent PIN
             </span>
-            <span className="tier-pill tier-learn">
-              <Lock size={11} />
-              {controls.pinProtected ? 'Protected' : 'Set PIN'}
+            <span className="pill-badge pill-emerald">
+              <Lock size={11} /> {controls.pinProtected ? 'Protected' : 'Set PIN'}
             </span>
           </div>
 
-          <div className="device-pin-form">
+          <div className="inline-form-row">
             <input
               type="password"
               inputMode="numeric"
               pattern="[0-9]{4,8}"
               maxLength={8}
               autoComplete="new-password"
-              className="field-input device-pin-input"
+              className="field-input field-input-sm"
               placeholder="4–8 digits"
               aria-label="New on-device Parent Wi-Fi PIN (4 to 8 digits)"
               value={pinInput}
@@ -492,16 +454,16 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
             />
             <button
               type="submit"
-              className="btn btn-gold btn-sm"
+              className="btn btn-amber btn-xs"
               disabled={!connected || pinBusy || !pinValid}
               data-testid="update-pin-btn"
             >
-              {pinBusy ? 'Saving...' : 'Update PIN'}
+              {pinBusy ? 'Saving...' : 'Rotate PIN'}
             </button>
           </div>
 
-          <div className="device-pin-caption">
-            Guards on-device Wi-Fi setup · stored PIN is never shown
+          <div className="muted-text" style={{ fontSize: '0.72rem', marginTop: 6 }}>
+            Stored PIN is write-only and never echoed back.
           </div>
         </form>
       </div>

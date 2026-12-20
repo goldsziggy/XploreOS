@@ -1,36 +1,173 @@
-class TactileSoundEngine {
+export type AvionicsSfxCue =
+  | 'hover-tick'
+  | 'press-detent'
+  | 'window-snap'
+  | 'dictation-start'
+  | 'dictation-stop'
+  | 'coin-chime'
+  | 'locked-rattle';
+
+const OGG_PATHS: Partial<Record<AvionicsSfxCue, string>> = {
+  'hover-tick': '/assets/sfx/hover-tick.ogg',
+  'press-detent': '/assets/sfx/press-detent.ogg',
+  'window-snap': '/assets/sfx/window-snap.ogg',
+  'dictation-start': '/assets/sfx/dictation-start.ogg',
+  'dictation-stop': '/assets/sfx/dictation-stop.ogg',
+  'coin-chime': '/assets/sfx/coin-chime.ogg',
+};
+
+class AvionicsSoundEngine {
   private ctx: AudioContext | null = null;
+  private muted = false;
+  private volumePercent = 65;
+  private buffers = new Map<AvionicsSfxCue, AudioBuffer | null>();
+  private attemptedPreload = false;
+
+  setAudioState(state: { muted?: boolean; volumePercent?: number }): void {
+    if (typeof state.muted === 'boolean') this.muted = state.muted;
+    if (typeof state.volumePercent === 'number' && Number.isFinite(state.volumePercent)) {
+      this.volumePercent = Math.max(0, Math.min(100, Math.round(state.volumePercent)));
+    }
+  }
+
+  private gainScale(): number {
+    if (this.muted || this.volumePercent <= 0) return 0;
+    return Math.max(0.05, Math.min(1, this.volumePercent / 100));
+  }
+
   private ensure(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (this.gainScale() <= 0) return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
-    if (!this.ctx) this.ctx = new AudioCtx();
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.attemptedPreload) {
+      this.attemptedPreload = true;
+      void this.preloadOggs();
+    }
     return this.ctx;
   }
-  private chirp(startHz: number, endHz: number, durationSec: number, type: OscillatorType, volume: number): void {
+
+  private async preloadOggs(): Promise<void> {
+    const c = this.ctx;
+    if (!c || typeof fetch === 'undefined') return;
+    const entries = Object.entries(OGG_PATHS) as Array<[AvionicsSfxCue, string]>;
+    await Promise.all(
+      entries.map(async ([cue, url]) => {
+        try {
+          const res = await fetch(url, { method: 'GET' });
+          if (!res.ok) {
+            this.buffers.set(cue, null);
+            return;
+          }
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('text/html')) {
+            this.buffers.set(cue, null);
+            return;
+          }
+          const arr = await res.arrayBuffer();
+          const decoded = await c.decodeAudioData(arr.slice(0));
+          this.buffers.set(cue, decoded);
+        } catch {
+          this.buffers.set(cue, null);
+        }
+      })
+    );
+  }
+
+  private playBuffer(cue: AvionicsSfxCue, relativeGain = 0.5): boolean {
+    const scale = this.gainScale();
+    if (scale <= 0) return true; // Muted: treat as handled silently
+    const buf = this.buffers.get(cue);
+    const c = this.ensure();
+    if (!buf || !c) return false;
+    try {
+      const src = c.createBufferSource();
+      const gain = c.createGain();
+      src.buffer = buf;
+      gain.gain.setValueAtTime(Math.min(1, relativeGain * scale), c.currentTime);
+      src.connect(gain);
+      gain.connect(c.destination);
+      src.start();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private tone(
+    startHz: number,
+    endHz: number,
+    durationSec: number,
+    type: OscillatorType,
+    volume: number,
+    delaySec = 0
+  ): void {
+    const scale = this.gainScale();
+    if (scale <= 0) return;
     const c = this.ensure();
     if (!c) return;
+    const start = c.currentTime + delaySec;
     const osc = c.createOscillator();
     const gain = c.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(startHz, c.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), c.currentTime + durationSec);
-    gain.gain.setValueAtTime(volume, c.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, c.currentTime + durationSec);
-    osc.connect(gain); gain.connect(c.destination);
-    osc.start(); osc.stop(c.currentTime + durationSec);
+    osc.frequency.setValueAtTime(startHz, start);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, endHz), start + durationSec);
+    const peak = Math.max(0.002, volume * scale);
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.linearRampToValueAtTime(peak, start + Math.min(0.008, durationSec * 0.25));
+    gain.gain.exponentialRampToValueAtTime(0.0008, start + durationSec);
+    osc.connect(gain);
+    gain.connect(c.destination);
+    osc.start(start);
+    osc.stop(start + durationSec + 0.01);
   }
-  hoverPop(): void { this.chirp(510, 650, 0.045, 'sine', 0.045); }
-  clickThunk(): void { this.chirp(250, 135, 0.075, 'triangle', 0.13); }
+
+  hoverPop(): void {
+    if (this.playBuffer('hover-tick', 0.24)) return;
+    this.tone(740, 880, 0.028, 'sine', 0.022);
+  }
+
+  clickThunk(): void {
+    if (this.playBuffer('press-detent', 0.42)) return;
+    this.tone(320, 175, 0.048, 'triangle', 0.07);
+  }
+
+  windowSnap(): void {
+    if (this.playBuffer('window-snap', 0.45)) return;
+    this.tone(240, 420, 0.055, 'sine', 0.055);
+    this.tone(420, 560, 0.045, 'sine', 0.04, 0.045);
+  }
+
+  dictationStart(): void {
+    if (this.playBuffer('dictation-start', 0.48)) return;
+    this.tone(440, 660, 0.07, 'sine', 0.065);
+    this.tone(660, 880, 0.08, 'sine', 0.055, 0.065);
+  }
+
+  dictationStop(): void {
+    if (this.playBuffer('dictation-stop', 0.48)) return;
+    this.tone(660, 440, 0.08, 'sine', 0.06);
+  }
+
   lockedRattle(): void {
-    this.chirp(170, 95, 0.12, 'sawtooth', 0.12);
-    setTimeout(() => this.chirp(150, 85, 0.12, 'sawtooth', 0.12), 110);
+    this.tone(185, 130, 0.085, 'triangle', 0.075);
+    this.tone(160, 115, 0.085, 'triangle', 0.065, 0.095);
   }
+
   coinMintFanfare(): void {
-    this.chirp(587, 587, 0.11, 'triangle', 0.15);
-    setTimeout(() => this.chirp(784, 784, 0.11, 'triangle', 0.15), 100);
-    setTimeout(() => this.chirp(1046, 1174, 0.26, 'triangle', 0.18), 200);
+    if (this.playBuffer('coin-chime', 0.55)) return;
+    this.tone(587.33, 587.33, 0.09, 'sine', 0.085, 0);
+    this.tone(880, 880, 0.09, 'sine', 0.085, 0.085);
+    this.tone(1174.66, 1318.5, 0.2, 'sine', 0.095, 0.17);
   }
 }
-export const uiSfx = new TactileSoundEngine();
+
+export const uiSfx = new AvionicsSoundEngine();

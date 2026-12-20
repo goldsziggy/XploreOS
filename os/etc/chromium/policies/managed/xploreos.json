@@ -3,12 +3,21 @@
     "*"
   ],
   "URLAllowlist": [
-    "http://127.0.0.1:4000/*"
+    "127.0.0.1:4000",
+    "localhost:4000",
+    "http://127.0.0.1:4000",
+    "ws://127.0.0.1:4000",
+    "data:*",
+    "blob:*"
   ],
   "DeveloperToolsAvailability": 2,
   "DownloadRestrictions": 3,
   "PrintingEnabled": false,
   "BrowserSignin": 0,
+  "SyncDisabled": true,
+  "ExtensionInstallBlocklist": [
+    "*"
+  ],
   "IncognitoModeAvailability": 1,
   "DefaultBrowserSettingEnabled": false
 }

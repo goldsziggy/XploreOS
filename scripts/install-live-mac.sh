@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Live overlay installer for XploreOS v0.3 on Fedora Atomic (bootc) 2015 MacBook Pro.
+# Installs into mutable /opt/xploreos-v03, /usr/local/libexec/xploreos, and /etc without
+# modifying read-only /usr, preserving Fedora 45 native addons (better-sqlite3, sharp).
+
+STAGE_TGZ="${1:-/tmp/xploreos-v03-live.tar.gz}"
+INSTALL_ROOT="/opt/xploreos-v03"
+RUNNERS_DIR="/usr/local/libexec/xploreos"
+STT_DIR="/var/lib/xploreos/stt"
+
+if [[ "$(id -u)" -ne 0 ]]; then
+  echo "ERROR: Must be run with sudo / as root." >&2
+  exit 1
+fi
+
+if [[ ! -f "${STAGE_TGZ}" ]]; then
+  echo "ERROR: Deployment archive not found: ${STAGE_TGZ}" >&2
+  exit 1
+fi
+
+echo "[deploy] Unpacking ${STAGE_TGZ} -> ${INSTALL_ROOT}"
+rm -rf "${INSTALL_ROOT}.new"
+mkdir -p "${INSTALL_ROOT}.new"
+tar -xzf "${STAGE_TGZ}" -C "${INSTALL_ROOT}.new"
+
+# Preserve Linux x86_64 native node_modules from immutable /usr/lib/xploreos-agent/node_modules
+mkdir -p "${INSTALL_ROOT}.new/agent/node_modules/@xploreos"
+if [[ -d /usr/lib/xploreos-agent/node_modules ]]; then
+  for pkg in /usr/lib/xploreos-agent/node_modules/*; do
+    base="$(basename "${pkg}")"
+    [[ "${base}" == "@xploreos" || "${base}" == "grok-bot-cli" ]] && continue
+    ln -sfn "${pkg}" "${INSTALL_ROOT}.new/agent/node_modules/${base}"
+  done
+fi
+rm -rf "${INSTALL_ROOT}.new/agent/node_modules/@xploreos/shared"
+cp -a "${INSTALL_ROOT}.new/shared" "${INSTALL_ROOT}.new/agent/node_modules/@xploreos/shared"
+rm -rf "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli"
+cp -a "${INSTALL_ROOT}.new/grok-bot-cli" "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli"
+mkdir -p "${INSTALL_ROOT}.new/agent/node_modules/.bin"
+ln -sfn "${INSTALL_ROOT}/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" "${INSTALL_ROOT}.new/agent/node_modules/.bin/gbot"
+chmod 0755 "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" 2>/dev/null || true
+
+# Merge starter-games with updated v0.3 SDK
+mkdir -p "${INSTALL_ROOT}.new/starter-games"
+if [[ -d /usr/share/xploreos/starter-games ]]; then
+  cp -a /usr/share/xploreos/starter-games/. "${INSTALL_ROOT}.new/starter-games/"
+fi
+if [[ -d "${INSTALL_ROOT}.new/starter-games-overlay" ]]; then
+  cp -a "${INSTALL_ROOT}.new/starter-games-overlay/." "${INSTALL_ROOT}.new/starter-games/"
+  rm -rf "${INSTALL_ROOT}.new/starter-games-overlay"
+fi
+# Also update _sdk inside /var/lib/xploreos/apps if present
+if [[ -f "${INSTALL_ROOT}.new/starter-games/_sdk/xploreos-sdk.js" && -d /var/lib/xploreos/apps/_sdk ]]; then
+  cp -f "${INSTALL_ROOT}.new/starter-games/_sdk/xploreos-sdk.js" /var/lib/xploreos/apps/_sdk/xploreos-sdk.js
+fi
+
+# Atomic swap of /opt/xploreos-v03
+rm -rf "${INSTALL_ROOT}.prev"
+if [[ -d "${INSTALL_ROOT}" ]]; then
+  mv "${INSTALL_ROOT}" "${INSTALL_ROOT}.prev"
+fi
+mv "${INSTALL_ROOT}.new" "${INSTALL_ROOT}"
+rm -rf "${INSTALL_ROOT}.prev"
+
+# Install updated runner scripts into /usr/local/libexec/xploreos
+mkdir -p "${RUNNERS_DIR}"
+cp -a "${INSTALL_ROOT}/runners/." "${RUNNERS_DIR}/"
+chmod 0755 "${RUNNERS_DIR}"/*.sh "${RUNNERS_DIR}"/*.py 2>/dev/null || true
+
+# Install updated OS configs (/etc/sway/config, /etc/keyd/default.conf, /etc/nftables, chromium policy)
+mkdir -p /etc/sway /etc/keyd /etc/nftables /etc/chromium/policies/managed /etc/xploreos
+sed \
+  -e 's|/usr/libexec/xploreos/|/usr/local/libexec/xploreos/|g' \
+  "${INSTALL_ROOT}/etc/sway/config" > /etc/sway/config
+cp -f "${INSTALL_ROOT}/etc/keyd/default.conf" /etc/keyd/default.conf
+cp -f "${INSTALL_ROOT}/etc/nftables/xploreos-sandbox.nft" /etc/nftables/xploreos-sandbox.nft
+chmod 0640 /etc/nftables/xploreos-sandbox.nft
+cp -f "${INSTALL_ROOT}/etc/chromium/policies/managed/xploreos.json" /etc/chromium/policies/managed/xploreos.json
+if [[ -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" ]]; then
+  mkdir -p /etc/pam.d
+  cp -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" /etc/pam.d/greetd-greeter
+  chmod 0644 /etc/pam.d/greetd-greeter
+fi
+
+# Use Wayland Chromium shell serving live v0.3 shell-dist from http://127.0.0.1:4000/
+# (stored in kid-readable RUNNERS_DIR so /etc/xploreos remains 0750 root-only)
+cat > "${RUNNERS_DIR}/shell.env" <<'EOF'
+XPLOREOS_PREFER_WEB_SHELL=1
+XPLOREOS_SHELL_URL=http://127.0.0.1:4000/
+EOF
+chmod 0644 "${RUNNERS_DIR}/shell.env"
+rm -f /etc/xploreos/shell.env
+
+# Provision per-child profile POSIX directory
+KID_UID="$(id -u kid 2>/dev/null || echo 1001)"
+KID_GID="$(id -g kid 2>/dev/null || echo "${KID_UID}")"
+mkdir -p \
+  /var/home/kid/profiles/child-explorer/Desk/"My Stories" \
+  /var/home/kid/profiles/child-explorer/Desk/"My Art" \
+  /var/home/kid/profiles/child-explorer/Desk/School \
+  /var/home/kid/profiles/child-explorer/Desk/Trash \
+  /var/home/kid/profiles/child-explorer/saves \
+  "${STT_DIR}"
+chown -R "${KID_UID}:${KID_GID}" /var/home/kid/profiles
+
+# Provision offline local STT engine (sherpa-onnx-offline static Linux x64 + Moonshine tiny-en int8) if missing
+if [[ ! -x /usr/local/bin/sherpa-onnx-offline || ! -f "${STT_DIR}/tokens.txt" ]]; then
+  echo "[deploy] Installing local offline STT (sherpa-onnx-offline + Moonshine tiny-en int8)..."
+  STT_TMP="/tmp/xploreos-stt-dl"
+  rm -rf "${STT_TMP}"
+  mkdir -p "${STT_TMP}"
+  if [[ ! -x /usr/local/bin/sherpa-onnx-offline ]]; then
+    if curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-v2.0.4-linux-x64-static-no-tts.tar.bz2" -o "${STT_TMP}/sherpa.tar.bz2"; then
+      tar -xjf "${STT_TMP}/sherpa.tar.bz2" -C "${STT_TMP}"
+      SHERPA_BIN="$(find "${STT_TMP}" -type f -name 'sherpa-onnx-offline' | head -n 1 || true)"
+      if [[ -n "${SHERPA_BIN}" ]]; then
+        install -m 0755 "${SHERPA_BIN}" /usr/local/bin/sherpa-onnx-offline
+      fi
+    else
+      echo "[deploy] WARNING: Failed to download sherpa-onnx-offline; skipping offline STT binary."
+    fi
+  fi
+  if [[ ! -f "${STT_DIR}/tokens.txt" ]]; then
+    if curl -fsSL "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-moonshine-tiny-en-int8.tar.bz2" -o "${STT_TMP}/model.tar.bz2"; then
+      tar -xjf "${STT_TMP}/model.tar.bz2" -C "${STT_TMP}"
+      MODEL_DIR="$(find "${STT_TMP}" -type f -name 'tokens.txt' -exec dirname {} \; | head -n 1 || true)"
+      if [[ -n "${MODEL_DIR}" ]]; then
+        cp -a "${MODEL_DIR}/." "${STT_DIR}/"
+      fi
+    else
+      echo "[deploy] WARNING: Failed to download Moonshine tiny-en int8 model; skipping."
+    fi
+  fi
+  rm -rf "${STT_TMP}"
+fi
+
+# Configure systemd drop-in for xploreos-agent to run v0.3 live overlay
+mkdir -p /etc/systemd/system/xploreos-agent.service.d
+cat > /etc/systemd/system/xploreos-agent.service.d/v03-live.conf <<EOF
+[Service]
+WorkingDirectory=${INSTALL_ROOT}/agent
+Environment=XPLOREOS_SHELL_DIST_DIR=${INSTALL_ROOT}/shell-dist
+Environment=XPLOREOS_PARENT_DASHBOARD_DIR=${INSTALL_ROOT}/parent-dashboard/dist
+Environment=XPLOREOS_ASSETS_DIR=${INSTALL_ROOT}/assets
+Environment=XPLOREOS_STARTER_GAMES_DIR=${INSTALL_ROOT}/starter-games
+Environment=XPLOREOS_PROFILES_ROOT=/var/home/kid/profiles
+Environment=XPLOREOS_STT_DIR=${STT_DIR}
+Environment=XPLOREOS_RUNNERS_DIR=${RUNNERS_DIR}
+ExecStart=
+ExecStart=/usr/bin/node ${INSTALL_ROOT}/agent/dist/index.js
+EOF
+
+# Reload nftables air-gap rules
+nft -f /etc/nftables/xploreos-sandbox.nft || true
+
+# Ensure port 8443/tcp open on LAN firewalld
+if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active firewalld >/dev/null 2>&1; then
+  firewall-cmd --permanent --add-port=8443/tcp >/dev/null 2>&1 || true
+  firewall-cmd --reload >/dev/null 2>&1 || true
+fi
+
+# Restart xploreos-agent and verify health
+systemctl daemon-reload
+systemctl restart xploreos-agent.service
+for _ in $(seq 1 80); do
+  if curl -fsS -m 1 http://127.0.0.1:4000/api/kid/controls >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.25
+done
+
+# Cleanly terminate any stray kid shell supervisors before restarting greetd/Sway
+pkill -u kid -f 'launch-shell\.sh|xploreos-shell|xploreos-shell-fallback' 2>/dev/null || true
+systemctl restart greetd.service
+sleep 4
+
+echo "[deploy] Checking live health..."
+curl -fsS -m 3 http://127.0.0.1:4000/api/kid/telemetry | head -c 300
+echo ""
+echo "[deploy] Checking remote-desktop status..."
+"${RUNNERS_DIR}/remote-desktop.sh" status || true
+echo "[deploy] DONE"

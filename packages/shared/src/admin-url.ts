@@ -24,4 +24,5 @@ export interface DeviceTlsInfo {
   fingerprintSha256: string;
   subject: string;
   notAfter: string;
+  sans?: string[];
 }

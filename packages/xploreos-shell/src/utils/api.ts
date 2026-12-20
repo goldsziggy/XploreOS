@@ -1,10 +1,12 @@
 import { adminUrlFor, preferHttpsAdminUrl, type DeviceTlsInfo } from '@xploreos/shared';
 import type {
+  AgeTheme,
   AppManifest,
   ChildProfile,
   DeskFileEntry,
   DeskFolder,
   DeviceControlsState,
+  DictationState,
   GrokbotKidState,
   GrokbotStarterPrompt,
   KidBootstrapResponse,
@@ -14,6 +16,8 @@ import type {
   ScreenTimeGrantKind,
   ScreenTimeStatus,
   SystemPolicies,
+  SystemTelemetry,
+  UnifiedWindowEntry,
   WifiNetwork,
 } from '@xploreos/shared';
 
@@ -37,6 +41,10 @@ export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeEnd: '07:00',
   maxVolumePercent: 75,
   dailyScreenLimitMinutes: 90,
+  freeExploreMode: false,
+  bedtimeOverrideUntilMs: 0,
+  dictationHotkey: 'right_cmd',
+  dictationMode: 'both',
 };
 
 export const FALLBACK_APPS: AppManifest[] = [
@@ -184,29 +192,45 @@ export const FALLBACK_APPS: AppManifest[] = [
 
 export const FALLBACK_DESK_FILES: DeskFileEntry[] = [
   {
-    name: 'WELCOME_STORY.DOC',
+    name: 'THE_SECRET_TREEHOUSE.DOC',
     folder: 'My Stories',
+    subpath: '',
+    isDirectory: false,
     extension: '.DOC',
-    sizeBytes: 164,
+    sizeBytes: 248,
     updatedAt: new Date().toISOString(),
     previewText:
-      'THE RED ROCKET\n\nOnce upon a time my bright red rocket zoomed past the sleepy moon. Friendly space owls waved hello as we floated home for pancakes!',
+      'THE SECRET TREEHOUSE\n\nMy dad and I are building a secret treehouse in the big oak tree at the edge of the forest. We hauled up three thick wood boards, a bucket of nails, and a rope ladder.\n\nWe made a lookout window facing the stream where birds drink. Soon we will add a flag and a secret code so only friends can come inside.',
   },
   {
-    name: 'ROCKET.PNG',
+    name: 'TREEHOUSE.PNG',
     folder: 'My Art',
+    subpath: '',
+    isDirectory: false,
     extension: '.PNG',
     sizeBytes: 12400,
     updatedAt: new Date().toISOString(),
     previewImageUrl: '/assets/card-lunchbox-lab.jpg',
   },
   {
-    name: 'CASTLE.PNG',
+    name: 'BADGER.PNG',
     folder: 'My Art',
+    subpath: '',
+    isDirectory: false,
     extension: '.PNG',
     sizeBytes: 14200,
     updatedAt: new Date().toISOString(),
     previewImageUrl: '/assets/card-spell-o-matic.jpg',
+  },
+  {
+    name: 'SUNNY_POND.PNG',
+    folder: 'My Art',
+    subpath: '',
+    isDirectory: false,
+    extension: '.PNG',
+    sizeBytes: 11800,
+    updatedAt: new Date().toISOString(),
+    previewImageUrl: '/assets/card-bug-bot-clock.jpg',
   },
 ];
 
@@ -287,42 +311,334 @@ export function resolveAppEntryUrl(app: AppManifest): string | null {
   return null;
 }
 
-export async function postTts(text: string): Promise<void> {
-  if (!text.trim()) return;
-  try {
-    await agentFetch(`${AGENT_HTTP}/api/kid/tts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-    });
-  } catch {
-    // Offline/dev safe no-op
+// ============================================================
+// Unified Single-Channel TTS Controller (Zero Double/Triple Speech)
+// ============================================================
+
+interface SpeechAudioState {
+  muted: boolean;
+  volumePercent: number;
+  mode: 'linux' | 'mock';
+}
+
+let speechAudioState: SpeechAudioState = {
+  muted: false,
+  volumePercent: 65,
+  mode: 'mock',
+};
+
+let activeSpeechToken = 0;
+let activeSpeechTimers: number[] = [];
+
+export function setSpeechAudioState(next: Partial<SpeechAudioState>): void {
+  speechAudioState = {
+    ...speechAudioState,
+    ...next,
+  };
+}
+
+function clearSpeechTimers(): void {
+  for (const id of activeSpeechTimers) {
+    window.clearTimeout(id);
+  }
+  activeSpeechTimers = [];
+}
+
+export function stopAllSpeech(): void {
+  activeSpeechToken += 1;
+  clearSpeechTimers();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // Ignore speech synthesis errors
+    }
   }
 }
 
-export function speakBrowserTts(text: string, volume = 1): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) return;
-  const gain = Math.max(0, Math.min(1, volume));
-  if (!(gain > 0)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 0.94;
-    u.pitch = 1.08;
-    u.volume = gain;
-    window.speechSynthesis.speak(u);
-  } catch {
-    // Ignore speech synthesis errors in headless browsers
+export interface SpeakTextOptions {
+  /** Called with 0-based word index as words are spoken */
+  onWord?: (wordIndex: number) => void;
+  /** Called with 0-based sentence index when `sentences` are provided */
+  sentences?: string[];
+  onSentence?: (sentenceIndex: number) => void;
+  /** Called when playback completes or is superseded */
+  onEnd?: () => void;
+  /** Override gain (0..1); defaults to deviceControls volume */
+  volume?: number;
+}
+
+/**
+ * Single-channel speech controller:
+ * - On Linux appliance (`mode === 'linux'`), dispatches ONLY to `POST /api/kid/tts` (piper-tts / ElevenLabs)
+ *   and drives highlight progression cleanly without firing `window.speechSynthesis`.
+ * - In local browser/mock mode, speaks ONLY via `window.speechSynthesis` (never calling `postTts` simultaneously).
+ * - Always cancels prior speech first so overlapping voices never happen.
+ */
+export function speakText(text: string, opts: SpeakTextOptions = {}): Promise<void> {
+  const clean = text.trim();
+  stopAllSpeech();
+  if (!clean) {
+    opts.onEnd?.();
+    return Promise.resolve();
   }
+  if (speechAudioState.muted || speechAudioState.volumePercent <= 0) {
+    opts.onEnd?.();
+    return Promise.resolve();
+  }
+
+  const token = activeSpeechToken;
+  const words = clean.split(/\s+/).filter(Boolean);
+  const sentences = opts.sentences && opts.sentences.length > 0 ? opts.sentences : null;
+
+  const scheduleTimedProgression = (onComplete: () => void) => {
+    if (sentences) {
+      let elapsed = 0;
+      sentences.forEach((sentence, idx) => {
+        const wCount = Math.max(1, sentence.split(/\s+/).filter(Boolean).length);
+        const dur = Math.max(1100, Math.min(4800, wCount * 330));
+        const t = window.setTimeout(() => {
+          if (token !== activeSpeechToken) return;
+          opts.onSentence?.(idx);
+        }, elapsed);
+        activeSpeechTimers.push(t);
+        elapsed += dur;
+      });
+      const doneTimer = window.setTimeout(() => {
+        if (token !== activeSpeechToken) return;
+        onComplete();
+      }, elapsed + 220);
+      activeSpeechTimers.push(doneTimer);
+      return;
+    }
+
+    if (opts.onWord && words.length > 0) {
+      words.forEach((_, idx) => {
+        const t = window.setTimeout(() => {
+          if (token !== activeSpeechToken) return;
+          opts.onWord?.(idx);
+        }, idx * 320);
+        activeSpeechTimers.push(t);
+      });
+    }
+    const totalMs = Math.max(900, Math.min(12000, words.length * 320 + 350));
+    const doneTimer = window.setTimeout(() => {
+      if (token !== activeSpeechToken) return;
+      onComplete();
+    }, totalMs);
+    activeSpeechTimers.push(doneTimer);
+  };
+
+  const speakViaBrowser = (resolve: () => void) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      scheduleTimedProgression(() => {
+        opts.onEnd?.();
+        resolve();
+      });
+      return;
+    }
+
+    const gain = Math.max(
+      0,
+      Math.min(1, opts.volume ?? (speechAudioState.mode === 'linux' ? 1 : speechAudioState.volumePercent / 100))
+    );
+    if (gain <= 0) {
+      opts.onEnd?.();
+      resolve();
+      return;
+    }
+
+    if (sentences) {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearSpeechTimers();
+        if (token === activeSpeechToken) opts.onEnd?.();
+        resolve();
+      };
+
+      const speakSentenceIdx = (idx: number) => {
+        if (token !== activeSpeechToken || idx >= sentences.length) {
+          finish();
+          return;
+        }
+        opts.onSentence?.(idx);
+        const line = sentences[idx];
+        const estMs = Math.max(1200, Math.min(5200, line.split(/\s+/).filter(Boolean).length * 360));
+        let advanced = false;
+        const advance = () => {
+          if (advanced || token !== activeSpeechToken) return;
+          advanced = true;
+          clearSpeechTimers();
+          speakSentenceIdx(idx + 1);
+        };
+        activeSpeechTimers.push(window.setTimeout(advance, estMs + 600));
+        try {
+          window.speechSynthesis.cancel();
+          const utt = new SpeechSynthesisUtterance(line);
+          utt.rate = 0.94;
+          utt.pitch = 1.04;
+          utt.volume = gain;
+          utt.onend = () => {
+            activeSpeechTimers.push(window.setTimeout(advance, 120));
+          };
+          utt.onerror = () => {
+            activeSpeechTimers.push(window.setTimeout(advance, Math.min(estMs, 1400)));
+          };
+          window.speechSynthesis.speak(utt);
+        } catch {
+          // Safety timer advances cleanly
+        }
+      };
+      speakSentenceIdx(0);
+      return;
+    }
+
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearSpeechTimers();
+      if (token === activeSpeechToken) opts.onEnd?.();
+      resolve();
+    };
+
+    // Fallback timers in case headless browser lacks speech voices/boundary events
+    scheduleTimedProgression(finish);
+
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(clean);
+      utt.rate = 0.94;
+      utt.pitch = 1.04;
+      utt.volume = gain;
+      if (opts.onWord && words.length > 0) {
+        utt.onboundary = (ev) => {
+          if (token !== activeSpeechToken) return;
+          if (ev.name === 'word') {
+            clearSpeechTimers();
+            const prefix = clean.slice(0, ev.charIndex);
+            const wordIndex = prefix.trim() ? prefix.trim().split(/\s+/).length : 0;
+            opts.onWord?.(Math.min(words.length - 1, wordIndex));
+          }
+        };
+      }
+      utt.onend = finish;
+      utt.onerror = () => {
+        // Keep fallback timer running if speechSynthesis fails immediately
+      };
+      window.speechSynthesis.speak(utt);
+    } catch {
+      // Fallback progression already scheduled
+    }
+  };
+
+  return new Promise<void>((resolve) => {
+    if (speechAudioState.mode === 'linux') {
+      void agentFetch(`${AGENT_HTTP}/api/kid/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean }),
+      })
+        .then((res) => {
+          if (token !== activeSpeechToken) {
+            resolve();
+            return;
+          }
+          if (res.ok) {
+            scheduleTimedProgression(() => {
+              opts.onEnd?.();
+              resolve();
+            });
+          } else {
+            speakViaBrowser(resolve);
+          }
+        })
+        .catch(() => {
+          if (token !== activeSpeechToken) {
+            resolve();
+            return;
+          }
+          speakViaBrowser(resolve);
+        });
+      return;
+    }
+
+    speakViaBrowser(resolve);
+  });
+}
+
+export async function postTts(text: string): Promise<void> {
+  await speakText(text);
+}
+
+export function speakBrowserTts(text: string, volume?: number): void {
+  void speakText(text, { volume });
 }
 
 export function stopBrowserTts(): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-  } catch {
-    // Ignore
+  stopAllSpeech();
+}
+
+/**
+ * Cleanly inserts dictated text at the active caret/selection of any focused
+ * <input>, <textarea>, or [contenteditable] element, firing native input/change events
+ * so React controlled state updates seamlessly across every app.
+ */
+export function insertTextIntoActiveElement(rawText: string): boolean {
+  const text = rawText.trim();
+  if (!text || typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active) return false;
+
+  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+    if (active.disabled || active.readOnly) return false;
+    const start = active.selectionStart ?? active.value.length;
+    const end = active.selectionEnd ?? active.value.length;
+    const before = active.value.slice(0, start);
+    const after = active.value.slice(end);
+    const needsLeadingSpace = before.length > 0 && !/\s$/.test(before) && !/^[.,!?;:]/.test(text);
+    const needsTrailingSpace = after.length > 0 && !/^\s/.test(after);
+    const inserted = `${needsLeadingSpace ? ' ' : ''}${text}${needsTrailingSpace ? ' ' : ''}`;
+    const nextValue = `${before}${inserted}${after}`;
+
+    const proto = active instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (setter) {
+      setter.call(active, nextValue);
+    } else {
+      active.value = nextValue;
+    }
+
+    const nextCaret = before.length + inserted.length;
+    try {
+      active.setSelectionRange(nextCaret, nextCaret);
+    } catch {
+      // Some input types don't support setSelectionRange
+    }
+    active.dispatchEvent(new Event('input', { bubbles: true }));
+    active.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
   }
+
+  if (active.isContentEditable) {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const range = sel.getRangeAt(0);
+      range.deleteContents();
+      const node = document.createTextNode(`${text} `);
+      range.insertNode(node);
+      range.setStartAfter(node);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      active.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+  }
+
+  return false;
 }
 
 export async function fetchBootstrap(): Promise<KidBootstrapResponse | null> {
@@ -335,27 +651,47 @@ export async function fetchBootstrap(): Promise<KidBootstrapResponse | null> {
   }
 }
 
-export async function fetchDeskFiles(folder?: DeskFolder): Promise<{ files: DeskFileEntry[]; offline: boolean }> {
+export async function fetchDeskFiles(
+  folder?: DeskFolder,
+  subpath?: string
+): Promise<{ files: DeskFileEntry[]; offline: boolean }> {
   try {
-    const qs = folder && folder !== 'Desktop' ? `?folder=${encodeURIComponent(folder)}` : '';
+    const params = new URLSearchParams();
+    if (folder && folder !== 'Desktop') params.set('folder', folder);
+    if (subpath && subpath.trim()) params.set('subpath', subpath.trim());
+    const qs = params.toString() ? `?${params.toString()}` : '';
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/files${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const files: DeskFileEntry[] = Array.isArray(data) ? data : (data.files ?? []);
+    const rawFiles: DeskFileEntry[] = Array.isArray(data) ? data : (data.files ?? []);
+    const files = rawFiles.map((f) => ({
+      ...f,
+      subpath: f.subpath ?? '',
+      isDirectory: Boolean(f.isDirectory || f.extension === 'DIR'),
+    }));
     return { files, offline: false };
   } catch {
     const fallback =
       folder && folder !== 'Desktop'
-        ? FALLBACK_DESK_FILES.filter((f) => f.folder === folder)
+        ? FALLBACK_DESK_FILES.filter((f) => f.folder === folder && (f.subpath ?? '') === (subpath ?? ''))
         : FALLBACK_DESK_FILES;
     return { files: fallback, offline: true };
   }
 }
 
-export async function fetchDeskDocContent(folder: DeskFolder, name: string, fallbackText?: string): Promise<string> {
+export async function fetchDeskDocContent(
+  folder: DeskFolder,
+  name: string,
+  fallbackText?: string,
+  subpath?: string
+): Promise<string> {
   try {
+    const cleanSub = (subpath ?? '').replace(/^\/+|\/+$/g, '');
+    const subSegment = cleanSub
+      ? `${cleanSub.split('/').map((s) => encodeURIComponent(s)).join('/')}/`
+      : '';
     const res = await agentFetch(
-      `${AGENT_HTTP}/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`
+      `${AGENT_HTTP}/desk-media/${encodeURIComponent(folder)}/${subSegment}${encodeURIComponent(name)}`
     );
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.text();
@@ -364,12 +700,110 @@ export async function fetchDeskDocContent(folder: DeskFolder, name: string, fall
   }
 }
 
-export async function trashDeskFile(folder: DeskFolder, name: string): Promise<{ ok: boolean }> {
+export async function createDeskFolder(
+  folder: DeskFolder,
+  name: string,
+  subpath?: string
+): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/folder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, ...(subpath ? { subpath } : {}), name }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not create folder' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function renameDeskEntry(
+  folder: DeskFolder,
+  oldName: string,
+  newName: string,
+  subpath?: string
+): Promise<{ ok: boolean; name?: string; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/rename`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, ...(subpath ? { subpath } : {}), oldName, newName }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not rename item' };
+    }
+    return { ok: true, name: typeof json.name === 'string' ? json.name : newName };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function duplicateDeskEntry(
+  folder: DeskFolder,
+  name: string,
+  subpath?: string
+): Promise<{ ok: boolean; name?: string; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/duplicate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, ...(subpath ? { subpath } : {}), name }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not duplicate item' };
+    }
+    return { ok: true, name: typeof json.name === 'string' ? json.name : undefined };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export interface DeskFileInfo {
+  name: string;
+  folder: DeskFolder;
+  subpath?: string;
+  isDirectory?: boolean;
+  extension?: string;
+  sizeBytes: number;
+  createdAt?: string;
+  updatedAt?: string;
+  childCount?: number;
+}
+
+export async function fetchDeskFileInfo(
+  folder: DeskFolder,
+  name: string,
+  subpath?: string
+): Promise<DeskFileInfo | null> {
+  try {
+    const params = new URLSearchParams({ folder, name });
+    if (subpath) params.set('subpath', subpath);
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/info?${params.toString()}`);
+    if (!res.ok) return null;
+    const json = (await res.json()) as Record<string, unknown>;
+    const info = (json.info && typeof json.info === 'object' ? json.info : json) as DeskFileInfo;
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+export async function trashDeskFile(
+  folder: DeskFolder,
+  name: string,
+  subpath?: string
+): Promise<{ ok: boolean }> {
   try {
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/trash`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ folder, name }),
+      body: JSON.stringify({ folder, ...(subpath ? { subpath } : {}), name }),
     });
     return { ok: res.ok };
   } catch {
@@ -1114,12 +1548,7 @@ export async function fetchParentOverview(token: string): Promise<ParentOverview
       children: Array.isArray(json.children) ? (json.children as ParentOverview['children']) : [],
       apps: Array.isArray(json.apps) ? (json.apps as AppManifest[]) : [],
       quarantine: Array.isArray(json.quarantine) ? (json.quarantine as ParentOverview['quarantine']) : [],
-      policies: (json.policies as SystemPolicies) ?? {
-        bedtimeStart: '20:00',
-        bedtimeEnd: '07:00',
-        maxVolumePercent: 75,
-        dailyScreenLimitMinutes: 90,
-      },
+      policies: (json.policies as SystemPolicies) ?? DEFAULT_POLICIES,
       tls: json.tls && typeof json.tls === 'object' ? (json.tls as DeviceTlsInfo) : undefined,
     };
   } catch {
@@ -1192,4 +1621,262 @@ export async function turnInWork(body: {
   } catch {
     return { ok: false, error: 'XploreOS could not turn that in.' };
   }
+}
+
+// ============================================================
+// v0.3 Unified Windowing, System Telemetry, Dictation & Overrides
+// ============================================================
+
+export async function fetchExternalWindows(): Promise<{
+  windows: UnifiedWindowEntry[];
+  activeWorkspace: number;
+  offline: boolean;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/windows`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await readJson(res);
+    const windows = Array.isArray(json.windows) ? (json.windows as UnifiedWindowEntry[]) : [];
+    const activeWorkspace = typeof json.activeWorkspace === 'number' ? json.activeWorkspace : 1;
+    return { windows, activeWorkspace, offline: false };
+  } catch {
+    return { windows: [], activeWorkspace: 1, offline: true };
+  }
+}
+
+export async function launchExternalWindow(slug: string): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/windows/launch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ slug }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : `Could not launch ${slug}` };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function focusExternalWindow(payload: {
+  id?: string;
+  workspace?: number;
+  slug?: string;
+}): Promise<{ ok: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/windows/focus`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function closeExternalWindow(payload: {
+  id?: string;
+  pid?: number;
+  slug?: string;
+}): Promise<{ ok: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/windows/close`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function returnToHomeShell(): Promise<{ ok: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/windows/home`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    return { ok: res.ok };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export const FALLBACK_TELEMETRY: SystemTelemetry = {
+  hostname: 'xploreos.local',
+  osVersion: 'XploreOS 0.3 · Fedora 45 Atomic (Sway)',
+  bootcImage: 'ghcr.io/goldsziggy/xploreos:v0.3',
+  hardwareModel: 'MacBookPro12,1 (Retina, 13-inch, Early 2015)',
+  cpuModel: 'Intel Core i5-5257U @ 2.70GHz',
+  cpuLoadPercent: 14,
+  memoryUsedMb: 2140,
+  memoryTotalMb: 8192,
+  storageUsedGb: 34.2,
+  storageTotalGb: 251,
+  fanRpm: 1850,
+  cpuTempC: 48,
+  uptimeSeconds: 4620,
+  displayWidth: 2560,
+  displayHeight: 1600,
+  displayScale: 2,
+  batteryPercent: 94,
+  batteryStatus: 'charging',
+  batteryHealthPercent: 86,
+  batteryCycleCount: 312,
+  acConnected: true,
+  wifiSsid: 'Home-WiFi-5G',
+  lanIp: '192.168.1.156',
+  tailscaleIp: null,
+  tailscaleHostname: null,
+  nftablesActive: true,
+  kidAirgapVerified: true,
+  activeWorkspace: 1,
+};
+
+export async function fetchSystemTelemetry(): Promise<{ telemetry: SystemTelemetry; offline: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/telemetry`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await readJson(res);
+    const raw = (json.telemetry && typeof json.telemetry === 'object' ? json.telemetry : json) as Partial<SystemTelemetry>;
+    return {
+      telemetry: { ...FALLBACK_TELEMETRY, ...raw },
+      offline: false,
+    };
+  } catch {
+    return { telemetry: FALLBACK_TELEMETRY, offline: true };
+  }
+}
+
+export const DEFAULT_DICTATION_STATE: DictationState = {
+  status: 'idle',
+  hotkey: 'right_cmd',
+  mode: 'both',
+  latched: false,
+  level: 0,
+  partialText: '',
+  lastTranscript: '',
+  engine: 'mock',
+  engineReady: false,
+  targetSurface: 'none',
+  error: null,
+};
+
+export async function fetchDictationState(): Promise<DictationState> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/dictation/state`);
+    if (!res.ok) return DEFAULT_DICTATION_STATE;
+    const json = await readJson(res);
+    const raw = (json.dictation && typeof json.dictation === 'object' ? json.dictation : json) as Partial<DictationState>;
+    return { ...DEFAULT_DICTATION_STATE, ...raw };
+  } catch {
+    return DEFAULT_DICTATION_STATE;
+  }
+}
+
+export async function startDictation(): Promise<{ ok: boolean; dictation?: DictationState; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/dictation/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const json = await readJson(res);
+    if (!res.ok) return { ok: false };
+    const dictation =
+      json.dictation && typeof json.dictation === 'object'
+        ? { ...DEFAULT_DICTATION_STATE, ...(json.dictation as Partial<DictationState>) }
+        : undefined;
+    return { ok: true, dictation };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function stopDictation(): Promise<{
+  ok: boolean;
+  text?: string;
+  dictation?: DictationState;
+  offline?: boolean;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/dictation/stop`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const json = await readJson(res);
+    if (!res.ok) return { ok: false };
+    const dictation =
+      json.dictation && typeof json.dictation === 'object'
+        ? { ...DEFAULT_DICTATION_STATE, ...(json.dictation as Partial<DictationState>) }
+        : undefined;
+    const text = typeof json.text === 'string' ? json.text : dictation?.lastTranscript;
+    return { ok: true, text, dictation };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function uploadDictationAudio(
+  audioBase64: string,
+  mimeType: string
+): Promise<{ ok: boolean; text?: string; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/dictation/audio`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ audioBase64, mimeType }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Transcription failed' };
+    }
+    return { ok: true, text: typeof json.text === 'string' ? json.text : '' };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function updateProfilePreferences(payload: {
+  theme?: AgeTheme;
+  guideId?: string;
+  wallpaper?: string;
+}): Promise<{ ok: boolean; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/profile/preferences`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not update preferences' };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function setParentFreeExplore(
+  token: string,
+  enabled: boolean
+): Promise<{ ok: boolean; error?: string }> {
+  const result = await parentJson(token, '/api/kid/parent/overrides/free-explore', 'POST', { enabled });
+  return { ok: result.ok, error: result.error };
+}
+
+export async function clearParentLocks(
+  token: string,
+  profileId?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const result = await parentJson(token, '/api/kid/parent/overrides/clear-all', 'POST', profileId ? { profileId } : {});
+  return { ok: result.ok, error: result.error };
 }

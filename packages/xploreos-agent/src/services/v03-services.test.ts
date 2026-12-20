@@ -1,0 +1,703 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import type { ShellWsEvent, SystemPolicies } from '@xploreos/shared';
+import * as schema from '../db/schema.js';
+import {
+  GrokBotCliAdapter,
+  buildKidSafePromptEnvelope,
+  redactOutboundPii,
+  resolveGbotBinPath,
+} from './grokbot-cli-adapter.js';
+import { GrokbotBridgeService } from './grokbot-bridge.js';
+import {
+  EV_KEY,
+  HandyDictationService,
+  KEY_LEFTMETA,
+  KEY_RIGHTALT,
+  KEY_RIGHTMETA,
+  buildWavFromPcm16,
+  computePcm16Rms,
+  parseEvdevEvents,
+} from './dictation.js';
+import {
+  TailscaleService,
+  parseTailscaleStatusJson,
+  verifyKidAirgapFromNftOutput,
+} from './tailscale.js';
+import {
+  certMatchesSans,
+  describeCertificate,
+  loadOrCreateTls,
+  regenerateTls,
+} from './tls.js';
+
+function createTestPolicies(): SystemPolicies {
+  return {
+    bedtimeStart: '23:59',
+    bedtimeEnd: '23:59',
+    maxVolumePercent: 75,
+    dailyScreenLimitMinutes: 90,
+    freeExploreMode: false,
+    bedtimeOverrideUntilMs: 0,
+    dictationHotkey: 'right_cmd',
+    dictationMode: 'both',
+  };
+}
+
+function createGrokbotTestDb() {
+  const sqlite = new Database(':memory:');
+  sqlite.exec(`
+    CREATE TABLE coin_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      delta INTEGER NOT NULL,
+      reason_type TEXT NOT NULL,
+      app_slug TEXT,
+      note TEXT,
+      created_at INTEGER NOT NULL,
+      profile_id TEXT NOT NULL DEFAULT 'child-explorer'
+    );
+    CREATE TABLE grokbot_config (
+      id TEXT PRIMARY KEY DEFAULT 'default',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      mode TEXT NOT NULL DEFAULT 'mock',
+      allowed_agent_id TEXT NOT NULL DEFAULT 'bot-sparky-tutor',
+      display_name TEXT NOT NULL DEFAULT 'Sparky',
+      avatar_url TEXT NOT NULL DEFAULT '/assets/avatar-grokbot-pal.jpg',
+      economy_tier TEXT NOT NULL DEFAULT 'learn',
+      max_messages_per_hour INTEGER NOT NULL DEFAULT 20,
+      earn_coins_per_quest INTEGER NOT NULL DEFAULT 5,
+      api_base TEXT NOT NULL DEFAULT 'https://api2.cursor.sh',
+      access_token TEXT NOT NULL DEFAULT '',
+      refresh_token TEXT NOT NULL DEFAULT '',
+      cloud_hardening_json TEXT NOT NULL DEFAULT '{"noVaultPayments":false,"noPersonalConnectors":false,"noLocalExec":false,"kidSafePrompt":false}',
+      last_error TEXT,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE grokbot_messages (
+      id TEXT PRIMARY KEY,
+      remote_entry_id TEXT,
+      role TEXT NOT NULL,
+      text_sanitized TEXT NOT NULL,
+      attachments_json TEXT NOT NULL DEFAULT '[]',
+      suggested_replies_json TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'complete',
+      coins_awarded INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      profile_id TEXT NOT NULL DEFAULT 'child-explorer'
+    );
+  `);
+  return { sqlite, db: drizzle(sqlite, { schema }) };
+}
+
+function makeEvdevFrame(type: number, code: number, value: number): Buffer {
+  const buf = Buffer.alloc(24);
+  buf.writeBigInt64LE(1700000000n, 0);
+  buf.writeBigInt64LE(500000n, 8);
+  buf.writeUInt16LE(type, 16);
+  buf.writeUInt16LE(code, 18);
+  buf.writeInt32LE(value, 20);
+  return buf;
+}
+
+// ============================================================================
+// 1. Outbound PII Redaction & Kid-Safe Prompt Envelope
+// ============================================================================
+
+test('redactOutboundPii scrubs emails, phones, SSNs, cards, addresses, and explicit disclosures', () => {
+  const dirty = [
+    'Email me at leo.explorer@family.example.org!',
+    'Call (415) 555-0199 or +44 20 7946 0958.',
+    'SSN 123-45-6789 and card 4532-0151-1283-0366.',
+    'We visited 742 Evergreen Terrace yesterday.',
+    'My address is 12 Oak Lane. My phone number is 555-0142. My last name is Anderson!',
+  ].join(' ');
+
+  const res = redactOutboundPii(dirty);
+  assert.ok(!res.redacted.includes('leo.explorer@family.example.org'));
+  assert.ok(!res.redacted.includes('415'));
+  assert.ok(!res.redacted.includes('7946'));
+  assert.ok(!res.redacted.includes('123-45-6789'));
+  assert.ok(!res.redacted.includes('4532-0151'));
+  assert.ok(!res.redacted.includes('742 Evergreen Terrace'));
+  assert.ok(!res.redacted.includes('12 Oak Lane'));
+  assert.ok(!res.redacted.includes('Anderson'));
+  assert.ok(res.foundTypes.includes('email'));
+  assert.ok(res.foundTypes.includes('phone'));
+  assert.ok(res.foundTypes.includes('ssn'));
+  assert.ok(res.foundTypes.includes('credit_card'));
+  assert.ok(res.foundTypes.includes('address'));
+  assert.ok(res.foundTypes.includes('full_name'));
+
+  // Clean curiosity prompt with ordinary math numbers stays completely intact
+  const clean = 'Why does Saturn have rings, and what is 4 + 5 + 3?';
+  const cleanRes = redactOutboundPii(clean);
+  assert.equal(cleanRes.redacted, clean);
+  assert.deepEqual(cleanRes.foundTypes, []);
+});
+
+test('buildKidSafePromptEnvelope calibrates per age theme and drops surname', () => {
+  const little = buildKidSafePromptEnvelope('Why is the sky blue?', 'little', 'Maya Smith', 'blue-sky.png');
+  assert.match(little, /4-6 years old/);
+  assert.match(little, /Never include external links/);
+  assert.match(little, /Never ask for personal information/);
+  assert.match(little, /Child first name: Maya\./);
+  assert.ok(!little.includes('Smith'));
+  assert.match(little, /blue-sky\.png/);
+
+  const explorers = buildKidSafePromptEnvelope('How do volcanoes work?', 'explorers');
+  assert.match(explorers, /6-8 years old/);
+
+  const adventurers = buildKidSafePromptEnvelope('How does orbital mechanics work?', 'adventurers');
+  assert.match(adventurers, /9-12 years old/);
+});
+
+// ============================================================================
+// 2. GrokBotCliAdapter & GrokbotBridgeService (Streaming, Fallback, Kill Switch)
+// ============================================================================
+
+test('GrokBotCliAdapter resolves installed grok-bot-cli binary and probes version + doctor', async () => {
+  const binPath = resolveGbotBinPath();
+  assert.ok(binPath, 'expected installed grok-bot-cli gbot.mjs binary');
+  assert.ok(binPath.endsWith('gbot.mjs'));
+
+  const adapter = new GrokBotCliAdapter();
+  const probe = await adapter.probeCli();
+  assert.equal(probe.available, true);
+  assert.ok(probe.version && /^\d+\.\d+\.\d+/.test(probe.version), `unexpected version: ${probe.version}`);
+  assert.equal(probe.doctorOk, true);
+});
+
+test('GrokBotCliAdapter streams chunks via mock CLI, scrubs secrets, and supports SIGKILL', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-gbot-mock-'));
+  const stateFile = path.join(tmpDir, 'state.json');
+  const mockCliPath = path.join(tmpDir, 'mock-gbot.mjs');
+
+  fs.writeFileSync(
+    mockCliPath,
+    `
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const statePath = ${JSON.stringify(stateFile)};
+const readState = () => fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : { polls: 0 };
+const writeState = (s) => fs.writeFileSync(statePath, JSON.stringify(s));
+
+if (args.includes('--version')) {
+  console.log('gbot 0.12.5-mock');
+  process.exit(0);
+}
+if (args[0] === 'doctor') {
+  console.log(JSON.stringify({ resolved: null, found: [], candidates: [], gatewayAuthPresent: Boolean(process.env.CURSOR_ACCESS_TOKEN), grokBotAppSession: { present: false, usable: false }, note: 'mock' }));
+  process.exit(0);
+}
+if (args[0] === 'bots' && args[1] === 'list') {
+  console.log(JSON.stringify([{ id: 'bot-sparky-live', name: 'Sparky Live', description: 'Kid-safe explorer bot', kind: 'bot' }]));
+  process.exit(0);
+}
+if (args[0] === 'send') {
+  if (args.includes('HANG_FOREVER')) {
+    setTimeout(() => {}, 60000);
+    // Keep alive until SIGKILL
+  } else {
+    const state = readState();
+    state.polls = 0;
+    state.hadCodexEnv = Boolean(process.env.CODEX_THREAD_ID);
+    state.hadToken = Boolean(process.env.CURSOR_ACCESS_TOKEN);
+    state.lastArgs = args;
+    writeState(state);
+    console.log(JSON.stringify({ id: 'bot-sparky-live', name: 'Sparky Live', kind: 'bot', delivery: 'accepted', exitCode: 0 }));
+    process.exit(0);
+  }
+}
+if (args[0] === 'thread') {
+  const state = readState();
+  state.polls = (state.polls || 0) + 1;
+  writeState(state);
+  if (state.polls === 1) {
+    console.log(JSON.stringify({ cursor: 'cur-1', entryCount: 1, gapReset: false, transcript: { entries: [{ id: 'e-bot-1', role: 'assistant', text: 'Saturn rings are made of ', status: 'streaming', done: false }] } }));
+  } else {
+    console.log(JSON.stringify({ cursor: 'cur-2', entryCount: 1, gapReset: false, transcript: { entries: [{ id: 'e-bot-1', role: 'assistant', text: 'Saturn rings are made of sparkling ice and moon rock!', status: 'complete', done: true }] } }));
+  }
+  process.exit(0);
+}
+`,
+    'utf8'
+  );
+
+  try {
+    const prevCodexThread = process.env.CODEX_THREAD_ID;
+    process.env.CODEX_THREAD_ID = 'should-not-leak-to-child';
+
+    const adapter = new GrokBotCliAdapter({
+      binPath: mockCliPath,
+      pollIntervalMs: 25,
+      pollTimeoutMs: 5_000,
+      getCredentials: () => ({
+        accessToken: 'super-secret-token-99999',
+        apiBase: 'https://api2.cursor.sh',
+        gatewayUrl: 'https://gw.cursor.sh',
+        gatewayToken: 'gw-secret-88888',
+      }),
+    });
+
+    const childEnv = adapter.buildChildEnv({
+      accessToken: 'tok-abc',
+      apiBase: 'https://api2.cursor.sh',
+      gatewayUrl: 'https://gw.cursor.sh',
+      gatewayToken: 'gw-tok',
+      xdgConfigHome: '/var/lib/xploreos/xdg',
+    });
+    assert.equal(childEnv.CODEX_THREAD_ID, undefined);
+    assert.equal(childEnv.CURSOR_ACCESS_TOKEN, 'tok-abc');
+    assert.equal(childEnv.GROK_BOT_GATEWAY_TOKEN, 'gw-tok');
+    assert.equal(childEnv.XDG_CONFIG_HOME, '/var/lib/xploreos/xdg');
+
+    const bots = await adapter.listBots();
+    assert.equal(bots.length, 1);
+    assert.equal(bots[0].agentId, 'bot-sparky-live');
+
+    const chunks: Array<{ delta: string; fullText: string }> = [];
+    const res = await adapter.sendAndPoll({
+      target: 'bot-sparky-live',
+      prompt: 'Tell me about Saturn!',
+      cursor: 'cur-0',
+      onChunk: (delta, fullText) => chunks.push({ delta, fullText }),
+    });
+
+    assert.equal(res.interrupted, false);
+    assert.equal(res.cursor, 'cur-2');
+    assert.equal(res.text, 'Saturn rings are made of sparkling ice and moon rock!');
+    assert.equal(chunks.length, 2);
+    assert.equal(chunks[0].delta, 'Saturn rings are made of ');
+    assert.equal(chunks[1].delta, 'sparkling ice and moon rock!');
+
+    const recorded = JSON.parse(fs.readFileSync(stateFile, 'utf8')) as Record<string, unknown>;
+    assert.equal(recorded.hadCodexEnv, false);
+    assert.equal(recorded.hadToken, true);
+
+    // Verify immediate SIGKILL kill switch on active child process
+    const hangPromise = adapter
+      .sendAndPoll({
+        target: 'bot-sparky-live',
+        prompt: 'HANG_FOREVER',
+        cursor: 'cur-2',
+      })
+      .catch(() => null);
+
+    // Wait briefly until child is spawned
+    for (let i = 0; i < 40 && !adapter.hasActiveProcess(); i += 1) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(adapter.hasActiveProcess(), true);
+    const killed = adapter.killActiveProcess();
+    assert.equal(killed, true);
+    await hangPromise;
+    assert.equal(adapter.hasActiveProcess(), false);
+
+    if (prevCodexThread === undefined) {
+      delete process.env.CODEX_THREAD_ID;
+    } else {
+      process.env.CODEX_THREAD_ID = prevCodexThread;
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('GrokbotBridgeService streams chunks in mock + live CLI fallback, persists guardrails, and enforces Pause AI kill switch', async () => {
+  const { sqlite, db } = createGrokbotTestDb();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-bridge-'));
+  const events: ShellWsEvent[] = [];
+  let balance = 40;
+
+  // Failing CLI mock to verify graceful fallback to offline mock streaming
+  const failingCliPath = path.join(tmpDir, 'fail-gbot.mjs');
+  fs.writeFileSync(
+    failingCliPath,
+    `
+const args = process.argv.slice(2);
+if (args.includes('--version')) { console.log('gbot 0.12.5'); process.exit(0); }
+if (args[0] === 'doctor') { console.log(JSON.stringify({ resolved: null, found: [], candidates: [], gatewayAuthPresent: false, grokBotAppSession: { present: false, usable: false }, note: 'offline' })); process.exit(0); }
+console.error('offline gateway unreachable');
+process.exit(1);
+`,
+    'utf8'
+  );
+
+  try {
+    const cliAdapter = new GrokBotCliAdapter({ binPath: failingCliPath, pollIntervalMs: 20 });
+    const bridge = new GrokbotBridgeService({
+      db,
+      mediaDir: path.join(tmpDir, 'media'),
+      envFilePath: path.join(tmpDir, 'grokbot.env'),
+      getPolicies: createTestPolicies,
+      getPiggyBankBalance: () => balance,
+      addLedgerEntry: (delta, reasonType, note, appSlug) => {
+        balance += delta;
+        db.insert(schema.coinLedger)
+          .values({
+            delta,
+            reasonType,
+            appSlug: appSlug ?? null,
+            note,
+            createdAt: new Date(),
+            profileId: 'child-luna',
+          })
+          .run();
+        return balance;
+      },
+      broadcastShellEvent: (ev) => events.push(ev),
+      cliAdapter,
+    });
+
+    await bridge.init();
+    bridge.setActiveProfile('child-luna', 'little');
+    assert.equal(bridge.getActiveAgeTheme('child-luna'), 'little');
+
+    const cfg0 = bridge.getPublicConfig();
+    assert.equal(cfg0.cliAvailable, true);
+    assert.equal(cfg0.cliVersion, '0.12.5');
+    assert.equal(cfg0.redactPii, true);
+    assert.equal(cfg0.blockExternalLinks, true);
+    assert.equal(cfg0.ageFilterEnabled, true);
+    assert.equal(cfg0.autoModerate, true);
+
+    // 1. Local mock turn streams progressive GROKBOT_STREAM_CHUNK events ending with done: true
+    const mockTurn = await bridge.sendKidMessage({ text: 'Take me on a space mission to Saturn!' });
+    assert.equal(mockTurn.ok, true);
+    const streamChunks = events.filter(
+      (e): e is Extract<ShellWsEvent, { type: 'GROKBOT_STREAM_CHUNK' }> =>
+        e.type === 'GROKBOT_STREAM_CHUNK' && e.messageId === mockTurn.botMessage.id
+    );
+    assert.ok(streamChunks.length >= 2, `expected progressive stream chunks, got ${streamChunks.length}`);
+    assert.equal(streamChunks[0].done, false);
+    assert.equal(streamChunks[streamChunks.length - 1].done, true);
+    assert.equal(streamChunks[streamChunks.length - 1].fullText, mockTurn.botMessage.textSanitized);
+
+    // 2. Persist guardrails + live grok-bot-cli mode -> graceful fallback to offline mock when CLI errors
+    const updatedCfg = await bridge.updateConfig({
+      mode: 'live',
+      engine: 'grok-bot-cli',
+      redactPii: true,
+      blockExternalLinks: true,
+      ageFilterEnabled: true,
+      autoModerate: false,
+    });
+    assert.equal(updatedCfg.engine, 'grok-bot-cli');
+    assert.equal(updatedCfg.autoModerate, false);
+
+    const fallbackTurn = await bridge.sendKidMessage({ text: 'Tell me a silly dino joke please!' });
+    assert.equal(fallbackTurn.botMessage.status, 'complete');
+    assert.match(fallbackTurn.botMessage.textSanitized, /DINO-SNORE/i);
+    assert.match(bridge.getPublicConfig().lastError ?? '', /Offline fallback/i);
+
+    // 3. Parent "Pause AI" kill switch interrupts in-flight run & blocks subsequent kid sends
+    await bridge.updateConfig({ mode: 'mock', enabled: true });
+    let killCount = 0;
+    const origKill = cliAdapter.killActiveProcess.bind(cliAdapter);
+    cliAdapter.killActiveProcess = () => {
+      killCount += 1;
+      return origKill();
+    };
+
+    const inFlight = bridge.sendKidMessage({ text: 'Tell me a dinosaur story adventure!' });
+    await new Promise((r) => setTimeout(r, 40));
+    const pausedCfg = await bridge.updateConfig({ enabled: false });
+    assert.equal(pausedCfg.enabled, false);
+    assert.ok(killCount >= 1, 'Pause AI must immediately invoke cliAdapter.killActiveProcess()');
+    const interruptedTurn = await inFlight;
+    assert.equal(interruptedTurn.botMessage.status, 'interrupted');
+
+    await assert.rejects(
+      () => bridge.sendKidMessage({ text: 'Are you awake?' }),
+      /taking a nap right now/i
+    );
+  } finally {
+    sqlite.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// 3. HandyDictationService (evdev parsing, Left Cmd isolation, Hold & Double-Tap)
+// ============================================================================
+
+test('HandyDictationService parses evdev, ignores Left Cmd, supports Hold-to-Talk & Double-Tap-to-Latch', async () => {
+  // Pure 24-byte Linux struct input_event parsing + partial tail preservation
+  const f1 = makeEvdevFrame(EV_KEY, KEY_LEFTMETA, 1);
+  const f2 = makeEvdevFrame(EV_KEY, KEY_RIGHTMETA, 1);
+  const partialTail = Buffer.from([1, 2, 3, 4, 5]);
+  const parsed = parseEvdevEvents(Buffer.concat([f1, f2, partialTail]));
+  assert.equal(parsed.events.length, 2);
+  assert.deepEqual(parsed.events[0], { type: EV_KEY, code: KEY_LEFTMETA, value: 1 });
+  assert.deepEqual(parsed.events[1], { type: EV_KEY, code: KEY_RIGHTMETA, value: 1 });
+  assert.equal(parsed.remainder.length, 5);
+
+  // PCM RMS + WAV header builder
+  const pcm = Buffer.alloc(3200);
+  for (let i = 0; i < 1600; i += 1) {
+    pcm.writeInt16LE(Math.round(Math.sin(i / 5) * 12000), i * 2);
+  }
+  const rms = computePcm16Rms(pcm);
+  assert.ok(rms > 0.2 && rms <= 1, `expected audible RMS, got ${rms}`);
+  const wav = buildWavFromPcm16(pcm);
+  assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(wav.toString('ascii', 8, 12), 'WAVE');
+  assert.equal(wav.length, 44 + pcm.length);
+
+  const events: ShellWsEvent[] = [];
+  let targetSurface: 'dom' | 'wayland' = 'dom';
+  const waylandInjected: string[] = [];
+
+  const dictation = new HandyDictationService({
+    broadcastShellEvent: (ev) => events.push(ev),
+    getTargetSurface: async () => targetSurface,
+    initialHotkey: 'right_cmd',
+    initialMode: 'both',
+    doubleTapWindowMs: 350,
+    platform: 'win32',
+    transcribeWavOverride: async () => 'Once upon a time in space.',
+    injectWaylandOverride: async (txt) => {
+      waylandInjected.push(txt);
+      return true;
+    },
+  });
+
+  try {
+    await dictation.start();
+    assert.equal(dictation.getState().status, 'idle');
+
+    // Left Command MUST be strictly ignored
+    dictation.handleEvdevKeyEvent(KEY_LEFTMETA, 1, 1000);
+    assert.equal(dictation.getState().status, 'idle');
+    dictation.handleEvdevKeyEvent(KEY_LEFTMETA, 0, 1400);
+    assert.equal(dictation.getState().status, 'idle');
+
+    // Hold-to-Talk: press Right Cmd -> listening, hold 400ms & release -> transcribes & injects DOM
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 2000);
+    assert.equal(dictation.getState().status, 'listening');
+    assert.equal(dictation.getState().latched, false);
+
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 0, 2400);
+    // Wait briefly for async transcription + injection
+    for (let i = 0; i < 30 && dictation.getState().status !== 'injected'; i += 1) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(dictation.getState().status, 'injected');
+    assert.equal(dictation.getState().lastTranscript, 'Once upon a time in space.');
+    const domTextEv = events.find(
+      (e): e is Extract<ShellWsEvent, { type: 'DICTATION_TEXT' }> =>
+        e.type === 'DICTATION_TEXT' && e.target === 'dom'
+    );
+    assert.ok(domTextEv);
+    assert.equal(domTextEv.text, 'Once upon a time in space.');
+
+    // Reset to idle for Double-Tap-to-Latch test
+    await dictation.stop();
+    targetSurface = 'wayland';
+
+    // Quick Tap 1 (80ms) -> cancels to idle & arms double-tap window
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 5000);
+    assert.equal(dictation.getState().status, 'listening');
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 0, 5080);
+    assert.equal(dictation.getState().status, 'idle');
+
+    // Quick Tap 2 within 350ms -> latches! Release stays listening!
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 5200);
+    assert.equal(dictation.getState().status, 'listening');
+    assert.equal(dictation.getState().latched, true);
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 0, 5260);
+    assert.equal(dictation.getState().status, 'listening');
+    assert.equal(dictation.getState().latched, true);
+
+    // Next tap stops latched dictation and injects into Wayland surface
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 6500);
+    for (let i = 0; i < 30 && dictation.getState().status !== 'injected'; i += 1) {
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    assert.equal(dictation.getState().status, 'injected');
+    assert.deepEqual(waylandInjected, ['Once upon a time in space.']);
+
+    // Config switch to right_alt + toggle mode + direct buffer transcription
+    await dictation.stop();
+    dictation.setConfig({ hotkey: 'right_alt', mode: 'toggle' });
+    dictation.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 8000);
+    assert.equal(dictation.getState().status, 'idle');
+    dictation.handleEvdevKeyEvent(KEY_RIGHTALT, 1, 8100);
+    assert.equal(dictation.getState().status, 'listening');
+    assert.equal(dictation.getState().latched, true);
+
+    const bufRes = await dictation.transcribeAudioBuffer(wav, 'audio/wav');
+    assert.equal(bufRes.ok, true);
+    assert.equal(bufRes.text, 'Once upon a time in space.');
+  } finally {
+    await dictation.dispose();
+  }
+});
+
+// ============================================================================
+// 4. TailscaleService (Status Parsing, nftables Kid Air-Gap, Auth & Interactive Up)
+// ============================================================================
+
+test('TailscaleService parses tailscale status JSON, verifies nftables kid air-gap, and handles bringUp/bringDown', async () => {
+  const sampleJson = JSON.stringify({
+    BackendState: 'Running',
+    Self: {
+      TailscaleIPs: ['100.88.42.7', 'fd7a:115c:a1e0::1'],
+      DNSName: 'xploreos.tail9876.ts.net.',
+    },
+    AuthURL: '',
+  });
+  const parsed = parseTailscaleStatusJson(sampleJson, 8443);
+  assert.equal(parsed.connected, true);
+  assert.equal(parsed.tailnetIp, '100.88.42.7');
+  assert.equal(parsed.magicDnsName, 'xploreos.tail9876.ts.net');
+  assert.equal(parsed.magicDnsUrl, 'https://xploreos.tail9876.ts.net:8443');
+
+  const nftGood = `
+    table inet xploreos_wall {
+      chain output {
+        type filter hook output priority 0; policy accept;
+        meta skuid "kid" oifname != "lo" drop
+      }
+    }
+  `;
+  assert.equal(verifyKidAirgapFromNftOutput(nftGood), true);
+  assert.equal(verifyKidAirgapFromNftOutput('# meta skuid "kid" drop\n'), false);
+
+  const calls: Array<{ cmd: string; args: string[] }> = [];
+  const wsEvents: ShellWsEvent[] = [];
+  let backendRunning = false;
+  let daemonActive = false;
+
+  const svc = new TailscaleService({
+    platform: 'linux',
+    adminPort: 8443,
+    broadcastShellEvent: (ev) => wsEvents.push(ev),
+    binaryExists: (p) => p === '/usr/bin/tailscale',
+    execRunner: async (cmd, args) => {
+      calls.push({ cmd, args });
+      if (cmd === 'nft') {
+        return { exitCode: 0, stdout: nftGood, stderr: '', timedOut: false };
+      }
+      if (cmd === 'systemctl' && args[0] === 'is-active') {
+        return { exitCode: daemonActive ? 0 : 3, stdout: daemonActive ? 'active\n' : 'inactive\n', stderr: '', timedOut: false };
+      }
+      if (cmd === 'systemctl' && args[0] === 'start') {
+        daemonActive = true;
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+      }
+      if (cmd.endsWith('tailscale') && args[0] === 'up') {
+        const hasAuthKey = args.some((a) => a.startsWith('--authkey='));
+        if (hasAuthKey) {
+          backendRunning = true;
+          return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+        }
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: 'To authenticate, visit:\n\thttps://login.tailscale.com/a/abc123xyz\n',
+          timedOut: true,
+        };
+      }
+      if (cmd.endsWith('tailscale') && args[0] === 'down') {
+        backendRunning = false;
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+      }
+      if (cmd.endsWith('tailscale') && args[0] === 'status') {
+        if (backendRunning) {
+          return { exitCode: 0, stdout: sampleJson, stderr: '', timedOut: false };
+        }
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            BackendState: 'NeedsLogin',
+            Self: { TailscaleIPs: [], DNSName: '' },
+            AuthURL: 'https://login.tailscale.com/a/abc123xyz',
+          }),
+          stderr: '',
+          timedOut: false,
+        };
+      }
+      return { exitCode: 1, stdout: '', stderr: 'unexpected command', timedOut: false };
+    },
+  });
+
+  // 1. Interactive bringUp starts tailscaled and extracts login URL without hanging
+  const interactive = await svc.bringUp({ certSans: ['DNS:xploreos.local'] });
+  assert.equal(interactive.serviceActive, true);
+  assert.equal(interactive.connected, false);
+  assert.equal(interactive.loginUrl, 'https://login.tailscale.com/a/abc123xyz');
+  assert.equal(interactive.kidAirgapVerified, true);
+  assert.equal(interactive.certIncludesTailscale, false);
+
+  // 2. Auth-key bringUp connects and validates cert SAN matching
+  const connected = await svc.bringUp({
+    authKey: 'tskey-auth-secret-12345',
+    certSans: ['DNS:xploreos.local', 'IP:100.88.42.7', 'DNS:xploreos.tail9876.ts.net'],
+  });
+  assert.equal(connected.connected, true);
+  assert.equal(connected.tailnetIp, '100.88.42.7');
+  assert.equal(connected.magicDnsUrl, 'https://xploreos.tail9876.ts.net:8443');
+  assert.equal(connected.certIncludesTailscale, true);
+  assert.ok(
+    calls.some((c) => c.args.includes('--accept-routes=false') && c.args.includes('--authkey=tskey-auth-secret-12345'))
+  );
+
+  // 3. bringDown disconnects cleanly and emits TAILSCALE_UPDATED
+  const down = await svc.bringDown();
+  assert.equal(down.connected, false);
+  assert.equal(wsEvents.filter((e) => e.type === 'TAILSCALE_UPDATED').length, 3);
+});
+
+// ============================================================================
+// 5. Dynamic TLS SANs & Cert Regeneration
+// ============================================================================
+
+test('tls.ts populates SANs in describeCertificate and regenerates cert with dynamic LAN + Tailscale SANs', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-tls-v03-'));
+  try {
+    const initial = await loadOrCreateTls(dir);
+    assert.equal(initial.created, true);
+    const info1 = describeCertificate(initial.cert);
+    assert.ok(Array.isArray(info1.sans));
+    assert.ok(info1.sans.includes('DNS:xploreos.local'));
+    assert.ok(info1.sans.includes('DNS:localhost'));
+    assert.ok(info1.sans.includes('IP:127.0.0.1'));
+    assert.equal(certMatchesSans(initial.cert, ['100.88.42.7']), false);
+
+    // Calling loadOrCreateTls again returns existing cert without recreating
+    const loaded = await loadOrCreateTls(dir);
+    assert.equal(loaded.created, false);
+
+    // Regenerate with LAN IP + Tailscale IP + Tailscale MagicDNS hostname (with trailing dot!)
+    const regenerated = await regenerateTls(dir, {
+      lanIp: '192.168.1.156',
+      tailscaleIp: '100.88.42.7',
+      tailscaleDns: 'xploreos.tail9876.ts.net.',
+    });
+    assert.equal(regenerated.created, true);
+
+    const info2 = describeCertificate(regenerated.cert);
+    assert.notEqual(info2.fingerprintSha256, info1.fingerprintSha256);
+    assert.ok(info2.sans?.includes('IP:192.168.1.156'));
+    assert.ok(info2.sans?.includes('IP:100.88.42.7'));
+    assert.ok(info2.sans?.includes('DNS:xploreos.tail9876.ts.net'));
+    assert.equal(
+      certMatchesSans(regenerated.cert, [
+        'xploreos.local',
+        '192.168.1.156',
+        '100.88.42.7',
+        'xploreos.tail9876.ts.net',
+      ]),
+      true
+    );
+    assert.equal(certMatchesSans(regenerated.cert, ['100.99.0.1']), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

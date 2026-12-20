@@ -19,6 +19,8 @@ import {
   type CoinLedgerEntry,
   type DeskFolder,
   type DeviceControlsState,
+  type DictationHotkey,
+  type DictationMode,
   type EconomyTier,
   type MailAttachment,
   type MailContact,
@@ -36,6 +38,10 @@ import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
 import { SystemControlsService } from './services/system-controls.js';
 import { ChrootedDeskFs, type WritableDeskFolder } from './services/desk-fs.js';
+import { SwayIpcService } from './services/sway-ipc.js';
+import { SystemTelemetryService } from './services/system-telemetry.js';
+import { HandyDictationService } from './services/dictation.js';
+import { TailscaleService } from './services/tailscale.js';
 import {
   buildSimulatedInboundMime,
   evaluateStage1Gate,
@@ -94,7 +100,7 @@ import {
   readCookie,
   verifySessionToken,
 } from './services/admin-auth.js';
-import { describeCertificate, loadOrCreateSessionSecret, loadOrCreateTls } from './services/tls.js';
+import { describeCertificate, loadOrCreateSessionSecret, loadOrCreateTls, regenerateTls } from './services/tls.js';
 import { resolveInboundChild } from './services/mail-routing.js';
 import { childMayUseApp } from './services/app-gate.js';
 
@@ -120,8 +126,15 @@ const PARENT_DASHBOARD_DIST =
   process.env.XPLOREOS_PARENT_DASHBOARD_DIR ??
   process.env.XPLOREOS_PARENT_DASHBOARD_DIST ??
   path.resolve(AGENT_PKG_DIR, '../parent-dashboard/dist');
+const SHELL_DIST_DIR =
+  process.env.XPLOREOS_SHELL_DIST_DIR ??
+  (existsSync(path.resolve(AGENT_PKG_DIR, '../xploreos-shell/dist'))
+    ? path.resolve(AGENT_PKG_DIR, '../xploreos-shell/dist')
+    : '/usr/share/xploreos/shell-dist');
+const PROFILES_ROOT = process.env.XPLOREOS_PROFILES_ROOT || undefined;
 const SHARED_ASSETS_DIRS = [
   process.env.XPLOREOS_ASSETS_DIR,
+  path.resolve(SHELL_DIST_DIR, 'assets'),
   path.resolve(AGENT_PKG_DIR, '../xploreos-shell/public/assets'),
   '/usr/share/xploreos/assets',
 ].filter((d): d is string => Boolean(d));
@@ -249,11 +262,73 @@ if (!mailColNames.has('quarantine_reason')) {
   sqlite.exec('ALTER TABLE mail_messages ADD COLUMN quarantine_reason TEXT;');
 }
 
+const policyCols = sqlite.prepare('PRAGMA table_info(system_policies)').all() as Array<{ name: string }>;
+const policyColNames = new Set(policyCols.map((c) => c.name));
+if (!policyColNames.has('free_explore_mode')) {
+  sqlite.exec('ALTER TABLE system_policies ADD COLUMN free_explore_mode INTEGER NOT NULL DEFAULT 0;');
+}
+if (!policyColNames.has('bedtime_override_until_ms')) {
+  sqlite.exec('ALTER TABLE system_policies ADD COLUMN bedtime_override_until_ms INTEGER NOT NULL DEFAULT 0;');
+}
+if (!policyColNames.has('dictation_hotkey')) {
+  sqlite.exec("ALTER TABLE system_policies ADD COLUMN dictation_hotkey TEXT NOT NULL DEFAULT 'right_cmd';");
+}
+if (!policyColNames.has('dictation_mode')) {
+  sqlite.exec("ALTER TABLE system_policies ADD COLUMN dictation_mode TEXT NOT NULL DEFAULT 'both';");
+}
+
 ensureProfileWorld(sqlite);
 ensureLearningSchema(sqlite);
 ensureHomeschoolSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
+
+// Seed a sensible starter Today checklist once on a brand-new appliance (never re-adds if parent edits/clears)
+try {
+  sqlite.exec(`CREATE TABLE IF NOT EXISTS schema_flags (name TEXT PRIMARY KEY);`);
+  const seededChecklist = sqlite.prepare('SELECT name FROM schema_flags WHERE name = ?').get('starter_checklist_v03');
+  const existingTemplates = sqlite
+    .prepare('SELECT COUNT(*) AS cnt FROM checklist_template')
+    .get() as { cnt: number };
+  if (!seededChecklist && existingTemplates.cnt === 0) {
+    const starterItems = [
+      { sort: 0, kind: 'app_goal', title: 'Math Lab', subject: 'math', coins: 15, appSlug: 'lunchbox-lab', targetMinutes: 10, targetCount: null, tool: null },
+      { sort: 1, kind: 'turn_in', title: 'Story Time', subject: 'writing', coins: 10, appSlug: null, targetMinutes: null, targetCount: 1, tool: 'story-writer' },
+      { sort: 2, kind: 'offline', title: 'Memory Verse', subject: 'bible', coins: 10, appSlug: null, targetMinutes: null, targetCount: 1, tool: null },
+      { sort: 3, kind: 'app_goal', title: 'Typing', subject: 'typing', coins: 10, appSlug: 'keyboard-meadow', targetMinutes: 10, targetCount: null, tool: null },
+    ];
+    const insertTpl = sqlite.prepare(
+      `INSERT INTO checklist_template
+        (id, profile_id, weekday, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`
+    );
+    const insertBonus = sqlite.prepare(
+      `INSERT OR IGNORE INTO checklist_weekday_bonus (profile_id, weekday, bonus_coins) VALUES (?, ?, ?)`
+    );
+    for (let weekday = 0; weekday < 7; weekday++) {
+      insertBonus.run('child-explorer', weekday, 10);
+      for (const item of starterItems) {
+        insertTpl.run(
+          `starter-tpl-${weekday}-${item.sort}`,
+          'child-explorer',
+          weekday,
+          item.sort,
+          item.kind,
+          item.title,
+          item.subject,
+          item.coins,
+          item.appSlug,
+          item.targetMinutes,
+          item.targetCount,
+          item.tool
+        );
+      }
+    }
+    sqlite.prepare('INSERT OR IGNORE INTO schema_flags (name) VALUES (?)').run('starter_checklist_v03');
+  }
+} catch {
+  // Ignore if checklist seeding encounters an unexpected legacy state
+}
 
 // Seed starter apps, contacts, welcome quest postcard, and default policies
 for (const g of BUNDLED_STARTER_GAMES) {
@@ -313,15 +388,37 @@ db.insert(schema.systemPolicies)
 // ===========================================================================
 // Core Services
 // ===========================================================================
+interface SystemAuditLogEntry {
+  ts: string;
+  source: string;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+}
+const systemAuditLogs: SystemAuditLogEntry[] = [];
+function recordSystemLog(source: string, level: 'info' | 'warn' | 'error', message: string): void {
+  systemAuditLogs.push({
+    ts: new Date().toISOString(),
+    source,
+    level,
+    message: message.slice(0, 500),
+  });
+  if (systemAuditLogs.length > 250) systemAuditLogs.shift();
+}
+recordSystemLog('agent', 'info', 'XploreOS v0.3 control daemon initializing');
+
 const economy = new EarnedPlayEngine();
 economy.startSwayIpcWatcher();
 
-const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT);
+const swayIpc = new SwayIpcService();
+const telemetryService = new SystemTelemetryService();
+
+const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT, PROFILES_ROOT);
 await migrateLegacyDeskIntoProfile(DESK_ROOT, readActiveChild(sqlite));
 let deviceTls: DeviceTlsInfo = {
   fingerprintSha256: '',
   subject: '',
   notAfter: '',
+  sans: [],
 };
 let sessionChildId = readActiveChild(sqlite);
 let economyChildId = sessionChildId;
@@ -828,12 +925,16 @@ const bridge: XploreOsStateBridge = {
   getPolicies(): SystemPolicies {
     const row = db.select().from(schema.systemPolicies).where(eq(schema.systemPolicies.id, 1)).get();
     if (!row) return { ...DEFAULT_SYSTEM_POLICIES };
-    return {
+    return SystemPoliciesSchema.parse({
       bedtimeStart: row.bedtimeStart,
       bedtimeEnd: row.bedtimeEnd,
       maxVolumePercent: row.maxVolumePercent,
       dailyScreenLimitMinutes: row.dailyScreenLimitMinutes,
-    };
+      freeExploreMode: Boolean(row.freeExploreMode),
+      bedtimeOverrideUntilMs: Number(row.bedtimeOverrideUntilMs ?? 0),
+      dictationHotkey: row.dictationHotkey ?? 'right_cmd',
+      dictationMode: row.dictationMode ?? 'both',
+    });
   },
 
   updatePolicies(patch): SystemPolicies {
@@ -855,6 +956,13 @@ const bridge: XploreOsStateBridge = {
         },
       })
       .run();
+    economy.setFreeExploreMode(merged.freeExploreMode);
+    if (dictationService) {
+      dictationService.setConfig({
+        hotkey: merged.dictationHotkey,
+        mode: merged.dictationMode,
+      });
+    }
     return merged;
   },
 
@@ -1246,7 +1354,169 @@ const bridge: XploreOsStateBridge = {
       }
     }
   },
+
+  setFreeExploreMode(enabled: boolean) {
+    const policies = this.updatePolicies({ freeExploreMode: enabled });
+    recordSystemLog('overrides', 'info', `Free Explore Mode ${enabled ? 'ENABLED' : 'DISABLED'}`);
+    this.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    this.broadcastShellEvent({
+      type: 'OVERRIDES_UPDATED',
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs: economy.getUnlockedSlugs(),
+    });
+    broadcastScreenTime(sessionChildId);
+    return { freeExploreMode: policies.freeExploreMode };
+  },
+
+  setBedtimeOverride(overrideMinutes: number) {
+    const until = overrideMinutes > 0 ? Date.now() + Math.min(720, overrideMinutes) * 60_000 : 0;
+    const policies = this.updatePolicies({ bedtimeOverrideUntilMs: until });
+    recordSystemLog(
+      'overrides',
+      'info',
+      until > 0 ? `Bedtime overridden for ${overrideMinutes}m` : 'Bedtime override cleared'
+    );
+    this.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    this.broadcastShellEvent({
+      type: 'OVERRIDES_UPDATED',
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs: economy.getUnlockedSlugs(),
+      dismissedTimeUp: until > 0,
+    });
+    broadcastScreenTime(sessionChildId);
+    return { bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs };
+  },
+
+  unlockAppOverride(slug: string, durationMinutes = 60) {
+    const allPlaySlugs = this.listApps()
+      .filter((a) => a.economyTier === 'play')
+      .map((a) => a.slug);
+    if (slug === '*' || slug === 'all') {
+      economy.unlockAllApps(allPlaySlugs, durationMinutes);
+    } else {
+      economy.unlockAppWithoutCharge(slug, durationMinutes);
+    }
+    const unlockedSlugs = economy.getUnlockedSlugs();
+    recordSystemLog('overrides', 'info', `Unlocked app override: ${slug} (${durationMinutes}m)`);
+    const policies = this.getPolicies();
+    this.broadcastShellEvent({
+      type: 'OVERRIDES_UPDATED',
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs,
+    });
+    this.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: slug === '*' ? undefined : slug });
+    return { unlockedSlugs };
+  },
+
+  async clearAllLocks(profileId?: string) {
+    const targetId = profileId && isChildId(sqlite, profileId) ? profileId : sessionChildId;
+    let resumedSession = false;
+    const frozen = economy.getFrozenSession();
+    if (frozen) {
+      const resumed = economy.resumePlaySession(30);
+      swayIpc.markWindowFrozen(frozen.appSlug, false);
+      this.broadcastShellEvent({ type: 'PLAY_RESUMED', session: resumed });
+      resumedSession = true;
+    } else {
+      economy.clearFrozenSession();
+      this.broadcastShellEvent({ type: 'PLAY_RESUMED', session: null });
+    }
+    const prevPolicies = this.getPolicies();
+    const currentStatus = screenTime.status(
+      targetId,
+      prevPolicies.bedtimeStart,
+      prevPolicies.bedtimeEnd,
+      new Date(),
+      { freeExploreMode: prevPolicies.freeExploreMode, bedtimeOverrideUntilMs: prevPolicies.bedtimeOverrideUntilMs }
+    );
+    let bedtimeUntil = prevPolicies.bedtimeOverrideUntilMs;
+    if (currentStatus.bedtimeActive) {
+      bedtimeUntil = Date.now() + 120 * 60_000;
+    }
+    const policies = this.updatePolicies({ bedtimeOverrideUntilMs: bedtimeUntil });
+    let dismissedTimeUp = false;
+    if (currentStatus.timeUp || currentStatus.remainingMinutes <= 5) {
+      screenTime.grantOverride({
+        profileId: targetId,
+        minutes: 60,
+        source: 'dashboard',
+        bedtimeStart: policies.bedtimeStart,
+        bedtimeEnd: policies.bedtimeEnd,
+        overrides: { freeExploreMode: policies.freeExploreMode, bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs },
+      });
+      dismissedTimeUp = true;
+    }
+    pinAttempts.reset();
+    let aiEnabled = true;
+    if (!grokbotBridge.getPublicConfig().enabled) {
+      await grokbotBridge.updateConfig({ enabled: true });
+    }
+    const allPlaySlugs = this.listApps()
+      .filter((a) => a.economyTier === 'play')
+      .map((a) => a.slug);
+    const unlockedSlugs = economy.unlockAllApps(allPlaySlugs, 60);
+    recordSystemLog('overrides', 'info', `Master Clear All Locks executed for ${targetId}`);
+    this.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    this.broadcastShellEvent({
+      type: 'OVERRIDES_UPDATED',
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs,
+      dismissedTimeUp: true,
+    });
+    broadcastScreenTime(targetId);
+    return {
+      resumedSession,
+      dismissedTimeUp,
+      clearedPinLockout: true,
+      aiEnabled,
+      unlockedSlugs,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+    };
+  },
+
+  async getTailscaleStatus() {
+    const status = await tailscaleService.getStatus(deviceTls.sans ?? []);
+    return status as unknown as Record<string, unknown>;
+  },
 };
+
+const initialPolicies = bridge.getPolicies();
+economy.setFreeExploreMode(initialPolicies.freeExploreMode);
+
+const tailscaleService = new TailscaleService({
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+});
+
+let dictationService: HandyDictationService | null = null;
+dictationService = new HandyDictationService({
+  initialHotkey: initialPolicies.dictationHotkey,
+  initialMode: initialPolicies.dictationMode,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getTargetSurface: async () => {
+    const ws = await swayIpc.getActiveWorkspace().catch(() => 1);
+    return ws === 1 ? 'dom' : 'wayland';
+  },
+});
+void dictationService.start();
+
+swayIpc.startPolling((windows, activeWorkspace) => {
+  bridge.broadcastShellEvent({
+    type: 'WINDOWS_UPDATED',
+    windows,
+    activeWorkspace,
+  });
+});
+
+deskFs.startTuxPaintWatcher((ev) => {
+  if (ev) {
+    recordSystemLog('tuxpaint', 'info', `Synced drawing ${ev.filename} into ${ev.profileId}/My Art`);
+  }
+  bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'My Art' });
+});
 
 const grokbotBridge = new GrokbotBridgeService({
   db,
@@ -1256,11 +1526,14 @@ const grokbotBridge = new GrokbotBridgeService({
   addLedgerEntry: (delta, reasonType, note, appSlug = null) =>
     bridge.addLedgerEntry(delta, reasonType, note, appSlug),
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
-  readKidArtFile: (artName) => deskFs.readFile('My Art', artName),
+  readKidArtFile: (artName) => deskFs.readFile('My Art', artName, undefined, sessionChildId),
 });
 await grokbotBridge.init();
-bindGrokbotProfile = (profileId: string) => grokbotBridge.setActiveProfile(profileId);
-grokbotBridge.setActiveProfile(sessionChildId);
+bindGrokbotProfile = (profileId: string) => {
+  const child = getChild(sqlite, profileId);
+  grokbotBridge.setActiveProfile(profileId, child?.theme);
+};
+bindGrokbotProfile(sessionChildId);
 
 const systemControls = new SystemControlsService({
   sqlite,
@@ -1399,15 +1672,31 @@ const powerPollTimer = setInterval(() => {
 }, 15_000);
 powerPollTimer.unref();
 
-// Periodic 60-second Earned Play tick (checks play session expiration)
+// Periodic 60-second Earned Play tick (checks play session expiration & focused Sway app)
 const tickTimer = setInterval(() => {
+  const extWindows = swayIpc.getCachedWindows();
+  const focusedWin = extWindows.find((w) => w.focused);
+  const focusedManifest = focusedWin
+    ? bridge.listApps().find((a) => a.slug === focusedWin.slug)
+    : null;
+  const focusedApp = focusedManifest
+    ? {
+        slug: focusedManifest.slug,
+        economyTier: focusedManifest.economyTier,
+        earnCoinsPer15Min: focusedManifest.earnCoinsPer15Min,
+      }
+    : null;
+
   economy.tickMinute(
-    null,
+    focusedApp,
     (delta, slug, note) => {
       const balance = bridge.addLedgerEntry(delta, 'LEARN_ACTIVE_TIME', note, slug);
       bridge.broadcastShellEvent({ type: 'COINS_UPDATED', balance, delta, note });
     },
     (frozenSession) => {
+      swayIpc.markWindowFrozen(frozenSession.appSlug, true);
+      void swayIpc.returnHome();
+      recordSystemLog('economy', 'warn', `Frozen play session ${frozenSession.appSlug} (pid=${frozenSession.pid})`);
       bridge.broadcastShellEvent({ type: 'PLAY_FROZEN', session: frozenSession });
       economy.speakOfflineTts('Play time is paused safely in memory! Earn more coins to continue.');
     }
@@ -1569,7 +1858,10 @@ kidServer.get('/ws', { websocket: true }, (socket) => {
 
 function kidScreenTime(profileId = sessionChildId) {
   const policies = bridge.getPolicies();
-  return screenTime.status(profileId, policies.bedtimeStart, policies.bedtimeEnd);
+  return screenTime.status(profileId, policies.bedtimeStart, policies.bedtimeEnd, new Date(), {
+    freeExploreMode: policies.freeExploreMode,
+    bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+  });
 }
 
 function broadcastScreenTime(profileId = sessionChildId): void {
@@ -1607,7 +1899,12 @@ kidServer.post<{ Body?: { visible?: boolean } }>('/api/kid/presence', async (req
     sessionChildId,
     req.body?.visible !== false,
     policies.bedtimeStart,
-    policies.bedtimeEnd
+    policies.bedtimeEnd,
+    new Date(),
+    {
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+    }
   );
   return { ok: true, screenTime: status };
 });
@@ -1617,13 +1914,16 @@ kidServer.get('/api/kid/bootstrap', async () => {
   const child = getChild(sqlite, sessionChildId);
   const apps = bridge.listApps().filter((app) => app.visible && appAllowed(sqlite, sessionChildId, app.slug));
   const policies = bridge.getPolicies();
+  const screenTimeStatus = kidScreenTime();
   return {
     balance: piggyBank.balance,
     piggyBank,
     apps,
     policies,
     frozenSession: piggyBank.frozenSession,
-    unlockedSlugs: piggyBank.unlockedSlugs,
+    unlockedSlugs: policies.freeExploreMode
+      ? apps.filter((a) => a.economyTier === 'play').map((a) => a.slug)
+      : piggyBank.unlockedSlugs,
     unreadMailCount: getUnreadMailCount(),
     grokbot: grokbotBridge.getBootstrapSummary(),
     deviceControls: (() => {
@@ -1632,7 +1932,12 @@ kidServer.get('/api/kid/bootstrap', async () => {
     })(),
     mustChangePin: systemControls.mustChangePin(),
     profile: child,
-    screenTime: kidScreenTime(),
+    screenTime: screenTimeStatus,
+    freeExploreMode: policies.freeExploreMode,
+    bedtimeOverrideActive: policies.bedtimeOverrideUntilMs > Date.now(),
+    externalWindows: swayIpc.getCachedWindows(),
+    activeWorkspace: swayIpc.getCachedActiveWorkspace(),
+    dictation: dictationService?.getState(),
   };
 });
 
@@ -1735,6 +2040,13 @@ kidServer.patch<{
   if (!requireParent(req, reply)) return;
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
   if (!updated.ok) return reply.code(400).send(updated);
+  bridge.broadcastShellEvent({
+    type: 'PROFILE_UPDATED',
+    profileId: req.params.id,
+    theme: updated.child.theme,
+    displayName: updated.child.displayName,
+    avatarUrl: updated.child.avatarUrl,
+  });
   return { ok: true, child: updated.child };
 });
 
@@ -2037,14 +2349,22 @@ kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, r
     return reply.code(403).send({ ok: false, error: 'This app is turned off for this explorer' });
   }
 
+  const policies = bridge.getPolicies();
   const unlocked = economy.getUnlockedSlugs();
-  if (unlocked.includes(slug)) {
+  if (policies.freeExploreMode || unlocked.includes(slug)) {
+    const pid = swayIpc.getTrackedPid(slug) ?? 0;
+    const session =
+      economy.getActivePlaySession() ??
+      economy.startPlaySession(app.slug, app.title, 0, Math.max(60, app.sessionBlockMinutes || 15), pid);
     return {
       ok: true,
       alreadyUnlocked: true,
+      freeExploreBypass: policies.freeExploreMode,
       balance: bridge.getPiggyBankBalance(),
-      session: economy.getActivePlaySession(),
-      unlockedSlugs: unlocked,
+      session,
+      unlockedSlugs: policies.freeExploreMode
+        ? bridge.listApps().filter((a) => a.economyTier === 'play').map((a) => a.slug)
+        : unlocked,
     };
   }
 
@@ -2167,19 +2487,20 @@ kidServer.post<{ Body: { text: string } }>('/api/kid/tts', async (req) => {
   return { ok: true };
 });
 
-kidServer.post<{ Body?: { url?: string; source?: string } }>('/api/kid/sinkhole', async (req) => {
+kidServer.post<{ Body?: { url?: string; blockedUrl?: string; source?: string } }>('/api/kid/sinkhole', async (req) => {
   const entry = {
-    url: String(req.body?.url ?? 'unknown'),
+    url: String(req.body?.url ?? req.body?.blockedUrl ?? 'unknown'),
     source: String(req.body?.source ?? 'xdg-open'),
     timestamp: new Date().toISOString(),
   };
   sinkholeLogs.push(entry);
   if (sinkholeLogs.length > 200) sinkholeLogs.shift();
+  recordSystemLog('sinkhole', 'warn', `Blocked external URI: ${entry.url} (${entry.source})`);
   console.log(`[xploreos-sinkhole] Blocked external URI: ${entry.url} (source=${entry.source})`);
   return { ok: true, blocked: true };
 });
 
-kidServer.get<{ Querystring: { folder?: string } }>('/api/kid/files', async (req, reply) => {
+kidServer.get<{ Querystring: { folder?: string; subpath?: string } }>('/api/kid/files', async (req, reply) => {
   try {
     let folderFilter: DeskFolder | undefined;
     if (req.query?.folder) {
@@ -2189,7 +2510,8 @@ kidServer.get<{ Querystring: { folder?: string } }>('/api/kid/files', async (req
       }
       folderFilter = parsed.data;
     }
-    const files = await deskFs.listFiles(folderFilter);
+    const subpath = typeof req.query?.subpath === 'string' ? req.query.subpath : undefined;
+    const files = await deskFs.listFiles(folderFilter, subpath, sessionChildId);
     return { files };
   } catch (err) {
     return reply.code(400).send({
@@ -2199,9 +2521,103 @@ kidServer.get<{ Querystring: { folder?: string } }>('/api/kid/files', async (req
   }
 });
 
-kidServer.post<{ Body: { folder: string; name: string } }>('/api/kid/files/trash', async (req, reply) => {
+function asWritableFolder(raw: unknown): WritableDeskFolder {
+  if (raw === 'My Art' || raw === 'School' || raw === 'My Stories') return raw;
+  return 'My Stories';
+}
+
+kidServer.post<{ Body: { folder: string; subpath?: string; name: string } }>(
+  '/api/kid/files/folder',
+  async (req, reply) => {
+    try {
+      const entry = await deskFs.createFolder(
+        asWritableFolder(req.body?.folder),
+        String(req.body?.name ?? ''),
+        req.body?.subpath,
+        sessionChildId
+      );
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: entry.folder });
+      return { ok: true, entry };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to create folder',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body: { folder: string; subpath?: string; oldName: string; newName: string } }>(
+  '/api/kid/files/rename',
+  async (req, reply) => {
+    try {
+      const res = await deskFs.renameEntry(
+        asWritableFolder(req.body?.folder),
+        String(req.body?.oldName ?? ''),
+        String(req.body?.newName ?? ''),
+        req.body?.subpath,
+        sessionChildId
+      );
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: res.folder });
+      return { ok: true, name: res.name };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to rename entry',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body: { folder: string; subpath?: string; name: string } }>(
+  '/api/kid/files/duplicate',
+  async (req, reply) => {
+    try {
+      const res = await deskFs.duplicateEntry(
+        asWritableFolder(req.body?.folder),
+        String(req.body?.name ?? ''),
+        req.body?.subpath,
+        sessionChildId
+      );
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: res.folder });
+      return { ok: true, name: res.name };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to duplicate entry',
+      });
+    }
+  }
+);
+
+kidServer.get<{ Querystring: { folder?: string; subpath?: string; name?: string } }>(
+  '/api/kid/files/info',
+  async (req, reply) => {
+    try {
+      const entry = await deskFs.getEntryInfo(
+        String(req.query?.folder ?? ''),
+        String(req.query?.name ?? ''),
+        req.query?.subpath,
+        sessionChildId
+      );
+      return { ok: true, entry };
+    } catch (err) {
+      return reply.code(404).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'File not found',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body: { folder: string; subpath?: string; name: string } }>('/api/kid/files/trash', async (req, reply) => {
   try {
-    const result = await deskFs.trashFile(String(req.body?.folder ?? ''), String(req.body?.name ?? ''));
+    const result = await deskFs.trashFile(
+      String(req.body?.folder ?? ''),
+      String(req.body?.name ?? ''),
+      req.body?.subpath,
+      sessionChildId
+    );
     bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'Trash' });
     return { ok: true, ...result };
   } catch (err) {
@@ -2216,7 +2632,7 @@ kidServer.post<{ Body: { name: string; targetFolder?: WritableDeskFolder } }>(
   '/api/kid/files/restore',
   async (req, reply) => {
     try {
-      const result = await deskFs.restoreFile(String(req.body?.name ?? ''), req.body?.targetFolder);
+      const result = await deskFs.restoreFile(String(req.body?.name ?? ''), req.body?.targetFolder, sessionChildId);
       bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: result.targetFolder });
       return { ok: true, ...result };
     } catch (err) {
@@ -2228,13 +2644,14 @@ kidServer.post<{ Body: { name: string; targetFolder?: WritableDeskFolder } }>(
   }
 );
 
-kidServer.get<{ Params: { folder: string; name: string } }>(
+kidServer.get<{ Params: { folder: string; name: string }; Querystring: { subpath?: string } }>(
   '/desk-media/:folder/:name',
   async (req, reply) => {
     try {
       const folder = decodeURIComponent(req.params.folder);
       const name = decodeURIComponent(req.params.name);
-      const file = await deskFs.readFile(folder, name);
+      const subpath = typeof req.query?.subpath === 'string' ? req.query.subpath : undefined;
+      const file = await deskFs.readFile(folder, name, subpath, sessionChildId);
       reply.header('Content-Type', file.contentType);
       reply.header('Cache-Control', 'no-cache');
       return reply.send(file.buffer);
@@ -2587,10 +3004,232 @@ kidServer.post<{ Params: { id: string } }>('/api/kid/mail/:id/claim', async (req
 });
 
 // ===========================================================================
+// 1b. KID v0.3 UNIFIED WINDOWING, TELEMETRY, DICTATION, PREFERENCES & SHELL SPA
+// ===========================================================================
+async function collectSystemTelemetry() {
+  const ts = await tailscaleService.getStatus(deviceTls.sans ?? []).catch(() => null);
+  return telemetryService.collect({
+    systemControls,
+    swayIpc,
+    getTailscaleStatus: async () => ts,
+  });
+}
+
+kidServer.get('/api/kid/windows', async () => {
+  const [windows, activeWorkspace] = await Promise.all([
+    swayIpc.listExternalWindows(),
+    swayIpc.getActiveWorkspace(),
+  ]);
+  return { windows, activeWorkspace };
+});
+
+kidServer.post<{ Body?: { slug?: string } }>('/api/kid/windows/launch', async (req, reply) => {
+  const slug = String(req.body?.slug ?? '').trim();
+  if (!slug) return reply.code(400).send({ ok: false, error: 'Missing slug' });
+  const app = bridge.listApps().find((a) => a.slug === slug);
+  if (!app) return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  if (!appAllowed(sqlite, sessionChildId, slug)) {
+    return reply.code(403).send({ ok: false, error: 'This app is turned off for this explorer' });
+  }
+  const launched = await swayIpc.launchExternalApp(app, sessionChildId);
+  if (launched.pid > 0) {
+    economy.setActivePlayPid(app.slug, launched.pid);
+  }
+  const windows = await swayIpc.listExternalWindows();
+  const activeWorkspace = await swayIpc.getActiveWorkspace();
+  bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
+  recordSystemLog('sway', 'info', `Launched external app ${app.slug} (runner=${app.runner}, pid=${launched.pid})`);
+  return { ok: true, runner: app.runner, pid: launched.pid, window: launched.window, windows, activeWorkspace };
+});
+
+kidServer.post<{ Body?: { id?: string; workspace?: number; slug?: string } }>(
+  '/api/kid/windows/focus',
+  async (req) => {
+    await swayIpc.focusWindow({
+      id: req.body?.id,
+      slug: req.body?.slug,
+      workspace: typeof req.body?.workspace === 'number' ? req.body.workspace : undefined,
+    });
+    const activeWorkspace = await swayIpc.getActiveWorkspace();
+    const windows = await swayIpc.listExternalWindows();
+    bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
+    return { ok: true, activeWorkspace, windows };
+  }
+);
+
+kidServer.post<{ Body?: { id?: string; pid?: number; slug?: string } }>(
+  '/api/kid/windows/close',
+  async (req) => {
+    await swayIpc.closeExternalApp({
+      id: req.body?.id,
+      pid: typeof req.body?.pid === 'number' ? req.body.pid : undefined,
+      slug: req.body?.slug,
+    });
+    const activeWorkspace = await swayIpc.getActiveWorkspace();
+    const windows = await swayIpc.listExternalWindows();
+    bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
+    return { ok: true, activeWorkspace, windows };
+  }
+);
+
+kidServer.post('/api/kid/windows/home', async () => {
+  await swayIpc.returnHome();
+  const windows = await swayIpc.listExternalWindows();
+  bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace: 1 });
+  return { ok: true, activeWorkspace: 1 };
+});
+
+kidServer.get('/api/kid/telemetry', async () => {
+  return collectSystemTelemetry();
+});
+
+kidServer.get('/api/kid/dictation/state', async () => {
+  return dictationService!.getState();
+});
+
+kidServer.post<{ Body?: { target?: 'dom' | 'wayland' } }>('/api/kid/dictation/start', async () => {
+  const state = await dictationService!.startManualListening();
+  return { ok: true, state };
+});
+
+kidServer.post('/api/kid/dictation/stop', async () => {
+  const state = await dictationService!.stopManualListening();
+  return { ok: true, text: state.lastTranscript, state };
+});
+
+kidServer.post<{ Body?: { audioBase64?: string; mimeType?: string } }>('/api/kid/dictation/audio', async (req, reply) => {
+  const b64 = String(req.body?.audioBase64 ?? '').trim();
+  if (!b64) return reply.code(400).send({ ok: false, error: 'Missing audioBase64' });
+  const cleaned = b64.includes(',') ? b64.split(',').pop()! : b64;
+  const buf = Buffer.from(cleaned, 'base64');
+  const res = await dictationService!.transcribeAudioBuffer(buf, req.body?.mimeType);
+  return { ok: res.ok, text: res.text, state: dictationService!.getState(), error: res.error };
+});
+
+kidServer.post<{ Body?: { theme?: string; guideId?: string; wallpaper?: string } }>(
+  '/api/kid/profile/preferences',
+  async (req, reply) => {
+    const body = req.body ?? {};
+    if (body.theme && (body.theme === 'little' || body.theme === 'explorers' || body.theme === 'adventurers')) {
+      const updated = updateChild(sqlite, sessionChildId, { theme: body.theme });
+      if (!updated.ok) return reply.code(400).send(updated);
+    }
+    if (body.guideId && /^[a-z0-9_-]{1,32}$/i.test(body.guideId)) {
+      sqlite
+        .prepare(
+          `INSERT INTO child_learning (profile_id, guide_id, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(profile_id) DO UPDATE SET guide_id = excluded.guide_id, updated_at = excluded.updated_at`
+        )
+        .run(sessionChildId, body.guideId, Math.floor(Date.now() / 1000));
+    }
+    const profile = getChild(sqlite, sessionChildId);
+    bridge.broadcastShellEvent({
+      type: 'PROFILE_UPDATED',
+      profileId: sessionChildId,
+      theme: profile?.theme,
+      guideId: body.guideId,
+      displayName: profile?.displayName,
+      avatarUrl: profile?.avatarUrl,
+    });
+    return { ok: true, profile, wallpaper: body.wallpaper ?? null };
+  }
+);
+
+kidServer.post<{ Body?: { token?: string; enabled?: boolean } }>(
+  '/api/kid/parent/overrides/free-explore',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const res = bridge.setFreeExploreMode!(Boolean(req.body?.enabled));
+    return { ok: true, ...res };
+  }
+);
+
+kidServer.post<{ Body?: { token?: string; profileId?: string } }>(
+  '/api/kid/parent/overrides/clear-all',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const res = await bridge.clearAllLocks!(req.body?.profileId);
+    return { ok: true, ...res };
+  }
+);
+
+// Serve shared artwork/SFX/JS bundle assets on :4000 so fallback Chromium kiosk & shell-dist never 404
+kidServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
+  const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!rel || rel.includes('..') || rel.includes('\0')) {
+    return reply.code(403).send({ ok: false, error: 'Forbidden' });
+  }
+  for (const root of SHARED_ASSETS_DIRS.map((d) => path.resolve(d))) {
+    const target = path.resolve(root, rel);
+    if (!target.startsWith(root + path.sep)) continue;
+    try {
+      const data = await fs.readFile(target);
+      const ext = path.extname(target).toLowerCase();
+      reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
+      return reply.send(data);
+    } catch {
+      // try next asset dir
+    }
+  }
+  return reply.code(404).send({ ok: false, error: 'Asset not found' });
+});
+
+async function serveShellDistPath(urlPath: string, reply: FastifyReply) {
+  const distRoot = path.resolve(SHELL_DIST_DIR);
+  if (!existsSync(distRoot)) {
+    return reply.code(404).send({ ok: false, error: 'Shell dist not built yet' });
+  }
+  const stripped = urlPath.replace(/^\/shell(?:\/|$)/, '/');
+  const requestedRel = stripped === '/' || stripped === '' ? 'index.html' : stripped.replace(/^\/+/, '');
+  if (requestedRel.includes('..') || requestedRel.includes('\0')) {
+    return reply.code(403).send({ ok: false, error: 'Forbidden' });
+  }
+  const candidate = path.resolve(distRoot, requestedRel);
+  const servePath =
+    candidate.startsWith(distRoot + path.sep) && existsSync(candidate) && !requestedRel.endsWith('/')
+      ? candidate
+      : path.join(distRoot, 'index.html');
+  try {
+    const data = await fs.readFile(servePath);
+    const ext = path.extname(servePath).toLowerCase();
+    reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
+    return reply.send(data);
+  } catch {
+    return reply.code(404).send({ ok: false, error: 'Shell bundle not found' });
+  }
+}
+
+kidServer.get('/', async (_req, reply) => serveShellDistPath('/', reply));
+kidServer.get('/shell', async (_req, reply) => serveShellDistPath('/', reply));
+kidServer.get<{ Params: { '*': string } }>('/shell/*', async (req, reply) =>
+  serveShellDistPath(`/${req.params['*'] ?? ''}`, reply)
+);
+kidServer.setNotFoundHandler(async (req, reply) => {
+  const urlPath = (req.url ?? '/').split('?')[0];
+  if (
+    req.method !== 'GET' ||
+    urlPath.startsWith('/api/') ||
+    urlPath.startsWith('/ws') ||
+    urlPath.startsWith('/games/') ||
+    urlPath.startsWith('/apps/') ||
+    urlPath.startsWith('/media/') ||
+    urlPath.startsWith('/desk-media/')
+  ) {
+    return reply.code(404).send({ ok: false, error: `Not found: ${req.method} ${urlPath}` });
+  }
+  return serveShellDistPath(urlPath, reply);
+});
+
+// ===========================================================================
 // 2. ADMIN CONTROL PLANE & MCP SERVER (0.0.0.0:8443)
 // ===========================================================================
 const TLS_DIR = process.env.XPLOREOS_TLS_DIR ?? path.resolve(path.dirname(path.resolve(DB_PATH)), 'xploreos-tls');
-const tlsMaterial = await loadOrCreateTls(TLS_DIR);
+const initialLanIp = systemControls.getLanIp();
+let tlsMaterial = await loadOrCreateTls(
+  TLS_DIR,
+  initialLanIp && initialLanIp !== '127.0.0.1' ? [`IP:${initialLanIp}`] : []
+);
 deviceTls = describeCertificate(tlsMaterial.cert);
 const adminSessionSecret = await loadOrCreateSessionSecret(path.join(TLS_DIR, 'session.secret'));
 const configuredCorsOrigins = [
@@ -2691,19 +3330,13 @@ async function readDeskDocument(
   folder: string,
   filename: string
 ): Promise<{ text?: string; imageDataUrl?: string | null } | null> {
-  const previous = sessionChildId;
-  deskFs.setActiveProfile(profileId);
-  try {
-    const file = await deskFs.readFile(folder, filename);
-    if (file.extension === '.PNG') {
-      const imageDataUrl =
-        file.buffer.length <= 1_500_000 ? `data:image/png;base64,${file.buffer.toString('base64')}` : null;
-      return { imageDataUrl };
-    }
-    return { text: file.buffer.toString('utf8').slice(0, 8000) };
-  } finally {
-    if (previous !== profileId) deskFs.setActiveProfile(previous);
+  const file = await deskFs.readFile(folder, filename, undefined, profileId);
+  if (file.extension === '.PNG') {
+    const imageDataUrl =
+      file.buffer.length <= 1_500_000 ? `data:image/png;base64,${file.buffer.toString('base64')}` : null;
+    return { imageDataUrl };
   }
+  return { text: file.buffer.toString('utf8').slice(0, 8000) };
 }
 
 registerLearningRoutes({
@@ -2753,6 +3386,12 @@ adminServer.get('/api/admin/auth/status', async () => {
 });
 
 adminServer.get('/api/admin/tls/cert.pem', async (_req, reply) => {
+  reply.header('Content-Type', 'application/x-pem-file');
+  reply.header('Content-Disposition', 'attachment; filename="xploreos-admin.crt"');
+  return reply.send(tlsMaterial.cert);
+});
+
+adminServer.get('/api/admin/tls/cert.crt', async (_req, reply) => {
   reply.header('Content-Type', 'application/x-pem-file');
   reply.header('Content-Disposition', 'attachment; filename="xploreos-admin.crt"');
   return reply.send(tlsMaterial.cert);
@@ -2870,9 +3509,13 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
   const requested = req.query?.profileId;
   const focusId = requested && isChildId(sqlite, requested) ? requested : sessionChildId;
   const policies = bridge.getPolicies();
+  const stOverrides = {
+    freeExploreMode: policies.freeExploreMode,
+    bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+  };
   const children = listChildren(sqlite).map((child) => ({
     ...child,
-    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd),
+    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd, new Date(), stOverrides),
     balance: withEconomyChild(child.id, () => bridge.getPiggyBankBalance()),
   }));
   const focused = withEconomyChild(focusId, () => {
@@ -2883,6 +3526,12 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
       ledger: bridge.getRecentLedger(30),
     };
   });
+  const [telemetrySummary, tailscale, systemTelemetry, windows] = await Promise.all([
+    withEconomyChild(focusId, () => bridge.getTelemetrySummary()),
+    tailscaleService.getStatus(deviceTls.sans ?? []),
+    collectSystemTelemetry(),
+    swayIpc.listExternalWindows(),
+  ]);
   return {
     ...focused,
     activeProfileId: focusId,
@@ -2895,7 +3544,18 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
     policies,
     deviceStatus: bridge.getDeviceStatus(),
     deviceControls: systemControls.getState(policies.maxVolumePercent),
-    telemetry: await withEconomyChild(focusId, () => bridge.getTelemetrySummary()),
+    telemetry: telemetrySummary,
+    systemTelemetry,
+    tailscale,
+    dictation: dictationService!.getState(),
+    windows,
+    overrides: {
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs: economy.getUnlockedSlugs(),
+      pinLockedOut: pinAttempts.isLocked(),
+    },
+    systemLogs: [...systemAuditLogs].reverse().slice(0, 100),
     grokbot: grokbotBridge.getOverviewSummary(focusId),
     mustChangePin: systemControls.mustChangePin(),
     tls: deviceTls,
@@ -2919,6 +3579,13 @@ adminServer.patch<{
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
   if (!updated.ok) return reply.code(400).send(updated);
   if (req.params.id === sessionChildId) broadcastScreenTime(req.params.id);
+  bridge.broadcastShellEvent({
+    type: 'PROFILE_UPDATED',
+    profileId: req.params.id,
+    theme: updated.child.theme,
+    displayName: updated.child.displayName,
+    avatarUrl: updated.child.avatarUrl,
+  });
   return { ok: true, child: updated.child };
 });
 
@@ -3012,6 +3679,7 @@ adminServer.put<{ Body?: { pin?: string } }>('/api/admin/controls/pin', async (r
   if (!res.ok) {
     return reply.code(400).send({ ok: false, error: res.error ?? 'Invalid PIN' });
   }
+  revokeParentTokens();
   return { ok: true, pinProtected: true };
 });
 
@@ -3047,18 +3715,23 @@ adminServer.post('/api/admin/grokbot/agents', async (_req, reply) => {
   }
 });
 
-adminServer.get<{ Querystring: { limit?: string } }>('/api/admin/grokbot/transcript', async (req) => {
+adminServer.get<{ Querystring: { limit?: string; profileId?: string } }>('/api/admin/grokbot/transcript', async (req) => {
   const limit = req.query?.limit ? Number(req.query.limit) : 100;
-  const messages = grokbotBridge.getMessages(Number.isFinite(limit) ? limit : 100);
+  const focusId = req.query?.profileId && isChildId(sqlite, req.query.profileId) ? req.query.profileId : sessionChildId;
+  const messages = grokbotBridge.getMessages(Number.isFinite(limit) ? limit : 100, focusId);
   return {
     ok: true,
     messages,
-    messageCount: grokbotBridge.getMessageCount(),
+    messageCount: grokbotBridge.getMessageCount(focusId),
   };
 });
 
-adminServer.delete('/api/admin/grokbot/transcript', async () => {
+adminServer.delete<{ Querystring: { profileId?: string } }>('/api/admin/grokbot/transcript', async (req) => {
+  const focusId = req.query?.profileId && isChildId(sqlite, req.query.profileId) ? req.query.profileId : sessionChildId;
+  const prev = sessionChildId;
+  if (focusId !== prev) grokbotBridge.setActiveProfile(focusId);
   const res = grokbotBridge.clearTranscript();
+  if (focusId !== prev) bindGrokbotProfile(prev);
   return {
     ok: true,
     deleted: res.deletedCount,
@@ -3105,10 +3778,204 @@ adminServer.post<{ Body?: { bonusMinutes?: number } }>(
   async (req) => {
     const bonusMinutes = Math.max(1, Number(req.body?.bonusMinutes ?? 15));
     const session = economy.resumePlaySession(bonusMinutes);
+    if (session) {
+      swayIpc.markWindowFrozen(session.appSlug, false);
+      const extWin = swayIpc.getCachedWindows().find((w) => w.slug === session.appSlug);
+      if (extWin) {
+        await swayIpc.focusWindow({ id: extWin.id, workspace: extWin.workspace });
+      }
+    }
+    recordSystemLog('overrides', 'info', `Resumed play session (+${bonusMinutes}m SIGCONT)`);
     bridge.broadcastShellEvent({ type: 'PLAY_RESUMED', session });
     return { ok: true, session, bonusMinutes };
   }
 );
+
+// ===========================================================================
+// 2b. ADMIN MASTER OVERRIDES, DICTATION CONFIG, TAILSCALE & DYNAMIC TLS SANs
+// ===========================================================================
+adminServer.post<{ Body?: { profileId?: string } }>('/api/admin/overrides/clear-all', async (req) => {
+  const result = await bridge.clearAllLocks!(req.body?.profileId);
+  return { ok: true, ...result };
+});
+
+adminServer.post<{ Body?: { enabled?: boolean } }>('/api/admin/overrides/free-explore', async (req) => {
+  const result = bridge.setFreeExploreMode!(Boolean(req.body?.enabled));
+  return { ok: true, ...result };
+});
+
+adminServer.post<{ Body?: { overrideMinutes?: number } }>('/api/admin/overrides/bedtime', async (req) => {
+  const mins = Math.max(0, Number(req.body?.overrideMinutes ?? 0));
+  const result = bridge.setBedtimeOverride!(mins);
+  return { ok: true, ...result };
+});
+
+adminServer.post<{ Body?: { profileId?: string; bonusMinutes?: number } }>(
+  '/api/admin/overrides/dismiss-timeup',
+  async (req) => {
+    const targetId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId) ? req.body.profileId : sessionChildId;
+    const bonusMinutes = Math.max(5, Number(req.body?.bonusMinutes ?? 30));
+    const policies = bridge.getPolicies();
+    const st = screenTime.grantOverride({
+      profileId: targetId,
+      minutes: bonusMinutes,
+      source: 'dashboard',
+      bedtimeStart: policies.bedtimeStart,
+      bedtimeEnd: policies.bedtimeEnd,
+      overrides: {
+        freeExploreMode: policies.freeExploreMode,
+        bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      },
+    });
+    recordSystemLog('overrides', 'info', `Dismissed TimeUp for ${targetId} (+${bonusMinutes}m)`);
+    bridge.broadcastShellEvent({
+      type: 'OVERRIDES_UPDATED',
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs: economy.getUnlockedSlugs(),
+      dismissedTimeUp: true,
+    });
+    broadcastScreenTime(targetId);
+    return { ok: true, screenTime: st };
+  }
+);
+
+adminServer.post<{ Body?: { slug?: string; durationMinutes?: number } }>(
+  '/api/admin/overrides/unlock-app',
+  async (req) => {
+    const slug = String(req.body?.slug ?? '*').trim() || '*';
+    const durationMinutes = Math.max(1, Number(req.body?.durationMinutes ?? 60));
+    const result = bridge.unlockAppOverride!(slug, durationMinutes);
+    return { ok: true, ...result };
+  }
+);
+
+adminServer.post<{ Body?: { slug?: string } }>('/api/admin/overrides/launch-app', async (req, reply) => {
+  const slug = String(req.body?.slug ?? '').trim();
+  const app = bridge.listApps().find((a) => a.slug === slug);
+  if (!app) return reply.code(404).send({ ok: false, error: `App "${slug}" not found` });
+  bridge.unlockAppOverride!(slug, 60);
+  if (app.runner !== 'builtin') {
+    const launched = await swayIpc.launchExternalApp(app, sessionChildId);
+    if (launched.pid > 0) economy.setActivePlayPid(app.slug, launched.pid);
+  }
+  const windows = await swayIpc.listExternalWindows();
+  const activeWorkspace = await swayIpc.getActiveWorkspace();
+  bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
+  return { ok: true, slug, windows, activeWorkspace };
+});
+
+adminServer.post<{ Body?: { slug?: string; pid?: number; id?: string } }>(
+  '/api/admin/overrides/close-app',
+  async (req) => {
+    await swayIpc.closeExternalApp({
+      id: req.body?.id,
+      slug: req.body?.slug,
+      pid: typeof req.body?.pid === 'number' ? req.body.pid : undefined,
+    });
+    const windows = await swayIpc.listExternalWindows();
+    const activeWorkspace = await swayIpc.getActiveWorkspace();
+    bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
+    return { ok: true, windows, activeWorkspace };
+  }
+);
+
+adminServer.post('/api/admin/overrides/clear-pin-lockout', async () => {
+  pinAttempts.reset();
+  recordSystemLog('overrides', 'info', 'Parent PIN attempt lockout cleared');
+  return { ok: true, pinLockedOut: false };
+});
+
+adminServer.put<{ Body?: { hotkey?: DictationHotkey; mode?: DictationMode } }>(
+  '/api/admin/dictation/config',
+  async (req, reply) => {
+    try {
+      const policies = bridge.updatePolicies({
+        ...(req.body?.hotkey ? { dictationHotkey: req.body.hotkey } : {}),
+        ...(req.body?.mode ? { dictationMode: req.body.mode } : {}),
+      });
+      bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+      recordSystemLog(
+        'dictation',
+        'info',
+        `Updated dictation config: hotkey=${policies.dictationHotkey}, mode=${policies.dictationMode}`
+      );
+      return { ok: true, policies, dictation: dictationService!.getState() };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Invalid dictation configuration',
+      });
+    }
+  }
+);
+
+async function regenerateTlsWithNetworkSans() {
+  const ts = await tailscaleService.getStatus(deviceTls.sans ?? []);
+  const lanIp = systemControls.getLanIp();
+  const nextTls = await regenerateTls(TLS_DIR, {
+    lanIp: lanIp && lanIp !== '127.0.0.1' ? lanIp : null,
+    tailscaleIp: ts.tailnetIp,
+    tailscaleDns: ts.magicDnsName,
+  });
+  tlsMaterial = nextTls;
+  deviceTls = describeCertificate(nextTls.cert);
+  const rawServer = adminServer.server as unknown as {
+    setSecureContext?: (opts: { key: Buffer; cert: Buffer }) => void;
+  };
+  if (typeof rawServer?.setSecureContext === 'function') {
+    rawServer.setSecureContext({ key: nextTls.key, cert: nextTls.cert });
+  }
+  const updatedTailscale = await tailscaleService.getStatus(deviceTls.sans ?? []);
+  bridge.broadcastShellEvent({ type: 'TAILSCALE_UPDATED', tailscale: updatedTailscale });
+  recordSystemLog('tls', 'info', `Regenerated HTTPS TLS cert with SANs: ${(deviceTls.sans ?? []).join(', ')}`);
+  return { tls: deviceTls, tailscale: updatedTailscale };
+}
+
+adminServer.get('/api/admin/tailscale/status', async () => {
+  return tailscaleService.getStatus(deviceTls.sans ?? []);
+});
+
+adminServer.post<{ Body?: { authKey?: string } }>('/api/admin/tailscale/up', async (req) => {
+  const status = await tailscaleService.bringUp({ authKey: req.body?.authKey });
+  let finalStatus = status;
+  if (status.connected && !status.certIncludesTailscale) {
+    try {
+      const regen = await regenerateTlsWithNetworkSans();
+      finalStatus = regen.tailscale;
+    } catch (err) {
+      recordSystemLog('tls', 'warn', `Auto TLS SAN update skipped: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return { ok: true, tailscale: finalStatus };
+});
+
+adminServer.post('/api/admin/tailscale/down', async () => {
+  const tailscale = await tailscaleService.bringDown();
+  recordSystemLog('tailscale', 'info', 'Tailscale brought down by Parent');
+  return { ok: true, tailscale };
+});
+
+adminServer.post('/api/admin/tls/regenerate', async (_req, reply) => {
+  try {
+    const res = await regenerateTlsWithNetworkSans();
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(500).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to regenerate TLS certificate',
+    });
+  }
+});
+
+adminServer.get('/api/admin/telemetry', async () => {
+  return collectSystemTelemetry();
+});
+
+adminServer.get('/api/admin/logs', async () => {
+  return { logs: [...systemAuditLogs].reverse().slice(0, 150) };
+});
 
 adminServer.put<{ Body: Partial<SystemPolicies> }>('/api/admin/policies', async (req, reply) => {
   try {
@@ -3589,6 +4456,9 @@ adminServer.setNotFoundHandler(async (req, reply) => {
 await kidServer.listen({ host: '127.0.0.1', port: KID_PORT });
 await adminServer.listen({ host: '0.0.0.0', port: ADMIN_PORT });
 
+// Pre-warm live hardware telemetry cache so About This Mac opens instantaneously
+void collectSystemTelemetry().catch(() => {});
+
 console.log(`[xploreos-agent] Kid loopback API listening on http://127.0.0.1:${KID_PORT}`);
 console.log(`[xploreos-agent] Parent Control Plane & MCP listening on https://0.0.0.0:${ADMIN_PORT}`);
 if (tlsMaterial.created) {
@@ -3600,6 +4470,9 @@ if (systemControls.mustChangePin()) {
 
 async function shutdown() {
   clearInterval(tickTimer);
+  swayIpc.stopPolling();
+  dictationService?.dispose();
+  deskFs.stopTuxPaintWatcher();
   await mailWorker.stop();
   await kidServer.close().catch(() => {});
   await adminServer.close().catch(() => {});

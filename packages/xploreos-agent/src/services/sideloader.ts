@@ -202,7 +202,14 @@ export async function regenerateChromiumPolicy(
       ? '/etc/chromium/policies/managed/xploreos.json'
       : path.resolve('./dev-chromium-policy.json'));
 
-  const allowSet = new Set<string>(['127.0.0.1:4000', 'localhost:4000']);
+  const allowSet = new Set<string>([
+    '127.0.0.1:4000',
+    'localhost:4000',
+    'http://127.0.0.1:4000',
+    'ws://127.0.0.1:4000',
+    'data:*',
+    'blob:*',
+  ]);
 
   for (const app of apps) {
     if (!app.visible || app.runner !== 'webapp' || app.webapp?.mode !== 'remote-allowlist') {
@@ -229,6 +236,9 @@ export async function regenerateChromiumPolicy(
     SyncDisabled: true,
     ExtensionInstallBlocklist: ['*'],
     DownloadRestrictions: 3,
+    PrintingEnabled: false,
+    IncognitoModeAvailability: 1,
+    DefaultBrowserSettingEnabled: false,
   };
 
   try {

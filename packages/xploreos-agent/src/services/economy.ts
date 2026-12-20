@@ -26,10 +26,68 @@ export class EarnedPlayEngine {
   private activeLearnMinutes = new Map<string, number>();
   private activePlay: ActivePlaySession | null = null;
   private unlockedUntilMs = new Map<string, number>();
+  private activePidsBySlug = new Map<string, number>();
+  private freeExploreMode = false;
   private swayWatcherActive = false;
 
   recordHidActivity(): void {
     this.lastInputEventMs = Date.now();
+  }
+
+  private signalProcessGroup(pid: number, signal: 'SIGSTOP' | 'SIGCONT', label: string): boolean {
+    if (process.platform === 'linux' && pid > 1) {
+      try {
+        process.kill(-pid, signal);
+        return true;
+      } catch {
+        try {
+          process.kill(pid, signal);
+          return true;
+        } catch (err) {
+          console.warn(`[xploreos-economy] ${signal} skipped for ${label} (pid=${pid}):`, err);
+          return false;
+        }
+      }
+    }
+    console.log(`[xploreos-economy] Safe dev-mode ${signal} for ${label} (pid=${pid})`);
+    return true;
+  }
+
+  setFreeExploreMode(enabled: boolean): void {
+    this.freeExploreMode = Boolean(enabled);
+    if (this.freeExploreMode && this.activePlay?.frozen) {
+      this.signalProcessGroup(this.activePlay.pid, 'SIGCONT', this.activePlay.appSlug);
+      this.activePlay.frozen = false;
+      const extended = Math.max(Date.now() + 60 * 60_000, this.activePlay.expiresAtMs);
+      this.activePlay.expiresAtMs = extended;
+      this.unlockedUntilMs.set(this.activePlay.appSlug, extended);
+    }
+  }
+
+  isFreeExploreMode(): boolean {
+    return this.freeExploreMode;
+  }
+
+  isAppUnlocked(slug: string): boolean {
+    if (this.freeExploreMode) return true;
+    const expires = this.unlockedUntilMs.get(slug);
+    if (expires && expires > Date.now()) return true;
+    if (expires) this.unlockedUntilMs.delete(slug);
+    return false;
+  }
+
+  setActivePlayPid(slug: string, pid: number): boolean {
+    if (!slug || !Number.isInteger(pid) || pid < 0) return false;
+    if (pid > 0) {
+      this.activePidsBySlug.set(slug, pid);
+    } else {
+      this.activePidsBySlug.delete(slug);
+    }
+    if (this.activePlay && this.activePlay.appSlug === slug) {
+      this.activePlay.pid = pid;
+      return true;
+    }
+    return false;
   }
 
   startPlaySession(
@@ -39,17 +97,47 @@ export class EarnedPlayEngine {
     durationMinutes = 15,
     pid = 0
   ): ActivePlaySession {
+    const resolvedPid = pid > 0 ? pid : this.activePidsBySlug.get(appSlug) ?? 0;
+    if (resolvedPid > 0) {
+      this.activePidsBySlug.set(appSlug, resolvedPid);
+    }
     const expiresAtMs = Date.now() + Math.max(1, durationMinutes) * 60_000;
     this.activePlay = {
       appSlug,
       appTitle,
-      pid,
+      pid: resolvedPid,
       expiresAtMs,
       unlockCostCoins,
       frozen: false,
     };
     this.unlockedUntilMs.set(appSlug, expiresAtMs);
     return this.activePlay;
+  }
+
+  unlockAppWithoutCharge(slug: string, durationMinutes = 30): { slug: string; expiresAtMs: number } {
+    const expiresAtMs = Date.now() + Math.max(1, durationMinutes) * 60_000;
+    const prev = this.unlockedUntilMs.get(slug) ?? 0;
+    const finalExpiry = Math.max(prev, expiresAtMs);
+    this.unlockedUntilMs.set(slug, finalExpiry);
+
+    if (this.activePlay && this.activePlay.appSlug === slug) {
+      if (this.activePlay.frozen) {
+        this.signalProcessGroup(this.activePlay.pid, 'SIGCONT', this.activePlay.appSlug);
+        this.activePlay.frozen = false;
+      }
+      this.activePlay.expiresAtMs = Math.max(this.activePlay.expiresAtMs, finalExpiry);
+    }
+    return { slug, expiresAtMs: finalExpiry };
+  }
+
+  unlockAllApps(slugs: string[], durationMinutes = 60): string[] {
+    for (const slug of slugs) {
+      if (slug) this.unlockAppWithoutCharge(slug, durationMinutes);
+    }
+    if (this.activePlay?.frozen) {
+      this.resumePlaySession(durationMinutes);
+    }
+    return this.getUnlockedSlugs();
   }
 
   getActivePlaySession(): ActivePlaySession | null {
@@ -60,7 +148,11 @@ export class EarnedPlayEngine {
     const now = Date.now();
     const active: string[] = [];
     for (const [slug, expires] of this.unlockedUntilMs.entries()) {
-      if (expires > now || (this.activePlay?.appSlug === slug && this.activePlay.frozen)) {
+      if (
+        this.freeExploreMode ||
+        expires > now ||
+        (this.activePlay?.appSlug === slug && this.activePlay.frozen)
+      ) {
         active.push(slug);
       } else {
         this.unlockedUntilMs.delete(slug);
@@ -84,7 +176,12 @@ export class EarnedPlayEngine {
         this.activeLearnMinutes.set(focusedApp.slug, accrued);
       }
     }
-    if (this.activePlay && !this.activePlay.frozen && Date.now() >= this.activePlay.expiresAtMs) {
+    if (
+      !this.freeExploreMode &&
+      this.activePlay &&
+      !this.activePlay.frozen &&
+      Date.now() >= this.activePlay.expiresAtMs
+    ) {
       const frozen = this.freezePlaySession();
       if (frozen) onPlayExpired(frozen);
     }
@@ -96,29 +193,20 @@ export class EarnedPlayEngine {
       this.activePlay = {
         appSlug: fallbackSlug,
         appTitle: fallbackTitle ?? fallbackSlug,
-        pid: 0,
+        pid: this.activePidsBySlug.get(fallbackSlug) ?? 0,
         expiresAtMs: Date.now(),
         unlockCostCoins: 20,
         frozen: false,
       };
+    } else if (this.activePlay.pid <= 0) {
+      const knownPid = this.activePidsBySlug.get(this.activePlay.appSlug);
+      if (knownPid && knownPid > 0) {
+        this.activePlay.pid = knownPid;
+      }
     }
 
     if (!this.activePlay.frozen) {
-      if (process.platform === 'linux' && this.activePlay.pid > 1) {
-        try {
-          process.kill(-this.activePlay.pid, 'SIGSTOP');
-        } catch {
-          try {
-            process.kill(this.activePlay.pid, 'SIGSTOP');
-          } catch (err) {
-            console.warn(`[xploreos-economy] SIGSTOP skipped for pid=${this.activePlay.pid}:`, err);
-          }
-        }
-      } else {
-        console.log(
-          `[xploreos-economy] Safe dev-mode freeze for ${this.activePlay.appSlug} (pid=${this.activePlay.pid})`
-        );
-      }
+      this.signalProcessGroup(this.activePlay.pid, 'SIGSTOP', this.activePlay.appSlug);
       this.activePlay.frozen = true;
     }
 
@@ -128,20 +216,8 @@ export class EarnedPlayEngine {
   resumePlaySession(bonusMinutes = 15): ActivePlaySession | null {
     if (!this.activePlay) return null;
 
-    if (this.activePlay.frozen && process.platform === 'linux' && this.activePlay.pid > 1) {
-      try {
-        process.kill(-this.activePlay.pid, 'SIGCONT');
-      } catch {
-        try {
-          process.kill(this.activePlay.pid, 'SIGCONT');
-        } catch (err) {
-          console.warn(`[xploreos-economy] SIGCONT skipped for pid=${this.activePlay.pid}:`, err);
-        }
-      }
-    } else if (this.activePlay.frozen) {
-      console.log(
-        `[xploreos-economy] Safe dev-mode SIGCONT resume for ${this.activePlay.appSlug} (+${bonusMinutes}m)`
-      );
+    if (this.activePlay.frozen) {
+      this.signalProcessGroup(this.activePlay.pid, 'SIGCONT', this.activePlay.appSlug);
     }
 
     const extraMs = Math.max(1, bonusMinutes) * 60_000;
@@ -149,6 +225,16 @@ export class EarnedPlayEngine {
     this.activePlay.expiresAtMs = Math.max(Date.now(), this.activePlay.expiresAtMs) + extraMs;
     this.unlockedUntilMs.set(this.activePlay.appSlug, this.activePlay.expiresAtMs);
     return this.activePlay;
+  }
+
+  clearFrozenSession(): ActivePlaySession | null {
+    if (!this.activePlay) return null;
+    const previous = { ...this.activePlay };
+    if (this.activePlay.frozen) {
+      this.signalProcessGroup(this.activePlay.pid, 'SIGCONT', this.activePlay.appSlug);
+    }
+    this.activePlay = null;
+    return previous;
   }
 
   getFrozenSession(): ActivePlaySession | null {
@@ -159,7 +245,7 @@ export class EarnedPlayEngine {
     if (this.swayWatcherActive) return;
     this.swayWatcherActive = true;
     if (process.platform !== 'linux' || !process.env.SWAYSOCK) {
-      console.log('[xploreos-economy] Sway IPC watcher inactive (non-Linux or SWAYSOCK unset)');
+      // In v0.3, SwayIpcService owns dynamic multi-UID Sway IPC discovery.
       return;
     }
     console.log(`[xploreos-economy] Sway IPC watcher ready on ${process.env.SWAYSOCK}`);

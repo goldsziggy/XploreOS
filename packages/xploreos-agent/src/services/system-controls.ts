@@ -714,21 +714,27 @@ export class SystemControlsService {
 
   getLanIp(): string {
     const ifaces = os.networkInterfaces();
-    let fallbackNonInternal: string | null = null;
-    for (const entries of Object.values(ifaces)) {
+    let tailscaleFallback: string | null = null;
+    let linkLocalFallback: string | null = null;
+    for (const [name, entries] of Object.entries(ifaces)) {
       if (!entries) continue;
+      const isTailscaleIface = name.toLowerCase().startsWith('tailscale');
       for (const info of entries) {
         const isV4 = info.family === 'IPv4' || (info.family as unknown) === 4;
         if (!isV4 || info.internal || !info.address) continue;
-        if (!info.address.startsWith('169.254.')) {
-          return info.address;
+        const isCgnat = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(info.address);
+        if (info.address.startsWith('169.254.')) {
+          if (!linkLocalFallback) linkLocalFallback = info.address;
+          continue;
         }
-        if (!fallbackNonInternal) {
-          fallbackNonInternal = info.address;
+        if (isTailscaleIface || isCgnat) {
+          if (!tailscaleFallback) tailscaleFallback = info.address;
+          continue;
         }
+        return info.address;
       }
     }
-    return fallbackNonInternal ?? '127.0.0.1';
+    return tailscaleFallback ?? linkLocalFallback ?? '127.0.0.1';
   }
 
   getState(maxVolumeOverride?: number): DeviceControlsState {

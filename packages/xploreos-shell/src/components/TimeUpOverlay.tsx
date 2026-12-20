@@ -15,7 +15,7 @@ export const TimeUpOverlay: React.FC<{
   onGrant: (kind: ScreenTimeGrantKind, pin: string) => Promise<{ ok: boolean; error?: string }>;
   onFirstPin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
 }> = ({ screenTime, mustChangePin, onGrant, onFirstPin }) => {
-  const [step, setStep] = useState<'pin' | 'choose'>(mustChangePin ? 'pin' : 'pin');
+  const [step, setStep] = useState<'pin' | 'choose'>('pin');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,9 +24,9 @@ export const TimeUpOverlay: React.FC<{
     return (
       <div data-testid="bedtime-overlay" style={sheetStyle}>
         <div style={cardStyle}>
-          <h2 style={{ margin: 0, fontSize: 32 }}>It's bedtime</h2>
-          <p style={{ fontSize: 20, margin: 0 }}>
-            XploreOS is resting until {screenTime.bedtimeEnd}. Coins and mail will be here in the morning.
+          <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Bedtime Quiet Hours</h2>
+          <p style={{ fontSize: 16, margin: 0, color: '#9CA3AF', lineHeight: 1.55 }}>
+            XploreOS is resting until {screenTime.bedtimeEnd}. Your stories, coins, and mail will be right here in the morning.
           </p>
         </div>
       </div>
@@ -36,9 +36,9 @@ export const TimeUpOverlay: React.FC<{
   return (
     <div data-testid="time-up-overlay" style={sheetStyle}>
       <div style={cardStyle}>
-        <h2 style={{ margin: 0, fontSize: 32 }}>Time for a break</h2>
-        <p style={{ fontSize: 20, margin: 0 }}>
-          Today's minutes are used up. A grown-up can add more. Extra time ends at bedtime ({screenTime.bedtimeStart}).
+        <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Time for a Break</h2>
+        <p style={{ fontSize: 15.5, margin: 0, color: '#9CA3AF', lineHeight: 1.5 }}>
+          Today&apos;s minutes are complete. A grown-up can add more time (or enable Free Explore from the Parent Console).
         </p>
         {step === 'pin' && mustChangePin ? (
           <NewPinForm
@@ -59,8 +59,8 @@ export const TimeUpOverlay: React.FC<{
         ) : null}
         {step === 'pin' && !mustChangePin ? (
           <PinPad
-            title="Grown-up PIN"
-            detail="Then choose how much time to add."
+            title="Parent PIN"
+            detail="Choose how much time to add."
             error={error}
             submitLabel={busy ? 'Checking…' : 'Continue'}
             onSubmit={(next) => {
@@ -77,7 +77,7 @@ export const TimeUpOverlay: React.FC<{
                 key={choice.kind}
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-green"
-                style={{ fontSize: 20 }}
+                style={{ fontSize: 15, padding: '10px 16px' }}
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
@@ -104,22 +104,24 @@ const sheetStyle: React.CSSProperties = {
   position: 'absolute',
   inset: 0,
   zIndex: 140,
-  background: 'rgba(28, 18, 8, 0.62)',
+  background: 'rgba(10, 13, 20, 0.78)',
+  backdropFilter: 'blur(12px)',
   display: 'grid',
   placeItems: 'center',
   padding: 20,
 };
 
 const cardStyle: React.CSSProperties = {
-  width: 'min(640px, 94vw)',
-  background: '#FFF8E8',
-  color: '#3B2412',
-  borderRadius: 28,
-  border: '5px solid #C4842A',
-  padding: 24,
+  width: 'min(540px, 92vw)',
+  background: 'rgba(24, 30, 42, 0.94)',
+  color: '#F3F4F6',
+  borderRadius: 20,
+  border: '1px solid rgba(255, 255, 255, 0.14)',
+  boxShadow: '0 28px 68px rgba(0, 0, 0, 0.65)',
+  padding: 28,
   display: 'flex',
   flexDirection: 'column',
-  gap: 14,
+  gap: 16,
   alignItems: 'center',
   textAlign: 'center',
 };

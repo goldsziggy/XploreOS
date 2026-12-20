@@ -83,14 +83,15 @@ export function installSdk() {
       else report(job.round, true).then(finish);
       return;
     }
-    const resolve = data.requestId ? waiters.get(data.requestId) : null;
-    if (!resolve) return;
-    waiters.delete(data.requestId);
     if (data.type === 'XPLOREOS_AUDIO') {
       applyAudioSettings(data.audio);
       return;
     }
+    const resolve = data.requestId ? waiters.get(data.requestId) : null;
+    if (!resolve) return;
+    waiters.delete(data.requestId);
     if (data.type === 'XPLOREOS_CONTEXT') resolve(data.context);
+    else if (data.type === 'XPLOREOS_SPOKEN') resolve();
     else resolve(data.result ?? data);
   });
 
@@ -171,7 +172,24 @@ export function installSdk() {
     const line = String(text || '');
     const gain = outputGain();
     if (!line || !(gain > 0)) return Promise.resolve();
-    if (!alone) window.parent.postMessage({ type: 'XPLOREOS_SPEAK', text: line }, '*');
+    if (!alone) {
+      const requestId = `speak-${seq++}`;
+      const fallbackMs = Math.min(8000, 500 + line.length * 70);
+      return new Promise((resolve) => {
+        let settled = false;
+        let timer = 0;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          waiters.delete(requestId);
+          window.clearTimeout(timer);
+          resolve();
+        };
+        waiters.set(requestId, done);
+        timer = window.setTimeout(done, fallbackMs);
+        window.parent.postMessage({ type: 'XPLOREOS_SPEAK', requestId, text: line }, '*');
+      });
+    }
     return new Promise((resolve) => {
       if (!('speechSynthesis' in window)) {
         window.setTimeout(resolve, Math.min(2500, 350 + line.length * 40));

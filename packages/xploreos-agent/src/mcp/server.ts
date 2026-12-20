@@ -168,6 +168,11 @@ export interface XploreOsStateBridge {
   }) => Promise<DeviceControlsState>;
   enforceMaxVolume: (maxVolumePercent: number) => Promise<DeviceControlsState>;
   broadcastShellEvent: (event: ShellWsEvent) => void;
+  setFreeExploreMode?: (enabled: boolean) => { freeExploreMode: boolean };
+  setBedtimeOverride?: (overrideMinutes: number) => { bedtimeOverrideUntilMs: number };
+  clearAllLocks?: (profileId?: string) => Promise<Record<string, unknown>>;
+  unlockAppOverride?: (slug: string, durationMinutes?: number) => { unlockedSlugs: string[] };
+  getTailscaleStatus?: () => Promise<Record<string, unknown>>;
 }
 
 export function createXploreOsMcpServer(
@@ -807,6 +812,39 @@ export function createXploreOsMcpServer(
           },
         ],
       };
+    }
+  );
+
+  // 17. master_override
+  mcp.tool(
+    'master_override',
+    'Parent master override: clear all locks, toggle Free Explore Mode, override bedtime, or unlock Play-tier apps immediately',
+    {
+      action: z.enum(['clear_all_locks', 'set_free_explore', 'override_bedtime', 'unlock_app']),
+      enabled: z.boolean().optional(),
+      overrideMinutes: z.number().int().min(0).max(720).optional(),
+      slug: z.string().optional(),
+      durationMinutes: z.number().int().min(1).max(480).optional(),
+      profileId: z.string().optional(),
+    },
+    async (input) => {
+      if (input.action === 'clear_all_locks' && bridge.clearAllLocks) {
+        const res = await bridge.clearAllLocks(input.profileId);
+        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...res }, null, 2) }] };
+      }
+      if (input.action === 'set_free_explore' && bridge.setFreeExploreMode) {
+        const res = bridge.setFreeExploreMode(Boolean(input.enabled));
+        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...res }, null, 2) }] };
+      }
+      if (input.action === 'override_bedtime' && bridge.setBedtimeOverride) {
+        const res = bridge.setBedtimeOverride(input.overrideMinutes ?? 120);
+        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...res }, null, 2) }] };
+      }
+      if (input.action === 'unlock_app' && bridge.unlockAppOverride) {
+        const res = bridge.unlockAppOverride(input.slug ?? '*', input.durationMinutes ?? 60);
+        return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...res }, null, 2) }] };
+      }
+      return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'Unsupported override action' }) }] };
     }
   );
 

@@ -100,6 +100,7 @@ Remove-Item $TempZip -Force -ErrorAction SilentlyContinue
 $DocPaths = @(
   "README.md",
   "docs/SPEC.md",
+  "docs/SPEC-v0.3-xai-unification.md",
   "docs/GUIDE-PACKS.md",
   "docs/NEW-VOICE-LINES.md",
   "docs/TRUST-CERTIFICATE.md",

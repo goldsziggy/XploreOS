@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { existsSync, readFileSync, watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { DeskFileEntry, DeskFolder } from '@xploreos/shared';
@@ -7,13 +8,29 @@ export const REAL_DESK_FOLDERS = ['My Stories', 'My Art', 'School', 'Trash'] as 
 export type RealDeskFolder = (typeof REAL_DESK_FOLDERS)[number];
 export type WritableDeskFolder = Exclude<RealDeskFolder, 'Trash'>;
 
+const WRITABLE_DESK_FOLDERS: readonly WritableDeskFolder[] = ['My Stories', 'My Art', 'School'];
+const PROFILE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._ -]{1,80}$/;
+const MAX_SUBPATH_DEPTH = 6;
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const TRASH_META_FILE = '.trash-meta.json';
+const DEFAULT_TUXPAINT_WATCH_DIRS = [
+  '/var/home/kid/.tuxpaint/saved',
+  '/var/home/kid/.var/app/org.tuxpaint.Tuxpaint/data/tuxpaint/saved',
+];
 
 interface TrashMetaRecord {
   originalFolder: WritableDeskFolder;
+  originalSubpath?: string;
+  isDirectory?: boolean;
   trashedAt: string;
   backupFilename: string;
+}
+
+export interface TuxPaintSyncEvent {
+  filename: string;
+  profileId: string;
+  sourcePath: string;
 }
 
 const ROCKET_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="384" viewBox="0 0 512 384">
@@ -79,56 +96,191 @@ const WELCOME_STORY_TEXT = `My First Space Adventure!
 
 Today Captain Frankie built a bright yellow rocket ship in the sunny backyard. We zoomed past the cheese moon and waved hello to a friendly green dinosaur. When we landed home, Grandma had warm cinnamon cookies waiting for us!`;
 
+function resolveKidUidGid(): { uid: number; gid: number } | null {
+  if (process.platform !== 'linux') return null;
+  try {
+    const passwd = readFileSync('/etc/passwd', 'utf8');
+    for (const line of passwd.split(/\r?\n/)) {
+      const parts = line.split(':');
+      if (parts[0] === 'kid' && parts[2] && parts[3]) {
+        const uid = Number(parts[2]);
+        const gid = Number(parts[3]);
+        if (Number.isInteger(uid) && Number.isInteger(gid)) {
+          return { uid, gid };
+        }
+      }
+    }
+  } catch {
+    // Ignore when /etc/passwd unavailable
+  }
+  return null;
+}
+
 export class ChrootedDeskFs {
   private readonly baseDeskRoot: string;
   private readonly baseBackupRoot: string;
-  private resolvedDeskRoot: string;
-  private resolvedBackupRoot: string;
+  private readonly profilesRoot: string | null;
   private activeProfileId = 'child-explorer';
+  private readonly kidIds: { uid: number; gid: number } | null;
 
-  constructor(deskRoot: string, backupRoot: string) {
+  private tuxWatchers = new Map<string, FSWatcher>();
+  private tuxPollTimer: ReturnType<typeof setInterval> | null = null;
+  private tuxSeenFiles = new Map<string, string>();
+  private tuxSyncInFlight = false;
+
+  constructor(deskRoot: string, backupRoot: string, profilesRoot?: string) {
     this.baseDeskRoot = path.resolve(deskRoot);
     this.baseBackupRoot = path.resolve(backupRoot);
-    this.resolvedDeskRoot = path.join(this.baseDeskRoot, this.activeProfileId);
-    this.resolvedBackupRoot = path.join(this.baseBackupRoot, this.activeProfileId);
+    const configuredProfilesRoot = profilesRoot ?? process.env.XPLOREOS_PROFILES_ROOT;
+    this.profilesRoot = configuredProfilesRoot ? path.resolve(configuredProfilesRoot) : null;
+    this.kidIds = resolveKidUidGid();
   }
 
-  /** Point the chroot at one child's art, stories, and trash. */
+  /** Point the chroot default at one child's art, stories, and trash. */
   setActiveProfile(profileId: string): void {
-    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(profileId)) {
+    this.activeProfileId = this.normalizeProfileId(profileId);
+  }
+
+  getActiveProfileId(): string {
+    return this.activeProfileId;
+  }
+
+  getProfileDeskRoot(profileId?: string): string {
+    return this.resolveProfileDeskRoot(profileId);
+  }
+
+  private normalizeProfileId(profileId?: string): string {
+    const chosen = profileId ?? this.activeProfileId;
+    if (!PROFILE_ID_RE.test(chosen)) {
       throw new Error('Invalid profile id');
     }
-    this.activeProfileId = profileId;
-    this.resolvedDeskRoot = path.join(this.baseDeskRoot, profileId);
-    this.resolvedBackupRoot = path.join(this.baseBackupRoot, profileId);
+    return chosen;
   }
 
-  async init(): Promise<void> {
-    for (const folder of REAL_DESK_FOLDERS) {
-      await fs.mkdir(path.join(this.resolvedDeskRoot, folder), { recursive: true });
+  private resolveProfileDeskRoot(profileId?: string): string {
+    const pid = this.normalizeProfileId(profileId);
+    if (this.profilesRoot) {
+      return path.join(this.profilesRoot, pid, 'Desk');
     }
-    await fs.mkdir(this.resolvedBackupRoot, { recursive: true });
+    return path.join(this.baseDeskRoot, pid);
+  }
+
+  private resolveProfileBackupRoot(profileId?: string): string {
+    const pid = this.normalizeProfileId(profileId);
+    return path.join(this.baseBackupRoot, pid);
+  }
+
+  private async chownForKid(targetPath: string, recursive = false): Promise<void> {
+    if (
+      process.platform !== 'linux' ||
+      !this.kidIds ||
+      typeof process.getuid !== 'function' ||
+      process.getuid() !== 0
+    ) {
+      return;
+    }
+    try {
+      await fs.chown(targetPath, this.kidIds.uid, this.kidIds.gid);
+      if (recursive) {
+        const entries = await fs.readdir(targetPath, { withFileTypes: true }).catch(() => []);
+        for (const entry of entries) {
+          const child = path.join(targetPath, entry.name);
+          if (entry.isDirectory()) {
+            await this.chownForKid(child, true);
+          } else {
+            await fs.chown(child, this.kidIds.uid, this.kidIds.gid).catch(() => {});
+          }
+        }
+      }
+    } catch {
+      // Non-fatal on filesystems that disallow chown
+    }
+  }
+
+  private async migrateLegacyIntoPosixProfile(profileId: string): Promise<void> {
+    if (!this.profilesRoot) return;
+    const targetDesk = this.resolveProfileDeskRoot(profileId);
+    const candidateSources = [path.join(this.baseDeskRoot, profileId)];
+    if (profileId === 'child-explorer') {
+      candidateSources.push(this.baseDeskRoot);
+    }
+
+    for (const srcRoot of candidateSources) {
+      if (path.resolve(srcRoot) === path.resolve(targetDesk)) continue;
+      for (const folder of REAL_DESK_FOLDERS) {
+        const srcFolder = path.join(srcRoot, folder);
+        const destFolder = path.join(targetDesk, folder);
+        const entries = await fs.readdir(srcFolder, { withFileTypes: true }).catch(() => []);
+        if (entries.length === 0) continue;
+
+        for (const entry of entries) {
+          if (entry.name.startsWith('.')) continue;
+          const srcItem = path.join(srcFolder, entry.name);
+          const destItem = path.join(destFolder, entry.name);
+          const alreadyThere = await fs
+            .access(destItem)
+            .then(() => true)
+            .catch(() => false);
+          if (alreadyThere) continue;
+          try {
+            await fs.cp(srcItem, destItem, { recursive: true, errorOnExist: true });
+            await this.chownForKid(destItem, entry.isDirectory());
+          } catch {
+            // Skip conflicting or unreadable legacy entries
+          }
+        }
+      }
+    }
+  }
+
+  async init(profileId?: string): Promise<void> {
+    const pid = this.normalizeProfileId(profileId);
+    const deskRoot = this.resolveProfileDeskRoot(pid);
+    const backupRoot = this.resolveProfileBackupRoot(pid);
+
+    if (this.profilesRoot) {
+      await fs.mkdir(path.join(this.profilesRoot, pid, 'saves'), { recursive: true });
+      await this.chownForKid(path.join(this.profilesRoot, pid));
+      await this.chownForKid(path.join(this.profilesRoot, pid, 'saves'));
+    }
+
+    await fs.mkdir(deskRoot, { recursive: true });
+    await this.chownForKid(deskRoot);
+    for (const folder of REAL_DESK_FOLDERS) {
+      const dir = path.join(deskRoot, folder);
+      await fs.mkdir(dir, { recursive: true });
+      await this.chownForKid(dir);
+    }
+    await fs.mkdir(backupRoot, { recursive: true });
+
+    await this.migrateLegacyIntoPosixProfile(pid);
 
     // Seed starter artwork into My Art if empty so Finder & Quick Look render real PNGs immediately
-    const artDir = path.join(this.resolvedDeskRoot, 'My Art');
-    const existingArt = (await fs.readdir(artDir).catch(() => [])).filter((f) =>
-      f.toUpperCase().endsWith('.PNG')
+    const artDir = path.join(deskRoot, 'My Art');
+    const existingArt = (await fs.readdir(artDir).catch(() => [])).filter(
+      (f) => !f.startsWith('.')
     );
     if (existingArt.length === 0) {
-      await sharp(Buffer.from(ROCKET_SVG)).png().toFile(path.join(artDir, 'ROCKET.PNG'));
-      await sharp(Buffer.from(CASTLE_SVG)).png().toFile(path.join(artDir, 'CASTLE.PNG'));
+      const rocketPath = path.join(artDir, 'ROCKET.PNG');
+      const castlePath = path.join(artDir, 'CASTLE.PNG');
+      await sharp(Buffer.from(ROCKET_SVG)).png().toFile(rocketPath);
+      await sharp(Buffer.from(CASTLE_SVG)).png().toFile(castlePath);
+      await this.chownForKid(rocketPath);
+      await this.chownForKid(castlePath);
     }
 
     // Seed starter welcome story into My Stories if empty
-    const storiesDir = path.join(this.resolvedDeskRoot, 'My Stories');
-    const existingStories = (await fs.readdir(storiesDir).catch(() => [])).filter((f) =>
-      f.toUpperCase().endsWith('.DOC')
+    const storiesDir = path.join(deskRoot, 'My Stories');
+    const existingStories = (await fs.readdir(storiesDir).catch(() => [])).filter(
+      (f) => !f.startsWith('.')
     );
     if (existingStories.length === 0) {
-      await fs.writeFile(path.join(storiesDir, 'WELCOME_STORY.DOC'), WELCOME_STORY_TEXT, 'utf8');
+      const welcomePath = path.join(storiesDir, 'WELCOME_STORY.DOC');
+      await fs.writeFile(welcomePath, WELCOME_STORY_TEXT, 'utf8');
+      await this.chownForKid(welcomePath);
     }
 
-    await this.pruneExpiredBackups();
+    await this.pruneExpiredBackups(pid);
   }
 
   private assertRealFolder(folder: string): RealDeskFolder {
@@ -138,84 +290,297 @@ export class ChrootedDeskFs {
     throw new Error(`Invalid Desk folder: ${folder}`);
   }
 
-  private assertNoTraversal(filename: string): string {
+  private assertWritableFolder(folder: string): WritableDeskFolder {
+    const real = this.assertRealFolder(folder);
+    if (real === 'Trash') {
+      throw new Error('Cannot write directly into Trash');
+    }
+    return real;
+  }
+
+  private assertNoTraversal(name: string): string {
     if (
-      !filename ||
-      filename.includes('..') ||
-      filename.includes('/') ||
-      filename.includes('\\') ||
-      filename.includes('\0')
+      !name ||
+      name.includes('..') ||
+      name.includes('/') ||
+      name.includes('\\') ||
+      name.includes('\0')
     ) {
       throw new Error('Path traversal rejected');
     }
-    return filename.trim();
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === '.' || trimmed === '..' || trimmed.startsWith('.')) {
+      throw new Error('Invalid entry name');
+    }
+    return trimmed;
   }
 
-  private resolveSafe(folder: RealDeskFolder, filename: string, sanitizeForWrite = false): string {
+  private resolveSafeSubdir(
+    folder: RealDeskFolder,
+    subpath?: string,
+    profileId?: string
+  ): { dirPath: string; normalizedSubpath: string } {
+    const deskRoot = this.resolveProfileDeskRoot(profileId);
+    const folderDir = path.resolve(deskRoot, folder);
+    const raw = (subpath ?? '').trim();
+    if (!raw || raw === '/') {
+      return { dirPath: folderDir, normalizedSubpath: '' };
+    }
+    if (raw.includes('\\') || raw.includes('\0') || raw.includes('..')) {
+      throw new Error('Path traversal rejected');
+    }
+    const segments = raw
+      .replace(/^\/+|\/+$/g, '')
+      .split('/')
+      .filter((s) => s.length > 0);
+
+    if (segments.length > MAX_SUBPATH_DEPTH) {
+      throw new Error('Subfolder nesting depth limit exceeded');
+    }
+
+    for (const seg of segments) {
+      if (
+        seg === '.' ||
+        seg === '..' ||
+        seg.startsWith('.') ||
+        !SAFE_SEGMENT_RE.test(seg)
+      ) {
+        throw new Error(`Invalid subpath segment: ${seg}`);
+      }
+    }
+
+    const dirPath = path.resolve(folderDir, ...segments);
+    if (segments.length > 0 && !dirPath.startsWith(folderDir + path.sep)) {
+      throw new Error('Path escapes chrooted Desk directory');
+    }
+    return { dirPath, normalizedSubpath: segments.join('/') };
+  }
+
+  private resolveSafeFile(
+    folder: RealDeskFolder,
+    filename: string,
+    options: { subpath?: string; sanitizeForWrite?: boolean; profileId?: string } = {}
+  ): { fullPath: string; cleanName: string; normalizedSubpath: string } {
     const raw = this.assertNoTraversal(filename);
-    const cleanName = sanitizeForWrite ? raw.replace(/[^a-zA-Z0-9._ -]/g, '').trim() : raw;
-    if (!cleanName || cleanName !== path.basename(cleanName)) {
+    const cleanName = options.sanitizeForWrite
+      ? raw.replace(/[^a-zA-Z0-9._ -]/g, '').trim()
+      : raw;
+    if (!cleanName || cleanName !== path.basename(cleanName) || cleanName.startsWith('.')) {
       throw new Error('Invalid filename');
     }
     const ext = path.extname(cleanName).toUpperCase();
     if (ext !== '.DOC' && ext !== '.PNG') {
       throw new Error('Unsupported extension (only .DOC and .PNG allowed)');
     }
-    const folderDir = path.resolve(this.resolvedDeskRoot, folder);
-    const fullPath = path.resolve(folderDir, cleanName);
-    if (!fullPath.startsWith(folderDir + path.sep)) {
+    const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
+      folder,
+      options.subpath,
+      options.profileId
+    );
+    const fullPath = path.resolve(dirPath, cleanName);
+    if (!fullPath.startsWith(dirPath + path.sep)) {
       throw new Error('Path escapes chrooted Desk directory');
     }
-    return fullPath;
+    return { fullPath, cleanName, normalizedSubpath };
   }
 
-  async listFiles(folderFilter?: DeskFolder): Promise<DeskFileEntry[]> {
+  private resolveSafeDirectoryName(
+    folder: RealDeskFolder,
+    dirName: string,
+    options: { subpath?: string; sanitizeForWrite?: boolean; profileId?: string } = {}
+  ): { fullPath: string; cleanName: string; normalizedSubpath: string } {
+    const raw = this.assertNoTraversal(dirName);
+    const cleanName = options.sanitizeForWrite
+      ? raw.replace(/[^a-zA-Z0-9._ -]/g, '').replace(/\s+/g, ' ').trim()
+      : raw;
+    if (
+      !cleanName ||
+      cleanName !== path.basename(cleanName) ||
+      cleanName.startsWith('.') ||
+      cleanName === '.' ||
+      cleanName === '..'
+    ) {
+      throw new Error('Invalid folder name');
+    }
+    const ext = path.extname(cleanName).toUpperCase();
+    if (ext === '.DOC' || ext === '.PNG') {
+      throw new Error('Folder name cannot end with a file extension');
+    }
+    const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
+      folder,
+      options.subpath,
+      options.profileId
+    );
+    const fullPath = path.resolve(dirPath, cleanName);
+    if (!fullPath.startsWith(dirPath + path.sep)) {
+      throw new Error('Path escapes chrooted Desk directory');
+    }
+    return { fullPath, cleanName, normalizedSubpath };
+  }
+
+  private resolveSafeAnyEntry(
+    folder: RealDeskFolder,
+    name: string,
+    options: { subpath?: string; profileId?: string } = {}
+  ): { fullPath: string; cleanName: string; normalizedSubpath: string } {
+    const cleanName = this.assertNoTraversal(name);
+    if (cleanName !== path.basename(cleanName)) {
+      throw new Error('Invalid entry name');
+    }
+    const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
+      folder,
+      options.subpath,
+      options.profileId
+    );
+    const fullPath = path.resolve(dirPath, cleanName);
+    if (!fullPath.startsWith(dirPath + path.sep)) {
+      throw new Error('Path escapes chrooted Desk directory');
+    }
+    return { fullPath, cleanName, normalizedSubpath };
+  }
+
+  private async buildEntry(
+    folder: RealDeskFolder,
+    name: string,
+    fullPath: string,
+    normalizedSubpath: string
+  ): Promise<DeskFileEntry | null> {
+    const stat = await fs.lstat(fullPath).catch(() => null);
+    if (!stat || stat.isSymbolicLink()) return null;
+
+    if (stat.isDirectory()) {
+      const childNames = await fs.readdir(fullPath).catch(() => []);
+      let visibleCount = 0;
+      for (const child of childNames) {
+        if (child.startsWith('.')) continue;
+        const cStat = await fs.lstat(path.join(fullPath, child)).catch(() => null);
+        if (!cStat || cStat.isSymbolicLink()) continue;
+        if (cStat.isDirectory()) {
+          visibleCount += 1;
+        } else {
+          const ext = path.extname(child).toUpperCase();
+          if (ext === '.DOC' || ext === '.PNG') visibleCount += 1;
+        }
+      }
+      return {
+        name,
+        folder,
+        subpath: normalizedSubpath,
+        isDirectory: true,
+        extension: 'DIR',
+        sizeBytes: 0,
+        createdAt: stat.birthtime.toISOString(),
+        updatedAt: stat.mtime.toISOString(),
+        childCount: visibleCount,
+      };
+    }
+
+    if (!stat.isFile()) return null;
+    const ext = path.extname(name).toUpperCase();
+    if (ext !== '.DOC' && ext !== '.PNG') return null;
+
+    const entry: DeskFileEntry = {
+      name,
+      folder,
+      subpath: normalizedSubpath,
+      isDirectory: false,
+      extension: ext as '.DOC' | '.PNG',
+      sizeBytes: stat.size,
+      createdAt: stat.birthtime.toISOString(),
+      updatedAt: stat.mtime.toISOString(),
+    };
+
+    if (ext === '.DOC') {
+      const text = await fs.readFile(fullPath, 'utf8').catch(() => '');
+      entry.previewText = text.slice(0, 4000);
+    } else {
+      const baseUrl = `/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`;
+      entry.previewImageUrl = normalizedSubpath
+        ? `${baseUrl}?subpath=${encodeURIComponent(normalizedSubpath)}`
+        : baseUrl;
+    }
+
+    return entry;
+  }
+
+  async listFiles(
+    folderFilter?: DeskFolder,
+    subpath?: string,
+    profileId?: string
+  ): Promise<DeskFileEntry[]> {
+    const pid = this.normalizeProfileId(profileId);
     const foldersToScan: RealDeskFolder[] =
       !folderFilter
         ? [...REAL_DESK_FOLDERS]
         : folderFilter === 'Desktop'
-          ? ['My Stories', 'My Art', 'School']
+          ? [...WRITABLE_DESK_FOLDERS]
           : [this.assertRealFolder(folderFilter)];
 
+    const effectiveSubpath = foldersToScan.length === 1 ? subpath : '';
     const entries: DeskFileEntry[] = [];
+
     for (const folder of foldersToScan) {
-      const folderPath = path.join(this.resolvedDeskRoot, folder);
-      const names = await fs.readdir(folderPath).catch(() => []);
+      const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
+        folder,
+        effectiveSubpath,
+        pid
+      );
+      const names = await fs.readdir(dirPath).catch(() => []);
       for (const name of names) {
-        const ext = path.extname(name).toUpperCase();
-        if (ext !== '.DOC' && ext !== '.PNG') continue;
-        const fullPath = path.join(folderPath, name);
-        const stat = await fs.stat(fullPath).catch(() => null);
-        if (!stat || !stat.isFile()) continue;
-
-        const entry: DeskFileEntry = {
-          name,
-          folder,
-          extension: ext as '.DOC' | '.PNG',
-          sizeBytes: stat.size,
-          updatedAt: stat.mtime.toISOString(),
-        };
-
-        if (ext === '.DOC') {
-          const text = await fs.readFile(fullPath, 'utf8').catch(() => '');
-          entry.previewText = text.slice(0, 4000);
-        } else {
-          entry.previewImageUrl = `/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`;
-        }
-        entries.push(entry);
+        if (name.startsWith('.')) continue;
+        const fullPath = path.join(dirPath, name);
+        const entry = await this.buildEntry(folder, name, fullPath, normalizedSubpath);
+        if (entry) entries.push(entry);
       }
     }
 
-    entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    entries.sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      if (a.isDirectory && b.isDirectory) return a.name.localeCompare(b.name);
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
     return entries;
+  }
+
+  async getEntryInfo(
+    folderInput: string,
+    name: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<DeskFileEntry> {
+    const pid = this.normalizeProfileId(profileId);
+    const folder = this.assertRealFolder(folderInput);
+    const { fullPath, cleanName, normalizedSubpath } = this.resolveSafeAnyEntry(folder, name, {
+      subpath,
+      profileId: pid,
+    });
+    const entry = await this.buildEntry(folder, cleanName, fullPath, normalizedSubpath);
+    if (!entry) {
+      throw new Error(`Entry "${cleanName}" not found`);
+    }
+    return entry;
   }
 
   async readFile(
     folderInput: string,
-    name: string
-  ): Promise<{ buffer: Buffer; contentType: string; extension: '.DOC' | '.PNG'; name: string; folder: RealDeskFolder }> {
+    name: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<{
+    buffer: Buffer;
+    contentType: string;
+    extension: '.DOC' | '.PNG';
+    name: string;
+    folder: RealDeskFolder;
+    subpath: string;
+  }> {
+    const pid = this.normalizeProfileId(profileId);
     const folder = this.assertRealFolder(folderInput);
-    const fullPath = this.resolveSafe(folder, name, false);
+    const { fullPath, normalizedSubpath } = this.resolveSafeFile(folder, name, {
+      subpath,
+      sanitizeForWrite: false,
+      profileId: pid,
+    });
     const buffer = await fs.readFile(fullPath);
     const ext = path.extname(fullPath).toUpperCase() as '.DOC' | '.PNG';
     return {
@@ -224,21 +589,229 @@ export class ChrootedDeskFs {
       extension: ext,
       name: path.basename(fullPath),
       folder,
+      subpath: normalizedSubpath,
     };
   }
 
-  async saveStoryDoc(folder: WritableDeskFolder, name: string, content: string): Promise<string> {
-    this.assertRealFolder(folder);
+  async saveStoryDoc(
+    folder: WritableDeskFolder,
+    name: string,
+    content: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<string> {
+    const pid = this.normalizeProfileId(profileId);
+    const validFolder = this.assertWritableFolder(folder);
     const base = this.assertNoTraversal(name);
-    const stripped = base.replace(/\.(doc|txt)$/i, '').replace(/[^a-zA-Z0-9._ -]/g, '').trim() || 'MY_STORY';
+    const stripped =
+      base
+        .replace(/\.(doc|txt)$/i, '')
+        .replace(/[^a-zA-Z0-9._ -]/g, '')
+        .trim() || 'MY_STORY';
     const normalized = `${stripped}.DOC`;
-    const target = this.resolveSafe(folder, normalized, true);
-    await fs.writeFile(target, content, 'utf8');
-    return path.basename(target);
+    const { fullPath } = this.resolveSafeFile(validFolder, normalized, {
+      subpath,
+      sanitizeForWrite: true,
+      profileId: pid,
+    });
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.writeFile(fullPath, content, 'utf8');
+    await this.chownForKid(path.dirname(fullPath));
+    await this.chownForKid(fullPath);
+    return path.basename(fullPath);
   }
 
-  private async readTrashMeta(): Promise<Record<string, TrashMetaRecord>> {
-    const metaPath = path.join(this.resolvedBackupRoot, TRASH_META_FILE);
+  async savePngBuffer(
+    folder: WritableDeskFolder,
+    name: string,
+    pngBuf: Buffer,
+    subpath?: string,
+    profileId?: string
+  ): Promise<string> {
+    const pid = this.normalizeProfileId(profileId);
+    const validFolder = this.assertWritableFolder(folder);
+    const base = this.assertNoTraversal(name);
+    const stripped =
+      base
+        .replace(/\.png$/i, '')
+        .replace(/[^a-zA-Z0-9._ -]/g, '')
+        .trim() || 'DRAWING';
+    const normalized = `${stripped}.PNG`;
+    const { fullPath } = this.resolveSafeFile(validFolder, normalized, {
+      subpath,
+      sanitizeForWrite: true,
+      profileId: pid,
+    });
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.writeFile(fullPath, pngBuf);
+    await this.chownForKid(path.dirname(fullPath));
+    await this.chownForKid(fullPath);
+    return path.basename(fullPath);
+  }
+
+  async createFolder(
+    folderInput: WritableDeskFolder,
+    name: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<DeskFileEntry> {
+    const pid = this.normalizeProfileId(profileId);
+    const folder = this.assertWritableFolder(folderInput);
+    const { fullPath, cleanName, normalizedSubpath } = this.resolveSafeDirectoryName(folder, name, {
+      subpath,
+      sanitizeForWrite: true,
+      profileId: pid,
+    });
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    const exists = await fs
+      .access(fullPath)
+      .then(() => true)
+      .catch(() => false);
+    if (exists) {
+      throw new Error(`Folder "${cleanName}" already exists`);
+    }
+    await fs.mkdir(fullPath);
+    await this.chownForKid(fullPath);
+    const entry = await this.buildEntry(folder, cleanName, fullPath, normalizedSubpath);
+    if (!entry) throw new Error('Failed to stat created folder');
+    return entry;
+  }
+
+  async renameEntry(
+    folderInput: WritableDeskFolder,
+    oldName: string,
+    newName: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<DeskFileEntry> {
+    const pid = this.normalizeProfileId(profileId);
+    const folder = this.assertWritableFolder(folderInput);
+    const source = this.resolveSafeAnyEntry(folder, oldName, { subpath, profileId: pid });
+    const stat = await fs.lstat(source.fullPath).catch(() => null);
+    if (!stat || stat.isSymbolicLink()) {
+      throw new Error(`Entry "${source.cleanName}" not found`);
+    }
+
+    let target: { fullPath: string; cleanName: string; normalizedSubpath: string };
+    if (stat.isDirectory()) {
+      target = this.resolveSafeDirectoryName(folder, newName, {
+        subpath,
+        sanitizeForWrite: true,
+        profileId: pid,
+      });
+    } else {
+      const origExt = path.extname(source.cleanName).toUpperCase();
+      if (origExt !== '.DOC' && origExt !== '.PNG') {
+        throw new Error('Unsupported file extension');
+      }
+      const rawNew = this.assertNoTraversal(newName);
+      const newExt = path.extname(rawNew).toUpperCase();
+      const baseWithoutExt =
+        newExt === origExt ? rawNew.slice(0, -origExt.length) : rawNew;
+      if (newExt && newExt !== origExt) {
+        throw new Error(`Cannot change file extension from ${origExt} to ${newExt}`);
+      }
+      const cleanedBase = baseWithoutExt.replace(/[^a-zA-Z0-9._ -]/g, '').trim();
+      if (!cleanedBase) throw new Error('Invalid target filename');
+      target = this.resolveSafeFile(folder, `${cleanedBase}${origExt}`, {
+        subpath,
+        sanitizeForWrite: true,
+        profileId: pid,
+      });
+    }
+
+    if (source.fullPath !== target.fullPath) {
+      const conflict = await fs
+        .access(target.fullPath)
+        .then(() => true)
+        .catch(() => false);
+      if (conflict && source.fullPath.toLowerCase() !== target.fullPath.toLowerCase()) {
+        throw new Error(`An item named "${target.cleanName}" already exists`);
+      }
+      await fs.rename(source.fullPath, target.fullPath);
+      await this.chownForKid(target.fullPath, stat.isDirectory());
+    }
+
+    const updated = await this.buildEntry(
+      folder,
+      target.cleanName,
+      target.fullPath,
+      target.normalizedSubpath
+    );
+    if (!updated) throw new Error('Failed to stat renamed entry');
+    return updated;
+  }
+
+  async duplicateEntry(
+    folderInput: WritableDeskFolder,
+    name: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<DeskFileEntry> {
+    const pid = this.normalizeProfileId(profileId);
+    const folder = this.assertWritableFolder(folderInput);
+    const source = this.resolveSafeAnyEntry(folder, name, { subpath, profileId: pid });
+    const stat = await fs.lstat(source.fullPath).catch(() => null);
+    if (!stat || stat.isSymbolicLink()) {
+      throw new Error(`Entry "${source.cleanName}" not found`);
+    }
+
+    const parentDir = path.dirname(source.fullPath);
+    const isDir = stat.isDirectory();
+    const ext = isDir ? '' : path.extname(source.cleanName).toUpperCase();
+    if (!isDir && ext !== '.DOC' && ext !== '.PNG') {
+      throw new Error('Unsupported file extension');
+    }
+    const stem = isDir
+      ? source.cleanName
+      : source.cleanName.slice(0, -ext.length);
+
+    let candidateName = `${stem} Copy${ext}`;
+    let counter = 2;
+    while (
+      await fs
+        .access(path.join(parentDir, candidateName))
+        .then(() => true)
+        .catch(() => false)
+    ) {
+      candidateName = `${stem} Copy ${counter}${ext}`;
+      counter += 1;
+      if (counter > 200) throw new Error('Too many duplicate copies');
+    }
+
+    const target = isDir
+      ? this.resolveSafeDirectoryName(folder, candidateName, {
+          subpath,
+          sanitizeForWrite: true,
+          profileId: pid,
+        })
+      : this.resolveSafeFile(folder, candidateName, {
+          subpath,
+          sanitizeForWrite: true,
+          profileId: pid,
+        });
+
+    if (isDir) {
+      await fs.cp(source.fullPath, target.fullPath, { recursive: true });
+      await this.chownForKid(target.fullPath, true);
+    } else {
+      await fs.copyFile(source.fullPath, target.fullPath);
+      await this.chownForKid(target.fullPath, false);
+    }
+
+    const created = await this.buildEntry(
+      folder,
+      target.cleanName,
+      target.fullPath,
+      target.normalizedSubpath
+    );
+    if (!created) throw new Error('Failed to stat duplicated entry');
+    return created;
+  }
+
+  private async readTrashMeta(profileId?: string): Promise<Record<string, TrashMetaRecord>> {
+    const backupRoot = this.resolveProfileBackupRoot(profileId);
+    const metaPath = path.join(backupRoot, TRASH_META_FILE);
     try {
       const raw = await fs.readFile(metaPath, 'utf8');
       return JSON.parse(raw) as Record<string, TrashMetaRecord>;
@@ -247,69 +820,160 @@ export class ChrootedDeskFs {
     }
   }
 
-  private async writeTrashMeta(meta: Record<string, TrashMetaRecord>): Promise<void> {
-    const metaPath = path.join(this.resolvedBackupRoot, TRASH_META_FILE);
+  private async writeTrashMeta(
+    meta: Record<string, TrashMetaRecord>,
+    profileId?: string
+  ): Promise<void> {
+    const backupRoot = this.resolveProfileBackupRoot(profileId);
+    await fs.mkdir(backupRoot, { recursive: true });
+    const metaPath = path.join(backupRoot, TRASH_META_FILE);
     await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf8');
   }
 
   async trashFile(
     folderInput: string,
-    name: string
+    name: string,
+    subpath?: string,
+    profileId?: string
   ): Promise<{ name: string; backupFilename: string; originalFolder: WritableDeskFolder }> {
+    const pid = this.normalizeProfileId(profileId);
     const folder = this.assertRealFolder(folderInput);
     if (folder === 'Trash') {
       throw new Error('File is already in Trash');
     }
-    const sourcePath = this.resolveSafe(folder, name, false);
-    const cleanName = path.basename(sourcePath);
-    const content = await fs.readFile(sourcePath);
 
+    const source = this.resolveSafeAnyEntry(folder, name, { subpath, profileId: pid });
+    const stat = await fs.lstat(source.fullPath).catch(() => null);
+    if (!stat || stat.isSymbolicLink()) {
+      throw new Error(`Entry "${source.cleanName}" not found`);
+    }
+
+    const trashDir = this.resolveSafeSubdir('Trash', '', pid).dirPath;
+    await fs.mkdir(trashDir, { recursive: true });
+
+    if (stat.isDirectory()) {
+      const cleanName = source.cleanName;
+      const trashTarget = this.resolveSafeDirectoryName('Trash', cleanName, { profileId: pid });
+      await fs.rm(trashTarget.fullPath, { recursive: true, force: true });
+      await fs.cp(source.fullPath, trashTarget.fullPath, { recursive: true });
+      await fs.rm(source.fullPath, { recursive: true, force: true });
+      await this.chownForKid(trashTarget.fullPath, true);
+
+      const meta = await this.readTrashMeta(pid);
+      meta[cleanName] = {
+        originalFolder: folder,
+        originalSubpath: source.normalizedSubpath || undefined,
+        isDirectory: true,
+        trashedAt: new Date().toISOString(),
+        backupFilename: '',
+      };
+      await this.writeTrashMeta(meta, pid);
+      return { name: cleanName, backupFilename: '', originalFolder: folder };
+    }
+
+    const safeFile = this.resolveSafeFile(folder, name, {
+      subpath,
+      sanitizeForWrite: false,
+      profileId: pid,
+    });
+    const cleanName = safeFile.cleanName;
+    const content = await fs.readFile(safeFile.fullPath);
+
+    const backupRoot = this.resolveProfileBackupRoot(pid);
+    await fs.mkdir(backupRoot, { recursive: true });
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const safeFolderTag = folder.replace(/\s+/g, '_');
     const backupFilename = `${timestamp}__${safeFolderTag}__${cleanName}`;
-    const backupPath = path.join(this.resolvedBackupRoot, backupFilename);
+    const backupPath = path.join(backupRoot, backupFilename);
     await fs.writeFile(backupPath, content);
 
-    const trashPath = this.resolveSafe('Trash', cleanName, false);
-    await fs.writeFile(trashPath, content);
-    await fs.unlink(sourcePath);
+    const trashTarget = this.resolveSafeFile('Trash', cleanName, {
+      sanitizeForWrite: false,
+      profileId: pid,
+    });
+    await fs.writeFile(trashTarget.fullPath, content);
+    await this.chownForKid(trashTarget.fullPath);
+    await fs.unlink(safeFile.fullPath);
 
-    const meta = await this.readTrashMeta();
+    const meta = await this.readTrashMeta(pid);
     meta[cleanName] = {
       originalFolder: folder,
+      originalSubpath: safeFile.normalizedSubpath || undefined,
+      isDirectory: false,
       trashedAt: new Date().toISOString(),
       backupFilename,
     };
-    await this.writeTrashMeta(meta);
-    await this.pruneExpiredBackups();
+    await this.writeTrashMeta(meta, pid);
+    await this.pruneExpiredBackups(pid);
 
     return { name: cleanName, backupFilename, originalFolder: folder };
   }
 
   async restoreFile(
     name: string,
-    explicitTargetFolder?: WritableDeskFolder
-  ): Promise<{ restoredName: string; targetFolder: WritableDeskFolder }> {
+    explicitTargetFolder?: WritableDeskFolder,
+    profileId?: string
+  ): Promise<{ restoredName: string; targetFolder: WritableDeskFolder; targetSubpath?: string }> {
+    const pid = this.normalizeProfileId(profileId);
     const cleanName = this.assertNoTraversal(name);
+
+    const meta = await this.readTrashMeta(pid);
+    const record = meta[cleanName];
+    const trashEntry = this.resolveSafeAnyEntry('Trash', cleanName, { profileId: pid });
+    const trashStat = await fs.lstat(trashEntry.fullPath).catch(() => null);
+    const isDirectory = Boolean(record?.isDirectory || trashStat?.isDirectory());
+
+    if (isDirectory) {
+      if (!trashStat || !trashStat.isDirectory()) {
+        throw new Error(`Folder "${cleanName}" not found in Trash`);
+      }
+      const targetFolder: WritableDeskFolder =
+        explicitTargetFolder && WRITABLE_DESK_FOLDERS.includes(explicitTargetFolder)
+          ? explicitTargetFolder
+          : record?.originalFolder ?? 'My Stories';
+      const targetSubpath = record?.originalSubpath ?? '';
+      const dest = this.resolveSafeDirectoryName(targetFolder, cleanName, {
+        subpath: targetSubpath,
+        profileId: pid,
+      });
+      await fs.mkdir(path.dirname(dest.fullPath), { recursive: true });
+      await fs.cp(trashEntry.fullPath, dest.fullPath, { recursive: true });
+      await fs.rm(trashEntry.fullPath, { recursive: true, force: true });
+      await this.chownForKid(dest.fullPath, true);
+      if (record) {
+        delete meta[cleanName];
+        await this.writeTrashMeta(meta, pid);
+      }
+      return {
+        restoredName: dest.cleanName,
+        targetFolder,
+        ...(targetSubpath ? { targetSubpath } : {}),
+      };
+    }
+
     const ext = path.extname(cleanName).toUpperCase();
     if (ext !== '.DOC' && ext !== '.PNG') {
       throw new Error('Unsupported extension');
     }
 
-    const meta = await this.readTrashMeta();
-    const record = meta[cleanName];
     const targetFolder: WritableDeskFolder =
-      explicitTargetFolder && (['My Stories', 'My Art', 'School'] as const).includes(explicitTargetFolder)
+      explicitTargetFolder && WRITABLE_DESK_FOLDERS.includes(explicitTargetFolder)
         ? explicitTargetFolder
         : record?.originalFolder ?? (ext === '.PNG' ? 'My Art' : 'My Stories');
+    const targetSubpath = record?.originalSubpath ?? '';
 
-    const trashPath = this.resolveSafe('Trash', cleanName, false);
-    const destPath = this.resolveSafe(targetFolder, cleanName, false);
+    const trashPath = this.resolveSafeFile('Trash', cleanName, { profileId: pid }).fullPath;
+    const dest = this.resolveSafeFile(targetFolder, cleanName, {
+      subpath: targetSubpath,
+      profileId: pid,
+    });
+    await fs.mkdir(path.dirname(dest.fullPath), { recursive: true });
 
     let restoredFromTrash = false;
     try {
       const data = await fs.readFile(trashPath);
-      await fs.writeFile(destPath, data);
+      await fs.writeFile(dest.fullPath, data);
+      await this.chownForKid(dest.fullPath);
       await fs.unlink(trashPath);
       restoredFromTrash = true;
     } catch {
@@ -317,35 +981,41 @@ export class ChrootedDeskFs {
     }
 
     if (!restoredFromTrash) {
-      // Fallback: restore most recent snapshot from 30-day rolling backupRoot
-      const backups = (await fs.readdir(this.resolvedBackupRoot).catch(() => []))
+      const backupRoot = this.resolveProfileBackupRoot(pid);
+      const backups = (await fs.readdir(backupRoot).catch(() => []))
         .filter((f) => f.endsWith(`__${cleanName}`))
         .sort()
         .reverse();
-      const chosen = record?.backupFilename ?? backups[0];
+      const chosen = record?.backupFilename || backups[0];
       if (!chosen) {
         throw new Error(`File "${cleanName}" not found in Trash or 30-day backups`);
       }
-      const backupPath = path.join(this.resolvedBackupRoot, path.basename(chosen));
+      const backupPath = path.join(backupRoot, path.basename(chosen));
       const data = await fs.readFile(backupPath);
-      await fs.writeFile(destPath, data);
+      await fs.writeFile(dest.fullPath, data);
+      await this.chownForKid(dest.fullPath);
     }
 
     if (record) {
       delete meta[cleanName];
-      await this.writeTrashMeta(meta);
+      await this.writeTrashMeta(meta, pid);
     }
 
-    return { restoredName: path.basename(destPath), targetFolder };
+    return {
+      restoredName: path.basename(dest.fullPath),
+      targetFolder,
+      ...(targetSubpath ? { targetSubpath } : {}),
+    };
   }
 
-  async pruneExpiredBackups(): Promise<number> {
+  async pruneExpiredBackups(profileId?: string): Promise<number> {
+    const backupRoot = this.resolveProfileBackupRoot(profileId);
     const cutoffMs = Date.now() - THIRTY_DAYS_MS;
-    const files = await fs.readdir(this.resolvedBackupRoot).catch(() => []);
+    const files = await fs.readdir(backupRoot).catch(() => []);
     let pruned = 0;
     for (const file of files) {
       if (file === TRASH_META_FILE) continue;
-      const fullPath = path.join(this.resolvedBackupRoot, file);
+      const fullPath = path.join(backupRoot, file);
       const stat = await fs.stat(fullPath).catch(() => null);
       if (stat && stat.isFile() && stat.mtimeMs < cutoffMs) {
         await fs.unlink(fullPath).catch(() => {});
@@ -353,5 +1023,114 @@ export class ChrootedDeskFs {
       }
     }
     return pruned;
+  }
+
+  /**
+   * Watch Tux Paint saved-art directories and live-copy any newly saved PNG
+   * drawings into the active child's Desk/My Art directory so Finder updates immediately.
+   */
+  startTuxPaintWatcher(
+    onArtAdded: (info?: TuxPaintSyncEvent) => void,
+    customWatchDirs?: string[]
+  ): void {
+    if (this.tuxPollTimer) return;
+    if (process.platform !== 'linux' && !customWatchDirs) return;
+
+    const baseWatchDirs = customWatchDirs ?? DEFAULT_TUXPAINT_WATCH_DIRS;
+
+    const getCandidateWatchDirs = (): string[] => {
+      const activeArtSaved = path.join(this.resolveProfileDeskRoot(), 'My Art', 'saved');
+      return [...new Set([...baseWatchDirs, activeArtSaved])];
+    };
+
+    const syncOneDir = async (dir: string): Promise<void> => {
+      const names = await fs.readdir(dir).catch(() => []);
+      if (names.length === 0) return;
+
+      const profileId = this.activeProfileId;
+      const artDir = path.join(this.resolveProfileDeskRoot(profileId), 'My Art');
+      await fs.mkdir(artDir, { recursive: true });
+
+      for (const name of names) {
+        // Ignore Tux Paint thumbnails, starter backup PNGs, dotfiles, and .dat metadata
+        if (name.startsWith('.')) continue;
+        const lower = name.toLowerCase();
+        if (!lower.endsWith('.png')) continue;
+        if (lower.endsWith('-back.png')) continue;
+
+        const srcPath = path.join(dir, name);
+        const stat = await fs.lstat(srcPath).catch(() => null);
+        if (!stat || !stat.isFile() || stat.isSymbolicLink() || stat.size < 64) continue;
+
+        const fingerprint = `${stat.size}:${Math.trunc(stat.mtimeMs)}`;
+        if (this.tuxSeenFiles.get(srcPath) === fingerprint) continue;
+
+        const cleanBase =
+          name
+            .replace(/\.png$/i, '')
+            .replace(/[^a-zA-Z0-9._ -]/g, '_')
+            .trim() || `TUXPAINT_${Date.now()}`;
+        const targetName = `${cleanBase.toUpperCase()}.PNG`;
+        const destPath = path.join(artDir, targetName);
+
+        try {
+          const data = await fs.readFile(srcPath);
+          await fs.writeFile(destPath, data);
+          await this.chownForKid(destPath);
+          this.tuxSeenFiles.set(srcPath, fingerprint);
+          onArtAdded({ filename: targetName, profileId, sourcePath: srcPath });
+        } catch {
+          // Retry on next periodic scan if Tux Paint was mid-flush
+        }
+      }
+    };
+
+    const scanAllAndAttachWatchers = async (): Promise<void> => {
+      if (this.tuxSyncInFlight) return;
+      this.tuxSyncInFlight = true;
+      try {
+        for (const dir of getCandidateWatchDirs()) {
+          if (!existsSync(dir)) continue;
+          if (!this.tuxWatchers.has(dir)) {
+            try {
+              const watcher = watch(dir, () => {
+                void syncOneDir(dir);
+              });
+              watcher.on('error', () => {
+                watcher.close();
+                this.tuxWatchers.delete(dir);
+              });
+              this.tuxWatchers.set(dir, watcher);
+            } catch {
+              // Periodic fallback handles unwatched dirs cleanly
+            }
+          }
+          await syncOneDir(dir);
+        }
+      } finally {
+        this.tuxSyncInFlight = false;
+      }
+    };
+
+    void scanAllAndAttachWatchers();
+    this.tuxPollTimer = setInterval(() => {
+      void scanAllAndAttachWatchers();
+    }, 3000);
+    this.tuxPollTimer.unref?.();
+  }
+
+  stopTuxPaintWatcher(): void {
+    if (this.tuxPollTimer) {
+      clearInterval(this.tuxPollTimer);
+      this.tuxPollTimer = null;
+    }
+    for (const watcher of this.tuxWatchers.values()) {
+      try {
+        watcher.close();
+      } catch {
+        // Ignore
+      }
+    }
+    this.tuxWatchers.clear();
   }
 }

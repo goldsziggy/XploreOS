@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Keyboard } from 'lucide-react';
 import { apiRequest } from '../api';
 
 const GUIDES = ['tumble', 'wren', 'juniper', 'bramble', 'pebble'] as const;
@@ -53,16 +54,26 @@ export const TypingSkillsCard: React.FC<{
 
   const reload = useCallback(async () => {
     if (!profileId) return;
-    const skills = await apiRequest<{ report: Report }>(`/api/admin/skills/${encodeURIComponent(profileId)}`);
+    const skills = await apiRequest<{ report: Report }>(
+      `/api/admin/skills/${encodeURIComponent(profileId)}`
+    );
     const verseRes = await apiRequest<{ verses: VerseRow[] }>('/api/admin/verses');
-    const recitalRes = await apiRequest<{ recitals: RecitalRow[] }>(`/api/admin/recitals?profileId=${encodeURIComponent(profileId)}`);
+    const recitalRes = await apiRequest<{ recitals: RecitalRow[] }>(
+      `/api/admin/recitals?profileId=${encodeURIComponent(profileId)}`
+    );
     setReport(skills.report);
     setVerses(verseRes.verses ?? []);
-    setRecitals((recitalRes.recitals ?? []).filter((item) => item.status === 'pending' || item.profileId === profileId));
+    setRecitals(
+      (recitalRes.recitals ?? []).filter(
+        (item) => item.status === 'pending' || item.profileId === profileId
+      )
+    );
   }, [profileId]);
 
   useEffect(() => {
-    void reload().catch((err: unknown) => onToast('error', err instanceof Error ? err.message : 'Could not load skills'));
+    void reload().catch((err: unknown) =>
+      onToast('error', err instanceof Error ? err.message : 'Could not load skills')
+    );
   }, [reload, onToast]);
 
   const saveLearning = async (patch: Record<string, unknown>) => {
@@ -73,138 +84,293 @@ export const TypingSkillsCard: React.FC<{
     await reload();
   };
 
-  const shade: Record<string, string> = { new: '#efe3c4', learning: '#e6b85c', solid: '#1f9e59' };
-
   return (
-    <section className="control-card" data-testid="typing-skills-card" style={{ gridColumn: '1 / -1' }}>
-      <div className="card-plaque"><h3>Typing & Skills</h3></div>
-      <p>
-        {report ? `${report.stage.id} · ${report.stage.gate}. ${report.stage.nextStep}` : 'Loading this explorer…'}
-      </p>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }} aria-label="Key heat map">
-        {(report?.keys ?? []).map((key) => (
-          <span
-            key={key.key}
-            title={`${key.key}: ${Math.round(key.errorRate * 100)}% misses, ${key.medianMs} ms`}
-            style={{
-              minWidth: 36,
-              minHeight: 36,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderRadius: 8,
-              border: '2px solid #9c6b1f',
-              background: shade[key.shade] ?? '#fff',
-              color: key.shade === 'solid' ? '#fff' : '#4a2b0b',
-              fontWeight: 800,
-            }}
-          >
-            {key.key}
-          </span>
-        ))}
-        {(report?.keys ?? []).length === 0 ? <span>No keys yet. A round will fill this in.</span> : null}
-      </div>
-      <div>
-        <strong>Hard keys</strong>
-        <ul>
-          {(report?.hardKeys ?? []).length === 0 ? <li>None this week.</li> : null}
-          {(report?.hardKeys ?? []).map((key) => (
-            <li key={key.key}>{key.key}: {key.suggestion}</li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <strong>Accuracy, 14 days</strong>
-        <ul>
-          {(report?.accuracyByDay ?? []).slice(-8).map((row) => (
-            <li key={`${row.day}-${row.game}`}>{row.day} {row.game}: {Math.round(row.accuracy * 100)}%</li>
-          ))}
-        </ul>
-      </div>
-      <div>
-        <strong>Minutes</strong>
-        <p>{Object.entries(report?.minutesBySubject ?? {}).map(([subject, minutes]) => `${subject} ${minutes.toFixed(1)}m`).join(' · ') || 'No practice yet.'}</p>
-      </div>
-      <label>
-        Start stage
-        <select value={report?.startStage ?? 'K0'} onChange={(event) => void saveLearning({ startStage: event.target.value })}>
-          {STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
-        </select>
-      </label>
-      <label>
-        Speed
-        <select value={report?.showWpm ?? 'off'} onChange={(event) => void saveLearning({ showWpm: event.target.value })}>
-          <option value="off">Hidden</option>
-          <option value="best">Personal best after the stage</option>
-          <option value="live">Live</option>
-        </select>
-      </label>
-      <div>
-        <strong>Guide</strong>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {GUIDES.map((id) => (
-            <button key={id} type="button" onClick={() => void saveLearning({ guideId: id })} style={{ borderWidth: report?.guideId === id ? 3 : 1 }}>
-              <img src={`/games/guides/${id}/portrait.jpg`} alt={id} width={72} height={72} style={{ objectFit: 'cover', display: 'block' }} />
-              {id}
-            </button>
-          ))}
+    <section className="panel-card" data-testid="typing-skills-card">
+      <div className="panel-head">
+        <div className="panel-title-group">
+          <Keyboard size={17} className="panel-icon" />
+          <div>
+            <h2 className="panel-title">Typing Telemetry, Guide &amp; Memory Verses</h2>
+            <p className="panel-subtitle">
+              {report
+                ? `${report.stage.id} · ${report.stage.gate}. ${report.stage.nextStep}`
+                : 'Loading explorer skill telemetry…'}
+            </p>
+          </div>
         </div>
       </div>
-      <form
-        data-testid="verse-editor"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void apiRequest('/api/admin/verses', {
-            method: 'POST',
-            body: JSON.stringify({ reference, translationLabel, text }),
-          })
-            .then(async (created) => {
-              const id = (created as { verse?: { id: string } }).verse?.id;
-              if (id) {
-                await apiRequest(`/api/admin/verses/${id}/assign`, {
-                  method: 'PUT',
-                  body: JSON.stringify({ profileId, assigned: true }),
-                });
-              }
-              setReference('');
-              setTranslationLabel('');
-              setText('');
-              await reload();
-              onToast('success', 'Verse saved for this explorer.');
-            })
-            .catch((err: unknown) => onToast('error', err instanceof Error ? err.message : 'Could not save the verse'));
-        }}
-      >
-        <h4>Verse editor</h4>
-        <p>Type the words your family is learning. Nothing is bundled.</p>
-        <input aria-label="Verse reference" placeholder="Name or reference" value={reference} onChange={(event) => setReference(event.target.value)} />
-        <input aria-label="Translation label" placeholder="Translation label" value={translationLabel} onChange={(event) => setTranslationLabel(event.target.value)} />
-        <textarea aria-label="Verse text" placeholder="Type the verse" value={text} onChange={(event) => setText(event.target.value)} rows={3} />
-        <button className="btn btn-gold" type="submit">Save and assign</button>
-      </form>
-      <ul>
-        {verses.map((verse) => (
-          <li key={verse.id}>
-            <strong>{verse.reference}</strong> ({verse.translationLabel || 'no label'}) {verse.assignedProfileIds.includes(profileId) ? '· assigned' : ''}
-            <div>{verse.text}</div>
-            <button type="button" onClick={() => void apiRequest(`/api/admin/verses/${verse.id}/assign`, { method: 'PUT', body: JSON.stringify({ profileId, assigned: !verse.assignedProfileIds.includes(profileId) }) }).then(() => reload())}>
-              {verse.assignedProfileIds.includes(profileId) ? 'Unassign' : 'Assign'}
-            </button>
-            <button type="button" onClick={() => void apiRequest(`/api/admin/verses/${verse.id}`, { method: 'DELETE' }).then(() => reload())}>Delete</button>
-          </li>
-        ))}
-      </ul>
-      <div data-testid="verse-approvals">
-        <h4>Say-it approvals</h4>
-        {recitals.filter((item) => item.status === 'pending').length === 0 ? <p>None waiting.</p> : null}
-        {recitals.filter((item) => item.status === 'pending').map((item) => (
-          <div key={item.id}>
-            <strong>{item.reference}</strong>
-            <div>{item.text}</div>
-            <button type="button" onClick={() => void apiRequest(`/api/admin/recitals/${item.id}`, { method: 'POST', body: JSON.stringify({ status: 'approved' }) }).then(() => reload())}>Approve</button>
-            <button type="button" onClick={() => void apiRequest(`/api/admin/recitals/${item.id}`, { method: 'POST', body: JSON.stringify({ status: 'try_again' }) }).then(() => reload())}>Try again</button>
+
+      <div className="bento-two-col">
+        {/* LEFT: Key Heat Map + Stage + Guide */}
+        <div className="stack-col">
+          <div className="sub-panel">
+            <div className="inset-metric-label" style={{ marginBottom: 8 }}>
+              KEY HEAT MAP
+            </div>
+            <div className="key-heatmap" aria-label="Key heat map">
+              {(report?.keys ?? []).map((key) => (
+                <span
+                  key={key.key}
+                  className={`keycap-tile shade-${key.shade}`}
+                  title={`${key.key}: ${Math.round(key.errorRate * 100)}% misses, ${key.medianMs} ms`}
+                >
+                  {key.key}
+                </span>
+              ))}
+              {(report?.keys ?? []).length === 0 ? (
+                <span className="muted-text" style={{ fontSize: '0.8rem' }}>
+                  No keys recorded yet. A typing round will populate this map.
+                </span>
+              ) : null}
+            </div>
+
+            <div className="field-grid" style={{ marginTop: 12 }}>
+              <div className="inset-metric-box">
+                <div className="inset-metric-label">HARD KEYS</div>
+                <ul className="plain-list">
+                  {(report?.hardKeys ?? []).length === 0 ? (
+                    <li className="muted-text">None this week.</li>
+                  ) : null}
+                  {(report?.hardKeys ?? []).map((key) => (
+                    <li key={key.key}>
+                      <strong className="text-amber">{key.key}</strong>: {key.suggestion}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="inset-metric-box">
+                <div className="inset-metric-label">ACCURACY (14 DAYS)</div>
+                <ul className="plain-list">
+                  {(report?.accuracyByDay ?? []).length === 0 ? (
+                    <li className="muted-text">No rounds yet.</li>
+                  ) : null}
+                  {(report?.accuracyByDay ?? []).slice(-6).map((row) => (
+                    <li key={`${row.day}-${row.game}`}>
+                      <span className="mono-muted">{row.day}</span> {row.game}:{' '}
+                      <strong className="text-emerald">{Math.round(row.accuracy * 100)}%</strong>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="mono-muted" style={{ marginTop: 10 }}>
+              Minutes:{' '}
+              {Object.entries(report?.minutesBySubject ?? {})
+                .map(([subject, minutes]) => `${subject} ${minutes.toFixed(1)}m`)
+                .join(' · ') || 'No practice yet.'}
+            </div>
           </div>
-        ))}
+
+          <div className="sub-panel">
+            <div className="field-grid" style={{ marginBottom: 12 }}>
+              <label className="field-label">
+                Start Stage
+                <select
+                  className="field-select"
+                  value={report?.startStage ?? 'K0'}
+                  onChange={(event) => void saveLearning({ startStage: event.target.value })}
+                >
+                  {STAGES.map((stage) => (
+                    <option key={stage} value={stage}>
+                      {stage}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="field-label">
+                WPM Speed Display
+                <select
+                  className="field-select"
+                  value={report?.showWpm ?? 'off'}
+                  onChange={(event) => void saveLearning({ showWpm: event.target.value })}
+                >
+                  <option value="off">Hidden</option>
+                  <option value="best">Personal best after stage</option>
+                  <option value="live">Live</option>
+                </select>
+              </label>
+            </div>
+
+            <div className="inset-metric-label" style={{ marginBottom: 8 }}>
+              LEARNING GUIDE
+            </div>
+            <div className="guide-picker-row">
+              {GUIDES.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`guide-choice ${report?.guideId === id ? 'selected' : ''}`}
+                  onClick={() => void saveLearning({ guideId: id })}
+                >
+                  <img src={`/games/guides/${id}/portrait.jpg`} alt={id} width={56} height={56} />
+                  <span>{id}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT: Verse Editor & Say-It Approvals */}
+        <div className="stack-col">
+          <form
+            className="sub-panel stack-col"
+            data-testid="verse-editor"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void apiRequest('/api/admin/verses', {
+                method: 'POST',
+                body: JSON.stringify({ reference, translationLabel, text }),
+              })
+                .then(async (created) => {
+                  const id = (created as { verse?: { id: string } }).verse?.id;
+                  if (id) {
+                    await apiRequest(`/api/admin/verses/${id}/assign`, {
+                      method: 'PUT',
+                      body: JSON.stringify({ profileId, assigned: true }),
+                    });
+                  }
+                  setReference('');
+                  setTranslationLabel('');
+                  setText('');
+                  await reload();
+                  onToast('success', 'Verse saved for this explorer.');
+                })
+                .catch((err: unknown) =>
+                  onToast('error', err instanceof Error ? err.message : 'Could not save the verse')
+                );
+            }}
+          >
+            <h3 className="sub-panel-title">Memory Verse Editor</h3>
+            <p className="muted-text" style={{ fontSize: '0.78rem', margin: 0 }}>
+              Add passages your family is memorizing. Nothing is pre-bundled.
+            </p>
+            <div className="field-grid">
+              <input
+                aria-label="Verse reference"
+                className="field-input"
+                placeholder="Name or reference"
+                value={reference}
+                onChange={(event) => setReference(event.target.value)}
+              />
+              <input
+                aria-label="Translation label"
+                className="field-input"
+                placeholder="Translation label"
+                value={translationLabel}
+                onChange={(event) => setTranslationLabel(event.target.value)}
+              />
+            </div>
+            <textarea
+              aria-label="Verse text"
+              className="field-textarea"
+              placeholder="Type the verse"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              rows={3}
+            />
+            <button className="btn btn-emerald btn-sm" type="submit">
+              Save &amp; Assign
+            </button>
+
+            {verses.length > 0 && (
+              <div className="compact-list" style={{ marginTop: 6 }}>
+                {verses.map((verse) => {
+                  const assigned = verse.assignedProfileIds.includes(profileId);
+                  return (
+                    <div key={verse.id} className="inset-metric-box">
+                      <div className="sub-panel-header" style={{ marginBottom: 4 }}>
+                        <span className="row-primary-text">
+                          {verse.reference}{' '}
+                          <span className="muted-text">({verse.translationLabel || 'no label'})</span>
+                        </span>
+                        {assigned && <span className="pill-badge pill-emerald">Assigned</span>}
+                      </div>
+                      <div className="row-secondary-text" style={{ marginBottom: 8 }}>
+                        {verse.text}
+                      </div>
+                      <div className="panel-actions-row">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() =>
+                            void apiRequest(`/api/admin/verses/${verse.id}/assign`, {
+                              method: 'PUT',
+                              body: JSON.stringify({ profileId, assigned: !assigned }),
+                            }).then(() => reload())
+                          }
+                        >
+                          {assigned ? 'Unassign' : 'Assign'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-crimson-ghost btn-xs"
+                          onClick={() =>
+                            void apiRequest(`/api/admin/verses/${verse.id}`, {
+                              method: 'DELETE',
+                            }).then(() => reload())
+                          }
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </form>
+
+          <div className="sub-panel" data-testid="verse-approvals">
+            <h3 className="sub-panel-title" style={{ marginBottom: 8 }}>
+              Say-It Recital Approvals
+            </h3>
+            {recitals.filter((item) => item.status === 'pending').length === 0 ? (
+              <div className="empty-state">No recitals waiting.</div>
+            ) : (
+              <div className="compact-list">
+                {recitals
+                  .filter((item) => item.status === 'pending')
+                  .map((item) => (
+                    <div key={item.id} className="inset-metric-box">
+                      <div className="row-primary-text">{item.reference}</div>
+                      <div className="row-secondary-text" style={{ margin: '4px 0 8px' }}>
+                        {item.text}
+                      </div>
+                      <div className="panel-actions-row">
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-xs"
+                          onClick={() =>
+                            void apiRequest(`/api/admin/recitals/${item.id}`, {
+                              method: 'POST',
+                              body: JSON.stringify({ status: 'approved' }),
+                            }).then(() => reload())
+                          }
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-xs"
+                          onClick={() =>
+                            void apiRequest(`/api/admin/recitals/${item.id}`, {
+                              method: 'POST',
+                              body: JSON.stringify({ status: 'try_again' }),
+                            }).then(() => reload())
+                          }
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

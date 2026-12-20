@@ -1,773 +1,836 @@
-/* XploreOS Unified Tactile Hover & Click Interaction States */
-.xploreos-dock-btn {
-  position: relative; border: none; background: transparent;
-  display: flex; flex-direction: column; align-items: center;
-  cursor: pointer; padding: 0; outline: none;
-  transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 130ms ease;
-}
-.xploreos-dock-btn .dock-tile {
-  width: 54px; height: 54px; border-radius: 15px; object-fit: cover;
-  border: 2px solid #C8963E; box-shadow: 0 4px 10px rgba(60, 34, 8, 0.25);
-  transition: box-shadow 150ms ease, transform 150ms ease;
-}
-.xploreos-dock-btn .dock-tooltip {
-  position: absolute; top: -36px; background: #FFFDF6; color: #4A2B0A;
-  border: 2px solid #C8963E; border-radius: 10px; padding: 3px 10px;
-  font-size: 12px; font-weight: 900; white-space: nowrap; opacity: 0;
-  pointer-events: none; transform: translateY(6px) scale(0.9);
-  transition: opacity 130ms ease, transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  box-shadow: 0 4px 12px rgba(60, 34, 8, 0.2);
-}
-.xploreos-dock-btn:hover, .xploreos-dock-btn:focus-visible, .xploreos-dock-btn.drop-target-active {
-  transform: translateY(-10px) scale(1.26); filter: brightness(1.07); z-index: 5;
-}
-.xploreos-dock-btn:hover .dock-tile, .xploreos-dock-btn:focus-visible .dock-tile, .xploreos-dock-btn.drop-target-active .dock-tile {
-  box-shadow: 0 0 0 3px #FFE58F, 0 0 20px rgba(255, 196, 46, 0.85), 0 12px 20px rgba(60, 34, 8, 0.32);
-}
-.xploreos-dock-btn.drop-target-active .dock-tile {
-  border-color: #EF4444;
-  box-shadow: 0 0 0 4px #FCA5A5, 0 0 24px rgba(239, 68, 68, 0.8);
-}
-.xploreos-dock-btn:hover .dock-tooltip, .xploreos-dock-btn:focus-visible .dock-tooltip, .xploreos-dock-btn.drop-target-active .dock-tooltip {
-  opacity: 1; transform: translateY(0) scale(1);
-}
-.xploreos-dock-btn.dock-neighbor { transform: translateY(-4px) scale(1.11); }
-.xploreos-dock-btn:active {
-  transform: translateY(3px) scale(0.88) !important; filter: brightness(0.92) !important;
-}
-@keyframes macDockBounce {
-  0%, 100% { transform: translateY(0); }
-  35% { transform: translateY(-18px) scale(1.12); }
-  65% { transform: translateY(-8px) scale(1.05); }
-}
-.xploreos-dock-bouncing { animation: macDockBounce 480ms ease; }
-
-.xploreos-desktop-icon {
-  display: flex; flex-direction: column; align-items: center; width: 92px;
-  padding: 8px 6px; border-radius: 16px; border: 2px solid transparent;
-  background: transparent; cursor: pointer; outline: none;
-  transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 130ms ease, border-color 130ms ease, box-shadow 130ms ease;
-}
-.xploreos-desktop-icon:hover, .xploreos-desktop-icon:focus-visible {
-  transform: translateY(-3px) scale(1.09) rotate(-2deg);
-  background: rgba(255, 247, 219, 0.65); border-color: rgba(200, 150, 62, 0.75);
-  box-shadow: 0 8px 18px rgba(65, 38, 10, 0.18), 0 0 14px rgba(255, 211, 92, 0.65);
-}
-.xploreos-desktop-icon.selected { background: rgba(235, 190, 92, 0.42); border-color: #C8963E; }
-.xploreos-desktop-icon:active { transform: translateY(2px) scale(0.91) rotate(0deg) !important; filter: brightness(0.93); }
-
-.xploreos-traffic-cluster { display: flex; gap: 10px; align-items: center; }
-.xploreos-traffic-gem {
-  width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
-  font-size: 12px; font-weight: 900; line-height: 1; color: transparent; cursor: pointer;
-  box-shadow: inset 0 2px 2px rgba(255, 255, 255, 0.6), 0 1px 2px rgba(0, 0, 0, 0.2);
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), color 110ms ease, filter 110ms ease, box-shadow 110ms ease;
-}
-.xploreos-traffic-cluster:hover .xploreos-traffic-gem, .xploreos-traffic-gem:focus-visible {
-  color: rgba(45, 20, 5, 0.85); transform: scale(1.14); filter: brightness(1.08);
-}
-.xploreos-traffic-gem:active {
-  transform: scale(0.84) !important; filter: brightness(0.86) !important;
-  box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.42) !important;
-}
-
-.xploreos-pill-btn {
-  border: 2px solid #B6822D; border-radius: 11px; padding: 6px 13px;
-  font-weight: 800; font-size: 14px; color: #4A2B0B;
-  background: linear-gradient(180deg, #FFF5D6 0%, #F2D388 100%);
-  box-shadow: 0 4px 0 #9D6E21; cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, filter 110ms ease;
-}
-.xploreos-pill-btn:disabled {
-  opacity: 0.48; cursor: not-allowed; transform: none !important;
-  box-shadow: 0 2px 0 #9D6E21;
-}
-.xploreos-pill-btn:not(:disabled):hover, .xploreos-pill-btn:not(:disabled):focus-visible {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: 0 6px 0 #9D6E21, 0 0 14px rgba(255, 206, 74, 0.7); filter: brightness(1.05);
-}
-.xploreos-pill-btn:not(:disabled):active, .xploreos-pill-btn.key-depressed {
-  transform: translateY(3px) scale(0.95) !important;
-  box-shadow: 0 1px 0 #9D6E21, inset 0 2px 4px rgba(65, 35, 5, 0.25) !important; filter: brightness(0.94);
-}
-
-.xploreos-pill-blue {
-  background: linear-gradient(180deg, #5BB6FF 0%, #1F7AE0 100%);
-  border-color: #1656A3; color: #fff;
-  box-shadow: 0 4px 0 #124585;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
-}
-.xploreos-pill-blue:not(:disabled):hover, .xploreos-pill-blue:not(:disabled):focus-visible {
-  box-shadow: 0 6px 0 #124585, 0 0 16px rgba(91, 182, 255, 0.7);
-}
-.xploreos-pill-blue:not(:disabled):active { box-shadow: 0 1px 0 #124585 !important; }
-
-.xploreos-pill-orange {
-  background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
-  border-color: #A8520B; color: #fff;
-  box-shadow: 0 4px 0 #894207;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
-}
-.xploreos-pill-orange:not(:disabled):hover, .xploreos-pill-orange:not(:disabled):focus-visible {
-  box-shadow: 0 6px 0 #894207, 0 0 16px rgba(255, 184, 92, 0.75);
-}
-.xploreos-pill-orange:not(:disabled):active { box-shadow: 0 1px 0 #894207 !important; }
-
-.xploreos-pill-green {
-  background: linear-gradient(180deg, #5EE08E 0%, #229B53 100%);
-  border-color: #156E39; color: #fff;
-  box-shadow: 0 4px 0 #11582D;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
-}
-.xploreos-pill-green:not(:disabled):hover, .xploreos-pill-green:not(:disabled):focus-visible {
-  box-shadow: 0 6px 0 #11582D, 0 0 16px rgba(94, 224, 142, 0.75);
-}
-.xploreos-pill-green:not(:disabled):active { box-shadow: 0 1px 0 #11582D !important; }
-
-.xploreos-pill-danger {
-  background: linear-gradient(180deg, #FF8E88 0%, #DC3F37 100%);
-  border-color: #9E241E; color: #fff;
-  box-shadow: 0 4px 0 #7E1B16;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.25);
-}
-.xploreos-pill-danger:not(:disabled):hover, .xploreos-pill-danger:not(:disabled):focus-visible {
-  box-shadow: 0 6px 0 #7E1B16, 0 0 16px rgba(255, 120, 114, 0.75);
-}
-.xploreos-pill-danger:not(:disabled):active { box-shadow: 0 1px 0 #7E1B16 !important; }
-
-.xploreos-menu-item {
-  border: none; background: transparent; padding: 4px 10px; border-radius: 8px;
-  font-weight: 800; font-size: 14px; color: #4F2E0D; cursor: pointer;
-  transition: background 110ms ease, transform 110ms ease;
-}
-.xploreos-menu-item:hover, .xploreos-menu-item:focus-visible { background: rgba(217, 158, 56, 0.28); transform: translateY(-1px); }
-.xploreos-menu-item:active { background: rgba(200, 136, 32, 0.48); transform: translateY(1px) scale(0.96); }
-
-.xploreos-holo-card {
-  position: relative; border: 4px solid #E5B95C; border-radius: 22px;
-  overflow: hidden; cursor: pointer;
-  box-shadow: 0 7px 0 #9A6C1B, 0 16px 32px rgba(24, 12, 2, 0.35);
-  transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 150ms ease, filter 130ms ease;
-}
-.xploreos-holo-card::after {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(125deg, transparent 30%, rgba(255,255,255,0.38) 48%, transparent 66%);
-  transform: translateX(-120%); transition: transform 460ms ease; pointer-events: none;
-}
-.xploreos-holo-card:hover, .xploreos-holo-card:focus-visible {
-  transform: translateY(-8px) scale(1.04);
-  box-shadow: 0 14px 0 #9A6C1B, 0 0 26px rgba(255, 212, 94, 0.8), 0 22px 38px rgba(24, 12, 2, 0.45);
-  filter: brightness(1.05);
-}
-.xploreos-holo-card:hover::after { transform: translateX(120%); }
-.xploreos-holo-card:active { transform: translateY(4px) scale(0.96) !important; box-shadow: 0 2px 0 #9A6C1B !important; }
-@keyframes lockedRattle {
-  0%, 100% { transform: translateX(0); }
-  20% { transform: translateX(-8px) rotate(-2deg); }
-  40% { transform: translateX(8px) rotate(2deg); }
-  60% { transform: translateX(-6px); }
-  80% { transform: translateX(6px); }
-}
-.xploreos-card-rattle { animation: lockedRattle 380ms ease; }
-
-/* Finder File Cards & Sidebar */
-.xploreos-finder-card {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 12px 10px; border-radius: 16px; border: 2px solid transparent;
-  background: rgba(255, 253, 246, 0.85); cursor: pointer; outline: none;
-  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 120ms ease, background 120ms ease, box-shadow 140ms ease;
-}
-.xploreos-finder-card:hover, .xploreos-finder-card:focus-visible {
-  transform: translateY(-3px) scale(1.04);
-  border-color: #D5A243; background: #FFFDF6;
-  box-shadow: 0 8px 18px rgba(74, 43, 11, 0.16), 0 0 12px rgba(255, 212, 94, 0.5);
-}
-.xploreos-finder-card.selected {
-  background: linear-gradient(180deg, #FFF5CC 0%, #FBE29D 100%);
-  border-color: #C88A1E;
-  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.45), 0 6px 14px rgba(74, 43, 11, 0.18);
-}
-.xploreos-finder-card:active { transform: translateY(1px) scale(0.96); }
-
-/* Clubhouse Mail Gold Portrait Card */
-.xploreos-contact-card {
-  position: relative; width: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 9px 11px; border-radius: 16px; border: 3px solid #D5A243;
-  background: linear-gradient(135deg, #FFFDF7 0%, #EEF6FF 50%, #FDEFF7 100%);
-  box-shadow: 0 4px 0 #A87622, 0 6px 14px rgba(59, 36, 12, 0.16);
-  cursor: pointer; outline: none; text-align: left;
-  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 130ms ease, filter 120ms ease;
-}
-.xploreos-contact-card:hover, .xploreos-contact-card:focus-visible {
-  transform: translateY(-2px) scale(1.03);
-  box-shadow: 0 6px 0 #A87622, 0 0 18px rgba(255, 214, 92, 0.85);
-  filter: brightness(1.04);
-}
-.xploreos-contact-card.selected {
-  border-color: #E5A93B;
-  background: linear-gradient(135deg, #FFF9DA 0%, #DFF3FF 55%, #FFE8F4 100%);
-  box-shadow: 0 0 0 3px #FFE58F, 0 5px 0 #9D6E21, 0 0 22px rgba(255, 198, 52, 0.9);
-}
-.xploreos-contact-card:active {
-  transform: translateY(2px) scale(0.96) !important;
-  box-shadow: 0 1px 0 #A87622 !important;
-}
-
-/* Story Writer Caret & Save Sheet animation */
-.xploreos-story-input {
-  caret-color: #D97706;
-  user-select: text;
-  -webkit-user-select: text;
-}
-@keyframes sheetSlideDown {
-  from { opacity: 0; transform: translateY(-16px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-.xploreos-save-sheet {
-  animation: sheetSlideDown 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-@keyframes pulseGold {
-  0%, 100% { box-shadow: 0 4px 0 #9D6E21, 0 0 10px rgba(255, 212, 64, 0.55); }
-  50% { box-shadow: 0 4px 0 #9D6E21, 0 0 22px rgba(255, 212, 64, 0.95); }
-}
-.xploreos-quest-glow {
-  animation: pulseGold 1.8s ease-in-out infinite;
-}
+/* XploreOS v0.3 — SpaceX Avionics + xAI Obsidian-Glass Interaction Physics
+   ZERO infinite multi-drop-shadow animations — 60fps Intel i915 Retina native */
 
 /* ============================================================
-   Sparky AI Buddy — Storybook Observatory Tactile Physics
+   Top Menu Bar & Telemetry Pills
    ============================================================ */
 
-@keyframes dockBuddyAura {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(255, 224, 102, 0.85), 0 0 14px rgba(250, 204, 21, 0.65), 0 4px 10px rgba(60, 34, 8, 0.25);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(255, 236, 153, 0.98), 0 0 24px rgba(250, 204, 21, 0.92), 0 6px 14px rgba(60, 34, 8, 0.3);
-  }
-}
-.xploreos-dock-buddy-glow .dock-tile {
-  border-color: #EAB308;
-  animation: dockBuddyAura 2.4s ease-in-out infinite;
-}
-
-@keyframes buddyHaloBreathe {
-  0%, 100% {
-    box-shadow: 0 0 0 3px #FDE68A, 0 0 14px rgba(245, 158, 11, 0.55), 0 4px 10px rgba(59, 36, 12, 0.22);
-    transform: scale(1);
-  }
-  50% {
-    box-shadow: 0 0 0 5px #FEF08A, 0 0 24px rgba(250, 204, 21, 0.88), 0 6px 14px rgba(59, 36, 12, 0.26);
-    transform: scale(1.03);
-  }
-}
-
-@keyframes buddyOrbitSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes buddyCelebrate {
-  0%, 100% {
-    box-shadow: 0 0 0 4px #FEF08A, 0 0 28px rgba(250, 204, 21, 0.98), 0 0 42px rgba(52, 211, 153, 0.72);
-    transform: scale(1.06) rotate(-2deg);
-  }
-  50% {
-    box-shadow: 0 0 0 6px #FFF7C2, 0 0 38px rgba(255, 214, 70, 1), 0 0 54px rgba(56, 189, 248, 0.8);
-    transform: scale(1.11) rotate(2deg);
-  }
-}
-
-.xploreos-buddy-halo {
-  position: relative;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  padding: 3px;
-  background: linear-gradient(135deg, #FFF3B0 0%, #E5A93B 55%, #FDE68A 100%);
-  animation: buddyHaloBreathe 2.6s ease-in-out infinite;
-  transition: transform 180ms ease, box-shadow 180ms ease;
-}
-
-.xploreos-buddy-halo.celebrating {
-  animation: buddyCelebrate 680ms ease-in-out infinite;
-}
-
-.xploreos-buddy-thinking {
-  box-shadow: 0 0 0 4px #BAE6FD, 0 0 24px rgba(56, 189, 248, 0.85), 0 0 36px rgba(250, 204, 21, 0.7) !important;
-}
-
-.xploreos-buddy-thinking::before {
-  content: '';
-  position: absolute;
-  inset: -6px;
-  border-radius: 50%;
-  border: 3px dashed #F59E0B;
-  animation: buddyOrbitSpin 2.6s linear infinite;
-  pointer-events: none;
-}
-
-.xploreos-buddy-thinking::after {
-  content: '✦';
-  position: absolute;
-  top: -10px;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 14px;
-  color: #F59E0B;
-  text-shadow: 0 0 8px rgba(250, 204, 21, 0.95);
-  transform-origin: 50% 42px;
-  animation: buddyOrbitSpin 1.8s linear infinite;
-  pointer-events: none;
-}
-
-/* Adventure Starter Cards (4-state tactile storybook cards) */
-.xploreos-starter-card {
-  position: relative;
+.xploreos-menubar {
+  height: var(--xplore-menubar-h, 36px);
+  background: rgba(16, 20, 28, 0.86);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid var(--xplore-border-hairline);
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 11px;
-  border-radius: 14px;
-  border: 2.5px solid #D5A243;
-  background: linear-gradient(180deg, #FFFDF8 0%, #FAF0D1 100%);
-  color: #4A2B0B;
-  font-weight: 900;
-  font-size: 13px;
+  padding: 0 14px;
+  gap: 4px;
+  color: var(--xplore-text-primary);
+  z-index: 80;
+  position: relative;
+  user-select: none;
+}
+
+.xploreos-menu-item {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-weight: 500;
+  font-size: 13.5px;
+  color: var(--xplore-text-secondary);
   cursor: pointer;
-  outline: none;
-  white-space: nowrap;
-  flex-shrink: 0;
-  box-shadow: 0 4px 0 #B58129, 0 6px 12px rgba(74, 43, 11, 0.14);
-  transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease, filter 120ms ease, background 120ms ease;
-}
-
-.xploreos-starter-card:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none !important;
-  box-shadow: 0 2px 0 #B58129;
-}
-
-.xploreos-starter-card:not(:disabled):hover,
-.xploreos-starter-card:not(:disabled):focus-visible {
-  transform: translateY(-3px) scale(1.04);
-  background: linear-gradient(180deg, #FFFFFF 0%, #FFEBB0 100%);
-  box-shadow: 0 6px 0 #B58129, 0 0 18px rgba(255, 206, 74, 0.78);
-  filter: brightness(1.03);
-}
-
-.xploreos-starter-card:not(:disabled):active {
-  transform: translateY(3px) scale(0.95) !important;
-  box-shadow: 0 1px 0 #B58129, inset 0 2px 4px rgba(65, 35, 5, 0.22) !important;
-  filter: brightness(0.95);
-}
-
-/* Suggested Reply Chips (Golden & Teal raised tactile pills) */
-.xploreos-reply-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  border: 2px solid #C8963E;
-  background: linear-gradient(180deg, #FFF9DB 0%, #FCE18D 100%);
-  color: #4A2B0B;
-  font-weight: 800;
-  font-size: 13px;
-  cursor: pointer;
+  gap: 6px;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xploreos-menu-item.brand {
+  font-weight: 700;
+  color: var(--xplore-text-primary);
+  letter-spacing: -0.01em;
+}
+
+.xploreos-menu-item:hover,
+.xploreos-menu-item:focus-visible,
+.xploreos-menu-item.open {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--xplore-text-primary);
   outline: none;
-  white-space: nowrap;
-  flex-shrink: 0;
-  box-shadow: 0 3px 0 #9D6E21, 0 4px 10px rgba(74, 43, 11, 0.14);
-  transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease, filter 120ms ease;
 }
 
-.xploreos-reply-chip.teal {
-  border-color: #0F766E;
-  background: linear-gradient(180deg, #CCFBF1 0%, #5EEAD4 100%);
-  color: #114B46;
-  box-shadow: 0 3px 0 #0D615A, 0 4px 10px rgba(15, 118, 110, 0.16);
+.xploreos-menu-item:active {
+  background: rgba(255, 255, 255, 0.14);
 }
 
-.xploreos-reply-chip:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none !important;
-}
-
-.xploreos-reply-chip:not(:disabled):hover,
-.xploreos-reply-chip:not(:disabled):focus-visible {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: 0 5px 0 #9D6E21, 0 0 15px rgba(255, 206, 74, 0.78);
-  filter: brightness(1.04);
-}
-
-.xploreos-reply-chip.teal:not(:disabled):hover,
-.xploreos-reply-chip.teal:not(:disabled):focus-visible {
-  box-shadow: 0 5px 0 #0D615A, 0 0 15px rgba(45, 212, 191, 0.72);
-}
-
-.xploreos-reply-chip:not(:disabled):active {
-  transform: translateY(2px) scale(0.95) !important;
-  box-shadow: 0 1px 0 #9D6E21 !important;
-}
-
-.xploreos-reply-chip.teal:not(:disabled):active {
-  box-shadow: 0 1px 0 #0D615A !important;
-}
-
-/* Thinking Bouncing Stars */
-@keyframes buddyStarBounce {
-  0%, 80%, 100% { transform: translateY(0) scale(0.92); opacity: 0.65; }
-  40% { transform: translateY(-7px) scale(1.22); opacity: 1; }
-}
-
-.xploreos-buddy-star-bounce {
-  display: inline-block;
-  animation: buddyStarBounce 1.1s ease-in-out infinite;
-}
-
-/* Voice-to-text Listening Pulse */
-@keyframes micPulse {
-  0%, 100% { box-shadow: 0 4px 0 #7E1B16, 0 0 0 0 rgba(239, 68, 68, 0.65); }
-  50% { box-shadow: 0 4px 0 #7E1B16, 0 0 0 8px rgba(239, 68, 68, 0); }
-}
-
-.xploreos-mic-listening {
-  animation: micPulse 1.15s ease-in-out infinite;
-}
-
-/* Top Menu Bar Quick-Open AI Buddy Pill */
-.xploreos-topbar-buddy-pill {
-  background: linear-gradient(180deg, #FFF7CC 0%, #F7C95C 100%);
-  border: 2px solid #B67D1E;
-  color: #4A2807;
-  border-radius: 999px;
-  padding: 2px 12px;
-  font-size: 12px;
-  font-weight: 900;
-  box-shadow: 0 2px 0 #966314, 0 0 10px rgba(250, 204, 21, 0.45);
-}
-
-.xploreos-topbar-buddy-pill:not(:disabled):hover,
-.xploreos-topbar-buddy-pill:not(:disabled):focus-visible {
-  box-shadow: 0 4px 0 #966314, 0 0 16px rgba(250, 204, 21, 0.85);
-}
-
-.xploreos-topbar-buddy-pill:not(:disabled):active {
-  box-shadow: 0 1px 0 #966314 !important;
-}
-
-/* ============================================================
-   Quick Settings Menu Bar Cluster & Tactile Control Center
-   ============================================================ */
-
-.xploreos-qs-cluster {
+.xploreos-telemetry-pill {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 4px;
-  border-radius: 999px;
-  background: rgba(255, 250, 232, 0.72);
-  border: 2px solid rgba(200, 150, 62, 0.65);
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 1px 3px rgba(74, 43, 11, 0.14);
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(30, 38, 52, 0.72);
+  color: var(--xplore-text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, transform 100ms ease;
+}
+
+.xploreos-telemetry-pill:hover,
+.xploreos-telemetry-pill:focus-visible {
+  background: rgba(44, 54, 72, 0.88);
+  border-color: var(--xplore-border-strong);
+  outline: none;
+}
+
+.xploreos-telemetry-pill:active {
+  transform: scale(0.97);
+}
+
+.xploreos-telemetry-pill.ok {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.xploreos-telemetry-pill.warn {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+}
+
+.xploreos-telemetry-pill.danger {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
 }
 
 .xploreos-qs-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border: 1.5px solid transparent;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
   background: transparent;
-  color: #4F2E0D;
-  border-radius: 999px;
-  padding: 2px 8px;
+  color: var(--xplore-text-primary);
   font-size: 12.5px;
-  font-weight: 900;
-  line-height: 1.25;
+  font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
   cursor: pointer;
   outline: none;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), background 110ms ease, border-color 110ms ease, box-shadow 120ms ease;
+  transition: background 110ms ease, border-color 110ms ease;
 }
 
 .xploreos-qs-btn:hover,
-.xploreos-qs-btn:focus-visible {
-  background: rgba(246, 206, 114, 0.45);
-  border-color: rgba(200, 150, 62, 0.75);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(245, 185, 56, 0.35);
-}
-
-.xploreos-qs-btn:active {
-  transform: translateY(1px) scale(0.95);
-  background: rgba(226, 174, 70, 0.55);
-}
-
+.xploreos-qs-btn:focus-visible,
 .xploreos-qs-btn.open {
-  background: linear-gradient(180deg, #FFE8A3 0%, #F2C96B 100%);
-  border-color: #B67D1E;
-  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.7), 0 1px 4px rgba(130, 82, 16, 0.25);
-}
-
-.xploreos-qs-btn.warm-active {
-  background: linear-gradient(180deg, #FFDF9E 0%, #F5A94C 100%);
-  border-color: #B96311;
-  color: #4A2204;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--xplore-border-hairline);
 }
 
 .xploreos-qs-btn.battery-charging {
-  background: linear-gradient(180deg, #ECFDF5 0%, #D1FAE5 100%);
-  border-color: #34D399;
-  color: #065F46;
+  color: #6ee7b7;
 }
 
 .xploreos-qs-btn.battery-low {
-  background: linear-gradient(180deg, #FEE2E2 0%, #FCA5A5 100%);
-  border-color: #DC2626;
-  color: #7F1D1D;
-  animation: xploreosBatteryPulse 1.6s ease-in-out infinite;
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
 }
 
-@keyframes xploreosBatteryPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45); }
-  50% { box-shadow: 0 0 0 5px rgba(220, 38, 38, 0); }
-}
+/* ============================================================
+   Floating Translucent Obsidian-Glass Dock (Mock 14)
+   ============================================================ */
 
-.xploreos-hw-osd {
+.xploreos-dock {
   position: absolute;
+  bottom: 12px;
   left: 50%;
-  bottom: 112px;
   transform: translateX(-50%);
-  min-width: 224px;
-  padding: 16px 20px 14px;
-  border-radius: 22px;
-  background: linear-gradient(180deg, rgba(255, 253, 246, 0.96) 0%, rgba(251, 240, 210, 0.96) 100%);
-  border: 3.5px solid #C8963E;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.9),
-    0 18px 42px rgba(42, 22, 4, 0.34);
+  background: var(--xplore-surface-glass);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 20px;
+  padding: 8px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+  z-index: 85;
+}
+
+.xploreos-dock-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--xplore-border-hairline);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.xploreos-dock-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xploreos-dock-btn .dock-tile {
+  width: var(--xplore-dock-tile, 48px);
+  height: var(--xplore-dock-tile, 48px);
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(42, 50, 66, 0.88) 0%, rgba(24, 30, 42, 0.94) 100%);
+  color: #e5e7eb;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.xploreos-dock-btn.sparky-tile .dock-tile {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: radial-gradient(circle at 50% 50%, rgba(30, 46, 62, 0.96) 0%, rgba(18, 24, 34, 0.96) 100%);
+}
+
+.xploreos-dock-btn.wayland-tile .dock-tile {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.xploreos-dock-btn .dock-tooltip {
+  position: absolute;
+  top: -34px;
+  background: var(--xplore-surface-elevated);
+  color: var(--xplore-text-primary);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 110ms ease, transform 120ms ease;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.xploreos-dock-btn:hover,
+.xploreos-dock-btn:focus-visible,
+.xploreos-dock-btn.drop-target-active {
+  transform: translateY(-6px) scale(1.09);
+  z-index: 5;
+}
+
+.xploreos-dock-btn:hover .dock-tile,
+.xploreos-dock-btn:focus-visible .dock-tile {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, rgba(56, 66, 86, 0.92) 0%, rgba(30, 38, 52, 0.96) 100%);
+}
+
+.xploreos-dock-btn.drop-target-active .dock-tile {
+  border-color: var(--xplore-semantic-stop);
+}
+
+.xploreos-dock-btn:hover .dock-tooltip,
+.xploreos-dock-btn:focus-visible .dock-tooltip,
+.xploreos-dock-btn.drop-target-active .dock-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.xploreos-dock-btn.dock-neighbor {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.xploreos-dock-btn:active {
+  transform: translateY(1px) scale(0.94) !important;
+}
+
+.xploreos-dock-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-top: 4px;
+  background: transparent;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.xploreos-dock-dot.running {
+  background: var(--xplore-text-primary);
+}
+
+.xploreos-dock-dot.minimized {
+  background: rgba(156, 163, 175, 0.55);
+}
+
+.xploreos-dock-dot.frozen {
+  background: var(--xplore-semantic-warn);
+}
+
+/* ============================================================
+   Spatial Right-Aligned Desktop Icons & Rubber-Band Marquee
+   ============================================================ */
+
+.xploreos-desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 88px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  color: var(--xplore-text-primary);
+  transition: transform 120ms ease, background 110ms ease, border-color 110ms ease;
+}
+
+.xploreos-desktop-icon:hover,
+.xploreos-desktop-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.xploreos-desktop-icon.selected {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.xploreos-desktop-icon:active {
+  transform: scale(0.95);
+}
+
+.xploreos-desktop-icon > span {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--xplore-text-primary);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
+  white-space: nowrap;
+}
+
+.xploreos-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+  border-radius: 4px;
+  z-index: 60;
+}
+
+/* ============================================================
+   MacWindow — Obsidian-Glass Frame, Traffic Lights, Resize & Snap
+   ============================================================ */
+
+.xploreos-window {
+  position: absolute;
+  background: var(--xplore-surface-window);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 14px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--xplore-text-primary);
+}
+
+.xploreos-window.focused {
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+}
+
+.xploreos-window.animated {
+  transition: left 160ms cubic-bezier(0.22, 1, 0.36, 1), top 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1), height 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xploreos-window-titlebar {
+  height: 40px;
+  flex-shrink: 0;
+  background: rgba(28, 35, 48, 0.76);
+  border-bottom: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  position: relative;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.xploreos-window-titlebar:active {
+  cursor: grabbing;
+}
+
+.xploreos-traffic-cluster {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  z-index: 2;
+}
+
+.xploreos-traffic-gem {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  color: transparent;
+  cursor: pointer;
+  transition: transform 100ms ease, color 100ms ease, opacity 100ms ease;
+}
+
+.xploreos-traffic-cluster:hover .xploreos-traffic-gem,
+.xploreos-traffic-gem:focus-visible {
+  color: rgba(15, 23, 42, 0.85);
+  transform: scale(1.1);
+  outline: none;
+}
+
+.xploreos-traffic-gem:active {
+  transform: scale(0.88);
+}
+
+.xploreos-snap-ghost {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 14px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(20, 28, 42, 0.46);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 70;
+}
+
+/* ============================================================
+   Matte-Glass Buttons, Keycaps & Semantic Pills
+   ============================================================ */
+
+.xploreos-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--xplore-text-primary);
+  background: rgba(38, 47, 64, 0.82);
+  cursor: pointer;
+  outline: none;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-pill-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.xploreos-pill-btn:not(:disabled):hover,
+.xploreos-pill-btn:not(:disabled):focus-visible {
+  background: rgba(54, 66, 88, 0.92);
+  border-color: var(--xplore-border-strong);
+}
+
+.xploreos-pill-btn:not(:disabled):active,
+.xploreos-pill-btn.key-depressed {
+  transform: translateY(1px) scale(0.97) !important;
+  background: rgba(30, 38, 52, 0.96);
+}
+
+.xploreos-pill-green {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.52);
+  color: #a7f3d0;
+}
+.xploreos-pill-green:not(:disabled):hover,
+.xploreos-pill-green:not(:disabled):focus-visible {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: #10b981;
+}
+
+.xploreos-pill-amber,
+.xploreos-pill-orange {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.52);
+  color: #fde68a;
+}
+.xploreos-pill-amber:not(:disabled):hover,
+.xploreos-pill-amber:not(:disabled):focus-visible,
+.xploreos-pill-orange:not(:disabled):hover,
+.xploreos-pill-orange:not(:disabled):focus-visible {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: #f59e0b;
+}
+
+.xploreos-pill-blue {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.xploreos-pill-blue:not(:disabled):hover,
+.xploreos-pill-blue:not(:disabled):focus-visible {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #38bdf8;
+}
+
+.xploreos-pill-danger {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+.xploreos-pill-danger:not(:disabled):hover,
+.xploreos-pill-danger:not(:disabled):focus-visible {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: #ef4444;
+}
+
+/* Matte-Glass Physical Shortcut Keycap (Mock 16 Story Writer) */
+.xploreos-keycap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: linear-gradient(180deg, rgba(46, 56, 74, 0.9) 0%, rgba(30, 38, 52, 0.95) 100%);
+  color: var(--xplore-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-keycap:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.xploreos-keycap:not(:disabled):hover,
+.xploreos-keycap:not(:disabled):focus-visible {
+  background: linear-gradient(180deg, rgba(58, 70, 92, 0.94) 0%, rgba(38, 48, 64, 0.96) 100%);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.xploreos-keycap:not(:disabled):active,
+.xploreos-keycap.key-depressed {
+  transform: translateY(1px) scale(0.97);
+}
+
+.xploreos-keycap.active {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+/* ============================================================
+   App Cards, Finder Cards, Reply Chips, Hold-to-Talk Bar
+   ============================================================ */
+
+.xploreos-app-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(28, 35, 48, 0.78);
+  overflow: hidden;
+  cursor: pointer;
+  text-align: center;
+  padding: 0;
+  color: var(--xplore-text-primary);
+  outline: none;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 120ms ease, background 120ms ease;
+}
+
+.xploreos-app-card:hover,
+.xploreos-app-card:focus-visible {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(36, 45, 62, 0.9);
+}
+
+.xploreos-app-card:active {
+  transform: scale(0.97);
+}
+
+@keyframes lockedRattle {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+  75% { transform: translateX(-4px); }
+}
+
+.xploreos-card-rattle {
+  animation: lockedRattle 280ms ease;
+}
+
+.xploreos-finder-card {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  pointer-events: none;
-  z-index: 120;
-  animation: sheetSlideDown 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: rgba(30, 38, 52, 0.45);
+  color: var(--xplore-text-primary);
+  cursor: pointer;
+  outline: none;
+  transition: background 110ms ease, border-color 110ms ease, transform 100ms ease;
 }
 
-.xploreos-hw-osd-pips {
+.xploreos-finder-card:hover,
+.xploreos-finder-card:focus-visible {
+  background: rgba(44, 55, 74, 0.75);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.xploreos-finder-card.selected {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.52);
+}
+
+.xploreos-finder-card:active {
+  transform: scale(0.98);
+}
+
+.xploreos-reply-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(34, 42, 56, 0.72);
+  color: var(--xplore-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-reply-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.xploreos-reply-chip:not(:disabled):hover,
+.xploreos-reply-chip:not(:disabled):focus-visible {
+  background: rgba(50, 62, 82, 0.9);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: var(--xplore-text-primary);
+}
+
+.xploreos-reply-chip:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* Wide Cyan-to-Amber Bordered Hold-to-Talk Waveform Bar (Mocks 14 & 16) */
+.xploreos-talk-bar {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  border-radius: 999px;
-  background: rgba(239, 224, 184, 0.72);
-  border: 1.5px solid rgba(200, 150, 62, 0.65);
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1.5px solid transparent;
+  background:
+    linear-gradient(rgba(22, 28, 40, 0.94), rgba(22, 28, 40, 0.94)) padding-box,
+    linear-gradient(90deg, rgba(56, 189, 248, 0.72) 0%, rgba(148, 163, 184, 0.35) 48%, rgba(245, 158, 11, 0.78) 100%) border-box;
+  color: var(--xplore-text-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  user-select: none;
+  transition: transform 90ms ease, background 120ms ease;
 }
 
-.xploreos-hw-osd-pip {
-  width: 8px;
-  height: 11px;
-  border-radius: 3px;
-  transition: background 90ms ease;
+.xploreos-talk-bar:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
+
+.xploreos-talk-bar:not(:disabled):hover,
+.xploreos-talk-bar:not(:disabled):focus-visible {
+  background:
+    linear-gradient(rgba(30, 39, 54, 0.96), rgba(30, 39, 54, 0.96)) padding-box,
+    linear-gradient(90deg, rgba(56, 189, 248, 0.92) 0%, rgba(203, 213, 225, 0.45) 50%, rgba(245, 158, 11, 0.94) 100%) border-box;
+}
+
+.xploreos-talk-bar.listening {
+  background:
+    linear-gradient(rgba(20, 42, 46, 0.96), rgba(24, 34, 48, 0.96)) padding-box,
+    linear-gradient(90deg, #10b981 0%, #38bdf8 52%, #f59e0b 100%) border-box;
+}
+
+.xploreos-talk-bar:not(:disabled):active {
+  transform: scale(0.99);
+}
+
+/* ============================================================
+   Avionics Control Center Popover & Wide Pill-Track Sliders (Mock 15)
+   ============================================================ */
 
 .xploreos-control-center {
   position: absolute;
-  top: 52px;
+  top: calc(var(--xplore-menubar-h, 36px) + 8px);
   right: 14px;
-  width: 360px;
+  width: 316px;
   max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 68px);
+  max-height: calc(100vh - 64px);
   overflow-y: auto;
-  background: linear-gradient(180deg, #FFFDF6 0%, #FBF0D2 100%);
-  border: 4px solid #C8963E;
-  border-radius: 22px;
-  padding: 12px;
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 0.85),
-    0 20px 48px rgba(42, 22, 4, 0.38),
-    0 0 0 2px rgba(255, 232, 163, 0.65);
-  color: #4A2B0B;
+  background: var(--xplore-surface-elevated);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 16px;
+  padding: 14px;
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62);
+  color: var(--xplore-text-primary);
   z-index: 108;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.xploreos-cc-section {
-  background: linear-gradient(180deg, #FFFDF9 0%, #FCF4DF 100%);
-  border: 2px dashed rgba(200, 150, 62, 0.7);
-  border-radius: 16px;
-  padding: 11px 12px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 3px 8px rgba(74, 43, 11, 0.08);
+.xploreos-cc-tile {
+  background: rgba(34, 42, 56, 0.72);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 12px;
+  padding: 11px 13px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
 }
 
-.xploreos-step-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-  border: 2px solid #B6822D;
-  background: linear-gradient(180deg, #FFF6D9 0%, #F3D48B 100%);
-  color: #4A2B0B;
-  font-size: 17px;
-  font-weight: 900;
-  line-height: 1;
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  cursor: pointer;
-  box-shadow: 0 3px 0 #9D6E21;
-  transition: transform 110ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, filter 110ms ease;
+.xploreos-avionics-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
 }
 
-.xploreos-step-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  transform: none !important;
-  box-shadow: 0 1px 0 #9D6E21;
-}
-
-.xploreos-step-btn:not(:disabled):hover,
-.xploreos-step-btn:not(:disabled):focus-visible {
-  transform: translateY(-1px) scale(1.06);
-  box-shadow: 0 4px 0 #9D6E21, 0 0 12px rgba(255, 206, 74, 0.65);
-  filter: brightness(1.04);
-}
-
-.xploreos-step-btn:not(:disabled):active {
-  transform: translateY(2px) scale(0.93) !important;
-  box-shadow: 0 1px 0 #9D6E21 !important;
-}
-
-/* Chunky Kid-Friendly Tactile Range Sliders */
-.xploreos-range-slider {
+.xploreos-avionics-slider {
   -webkit-appearance: none;
   appearance: none;
-  flex: 1;
-  min-width: 0;
-  height: 14px;
+  width: 100%;
+  height: 8px;
   border-radius: 999px;
-  border: 2px solid #C8963E;
-  background: #EFE0B8;
-  box-shadow: inset 0 2px 4px rgba(74, 43, 11, 0.22);
+  background: rgba(255, 255, 255, 0.14);
   cursor: pointer;
   outline: none;
-  transition: filter 120ms ease, box-shadow 120ms ease;
 }
 
-.xploreos-range-slider:focus-visible {
-  box-shadow: inset 0 2px 4px rgba(74, 43, 11, 0.22), 0 0 0 3px rgba(250, 204, 21, 0.7);
-}
-
-.xploreos-range-slider::-webkit-slider-thumb {
+.xploreos-avionics-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 2.5px solid #9D6E21;
-  background: radial-gradient(circle at 35% 30%, #FFFDF2 0%, #FFE17D 45%, #E4A632 100%);
-  box-shadow: 0 3px 6px rgba(65, 36, 6, 0.32), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+  background: #f5b951;
+  border: 2px solid #fef3c7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   cursor: grab;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease;
+  transition: transform 100ms ease;
 }
 
-.xploreos-range-slider:hover::-webkit-slider-thumb {
-  transform: scale(1.12);
-  box-shadow: 0 4px 10px rgba(65, 36, 6, 0.35), 0 0 12px rgba(255, 206, 74, 0.78);
+.xploreos-avionics-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
 }
 
-.xploreos-range-slider:active::-webkit-slider-thumb {
+.xploreos-avionics-slider:active::-webkit-slider-thumb {
   cursor: grabbing;
   transform: scale(0.96);
 }
 
-.xploreos-range-slider::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
+.xploreos-avionics-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  border: 2.5px solid #9D6E21;
-  background: radial-gradient(circle at 35% 30%, #FFFDF2 0%, #FFE17D 45%, #E4A632 100%);
-  box-shadow: 0 3px 6px rgba(65, 36, 6, 0.32), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+  background: #f5b951;
+  border: 2px solid #fef3c7;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   cursor: grab;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 120ms ease;
 }
 
-.xploreos-range-slider:hover::-moz-range-thumb {
-  transform: scale(1.12);
-}
-
-.xploreos-warm-toggle {
+.xploreos-night-tile {
   width: 100%;
+  min-height: 56px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 12px;
-  border-radius: 13px;
-  border: 2px solid #C8963E;
-  background: linear-gradient(180deg, #FFFBF0 0%, #F7E8C2 100%);
-  color: #4A2B0B;
-  font-size: 13px;
-  font-weight: 900;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(34, 42, 56, 0.72);
+  color: var(--xplore-text-primary);
+  text-align: left;
   cursor: pointer;
-  box-shadow: 0 3px 0 #A87622;
-  transition: transform 120ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 110ms ease, background 150ms ease;
+  outline: none;
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
-.xploreos-warm-toggle:hover,
-.xploreos-warm-toggle:focus-visible {
-  transform: translateY(-1px);
-  box-shadow: 0 5px 0 #A87622, 0 0 14px rgba(255, 198, 72, 0.6);
+.xploreos-night-tile:hover,
+.xploreos-night-tile:focus-visible {
+  background: rgba(44, 54, 72, 0.85);
 }
 
-.xploreos-warm-toggle:active {
-  transform: translateY(2px) scale(0.98);
-  box-shadow: 0 1px 0 #A87622 !important;
+.xploreos-night-tile.active {
+  border-color: rgba(245, 158, 11, 0.72);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(120, 74, 24, 0.22) 100%);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.22);
 }
 
-.xploreos-warm-toggle.active {
-  border-color: #B45309;
-  background: linear-gradient(180deg, #FFE09E 0%, #F59E0B 100%);
-  color: #451A03;
-  box-shadow: 0 3px 0 #92400E, 0 0 16px rgba(245, 158, 11, 0.55);
-}
-
-/* Numeric Parent PIN Keypad */
 .xploreos-keypad-btn {
-  height: 36px;
-  border-radius: 10px;
-  border: 2px solid #C8963E;
-  background: linear-gradient(180deg, #FFFDF7 0%, #F5E1B0 100%);
-  color: #4A2B0B;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(38, 47, 64, 0.85);
+  color: var(--xplore-text-primary);
   font-size: 15px;
-  font-weight: 900;
+  font-weight: 700;
   cursor: pointer;
-  box-shadow: 0 3px 0 #9D6E21;
-  transition: transform 100ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 100ms ease, filter 100ms ease;
+  transition: background 100ms ease, transform 80ms ease;
 }
 
 .xploreos-keypad-btn:hover,
 .xploreos-keypad-btn:focus-visible {
-  transform: translateY(-1px);
-  filter: brightness(1.04);
-  box-shadow: 0 4px 0 #9D6E21, 0 0 10px rgba(255, 206, 74, 0.6);
+  background: rgba(54, 66, 88, 0.95);
+  outline: none;
 }
 
 .xploreos-keypad-btn:active {
-  transform: translateY(2px) scale(0.94);
-  box-shadow: 0 1px 0 #9D6E21;
+  transform: scale(0.95);
 }
 
-/* Wi-Fi Discovered Network Row */
 .xploreos-wifi-row {
   width: 100%;
   display: flex;
@@ -775,31 +838,30 @@
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 12px;
-  border: 2px solid #E2C68B;
-  background: #FFFDF8;
-  color: #4A2B0B;
+  border-radius: 10px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(24, 30, 42, 0.75);
+  color: var(--xplore-text-primary);
   text-align: left;
   cursor: pointer;
-  transition: transform 110ms ease, border-color 110ms ease, background 110ms ease, box-shadow 110ms ease;
+  transition: border-color 110ms ease, background 110ms ease;
 }
 
 .xploreos-wifi-row:hover,
 .xploreos-wifi-row:focus-visible {
-  border-color: #C8963E;
-  background: #FFF7DE;
-  box-shadow: 0 3px 10px rgba(157, 110, 33, 0.16);
+  border-color: var(--xplore-border-strong);
+  background: rgba(36, 46, 64, 0.85);
+  outline: none;
 }
 
 .xploreos-wifi-row.connected {
-  border-color: #229B53;
-  background: linear-gradient(180deg, #F0FDF4 0%, #DCFCE7 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 2px 6px rgba(21, 110, 57, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.12);
 }
 
 .xploreos-wifi-row.selected {
-  border-color: #2563EB;
-  background: #EFF6FF;
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
 }
 
 .xploreos-signal-bars {
@@ -811,15 +873,233 @@
 }
 
 .xploreos-signal-bars span {
-  width: 3.5px;
-  border-radius: 2px;
-  background: #D6C39A;
+  width: 3px;
+  border-radius: 1.5px;
+  background: rgba(156, 163, 175, 0.28);
 }
 
 .xploreos-signal-bars span.lit {
-  background: #16A34A;
+  background: var(--xplore-text-primary);
 }
 
 .xploreos-signal-bars.weak span.lit {
-  background: #D97706;
+  background: var(--xplore-semantic-warn);
+}
+
+/* ============================================================
+   Hardware OSD, Dictation HUD, Context Menu, Cmd+Tab Switcher
+   ============================================================ */
+
+.xploreos-hw-osd {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-width: 210px;
+  padding: 14px 20px;
+  border-radius: 16px;
+  background: var(--xplore-surface-elevated);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--xplore-border-hairline);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.56);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 120;
+}
+
+.xploreos-hw-osd-pips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: rgba(14, 17, 23, 0.72);
+  border: 1px solid var(--xplore-border-hairline);
+}
+
+.xploreos-hw-osd-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.xploreos-dictation-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: rgba(18, 24, 34, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  color: var(--xplore-text-primary);
+  max-width: min(520px, 90vw);
+}
+
+.xploreos-context-menu {
+  position: fixed;
+  min-width: 196px;
+  background: rgba(16, 21, 30, 0.96);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--xplore-border-strong);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.68);
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xploreos-context-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--xplore-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 10px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 90ms ease;
+}
+
+.xploreos-context-item:hover,
+.xploreos-context-item:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+
+.xploreos-context-item.danger {
+  color: #fca5a5;
+}
+
+.xploreos-context-item.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+}
+
+.xploreos-context-divider {
+  height: 1px;
+  background: var(--xplore-border-hairline);
+  margin: 4px 6px;
+}
+
+.xploreos-cmdtab-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 170;
+  pointer-events: auto;
+  background: rgba(8, 11, 16, 0.35);
+}
+
+.xploreos-cmdtab-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: var(--xplore-surface-elevated);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--xplore-border-strong);
+  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.68);
+  max-width: 88vw;
+  overflow-x: auto;
+}
+
+.xploreos-cmdtab-tile {
+  width: 96px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--xplore-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 90ms ease, border-color 90ms ease;
+}
+
+.xploreos-cmdtab-tile.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+/* Text Selection & Caret */
+.xploreos-story-input {
+  caret-color: #f59e0b;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes sheetFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.xploreos-save-sheet {
+  animation: sheetFadeIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Parent Mode dark-glass form controls */
+[data-testid='parent-mode'] input:not([type='checkbox']):not([type='range']),
+[data-testid='parent-mode'] textarea,
+[data-testid='parent-mode'] select {
+  background: rgba(14, 17, 23, 0.85);
+  color: var(--xplore-text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-family: inherit;
+}
+
+[data-testid='parent-mode'] button:not([class]) {
+  background: rgba(38, 47, 64, 0.85);
+  color: var(--xplore-text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Strict Reduced-Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
