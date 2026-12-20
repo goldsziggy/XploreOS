@@ -34,6 +34,7 @@ try {
     "$stageDir\etc\nftables", `
     "$stageDir\etc\pam.d", `
     "$stageDir\etc\modprobe.d", `
+    "$stageDir\etc\NetworkManager\conf.d", `
     "$stageDir\etc\modules-load.d", `
     "$stageDir\etc\udev\rules.d", `
     "$stageDir\etc\bluetooth", `
@@ -60,12 +61,19 @@ try {
   Copy-Item -Force "os\etc\nftables\xploreos-sandbox.nft" "$stageDir\etc\nftables\xploreos-sandbox.nft"
   Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
   Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"
+  Copy-Item -Force "os\etc\modprobe.d\brcmfmac.conf" "$stageDir\etc\modprobe.d\brcmfmac.conf"
   Copy-Item -Force "os\etc\modprobe.d\xploreos-audio.conf" "$stageDir\etc\modprobe.d\xploreos-audio.conf"
+  Copy-Item -Force "os\etc\NetworkManager\conf.d\90-xploreos-wifi-powersave.conf" "$stageDir\etc\NetworkManager\conf.d\90-xploreos-wifi-powersave.conf"
   Copy-Item -Force "os\etc\modules-load.d\xploreos-gamepads.conf" "$stageDir\etc\modules-load.d\xploreos-gamepads.conf"
+  Copy-Item -Force "os\etc\modules-load.d\xploreos-thermal.conf" "$stageDir\etc\modules-load.d\xploreos-thermal.conf"
+  Copy-Item -Force "os\etc\mbpfan.conf" "$stageDir\etc\mbpfan.conf"
   Copy-Item -Force "os\etc\udev\rules.d\71-xploreos-gamepads.rules" "$stageDir\etc\udev\rules.d\71-xploreos-gamepads.rules"
   Copy-Item -Force "os\etc\bluetooth\main.conf" "$stageDir\etc\bluetooth\main.conf"
   Copy-Item -Force "os\etc\sysctl.d\90-xploreos-net.conf" "$stageDir\etc\sysctl.d\90-xploreos-net.conf"
+  Copy-Item -Force "os\etc\systemd\system\mbp2015-acpi.service" "$stageDir\etc\systemd\system\mbp2015-acpi.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-fand.service" "$stageDir\etc\systemd\system\xploreos-fand.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-grokbot-app.service" "$stageDir\etc\systemd\system\xploreos-grokbot-app.service"
 
   # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files
   $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

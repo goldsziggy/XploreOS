@@ -19,10 +19,11 @@ export const ChildThemeCard: React.FC<{
   apps: AppManifest[];
   childrenProfiles: DashboardChild[];
   selectedId: string;
+  section?: 'all' | 'appearance' | 'profile' | 'limits';
   onSelect: (id: string) => void;
   onChanged: () => void;
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
-}> = ({ apps, childrenProfiles, selectedId, onSelect, onChanged, onToast }) => {
+}> = ({ apps, childrenProfiles, selectedId, section = 'all', onSelect, onChanged, onToast }) => {
   const child = childrenProfiles.find((item) => item.id === selectedId) ?? childrenProfiles[0];
   if (!child) return null;
   const tokens = THEME_TOKENS[child.theme] ?? THEME_TOKENS.explorers;
@@ -79,8 +80,10 @@ export const ChildThemeCard: React.FC<{
         </div>
       </header>
 
-      <div className="bento-two-col">
+      <div className={section === 'all' ? 'bento-two-col' : 'stack-col'}>
+        {(section === 'all' || section === 'appearance' || section === 'profile') && (
         <div className="stack-col">
+          {(section === 'all' || section === 'profile') && (
           <div className="sub-panel">
             <div className="inset-metric-label" style={{ marginBottom: 8 }}>
               EXPLORER AVATAR
@@ -113,7 +116,10 @@ export const ChildThemeCard: React.FC<{
               })}
             </div>
           </div>
+          )}
 
+          {(section === 'all' || section === 'appearance') && (
+          <>
           <div className="sub-panel">
             <div className="inset-metric-label" style={{ marginBottom: 8 }}>
               VISUAL &amp; SOUND THEME
@@ -270,9 +276,14 @@ export const ChildThemeCard: React.FC<{
               </div>
             </div>
           </div>
+          </>
+          )}
         </div>
+        )}
 
+        {(section === 'all' || section === 'limits' || section === 'profile') && (
         <div className="stack-col">
+          {(section === 'all' || section === 'limits') && (
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
@@ -347,7 +358,9 @@ export const ChildThemeCard: React.FC<{
               </div>
             )}
           </div>
+          )}
 
+          {(section === 'all' || section === 'profile') && (
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">Allowed Apps for {child.displayName}</h3>
@@ -382,7 +395,9 @@ export const ChildThemeCard: React.FC<{
               })}
             </div>
           </div>
+          )}
         </div>
+        )}
       </div>
     </section>
   );

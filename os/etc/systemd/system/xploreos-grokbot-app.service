@@ -1,0 +1,24 @@
+[Unit]
+Description=XploreOS Headless Grokbot Thick Client Session (Root-Isolated Wayland)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+# Mask kid-only Chromium URLBlocklist policy ONLY inside this root-isolated service
+# mount namespace so Grokbot/Cursor sign-in & SSO pages never hit "This page is blocked",
+# while UID kid's kiosk policy (/etc/chromium/policies/managed/xploreos.json) stays 100% enforced.
+TemporaryFileSystem=/etc/chromium/policies/managed:ro
+EnvironmentFile=-/etc/xploreos/grokbot.env
+Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
+Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
+ExecStart=/usr/libexec/xploreos/launch-grokbot-client.sh
+Nice=10
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,153 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getJumpSuggestions,
+  parseGatewayCommand,
+  type CommandContext,
+} from './command-parser';
+
+const BASE_CONTEXT: CommandContext = {
+  activeChildId: 'child-leo',
+  activeChildName: 'Leo',
+  children: [
+    {
+      id: 'child-leo',
+      displayName: 'Leo',
+      balance: 45,
+      dailyLimitMinutes: 90,
+      screenTime: { remainingMinutes: 40, extensionMinutes: 0 },
+    },
+    {
+      id: 'child-maya',
+      displayName: 'Maya',
+      balance: 80,
+      dailyLimitMinutes: 60,
+      screenTime: { remainingMinutes: 25, extensionMinutes: 15 },
+    },
+  ],
+  balance: 45,
+  freeExploreMode: false,
+  thermalProfile: 'balanced',
+  sparkyEnabled: true,
+  volumePercent: 65,
+  muted: false,
+  dailyExtensionMinutes: 0,
+};
+
+describe('command-parser natural-language diffs & jump suggestions', () => {
+  it('parses coin grant commands with child matching and before/after diff', () => {
+    const res = parseGatewayCommand('Give Leo 15 coins', BASE_CONTEXT);
+    assert.ok(res && res.kind === 'mutation');
+    assert.equal(res.action.type, 'adjust_coins');
+    assert.equal(res.action.delta, 15);
+    assert.equal(res.action.profileId, 'child-leo');
+    assert.equal(res.diff.before, '45');
+    assert.equal(res.diff.after, '60');
+
+    const mayaRes = parseGatewayCommand('Give Maya 20 coins', BASE_CONTEXT);
+    assert.ok(mayaRes && mayaRes.kind === 'mutation');
+    assert.equal(mayaRes.action.type, 'adjust_coins');
+    assert.equal(mayaRes.action.profileId, 'child-maya');
+    assert.equal(mayaRes.diff.before, '80');
+    assert.equal(mayaRes.diff.after, '100');
+
+    const shorthand = parseGatewayCommand('+20 coins', BASE_CONTEXT);
+    assert.ok(shorthand && shorthand.kind === 'mutation');
+    assert.equal(shorthand.action.type, 'adjust_coins');
+    assert.equal(shorthand.action.delta, 20);
+    assert.equal(shorthand.diff.before, '45');
+    assert.equal(shorthand.diff.after, '65');
+  });
+
+  it('parses Free Explore on/off commands', () => {
+    const onRes = parseGatewayCommand('Turn on Free Explore', BASE_CONTEXT);
+    assert.ok(onRes && onRes.kind === 'mutation');
+    assert.equal(onRes.action.type, 'set_free_explore');
+    assert.equal(onRes.action.enabled, true);
+    assert.equal(onRes.diff.before, 'OFF');
+    assert.equal(onRes.diff.after, 'ON');
+
+    const offRes = parseGatewayCommand('Free Explore off', {
+      ...BASE_CONTEXT,
+      freeExploreMode: true,
+    });
+    assert.ok(offRes && offRes.kind === 'mutation');
+    assert.equal(offRes.action.type, 'set_free_explore');
+    assert.equal(offRes.action.enabled, false);
+    assert.equal(offRes.diff.before, 'ON');
+    assert.equal(offRes.diff.after, 'OFF');
+  });
+
+  it('parses fan / thermal profile commands', () => {
+    const quietRes = parseGatewayCommand('Set fan to quiet', BASE_CONTEXT);
+    assert.ok(quietRes && quietRes.kind === 'mutation');
+    assert.equal(quietRes.action.type, 'set_thermal_profile');
+    assert.equal(quietRes.action.profile, 'quiet');
+    assert.equal(quietRes.diff.before, 'Balanced');
+    assert.equal(quietRes.diff.after, 'Quiet');
+
+    const coolRes = parseGatewayCommand('fan max cool', BASE_CONTEXT);
+    assert.ok(coolRes && coolRes.kind === 'mutation');
+    assert.equal(coolRes.action.type, 'set_thermal_profile');
+    assert.equal(coolRes.action.profile, 'cool');
+    assert.equal(coolRes.diff.after, 'Max Cool');
+  });
+
+  it('parses Pause / Resume Ask Sparky commands', () => {
+    const pauseRes = parseGatewayCommand('Pause Sparky', BASE_CONTEXT);
+    assert.ok(pauseRes && pauseRes.kind === 'mutation');
+    assert.equal(pauseRes.action.type, 'set_sparky_enabled');
+    assert.equal(pauseRes.action.enabled, false);
+    assert.equal(pauseRes.diff.before, 'Active');
+    assert.equal(pauseRes.diff.after, 'Paused');
+
+    const resumeRes = parseGatewayCommand('Resume Sparky', {
+      ...BASE_CONTEXT,
+      sparkyEnabled: false,
+    });
+    assert.ok(resumeRes && resumeRes.kind === 'mutation');
+    assert.equal(resumeRes.action.type, 'set_sparky_enabled');
+    assert.equal(resumeRes.action.enabled, true);
+    assert.equal(resumeRes.diff.before, 'Paused');
+    assert.equal(resumeRes.diff.after, 'Active');
+  });
+
+  it('parses screen time extensions and volume commands', () => {
+    const add15 = parseGatewayCommand('Add 15 minutes', BASE_CONTEXT);
+    assert.ok(add15 && add15.kind === 'mutation');
+    assert.equal(add15.action.type, 'extend_screen_time');
+    assert.equal(add15.action.kind, 'plus_15');
+    assert.equal(add15.diff.before, '+0m');
+    assert.equal(add15.diff.after, '+15m');
+
+    const add30 = parseGatewayCommand('+30m screen time', BASE_CONTEXT);
+    assert.ok(add30 && add30.kind === 'mutation');
+    assert.equal(add30.action.type, 'extend_screen_time');
+    assert.equal(add30.action.kind, 'plus_30');
+    assert.equal(add30.diff.after, '+30m');
+
+    const vol50 = parseGatewayCommand('Set volume to 50%', BASE_CONTEXT);
+    assert.ok(vol50 && vol50.kind === 'mutation');
+    assert.equal(vol50.action.type, 'set_volume');
+    assert.equal(vol50.action.volumePercent, 50);
+    assert.equal(vol50.diff.before, '65%');
+    assert.equal(vol50.diff.after, '50%');
+
+    const mute = parseGatewayCommand('Mute audio', BASE_CONTEXT);
+    assert.ok(mute && mute.kind === 'mutation');
+    assert.equal(mute.action.type, 'set_volume');
+    assert.equal(mute.action.muted, true);
+    assert.equal(mute.diff.after, 'Muted');
+  });
+
+  it('routes Open Grokbot login to guided auth modal and finds jump suggestions', () => {
+    const login = parseGatewayCommand('Open Grokbot login', BASE_CONTEXT);
+    assert.ok(login && login.kind === 'navigate');
+    assert.equal(login.tileId, 'ask-sparky');
+    assert.equal(login.tab, 'grokbot-auth');
+    assert.equal(login.openGrokbotAuth, true);
+
+    const suggestions = getJumpSuggestions('tailscale');
+    assert.ok(suggestions.some((s) => s.tileId === 'mac-tailscale'));
+  });
+});

@@ -90,6 +90,22 @@ if [[ -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" ]]; then
   cp -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" /etc/pam.d/greetd-greeter
   chmod 0644 /etc/pam.d/greetd-greeter
 fi
+if [[ -f "${INSTALL_ROOT}/etc/modprobe.d/brcmfmac.conf" ]]; then
+  mkdir -p /etc/modprobe.d
+  cp -f "${INSTALL_ROOT}/etc/modprobe.d/brcmfmac.conf" /etc/modprobe.d/brcmfmac.conf
+  chmod 0644 /etc/modprobe.d/brcmfmac.conf
+fi
+if [[ -f "${INSTALL_ROOT}/etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf" ]]; then
+  mkdir -p /etc/NetworkManager/conf.d
+  cp -f "${INSTALL_ROOT}/etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf" /etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf
+  chmod 0644 /etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf
+  nmcli general reload conf 2>/dev/null || true
+fi
+if command -v iw >/dev/null 2>&1; then
+  for wdev in /sys/class/net/wl*; do
+    [[ -d "${wdev}" ]] && iw dev "$(basename "${wdev}")" set power_save off 2>/dev/null || true
+  done
+fi
 if [[ -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" ]]; then
   mkdir -p /etc/modprobe.d
   cp -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" /etc/modprobe.d/xploreos-audio.conf
@@ -106,6 +122,24 @@ if [[ -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-gamepads.conf" ]]; then
   cp -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-gamepads.conf" /etc/modules-load.d/xploreos-gamepads.conf
   chmod 0644 /etc/modules-load.d/xploreos-gamepads.conf
 fi
+if [[ -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-thermal.conf" ]]; then
+  mkdir -p /etc/modules-load.d
+  cp -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-thermal.conf" /etc/modules-load.d/xploreos-thermal.conf
+  chmod 0644 /etc/modules-load.d/xploreos-thermal.conf
+  modprobe coretemp 2>/dev/null || true
+  modprobe applesmc 2>/dev/null || true
+fi
+if [[ -f "${INSTALL_ROOT}/etc/mbpfan.conf" ]]; then
+  cp -f "${INSTALL_ROOT}/etc/mbpfan.conf" /etc/mbpfan.conf
+  chmod 0644 /etc/mbpfan.conf
+fi
+if [[ ! -f /etc/xploreos/thermal.json ]]; then
+  printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json
+  chmod 0644 /etc/xploreos/thermal.json
+fi
+# Ensure root-only 0700 Grokbot Thick Client profile & runtime directories
+mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /opt/grokbot
+chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot
 if [[ -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" ]]; then
   mkdir -p /etc/bluetooth
   cp -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" /etc/bluetooth/main.conf
@@ -220,6 +254,9 @@ fi
 # Configure systemd drop-in for xploreos-agent to run v0.3 live overlay
 mkdir -p /etc/systemd/system/xploreos-agent.service.d
 cat > /etc/systemd/system/xploreos-agent.service.d/v03-live.conf <<EOF
+[Unit]
+Wants=xploreos-grokbot-app.service
+
 [Service]
 WorkingDirectory=${INSTALL_ROOT}/agent
 Environment=XPLOREOS_SHELL_DIST_DIR=${INSTALL_ROOT}/shell-dist
@@ -229,6 +266,8 @@ Environment=XPLOREOS_STARTER_GAMES_DIR=${INSTALL_ROOT}/starter-games
 Environment=XPLOREOS_PROFILES_ROOT=/var/home/kid/profiles
 Environment=XPLOREOS_STT_DIR=${STT_DIR}
 Environment=XPLOREOS_RUNNERS_DIR=${RUNNERS_DIR}
+Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
+Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
 ExecStart=
 ExecStart=/usr/bin/node ${INSTALL_ROOT}/agent/dist/index.js
 EOF
@@ -242,7 +281,38 @@ if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active firewalld >/de
   firewall-cmd --reload >/dev/null 2>&1 || true
 fi
 
-# Install 2015 MacBook Pro false BD PROCHOT thermal-safety guard (boot + resume)
+# Install updated 2015 MacBook Pro ACPI + discrete Radeon power-off service
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/mbp2015-acpi.service" ]]; then
+  cp -f "${INSTALL_ROOT}/etc/systemd/system/mbp2015-acpi.service" /etc/systemd/system/mbp2015-acpi.service
+  chmod 0644 /etc/systemd/system/mbp2015-acpi.service
+fi
+
+# Install Silent 2015 MacBook Pro Fan Controller (xploreos-fand.service) when mbpfan < 2.5.0 or missing
+USE_XPLOREOS_FAND="1"
+if command -v mbpfan >/dev/null 2>&1; then
+  MBP_VER="$(mbpfan -v 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
+  if [[ -n "${MBP_VER}" ]] && python3 -c "import sys; v=tuple(int(x) for x in sys.argv[1].split('.')); sys.exit(0 if v >= (2,5,0) else 1)" "${MBP_VER}" 2>/dev/null; then
+    USE_XPLOREOS_FAND="0"
+  fi
+fi
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-fand.service" ]]; then
+  sed \
+    -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+    "${INSTALL_ROOT}/etc/systemd/system/xploreos-fand.service" \
+    > /etc/systemd/system/xploreos-fand.service
+  chmod 0644 /etc/systemd/system/xploreos-fand.service
+fi
+
+# Install Headless Grokbot Thick Client systemd unit
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-grokbot-app.service" ]]; then
+  sed \
+    -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+    "${INSTALL_ROOT}/etc/systemd/system/xploreos-grokbot-app.service" \
+    > /etc/systemd/system/xploreos-grokbot-app.service
+  chmod 0644 /etc/systemd/system/xploreos-grokbot-app.service
+fi
+
+# Install 2015 MacBook Pro false BD PROCHOT thermal-safety guard & post-sleep fan restart hook
 if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]]; then
   sed \
     -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
@@ -252,16 +322,33 @@ if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]];
   mkdir -p /etc/systemd/system-sleep
   cat > /etc/systemd/system-sleep/xploreos-prochot-guard <<EOF
 #!/bin/sh
-[ "\$1" = "post" ] && exec /usr/bin/python3 ${RUNNERS_DIR}/xploreos-prochot-guard.py
+if [ "\$1" = "post" ]; then
+  /usr/bin/python3 ${RUNNERS_DIR}/xploreos-prochot-guard.py || true
+  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true
+fi
 exit 0
 EOF
   chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard
 fi
 
-# Restart xploreos-agent and verify health
+# Restart thermal, Grokbot headless session & xploreos-agent services
 systemctl daemon-reload
+systemctl restart mbp2015-acpi.service 2>/dev/null || true
 if [[ -f /etc/systemd/system/xploreos-prochot-guard.service ]]; then
   systemctl enable --now xploreos-prochot-guard.service || true
+fi
+if [[ "${USE_XPLOREOS_FAND}" == "1" && -f /etc/systemd/system/xploreos-fand.service ]]; then
+  systemctl disable --now mbpfan.service 2>/dev/null || true
+  systemctl enable --now xploreos-fand.service || true
+  systemctl restart xploreos-fand.service || true
+else
+  systemctl disable --now xploreos-fand.service 2>/dev/null || true
+  systemctl enable --now mbpfan.service 2>/dev/null || true
+  systemctl restart mbpfan.service || true
+fi
+if [[ -f /etc/systemd/system/xploreos-grokbot-app.service ]]; then
+  systemctl enable --now xploreos-grokbot-app.service || true
+  systemctl restart xploreos-grokbot-app.service || true
 fi
 systemctl restart xploreos-agent.service
 for _ in $(seq 1 80); do

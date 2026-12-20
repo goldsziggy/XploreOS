@@ -94,6 +94,7 @@ import {
   saveKidStory,
   selectChildSession,
   setFirstParentPin,
+  setParentFreeExplore,
   setShellProfileId,
   setSpeechAudioState,
   speakText,
@@ -1370,6 +1371,7 @@ export const App: React.FC = () => {
 
     const presenceId = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
+      if (screenTimeBlockedRef.current) return;
       void postPresence(true).then((next) => {
         if (next) setScreenTime(next);
       });
@@ -1392,6 +1394,8 @@ export const App: React.FC = () => {
   const bedtimeOverridden = bedtimeOverrideUntilMs > Date.now();
   const effectiveTimeUp = Boolean(!freeExploreMode && screenTime?.timeUp);
   const effectiveBedtime = Boolean(!freeExploreMode && !bedtimeOverridden && screenTime?.bedtimeActive);
+  const screenTimeBlockedRef = useRef(false);
+  screenTimeBlockedRef.current = effectiveTimeUp || effectiveBedtime || freeExploreMode;
 
   const shellAllowed = useCallback(
     (slug: string) => {
@@ -3936,14 +3940,41 @@ export const App: React.FC = () => {
             const result = await setFirstParentPin(pin);
             if (!result.ok) return { ok: false, error: result.error };
             setMustChangePin(false);
-            return { ok: true };
+            return { ok: true, token: result.token };
           }}
-          onGrant={async (kind: ScreenTimeGrantKind, pin: string) => {
+          onVerifyPin={async (pin) => {
             const unlocked = await unlockParent(pin);
-            if (!unlocked.ok || !unlocked.token) return { ok: false, error: unlocked.error ?? 'Incorrect Parent PIN' };
-            const grant = await extendChildTime(unlocked.token, activeChild.id, kind, 'shell_override');
+            if (!unlocked.ok || !unlocked.token) {
+              return { ok: false, error: unlocked.error ?? 'Incorrect Parent PIN' };
+            }
+            return { ok: true, token: unlocked.token };
+          }}
+          onGrant={async (kind: ScreenTimeGrantKind, pin: string, existingToken?: string) => {
+            let token = existingToken;
+            if (!token) {
+              const unlocked = await unlockParent(pin);
+              if (!unlocked.ok || !unlocked.token) {
+                return { ok: false, error: unlocked.error ?? 'Incorrect Parent PIN' };
+              }
+              token = unlocked.token;
+            }
+            const grant = await extendChildTime(token, activeChild.id, kind, 'shell_override');
             if (grant.screenTime) setScreenTime(grant.screenTime);
             return { ok: grant.ok, error: grant.error };
+          }}
+          onEnableFreeExplore={async (token: string) => {
+            const res = await setParentFreeExplore(token, true);
+            if (!res.ok) return { ok: false, error: res.error ?? 'Could not enable Free Explore Mode' };
+            setFreeExploreMode(true);
+            setScreenTime((prev) => (prev ? { ...prev, timeUp: false, bedtimeActive: false } : prev));
+            return { ok: true };
+          }}
+          onOpenParentMode={(token: string) => {
+            setParentToken(token);
+            setPhase('parent');
+          }}
+          onSwitchProfile={() => {
+            setPhase('picker');
           }}
         />
       )}

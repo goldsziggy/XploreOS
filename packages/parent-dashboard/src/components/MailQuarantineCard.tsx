@@ -31,6 +31,7 @@ interface MailQuarantineCardProps {
   recentDeliveredMail?: SanitizedMailCard[];
   childrenProfiles?: DashboardChild[];
   compact?: boolean;
+  section?: 'all' | 'quarantine' | 'contacts';
   onOpenFullMail?: () => void;
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
@@ -95,6 +96,7 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
   recentDeliveredMail = [],
   childrenProfiles = [],
   compact = false,
+  section = 'all',
   onOpenFullMail,
   onRefresh,
   onToast,
@@ -374,8 +376,9 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
         </span>
       </div>
 
-      <div className="bento-two-col">
+      <div className={section === 'all' ? 'bento-two-col' : 'stack-col'}>
         {/* LEFT: Held Mail Queue + CDR Simulator */}
+        {(section === 'all' || section === 'quarantine') && (
         <div className="stack-col">
           {/* CDR Simulator */}
           <div className="sub-panel">
@@ -585,8 +588,10 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
             )}
           </div>
         </div>
+        )}
 
         {/* RIGHT: Family Contact Allowlist CRUD */}
+        {(section === 'all' || section === 'contacts') && (
         <div className="sub-panel">
           <div className="sub-panel-header">
             <h3 className="sub-panel-title">
@@ -740,6 +745,7 @@ export const MailQuarantineCard: React.FC<MailQuarantineCardProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
     </section>
   );

@@ -5,17 +5,51 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import {
   SystemTelemetrySchema,
+  ThermalProfileSchema,
+  ThermalTelemetrySchema,
   type DeviceControlsState,
   type SystemTelemetry,
   type TailscaleStatus,
+  type ThermalProfile,
+  type ThermalTelemetry,
 } from '@xploreos/shared';
 
 const execFileAsync = promisify(execFile);
+
+export const THERMAL_CONFIG_PATH =
+  process.env.XPLOREOS_THERMAL_CONFIG_PATH || '/etc/xploreos/thermal.json';
+
+const DEFAULT_HWMON_ROOT = '/sys/class/hwmon';
+const DEFAULT_APPLESMC_PLATFORM_ROOT = '/sys/devices/platform/applesmc.768';
+const DEFAULT_THERMAL_ROOT = '/sys/class/thermal';
+const DEFAULT_VGASWITCHEROO_PATH = '/sys/kernel/debug/vgaswitcheroo/switch';
 
 const SNAPSHOT_TTL_MS = 5_000;
 const STORAGE_TTL_MS = 30_000;
 const BOOTC_TTL_MS = 60_000;
 const NFT_TTL_MS = 30_000;
+
+export interface LinuxHwmonSensorOptions {
+  hwmonRoot?: string;
+  platformRoot?: string;
+  thermalRoot?: string;
+  vgaSwitcherooPath?: string;
+}
+
+export interface LinuxHwmonSensorsResult {
+  fanRpm: number | null;
+  fanRpms: number[];
+  fanMinRpm: number | null;
+  fanMaxRpm: number | null;
+  cpuTempC: number | null;
+  fanControlActive: boolean;
+  dgpuPoweredOff: boolean;
+}
+
+export interface SystemTelemetryServiceOptions extends LinuxHwmonSensorOptions {
+  thermalConfigPath?: string;
+  isLinux?: boolean;
+}
 
 export interface CpuTickSample {
   idle: number;
@@ -210,75 +244,252 @@ async function readUptimeSeconds(): Promise<number> {
   return Math.max(0, Math.floor(os.uptime()));
 }
 
-async function readLinuxHwmonSensors(): Promise<{ fanRpm: number | null; cpuTempC: number | null }> {
-  const hwmonRoot = '/sys/class/hwmon';
-  const hwmonDirs = await readDirSafe(hwmonRoot);
+export function parseVgaSwitcherooDgpuOff(raw: string | null): boolean {
+  if (!raw) return true;
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const disLines = lines.filter((line) => /:DIS:/i.test(line));
+  if (disLines.length === 0) return true;
+  return disLines.every((line) => /:(?:Off|DynOff)\b/i.test(line));
+}
 
-  let maxRpm: number | null = null;
-  const preferredTemps: number[] = [];
-  const fallbackTemps: number[] = [];
+function parseTempCelsius(milli: number | null): number | null {
+  if (milli === null) return null;
+  const deg = milli > 200 ? milli / 1000 : milli;
+  return deg >= 10 && deg <= 115 ? deg : null;
+}
 
-  await Promise.all(
+function extractSortedFanIndices(entries: string[]): number[] {
+  const indices = new Set<number>();
+  for (const file of entries) {
+    const match = /^fan(\d+)_input$/.exec(file);
+    if (match) indices.add(Number(match[1]));
+  }
+  return [...indices].sort((a, b) => a - b);
+}
+
+export async function readLinuxHwmonSensors(
+  options: LinuxHwmonSensorOptions = {}
+): Promise<LinuxHwmonSensorsResult> {
+  const hwmonRoot = options.hwmonRoot ?? DEFAULT_HWMON_ROOT;
+  const platformRoot = options.platformRoot ?? DEFAULT_APPLESMC_PLATFORM_ROOT;
+  const thermalRoot = options.thermalRoot ?? DEFAULT_THERMAL_ROOT;
+  const vgaSwitcherooPath = options.vgaSwitcherooPath ?? DEFAULT_VGASWITCHEROO_PATH;
+
+  const [hwmonDirsRaw, vgaSwitchRaw] = await Promise.all([
+    readDirSafe(hwmonRoot),
+    readTextAsync(vgaSwitcherooPath),
+  ]);
+  const hwmonDirs = [...hwmonDirsRaw].sort();
+
+  const coretempTemps: number[] = [];
+  const fallbackCpuTemps: number[] = [];
+  const genericFallbackTemps: number[] = [];
+
+  const applesmcFanRpms: number[] = [];
+  let applesmcMinRpm: number | null = null;
+  let applesmcMaxRpm: number | null = null;
+  let fanControlActive = false;
+
+  const genericFanRpms: number[] = [];
+  let genericMinRpm: number | null = null;
+  let genericMaxRpm: number | null = null;
+
+  const dirSnapshots = await Promise.all(
     hwmonDirs.map(async (dirName) => {
       const dir = path.join(hwmonRoot, dirName);
       const [sensorNameRaw, entries] = await Promise.all([
         readTextAsync(path.join(dir, 'name')),
         readDirSafe(dir),
       ]);
-      const sensorName = (sensorNameRaw ?? '').toLowerCase();
-      const isPreferred =
-        sensorName === 'coretemp' || sensorName === 'applesmc' || sensorName === 'k10temp';
-
-      const fanFiles = entries.filter((file) => /^fan\d+_input$/.test(file));
-      const tempFiles = entries.filter((file) => /^temp\d+_input$/.test(file));
-
-      const [fanVals, tempVals] = await Promise.all([
-        Promise.all(fanFiles.map((file) => readNumAsync(path.join(dir, file)))),
-        Promise.all(tempFiles.map((file) => readNumAsync(path.join(dir, file)))),
-      ]);
-
-      for (const rpm of fanVals) {
-        if (rpm !== null && rpm >= 0 && rpm <= 15000) {
-          const rounded = Math.round(rpm);
-          if (maxRpm === null || rounded > maxRpm) {
-            maxRpm = rounded;
-          }
-        }
-      }
-
-      for (const milli of tempVals) {
-        if (milli === null) continue;
-        const deg = milli > 200 ? milli / 1000 : milli;
-        if (deg >= 10 && deg <= 115) {
-          if (isPreferred) preferredTemps.push(deg);
-          else fallbackTemps.push(deg);
-        }
-      }
+      return {
+        dir,
+        sensorName: (sensorNameRaw ?? '').toLowerCase(),
+        entries,
+      };
     })
   );
 
-  let cpuTempC: number | null =
-    preferredTemps.length > 0
-      ? round1(preferredTemps[0])
-      : fallbackTemps.length > 0
-        ? round1(fallbackTemps[0])
-        : null;
+  for (const { dir, sensorName, entries } of dirSnapshots) {
+    // 1. CPU Temperatures: strictly prioritize coretemp; NEVER read broken -128 C applesmc or battery sensors
+    if (sensorName === 'coretemp') {
+      const tempMatches = entries
+        .map((file) => /^temp(\d+)_input$/.exec(file))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .sort((a, b) => Number(a[1]) - Number(b[1]));
 
-  if (cpuTempC === null) {
-    const thermalRoot = '/sys/class/thermal';
-    const zones = (await readDirSafe(thermalRoot)).filter((z) => z.startsWith('thermal_zone'));
-    for (const zone of zones) {
-      const milli = await readNumAsync(path.join(thermalRoot, zone, 'temp'));
-      if (milli === null) continue;
-      const deg = milli > 200 ? milli / 1000 : milli;
-      if (deg >= 10 && deg <= 115) {
-        cpuTempC = round1(deg);
-        break;
+      const tempReadings = await Promise.all(
+        tempMatches.map(async (m) => {
+          const idx = m[1];
+          const [rawVal, labelRaw] = await Promise.all([
+            readNumAsync(path.join(dir, m[0])),
+            readTextAsync(path.join(dir, `temp${idx}_label`)),
+          ]);
+          const label = (labelRaw ?? '').trim();
+          if (label && !/^(?:package|core|physical)\b/i.test(label)) {
+            return null;
+          }
+          return parseTempCelsius(rawVal);
+        })
+      );
+
+      for (const deg of tempReadings) {
+        if (deg !== null) coretempTemps.push(deg);
+      }
+    } else if (sensorName !== 'applesmc' && !sensorName.startsWith('bat')) {
+      const tempFiles = entries.filter((file) => /^temp\d+_input$/.test(file));
+      const tempVals = await Promise.all(tempFiles.map((file) => readNumAsync(path.join(dir, file))));
+      const targetList =
+        sensorName === 'k10temp' || sensorName === 'zenpower' || sensorName === 'acpitz'
+          ? fallbackCpuTemps
+          : genericFallbackTemps;
+      for (const rawVal of tempVals) {
+        const deg = parseTempCelsius(rawVal);
+        if (deg !== null) targetList.push(deg);
+      }
+    }
+
+    // 2. Fans: read ALL applesmc fan channels directly from sysfs (zero CLI spawns)
+    const fanIndices = extractSortedFanIndices(entries);
+    if (fanIndices.length > 0) {
+      const fanReadings = await Promise.all(
+        fanIndices.map(async (idx) => {
+          const [rpm, minRpm, maxRpm, pwmEnable, fanManual] = await Promise.all([
+            readNumAsync(path.join(dir, `fan${idx}_input`)),
+            readNumAsync(path.join(dir, `fan${idx}_min`)),
+            readNumAsync(path.join(dir, `fan${idx}_max`)),
+            readNumAsync(path.join(dir, `pwm${idx}_enable`)),
+            readNumAsync(path.join(dir, `fan${idx}_manual`)),
+          ]);
+          return { rpm, minRpm, maxRpm, pwmEnable, fanManual };
+        })
+      );
+
+      for (const reading of fanReadings) {
+        const validRpm =
+          reading.rpm !== null && reading.rpm >= 0 && reading.rpm <= 15000
+            ? Math.round(reading.rpm)
+            : null;
+        const validMin =
+          reading.minRpm !== null && reading.minRpm >= 0 && reading.minRpm <= 15000
+            ? Math.round(reading.minRpm)
+            : null;
+        const validMax =
+          reading.maxRpm !== null && reading.maxRpm >= 0 && reading.maxRpm <= 15000
+            ? Math.round(reading.maxRpm)
+            : null;
+
+        if (sensorName === 'applesmc') {
+          if (validRpm !== null) applesmcFanRpms.push(validRpm);
+          if (validMin !== null) {
+            applesmcMinRpm = applesmcMinRpm === null ? validMin : Math.min(applesmcMinRpm, validMin);
+          }
+          if (validMax !== null) {
+            applesmcMaxRpm = applesmcMaxRpm === null ? validMax : Math.max(applesmcMaxRpm, validMax);
+          }
+          if (reading.pwmEnable === 1 || reading.fanManual === 1) {
+            fanControlActive = true;
+          }
+        } else {
+          if (validRpm !== null) genericFanRpms.push(validRpm);
+          if (validMin !== null) {
+            genericMinRpm = genericMinRpm === null ? validMin : Math.min(genericMinRpm, validMin);
+          }
+          if (validMax !== null) {
+            genericMaxRpm = genericMaxRpm === null ? validMax : Math.max(genericMaxRpm, validMax);
+          }
+        }
       }
     }
   }
 
-  return { fanRpm: maxRpm, cpuTempC };
+  // Fallback / supplement from legacy platform interface (/sys/devices/platform/applesmc.768)
+  if (applesmcFanRpms.length === 0 || !fanControlActive) {
+    const platformEntries = await readDirSafe(platformRoot);
+    const platformIndices = extractSortedFanIndices(platformEntries);
+    if (platformIndices.length > 0) {
+      const platformReadings = await Promise.all(
+        platformIndices.map(async (idx) => {
+          const [rpm, minRpm, maxRpm, pwmEnable, fanManual] = await Promise.all([
+            readNumAsync(path.join(platformRoot, `fan${idx}_input`)),
+            readNumAsync(path.join(platformRoot, `fan${idx}_min`)),
+            readNumAsync(path.join(platformRoot, `fan${idx}_max`)),
+            readNumAsync(path.join(platformRoot, `pwm${idx}_enable`)),
+            readNumAsync(path.join(platformRoot, `fan${idx}_manual`)),
+          ]);
+          return { rpm, minRpm, maxRpm, pwmEnable, fanManual };
+        })
+      );
+
+      const needPlatformRpms = applesmcFanRpms.length === 0;
+      for (const reading of platformReadings) {
+        if (reading.pwmEnable === 1 || reading.fanManual === 1) {
+          fanControlActive = true;
+        }
+        if (!needPlatformRpms) continue;
+        if (reading.rpm !== null && reading.rpm >= 0 && reading.rpm <= 15000) {
+          applesmcFanRpms.push(Math.round(reading.rpm));
+        }
+        if (reading.minRpm !== null && reading.minRpm >= 0 && reading.minRpm <= 15000) {
+          const v = Math.round(reading.minRpm);
+          applesmcMinRpm = applesmcMinRpm === null ? v : Math.min(applesmcMinRpm, v);
+        }
+        if (reading.maxRpm !== null && reading.maxRpm >= 0 && reading.maxRpm <= 15000) {
+          const v = Math.round(reading.maxRpm);
+          applesmcMaxRpm = applesmcMaxRpm === null ? v : Math.max(applesmcMaxRpm, v);
+        }
+      }
+    }
+  }
+
+  let cpuTempC: number | null =
+    coretempTemps.length > 0
+      ? round1(Math.max(...coretempTemps))
+      : fallbackCpuTemps.length > 0
+        ? round1(Math.max(...fallbackCpuTemps))
+        : genericFallbackTemps.length > 0
+          ? round1(Math.max(...genericFallbackTemps))
+          : null;
+
+  if (cpuTempC === null) {
+    const zones = (await readDirSafe(thermalRoot))
+      .filter((z) => z.startsWith('thermal_zone'))
+      .sort();
+    let fallbackZoneTemp: number | null = null;
+    for (const zone of zones) {
+      const [zoneType, milli] = await Promise.all([
+        readTextAsync(path.join(thermalRoot, zone, 'type')),
+        readNumAsync(path.join(thermalRoot, zone, 'temp')),
+      ]);
+      const deg = parseTempCelsius(milli);
+      if (deg === null) continue;
+      if ((zoneType ?? '').toLowerCase() === 'x86_pkg_temp') {
+        cpuTempC = round1(deg);
+        break;
+      }
+      if (fallbackZoneTemp === null) {
+        fallbackZoneTemp = round1(deg);
+      }
+    }
+    if (cpuTempC === null) cpuTempC = fallbackZoneTemp;
+  }
+
+  const fanRpms = applesmcFanRpms.length > 0 ? applesmcFanRpms : genericFanRpms;
+  const fanMinRpm = applesmcFanRpms.length > 0 ? applesmcMinRpm : genericMinRpm;
+  const fanMaxRpm = applesmcFanRpms.length > 0 ? applesmcMaxRpm : genericMaxRpm;
+  const fanRpm = fanRpms.length > 0 ? Math.max(...fanRpms) : null;
+
+  return {
+    fanRpm,
+    fanRpms,
+    fanMinRpm,
+    fanMaxRpm,
+    cpuTempC,
+    fanControlActive,
+    dgpuPoweredOff: parseVgaSwitcherooDgpuOff(vgaSwitchRaw),
+  };
 }
 
 interface LinuxBatteryDetails {
@@ -358,6 +569,9 @@ async function readLinuxBatteryDetails(): Promise<LinuxBatteryDetails> {
 
 export class SystemTelemetryService {
   private readonly isLinux: boolean;
+  private readonly thermalConfigPathOverride?: string;
+  private readonly hwmonOptions: LinuxHwmonSensorOptions;
+  private inMemoryThermalProfile: ThermalProfile = 'balanced';
   private cachedStaticIdentity: {
     osVersion: string;
     hardwareModel: string;
@@ -367,11 +581,129 @@ export class SystemTelemetryService {
   private cachedBootc: { value: string | null; checkedAtMs: number } | null = null;
   private cachedNft: { active: boolean; verified: boolean; checkedAtMs: number } | null = null;
   private cachedStorage: { value: { usedGb: number; totalGb: number }; checkedAtMs: number } | null = null;
+  private cachedThermal: { value: ThermalTelemetry; collectedAtMs: number } | null = null;
   private cachedSnapshot: { value: SystemTelemetry; collectedAtMs: number } | null = null;
   private inflightCollect: Promise<SystemTelemetry> | null = null;
+  private snapshotGeneration = 0;
 
-  constructor() {
-    this.isLinux = process.platform === 'linux' && process.env.XPLOREOS_TELEMETRY_MOCK !== '1';
+  constructor(options: SystemTelemetryServiceOptions = {}) {
+    this.isLinux =
+      options.isLinux ?? (process.platform === 'linux' && process.env.XPLOREOS_TELEMETRY_MOCK !== '1');
+    this.thermalConfigPathOverride = options.thermalConfigPath;
+    this.hwmonOptions = {
+      hwmonRoot: options.hwmonRoot,
+      platformRoot: options.platformRoot,
+      thermalRoot: options.thermalRoot,
+      vgaSwitcherooPath: options.vgaSwitcherooPath,
+    };
+  }
+
+  private resolveThermalConfigPath(): string {
+    return (
+      this.thermalConfigPathOverride ??
+      process.env.XPLOREOS_THERMAL_CONFIG_PATH ??
+      THERMAL_CONFIG_PATH
+    );
+  }
+
+  async readThermalProfile(): Promise<ThermalProfile> {
+    const raw = await readTextAsync(this.resolveThermalConfigPath());
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as { profile?: unknown };
+        const res = ThermalProfileSchema.safeParse(parsed?.profile);
+        if (res.success) {
+          this.inMemoryThermalProfile = res.data;
+          return res.data;
+        }
+      } catch {
+        // Invalid JSON falls back to in-memory/default profile
+      }
+    }
+    return this.inMemoryThermalProfile;
+  }
+
+  private buildMockThermal(thermalProfile: ThermalProfile): ThermalTelemetry {
+    return ThermalTelemetrySchema.parse({
+      cpuTempC: 45.5,
+      fanRpms: [1300],
+      fanMinRpm: 1299,
+      fanMaxRpm: 6199,
+      thermalProfile,
+      fanControlActive: true,
+      dgpuPoweredOff: true,
+    });
+  }
+
+  async getThermalTelemetry(options?: { bypassCache?: boolean }): Promise<ThermalTelemetry> {
+    const now = Date.now();
+    if (
+      !options?.bypassCache &&
+      this.cachedThermal &&
+      now - this.cachedThermal.collectedAtMs < SNAPSHOT_TTL_MS
+    ) {
+      return this.cachedThermal.value;
+    }
+
+    const thermalProfile = await this.readThermalProfile();
+    const thermal = this.isLinux
+      ? await readLinuxHwmonSensors(this.hwmonOptions).then((hwmon) =>
+          ThermalTelemetrySchema.parse({
+            cpuTempC: hwmon.cpuTempC,
+            fanRpms: hwmon.fanRpms,
+            fanMinRpm: hwmon.fanMinRpm,
+            fanMaxRpm: hwmon.fanMaxRpm,
+            thermalProfile,
+            fanControlActive: hwmon.fanControlActive,
+            dgpuPoweredOff: hwmon.dgpuPoweredOff,
+          })
+        )
+      : this.buildMockThermal(thermalProfile);
+
+    this.cachedThermal = { value: thermal, collectedAtMs: Date.now() };
+    return thermal;
+  }
+
+  async setThermalProfile(profile: ThermalProfile): Promise<ThermalTelemetry> {
+    const validated = ThermalProfileSchema.parse(profile);
+    this.inMemoryThermalProfile = validated;
+
+    const configPath = this.resolveThermalConfigPath();
+    const hasExplicitPath = Boolean(
+      this.thermalConfigPathOverride || process.env.XPLOREOS_THERMAL_CONFIG_PATH
+    );
+
+    if (this.isLinux || hasExplicitPath) {
+      try {
+        await fs.mkdir(path.dirname(configPath), { recursive: true });
+        await fs.writeFile(
+          configPath,
+          `${JSON.stringify({ profile: validated, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+          'utf8'
+        );
+      } catch {
+        // Best-effort config write when running unprivileged in dev/mock
+      }
+    }
+
+    // Signal running fan daemon only on Linux mutation (never on idle reads)
+    if (this.isLinux) {
+      try {
+        await execFileAsync('pkill', ['-HUP', '-f', 'xploreos-fand.py'], { timeout: 1500 });
+      } catch {
+        try {
+          await execFileAsync('systemctl', ['reload', 'xploreos-fand.service'], { timeout: 2000 });
+        } catch {
+          // Fan daemon may not be running yet; it also watches config mtime
+        }
+      }
+    }
+
+    this.snapshotGeneration += 1;
+    this.cachedSnapshot = null;
+    this.inflightCollect = null;
+    this.cachedThermal = null;
+    return this.getThermalTelemetry({ bypassCache: true });
   }
 
   private async readStaticIdentity(): Promise<{
@@ -534,13 +866,20 @@ export class SystemTelemetryService {
     if (!options?.bypassCache && this.inflightCollect) {
       return this.inflightCollect;
     }
-    const run = this.collectFresh(deps).then((snapshot) => {
-      this.cachedSnapshot = { value: snapshot, collectedAtMs: Date.now() };
-      return snapshot;
-    });
-    this.inflightCollect = run.finally(() => {
-      if (this.inflightCollect === run) this.inflightCollect = null;
-    });
+    const gen = this.snapshotGeneration;
+    const run = this.collectFresh(deps)
+      .then((snapshot) => {
+        if (this.snapshotGeneration === gen) {
+          this.cachedSnapshot = { value: snapshot, collectedAtMs: Date.now() };
+        }
+        return snapshot;
+      })
+      .finally(() => {
+        if (this.inflightCollect === run) {
+          this.inflightCollect = null;
+        }
+      });
+    this.inflightCollect = run;
     return run;
   }
 
@@ -563,6 +902,7 @@ export class SystemTelemetryService {
       mem,
       uptimeSeconds,
       hwmon,
+      thermalProfile,
       linuxBattery,
       storage,
       bootcImage,
@@ -575,7 +915,18 @@ export class SystemTelemetryService {
       this.readCpuLoadPercent(),
       readMemoryMb(),
       readUptimeSeconds(),
-      this.isLinux ? readLinuxHwmonSensors() : Promise.resolve({ fanRpm: 2150, cpuTempC: 46.5 }),
+      this.isLinux
+        ? readLinuxHwmonSensors(this.hwmonOptions)
+        : Promise.resolve<LinuxHwmonSensorsResult>({
+            fanRpm: 1300,
+            fanRpms: [1300],
+            fanMinRpm: 1299,
+            fanMaxRpm: 6199,
+            cpuTempC: 45.5,
+            fanControlActive: true,
+            dgpuPoweredOff: true,
+          }),
+      this.readThermalProfile(),
       this.isLinux ? readLinuxBatteryDetails() : Promise.resolve(null),
       this.readStorageGb(),
       this.readBootcImage(),
@@ -584,6 +935,17 @@ export class SystemTelemetryService {
       workspacePromise.catch(() => 1),
       tailscalePromise.catch(() => null),
     ]);
+
+    const thermal = ThermalTelemetrySchema.parse({
+      cpuTempC: hwmon.cpuTempC,
+      fanRpms: hwmon.fanRpms,
+      fanMinRpm: hwmon.fanMinRpm,
+      fanMaxRpm: hwmon.fanMaxRpm,
+      thermalProfile,
+      fanControlActive: hwmon.fanControlActive,
+      dgpuPoweredOff: hwmon.dgpuPoweredOff,
+    });
+    this.cachedThermal = { value: thermal, collectedAtMs: Date.now() };
 
     const batteryPercent =
       deviceControls?.batteryPercent ??
@@ -612,6 +974,7 @@ export class SystemTelemetryService {
       storageTotalGb: storage.totalGb,
       fanRpm: hwmon.fanRpm,
       cpuTempC: hwmon.cpuTempC,
+      thermal,
       uptimeSeconds,
       displayWidth: Math.max(640, Math.round(geometry.width || 2560)),
       displayHeight: Math.max(480, Math.round(geometry.height || 1600)),

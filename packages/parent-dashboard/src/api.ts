@@ -9,11 +9,13 @@ import type {
   DictationMode,
   DictationState,
   EconomyTier,
+  GamepadsState,
   GrokbotAttachment,
   GrokbotCloudHardening,
   GrokbotConfig,
   GrokbotMessage,
   GrokbotRemoteAgent,
+  GrokbotSessionStatus,
   MailAttachment,
   MailContact,
   PiggyBankStatus,
@@ -22,6 +24,8 @@ import type {
   SystemPolicies,
   SystemTelemetry,
   TailscaleStatus,
+  ThermalProfile,
+  ThermalTelemetry,
   UnifiedWindowEntry,
   VisualTheme,
 } from '@xploreos/shared';
@@ -133,9 +137,17 @@ export interface AdminOverview {
   overrides?: AdminOverridesState;
   systemLogs?: SystemLogEntry[];
   grokbot: GrokbotOverviewSummary;
+  grokbotSession?: GrokbotSessionStatus;
+  thermal?: ThermalTelemetry;
   activeProfileId?: string;
   children?: DashboardChild[];
   tls?: DeviceTlsInfo;
+}
+
+export interface HomeschoolDaySummary {
+  done: number;
+  total: number;
+  pendingReview: number;
 }
 
 export const DEFAULT_POLICIES: SystemPolicies = {
@@ -227,6 +239,28 @@ export const DEFAULT_DICTATION_STATE: DictationState = {
   engineReady: false,
   targetSurface: 'none',
   error: null,
+};
+
+export const DEFAULT_THERMAL_TELEMETRY: ThermalTelemetry = {
+  cpuTempC: null,
+  fanRpms: [],
+  fanMinRpm: null,
+  fanMaxRpm: null,
+  thermalProfile: 'balanced',
+  fanControlActive: false,
+  dgpuPoweredOff: false,
+};
+
+export const DEFAULT_GROKBOT_SESSION: GrokbotSessionStatus = {
+  appInstalled: false,
+  appVersion: null,
+  serviceState: 'stopped',
+  authState: 'needs_login',
+  cliHealthy: false,
+  activeAuthMode: 'none',
+  authStreamWsPath: null,
+  lastCheckedAt: new Date(0).toISOString(),
+  lastAuthError: null,
 };
 
 function asArray<T>(val: unknown): T[] {
@@ -597,6 +631,80 @@ export function normalizeDictationState(rawInput: unknown): DictationState {
   };
 }
 
+export function normalizeThermalTelemetry(rawInput: unknown): ThermalTelemetry | undefined {
+  if (!rawInput || typeof rawInput !== 'object') return undefined;
+  const raw = rawInput as Record<string, unknown>;
+  const numOrNull = (v: unknown): number | null => {
+    if (v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const rawProfile = String(raw.thermalProfile ?? raw.profile ?? 'balanced');
+  const thermalProfile: ThermalProfile =
+    rawProfile === 'quiet' || rawProfile === 'balanced' || rawProfile === 'cool'
+      ? rawProfile
+      : 'balanced';
+  const fanRpms = Array.isArray(raw.fanRpms)
+    ? raw.fanRpms
+        .map((n) => Number(n))
+        .filter((n) => Number.isFinite(n) && n >= 0)
+        .map((n) => Math.round(n))
+    : typeof raw.fanRpm === 'number' && Number.isFinite(raw.fanRpm) && raw.fanRpm >= 0
+      ? [Math.round(raw.fanRpm)]
+      : [];
+
+  return {
+    cpuTempC: numOrNull(raw.cpuTempC),
+    fanRpms,
+    fanMinRpm: numOrNull(raw.fanMinRpm),
+    fanMaxRpm: numOrNull(raw.fanMaxRpm),
+    thermalProfile,
+    fanControlActive: Boolean(raw.fanControlActive ?? false),
+    dgpuPoweredOff: Boolean(raw.dgpuPoweredOff ?? false),
+  };
+}
+
+export function normalizeGrokbotSession(rawInput: unknown): GrokbotSessionStatus | undefined {
+  if (!rawInput || typeof rawInput !== 'object') return undefined;
+  const raw = rawInput as Record<string, unknown>;
+  const rawService = String(raw.serviceState ?? 'stopped');
+  const serviceState: GrokbotSessionStatus['serviceState'] =
+    rawService === 'running' || rawService === 'stopped' || rawService === 'error'
+      ? rawService
+      : 'stopped';
+  const rawAuth = String(raw.authState ?? 'needs_login');
+  const authState: GrokbotSessionStatus['authState'] =
+    rawAuth === 'authenticated' ||
+    rawAuth === 'needs_login' ||
+    rawAuth === 'expired' ||
+    rawAuth === 'checking'
+      ? rawAuth
+      : 'needs_login';
+  const rawMode = String(raw.activeAuthMode ?? 'none');
+  const activeAuthMode: GrokbotSessionStatus['activeAuthMode'] =
+    rawMode === 'none' || rawMode === 'remote_stream' || rawMode === 'local_display'
+      ? rawMode
+      : 'none';
+  return {
+    appInstalled: Boolean(raw.appInstalled ?? false),
+    appVersion: typeof raw.appVersion === 'string' && raw.appVersion.trim() ? raw.appVersion.trim() : null,
+    serviceState,
+    authState,
+    cliHealthy: Boolean(raw.cliHealthy ?? false),
+    activeAuthMode,
+    authStreamWsPath:
+      typeof raw.authStreamWsPath === 'string' && raw.authStreamWsPath.trim()
+        ? raw.authStreamWsPath.trim()
+        : null,
+    lastCheckedAt:
+      typeof raw.lastCheckedAt === 'string' && raw.lastCheckedAt.trim()
+        ? raw.lastCheckedAt
+        : new Date().toISOString(),
+    lastAuthError:
+      typeof raw.lastAuthError === 'string' && raw.lastAuthError.trim() ? raw.lastAuthError : null,
+  };
+}
+
 export function normalizeSystemTelemetry(rawInput: unknown): SystemTelemetry | undefined {
   if (!rawInput || typeof rawInput !== 'object') return undefined;
   const raw = rawInput as Record<string, unknown>;
@@ -616,6 +724,11 @@ export function normalizeSystemTelemetry(rawInput: unknown): SystemTelemetry | u
   const strOrNull = (v: unknown): string | null =>
     typeof v === 'string' && v.trim() ? v.trim() : null;
 
+  const thermal =
+    raw.thermal && typeof raw.thermal === 'object'
+      ? normalizeThermalTelemetry(raw.thermal)
+      : undefined;
+
   return {
     hostname: String(raw.hostname ?? 'xploreos.local'),
     osVersion: String(raw.osVersion ?? 'XploreOS v0.3'),
@@ -629,6 +742,7 @@ export function normalizeSystemTelemetry(rawInput: unknown): SystemTelemetry | u
     storageTotalGb: Math.max(0, Number(raw.storageTotalGb ?? 0) || 0),
     fanRpm: numOrNull(raw.fanRpm),
     cpuTempC: numOrNull(raw.cpuTempC),
+    thermal,
     uptimeSeconds: Math.max(0, Math.round(Number(raw.uptimeSeconds ?? 0) || 0)),
     displayWidth: Math.max(1, Math.round(Number(raw.displayWidth ?? 2560) || 2560)),
     displayHeight: Math.max(1, Math.round(Number(raw.displayHeight ?? 1600) || 1600)),
@@ -1061,6 +1175,18 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
       ? normalizeDeviceControls(rawDeviceControls, policies.maxVolumePercent)
       : undefined;
 
+  const grokbotSession = normalizeGrokbotSession(raw.grokbotSession ?? raw.grokbot_session);
+  const thermal =
+    normalizeThermalTelemetry(raw.thermal) ??
+    systemTelemetry?.thermal ??
+    (systemTelemetry && (systemTelemetry.cpuTempC !== null || systemTelemetry.fanRpm !== null)
+      ? {
+          ...DEFAULT_THERMAL_TELEMETRY,
+          cpuTempC: systemTelemetry.cpuTempC,
+          fanRpms: systemTelemetry.fanRpm !== null ? [systemTelemetry.fanRpm] : [],
+        }
+      : undefined);
+
   return {
     balance,
     piggyBank,
@@ -1081,6 +1207,8 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     overrides,
     systemLogs,
     grokbot,
+    grokbotSession,
+    thermal,
     activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
     children: asArray<DashboardChild>(raw.children),
     tls: raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined,
@@ -1587,6 +1715,209 @@ export async function clearGrokbotTranscript(): Promise<{ ok: boolean; deleted?:
     ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
     deleted: raw.deleted !== undefined ? Number(raw.deleted) : undefined,
   };
+}
+
+/* ============================================================================
+ * Guided Grokbot App Auth, Thermal Fan Profiles, Children, Gamepads & Helpers
+ * ============================================================================ */
+
+export function buildAuthenticatedWsUrl(wsPath: string): string {
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const normalized = wsPath.startsWith('/') ? wsPath : `/${wsPath}`;
+  let url = `${proto}//${window.location.host}${normalized}`;
+  try {
+    const token = sessionStorage.getItem('xploreos.dashboardToken');
+    if (token) {
+      url += `${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`;
+    }
+  } catch {
+    // Same-origin HttpOnly cookie authenticates HTTPS sessions
+  }
+  return url;
+}
+
+export async function logoutDashboard(): Promise<void> {
+  setDashboardToken(null);
+  try {
+    await fetch('/api/admin/session', { method: 'DELETE', credentials: 'include' });
+  } catch {
+    // Best-effort cookie clear
+  }
+}
+
+export async function fetchGrokbotSessionStatus(): Promise<GrokbotSessionStatus> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/status');
+  return normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION };
+}
+
+export async function startGrokbotAuth(
+  mode: 'remote_stream' = 'remote_stream'
+): Promise<{ ok: boolean; session: GrokbotSessionStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/auth/start', {
+    method: 'POST',
+    body: JSON.stringify({ mode }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+  };
+}
+
+export async function stopGrokbotAuth(): Promise<{ ok: boolean; session: GrokbotSessionStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/auth/stop', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+  };
+}
+
+export async function restartGrokbotApp(): Promise<{ ok: boolean; session: GrokbotSessionStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/restart', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+  };
+}
+
+export async function resetGrokbotSession(): Promise<{ ok: boolean; session: GrokbotSessionStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/reset', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+  };
+}
+
+export async function testGrokbotCli(): Promise<{
+  ok: boolean;
+  session: GrokbotSessionStatus;
+  probe?: Record<string, unknown>;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/test-cli', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+    probe: raw.probe && typeof raw.probe === 'object' ? (raw.probe as Record<string, unknown>) : undefined,
+  };
+}
+
+export async function setThermalProfile(
+  profile: ThermalProfile
+): Promise<{ ok: boolean; thermal: ThermalTelemetry }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/device/thermal-profile', {
+    method: 'POST',
+    body: JSON.stringify({ profile }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    thermal:
+      normalizeThermalTelemetry(raw.thermal ?? raw) ?? {
+        ...DEFAULT_THERMAL_TELEMETRY,
+        thermalProfile: profile,
+      },
+  };
+}
+
+export async function createDashboardChild(payload: {
+  displayName: string;
+  avatarUrl?: string;
+  theme?: AgeTheme;
+  visualTheme?: VisualTheme;
+  dailyLimitMinutes?: number;
+}) {
+  return apiRequest<{ ok?: boolean; child?: DashboardChild }>('/api/admin/children', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchHomeschoolDaySummary(profileId: string): Promise<HomeschoolDaySummary> {
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+  const [dayRes, revRes] = await Promise.all([
+    apiRequest<{
+      checklist?: {
+        items?: Array<{ status?: string; done?: boolean }>;
+      };
+    }>(`/api/admin/homeschool/${encodeURIComponent(profileId)}/day?day=${encodeURIComponent(day)}`).catch(
+      () => null
+    ),
+    apiRequest<{
+      submissions?: unknown[];
+      offline?: unknown[];
+    }>(`/api/admin/homeschool/review?profileId=${encodeURIComponent(profileId)}`).catch(() => null),
+  ]);
+
+  const items = dayRes?.checklist?.items ?? [];
+  const done = items.filter(
+    (item) => item.done === true || item.status === 'done' || item.status === 'approved'
+  ).length;
+  const pendingReview =
+    (Array.isArray(revRes?.submissions) ? revRes.submissions.length : 0) +
+    (Array.isArray(revRes?.offline) ? revRes.offline.length : 0);
+
+  return {
+    done,
+    total: items.length,
+    pendingReview,
+  };
+}
+
+export async function fetchGamepads(): Promise<GamepadsState | null> {
+  try {
+    const raw = await apiRequest<Record<string, unknown>>('/api/admin/gamepads');
+    return (raw.gamepads ?? raw) as GamepadsState;
+  } catch {
+    return null;
+  }
+}
+
+export async function toggleGamepadBluetooth(powered: boolean) {
+  return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/bluetooth', {
+    method: 'POST',
+    body: JSON.stringify({ powered }),
+  });
+}
+
+export async function scanGamepads() {
+  return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/scan', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export async function pairGamepad(mac: string) {
+  return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/pair', {
+    method: 'POST',
+    body: JSON.stringify({ mac }),
+  });
+}
+
+export async function disconnectGamepad(mac: string) {
+  return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/disconnect', {
+    method: 'POST',
+    body: JSON.stringify({ mac }),
+  });
+}
+
+export async function forgetGamepad(mac: string) {
+  return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/forget', {
+    method: 'POST',
+    body: JSON.stringify({ mac }),
+  });
 }
 
 export function fileToBase64(file: File): Promise<string> {

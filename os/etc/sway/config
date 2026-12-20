@@ -75,4 +75,8 @@ for_window [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\
 for_window [app_id="^xploreos-webapp-"] fullscreen disable
 for_window [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] fullscreen disable
 
+# Workspace 9: PIN-gated Parent Local Grokbot Sign-In window (Option B)
+assign [app_id="^xploreos-grokbot-auth$"] workspace number 9
+for_window [app_id="^xploreos-grokbot-auth$"] fullscreen enable
+
 exec /usr/libexec/xploreos/launch-shell.sh

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5174",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "test": "tsx --test src/hooks/useColorScheme.test.ts src/utils/pinned-tiles.test.ts src/utils/command-parser.test.ts"
   },
   "dependencies": {
     "@xploreos/shared": "workspace:*",

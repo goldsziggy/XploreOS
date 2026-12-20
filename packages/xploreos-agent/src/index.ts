@@ -7,6 +7,7 @@ import { desc, eq, gte, and, inArray, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,7 @@ import {
   DEFAULT_VISUAL_THEME,
   SystemPoliciesSchema,
   DeskFolderSchema,
+  ThermalProfileSchema,
   isVisualTheme,
   type AppManifest,
   type CoinLedgerEntry,
@@ -57,6 +59,7 @@ import {
   GrokbotBridgeService,
   type GrokbotConfigUpdateInput,
 } from './services/grokbot-bridge.js';
+import { GrokbotSessionService } from './services/grokbot-session.js';
 import { extractZipBundleSafe, regenerateChromiumPolicy } from './services/sideloader.js';
 import {
   createXploreOsMcpServer,
@@ -520,6 +523,8 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'PLAY_RESUMED',
   'PROFILE_UPDATED',
   'WINDOWS_UPDATED',
+  'GROKBOT_SESSION_UPDATED',
+  'THERMAL_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -1601,6 +1606,13 @@ bindGrokbotProfile = (profileId: string) => {
 };
 bindGrokbotProfile(sessionChildId);
 
+const grokbotSession = new GrokbotSessionService({
+  grokbotBridge,
+  swayIpc,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  recordLog: recordSystemLog,
+});
+
 const systemControls = new SystemControlsService({
   sqlite,
   adminPort: ADMIN_PORT,
@@ -2259,11 +2271,21 @@ kidServer.post('/api/kid/parent/lock', async (req) => {
 kidServer.get('/api/kid/parent/overview', async (req, reply) => {
   if (!requireParent(req, reply)) return;
   const policies = bridge.getPolicies();
+  const stOverrides = {
+    freeExploreMode: policies.freeExploreMode,
+    bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+  };
   const children = listChildren(sqlite).map((child) => ({
     ...child,
-    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd),
+    screenTime: screenTime.status(child.id, policies.bedtimeStart, policies.bedtimeEnd, new Date(), stOverrides),
     balance: withEconomyChild(child.id, () => bridge.getPiggyBankBalance()),
   }));
+  const [grokbotSessionStatus, systemTelemetry, tailscale] = await Promise.all([
+    grokbotSession.getStatus(),
+    collectSystemTelemetry(),
+    tailscaleService.getStatus(deviceTls.sans ?? []),
+  ]);
+  const thermal = systemTelemetry.thermal ?? (await telemetryService.getThermalTelemetry());
   return {
     ok: true,
     children,
@@ -2272,6 +2294,19 @@ kidServer.get('/api/kid/parent/overview', async (req, reply) => {
     policies,
     mustChangePin: false,
     tls: deviceTls,
+    grokbotSession: grokbotSessionStatus,
+    grokbot: grokbotBridge.getOverviewSummary(sessionChildId),
+    systemTelemetry,
+    thermal,
+    deviceControls: systemControls.getState(policies.maxVolumePercent),
+    tailscale,
+    frozenSession: economy.getFrozenSession(),
+    overrides: {
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+      unlockedSlugs: economy.getUnlockedSlugs(),
+      pinLockedOut: pinAttempts.isLocked(),
+    },
   };
 });
 
@@ -2404,6 +2439,10 @@ function applyTimeGrant(
     source,
     bedtimeStart: policies.bedtimeStart,
     bedtimeEnd: policies.bedtimeEnd,
+    overrides: {
+      freeExploreMode: policies.freeExploreMode,
+      bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+    },
   });
   if (!result.ok) return { ok: false, statusCode: 400, body: result };
   if (profileId === sessionChildId) broadcastScreenTime(profileId);
@@ -3494,6 +3533,73 @@ kidServer.post<{ Body?: { token?: string; profileId?: string } }>(
   }
 );
 
+kidServer.get<{ Querystring: { force?: string } }>('/api/kid/parent/grokbot/status', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const forceProbe = req.query?.force === '1' || req.query?.force === 'true';
+  const session = await grokbotSession.getStatus({ forceProbe });
+  return { ok: true, session, ...session };
+});
+
+kidServer.post<{ Body?: { token?: string; mode?: 'remote_stream' | 'local_display' } }>(
+  '/api/kid/parent/grokbot/auth/start',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const mode = req.body?.mode === 'remote_stream' ? 'remote_stream' : 'local_display';
+    try {
+      const session = await grokbotSession.startAuth(mode);
+      return { ok: true, session, ...session };
+    } catch (err) {
+      return reply.code(500).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to start Grokbot sign-in session',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/auth/stop', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const session = await grokbotSession.stopAuth();
+  return { ok: true, session, ...session };
+});
+
+kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/restart', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const session = await grokbotSession.restartApp();
+  return { ok: true, session, ...session };
+});
+
+kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/reset', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const session = await grokbotSession.resetSession();
+  return { ok: true, session, ...session };
+});
+
+kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/test-cli', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const probe = await grokbotBridge.probeCli();
+  const session = await grokbotSession.getStatus({ forceProbe: true, probeOverride: probe });
+  return { ok: true, probe, session, ...session };
+});
+
+kidServer.post<{ Body?: { token?: string; profile?: string } }>(
+  '/api/kid/parent/device/thermal-profile',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const parsed = ThermalProfileSchema.safeParse(req.body?.profile);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        ok: false,
+        error: 'profile must be one of: quiet, balanced, cool',
+      });
+    }
+    const thermal = await telemetryService.setThermalProfile(parsed.data);
+    recordSystemLog('thermal', 'info', `Parent Mode set thermal profile to ${parsed.data}`);
+    bridge.broadcastShellEvent({ type: 'THERMAL_UPDATED', thermal });
+    return { ok: true, thermal };
+  }
+);
+
 // Serve shared artwork/SFX/JS bundle assets on :4000 so fallback Chromium kiosk & shell-dist never 404
 kidServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
   const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -3617,12 +3723,13 @@ adminServer.addHook('onRequest', async (req, reply) => {
     hostHeader: typeof req.headers.host === 'string' ? req.headers.host : undefined,
     allowedOrigins: configuredCorsOrigins,
   });
+  const isAdminWs = pathOnly === '/ws/admin' || pathOnly === '/ws/admin/grokbot-auth';
   if (origin && !corsDecision.allow) {
     if (
       pathOnly.startsWith('/api/') ||
       pathOnly === '/mcp' ||
       pathOnly.startsWith('/mcp/') ||
-      pathOnly === '/ws/admin'
+      isAdminWs
     ) {
       return reply.code(403).send({ ok: false, error: 'Cross-origin request blocked' });
     }
@@ -3637,7 +3744,6 @@ adminServer.addHook('onRequest', async (req, reply) => {
     if (req.method === 'OPTIONS') return reply.code(204).send();
   }
 
-  const isAdminWs = pathOnly === '/ws/admin';
   if (!isAdminWs && !adminPathNeedsAuth(req.url, req.method)) return;
   const token = readAdminRequestToken(req, isAdminWs);
   if (!verifySessionToken(token, adminSessionSecret)) {
@@ -3660,6 +3766,89 @@ adminServer.get('/ws/admin', { websocket: true }, (socket, req) => {
   adminWsClients.add(socket);
   socket.on('close', () => adminWsClients.delete(socket));
   socket.on('error', () => adminWsClients.delete(socket));
+});
+
+adminServer.get('/ws/admin/grokbot-auth', { websocket: true }, (socket, req) => {
+  const token = readAdminRequestToken(req, true);
+  if (!verifySessionToken(token, adminSessionSecret)) {
+    try {
+      socket.close(4401, 'Parent sign-in required');
+    } catch {
+      // Ignore close errors
+    }
+    return;
+  }
+
+  const target = grokbotSession.getVncTarget();
+  if (!target) {
+    try {
+      socket.close(4409, 'Auth stream not active');
+    } catch {
+      // Ignore close errors
+    }
+    return;
+  }
+
+  const tcp = net.createConnection({ host: target.host, port: target.port });
+  let closed = false;
+
+  const cleanup = (wsCode?: number, wsReason?: string) => {
+    if (closed) return;
+    closed = true;
+    try {
+      if (!tcp.destroyed) tcp.destroy();
+    } catch {
+      // Ignore TCP teardown errors
+    }
+    try {
+      if (socket.readyState === 1 || socket.readyState === 0) {
+        socket.close(wsCode ?? 1000, wsReason ?? 'Auth stream closed');
+      }
+    } catch {
+      // Ignore WS teardown errors
+    }
+  };
+
+  tcp.on('data', (chunk: Buffer) => {
+    if (closed) return;
+    try {
+      if (socket.readyState === 1) {
+        socket.send(chunk);
+      }
+    } catch {
+      cleanup(1011, 'WebSocket send error');
+    }
+  });
+
+  tcp.on('error', () => {
+    cleanup(1011, 'Auth display stream unavailable');
+  });
+
+  tcp.on('close', () => {
+    cleanup(1000, 'Auth display stream ended');
+  });
+
+  socket.on('message', (data: Buffer | ArrayBuffer | Buffer[] | string) => {
+    if (closed || tcp.destroyed) return;
+    try {
+      let buf: Buffer;
+      if (Buffer.isBuffer(data)) {
+        buf = data;
+      } else if (Array.isArray(data)) {
+        buf = Buffer.concat(data);
+      } else if (data instanceof ArrayBuffer) {
+        buf = Buffer.from(data);
+      } else {
+        buf = Buffer.from(String(data));
+      }
+      tcp.write(buf);
+    } catch {
+      cleanup(1011, 'TCP write error');
+    }
+  });
+
+  socket.on('close', () => cleanup());
+  socket.on('error', () => cleanup());
 });
 
 function payLearnCoins(profileId: string, slug: string, coins: number, label: string): PayResult {
@@ -3918,12 +4107,14 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
       ledger: bridge.getRecentLedger(30),
     };
   });
-  const [telemetrySummary, tailscale, systemTelemetry, windows] = await Promise.all([
+  const [telemetrySummary, tailscale, systemTelemetry, windows, grokbotSessionStatus] = await Promise.all([
     withEconomyChild(focusId, () => bridge.getTelemetrySummary()),
     tailscaleService.getStatus(deviceTls.sans ?? []),
     collectSystemTelemetry(),
     swayIpc.listExternalWindows(),
+    grokbotSession.getStatus(),
   ]);
+  const thermal = systemTelemetry.thermal ?? (await telemetryService.getThermalTelemetry());
   return {
     ...focused,
     activeProfileId: focusId,
@@ -3938,6 +4129,7 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
     deviceControls: systemControls.getState(policies.maxVolumePercent),
     telemetry: telemetrySummary,
     systemTelemetry,
+    thermal,
     tailscale,
     dictation: dictationService!.getState(),
     windows,
@@ -3949,6 +4141,7 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
     },
     systemLogs: [...systemAuditLogs].reverse().slice(0, 100),
     grokbot: grokbotBridge.getOverviewSummary(focusId),
+    grokbotSession: grokbotSessionStatus,
     mustChangePin: systemControls.mustChangePin(),
     tls: deviceTls,
   };
@@ -4157,6 +4350,66 @@ adminServer.delete<{ Querystring: { profileId?: string } }>('/api/admin/grokbot/
     messages: res.messages,
   };
 });
+
+adminServer.get<{ Querystring: { force?: string } }>('/api/admin/grokbot/status', async (req) => {
+  const forceProbe = req.query?.force === '1' || req.query?.force === 'true';
+  const session = await grokbotSession.getStatus({ forceProbe });
+  return { ok: true, session, ...session };
+});
+
+adminServer.post<{ Body?: { mode?: 'remote_stream' | 'local_display' } }>(
+  '/api/admin/grokbot/auth/start',
+  async (req, reply) => {
+    const mode = req.body?.mode === 'local_display' ? 'local_display' : 'remote_stream';
+    try {
+      const session = await grokbotSession.startAuth(mode);
+      return { ok: true, session, ...session };
+    } catch (err) {
+      return reply.code(500).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to start Grokbot sign-in session',
+      });
+    }
+  }
+);
+
+adminServer.post('/api/admin/grokbot/auth/stop', async () => {
+  const session = await grokbotSession.stopAuth();
+  return { ok: true, session, ...session };
+});
+
+adminServer.post('/api/admin/grokbot/restart', async () => {
+  const session = await grokbotSession.restartApp();
+  return { ok: true, session, ...session };
+});
+
+adminServer.post('/api/admin/grokbot/reset', async () => {
+  const session = await grokbotSession.resetSession();
+  return { ok: true, session, ...session };
+});
+
+adminServer.post('/api/admin/grokbot/test-cli', async () => {
+  const probe = await grokbotBridge.probeCli();
+  const session = await grokbotSession.getStatus({ forceProbe: true, probeOverride: probe });
+  return { ok: true, probe, session, ...session };
+});
+
+adminServer.post<{ Body?: { profile?: string } }>(
+  '/api/admin/device/thermal-profile',
+  async (req, reply) => {
+    const parsed = ThermalProfileSchema.safeParse(req.body?.profile);
+    if (!parsed.success) {
+      return reply.code(400).send({
+        ok: false,
+        error: 'profile must be one of: quiet, balanced, cool',
+      });
+    }
+    const thermal = await telemetryService.setThermalProfile(parsed.data);
+    recordSystemLog('thermal', 'info', `Parent set thermal profile to ${parsed.data}`);
+    bridge.broadcastShellEvent({ type: 'THERMAL_UPDATED', thermal });
+    return { ok: true, thermal };
+  }
+);
 
 adminServer.post<{ Body: { delta: number; note?: string; announceOnScreenTts?: boolean; profileId?: string } }>(
   '/api/admin/coins/adjust',
@@ -5020,6 +5273,7 @@ if (systemControls.mustChangePin()) {
 async function shutdown() {
   clearInterval(powerPollTimer);
   clearInterval(tickTimer);
+  grokbotSession.dispose();
   swayIpc.stopPolling();
   dictationService?.dispose();
   deskFs.stopTuxPaintWatcher();

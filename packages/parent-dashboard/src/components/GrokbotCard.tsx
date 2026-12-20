@@ -45,6 +45,7 @@ interface GrokbotCardProps {
   grokbot: GrokbotOverviewSummary;
   connected: boolean;
   mode?: 'compact' | 'full';
+  section?: 'all' | 'transcript' | 'guardrails';
   activeChild?: DashboardChild;
   lastUpdated?: Date | null;
   onOpenFullConfig?: () => void;
@@ -134,13 +135,13 @@ function SparkyEmblem({ size = 50, active = true }: { size?: number; active?: bo
         cx="32"
         cy="32"
         r="17.5"
-        stroke={active ? '#E2E8F0' : '#94A3B8'}
+        stroke={active ? 'var(--gw-blue)' : 'var(--gw-ink-dim)'}
         strokeWidth="1.2"
         strokeOpacity="0.45"
       />
       <path
         d="M32 19L35.2 28.8L45 32L35.2 35.2L32 45L28.8 35.2L19 32L28.8 28.8L32 19Z"
-        fill={active ? '#F3F4F6' : '#9CA3AF'}
+        fill={active ? 'var(--gw-ink)' : 'var(--gw-ink-muted)'}
       />
     </svg>
   );
@@ -152,6 +153,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   grokbot,
   connected,
   mode = 'full',
+  section = 'all',
   activeChild,
   lastUpdated,
   onOpenFullConfig,
@@ -795,8 +797,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         </div>
       )}
 
-      <div className="bento-two-col">
+      <div className={section === 'all' ? 'bento-two-col' : 'stack-col'}>
         {/* LEFT COLUMN */}
+        {(section === 'all' || section === 'guardrails') && (
         <div className="stack-col">
           {/* Adapter Mode & Account Credentials */}
           <div className="sub-panel">
@@ -1078,10 +1081,12 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             </button>
           </form>
         </div>
+        )}
 
         {/* RIGHT COLUMN */}
         <div className="stack-col">
           {/* Cloud-Side Hardening Checklist */}
+          {(section === 'all' || section === 'guardrails') && (
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
@@ -1123,8 +1128,10 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               })}
             </div>
           </div>
+          )}
 
           {/* Full Transcript Audit Log */}
+          {(section === 'all' || section === 'transcript') && (
           <div className="sub-panel" style={{ flex: 1 }}>
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
@@ -1155,6 +1162,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
 
             {renderTranscriptBox(false)}
           </div>
+          )}
         </div>
       </div>
     </section>

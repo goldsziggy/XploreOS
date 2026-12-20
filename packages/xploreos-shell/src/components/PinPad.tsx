@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'] as const;
 
@@ -11,6 +11,32 @@ export const PinPad: React.FC<{
   onCancel?: () => void;
 }> = ({ title, detail, error, submitLabel = 'Unlock', onSubmit, onCancel }) => {
   const [pin, setPin] = useState('');
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (/^[0-9]$/.test(event.key)) {
+        event.preventDefault();
+        setPin((value) => (value.length >= 8 ? value : value + event.key));
+      } else if (event.key === 'Backspace') {
+        event.preventDefault();
+        setPin((value) => value.slice(0, -1));
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        if (pin.length > 0) setPin('');
+        else onCancel?.();
+      } else if (event.key === 'Enter' && pin.length >= 4) {
+        event.preventDefault();
+        event.stopPropagation();
+        const submitted = pin;
+        window.setTimeout(() => onSubmit(submitted), 0);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onCancel, onSubmit, pin]);
   return (
     <form
       className="kid-facing"

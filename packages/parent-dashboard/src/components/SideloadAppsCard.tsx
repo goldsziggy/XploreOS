@@ -28,6 +28,7 @@ import type { ToastSender } from './PiggyBankCard';
 interface SideloadAppsCardProps {
   apps: AppManifest[];
   compact?: boolean;
+  section?: 'all' | 'catalog' | 'emu-url' | 'zip-upload';
   unlockedSlugs?: string[];
   freeExploreMode?: boolean;
   windows?: UnifiedWindowEntry[];
@@ -56,6 +57,7 @@ function titleize(name: string): string {
 export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
   apps,
   compact = false,
+  section = 'all',
   unlockedSlugs = [],
   freeExploreMode = false,
   windows = [],
@@ -63,7 +65,10 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
   onRefresh,
   onToast,
 }) => {
-  const [tab, setTab] = useState<'zip' | 'webapp' | 'retro'>('zip');
+  const [tab, setTab] = useState<'zip' | 'webapp' | 'retro'>(
+    section === 'emu-url' ? 'webapp' : 'zip'
+  );
+  const effectiveTab = section === 'zip-upload' ? 'zip' : section === 'emu-url' && tab === 'zip' ? 'webapp' : tab;
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -492,40 +497,45 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
         </span>
       </div>
 
-      <div className="bento-two-col">
+      <div className={section === 'all' ? 'bento-two-col' : 'stack-col'}>
         {/* LEFT: Sideloader Forms */}
+        {(section === 'all' || section === 'emu-url' || section === 'zip-upload') && (
         <div className="sub-panel">
+          {section !== 'zip-upload' && (
           <div className="segmented-tabs" role="tablist" style={{ marginBottom: 12 }}>
+            {section === 'all' && (
             <button
               type="button"
               role="tab"
-              aria-selected={tab === 'zip'}
-              className={`seg-tab-btn ${tab === 'zip' ? 'active' : ''}`}
+              aria-selected={effectiveTab === 'zip'}
+              className={`seg-tab-btn ${effectiveTab === 'zip' ? 'active' : ''}`}
               onClick={() => setTab('zip')}
             >
               <HardDriveUpload size={13} /> .ZIP Bundle
             </button>
+            )}
             <button
               type="button"
               role="tab"
-              aria-selected={tab === 'webapp'}
-              className={`seg-tab-btn ${tab === 'webapp' ? 'active' : ''}`}
+              aria-selected={effectiveTab === 'webapp'}
+              className={`seg-tab-btn ${effectiveTab === 'webapp' ? 'active' : ''}`}
               onClick={() => setTab('webapp')}
             >
-              <Globe size={13} /> WebApp
+              <Globe size={13} /> WebApp / EmuBrowser URL
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={tab === 'retro'}
-              className={`seg-tab-btn ${tab === 'retro' ? 'active' : ''}`}
+              aria-selected={effectiveTab === 'retro'}
+              className={`seg-tab-btn ${effectiveTab === 'retro' ? 'active' : ''}`}
               onClick={() => setTab('retro')}
             >
               <Disc3 size={13} /> Retro .ISO
             </button>
           </div>
+          )}
 
-          {tab === 'zip' && (
+          {effectiveTab === 'zip' && (
             <form onSubmit={handleZipSubmit} className="stack-col">
               <div
                 className={`zip-dropzone ${dragging ? 'dragging' : ''}`}
@@ -643,7 +653,7 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
             </form>
           )}
 
-          {tab === 'webapp' && (
+          {effectiveTab === 'webapp' && (
             <form onSubmit={handleWebAppSubmit} className="stack-col">
               <div className="info-callout">
                 Regenerates <code>/etc/chromium/policies/managed/xploreos.json</code> with{' '}
@@ -712,7 +722,7 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
             </form>
           )}
 
-          {tab === 'retro' && (
+          {effectiveTab === 'retro' && (
             <form onSubmit={handleRetroSubmit} className="stack-col">
               <div className="field-grid">
                 <label className="field-label">
@@ -791,8 +801,10 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
             </form>
           )}
         </div>
+        )}
 
         {/* RIGHT: Installed App Catalog + Live Overrides */}
+        {(section === 'all' || section === 'catalog') && (
         <div className="sub-panel">
           <div className="sub-panel-header">
             <h3 className="sub-panel-title">
@@ -928,6 +940,7 @@ export const SideloadAppsCard: React.FC<SideloadAppsCardProps> = ({
             </div>
           )}
         </div>
+        )}
       </div>
     </section>
   );

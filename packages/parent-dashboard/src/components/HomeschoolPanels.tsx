@@ -55,8 +55,9 @@ function daysAgo(days: number): string {
 export const HomeschoolPanels: React.FC<{
   profileId: string;
   apps: AppManifest[];
+  section?: 'all' | 'checklist' | 'review' | 'records';
   onToast: (kind: 'success' | 'error' | 'info', message: string) => void;
-}> = ({ profileId, apps, onToast }) => {
+}> = ({ profileId, apps, section = 'all', onToast }) => {
   const [weekday, setWeekday] = useState(new Date().getDay());
   const [day, setDay] = useState(todayKey());
   const [bonus, setBonus] = useState(0);
@@ -108,19 +109,31 @@ export const HomeschoolPanels: React.FC<{
   }, [profileId, from, to]);
 
   useEffect(() => {
-    void loadTemplate().catch((err: unknown) =>
-      onToast('error', err instanceof Error ? err.message : 'Could not load the list')
-    );
-    void loadReview().catch(() => undefined);
-  }, [loadTemplate, loadReview, onToast]);
+    if (section === 'all' || section === 'checklist') {
+      void loadTemplate().catch((err: unknown) =>
+        onToast('error', err instanceof Error ? err.message : 'Could not load the list')
+      );
+    }
+    if (section === 'all' || section === 'review') {
+      void loadReview().catch(() => undefined);
+    }
+    if (section === 'records') {
+      void loadRecords().catch(() => undefined);
+    }
+  }, [section, loadTemplate, loadReview, loadRecords, onToast]);
 
   const updateItem = (index: number, patch: Partial<ItemDraft>) => {
     setItems((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   };
 
+  const showChecklist = section === 'all' || section === 'checklist';
+  const showReview = section === 'all' || section === 'review';
+  const showRecords = section === 'all' || section === 'records';
+
   return (
     <section className="homeschool-panels">
       {/* Daily Checklist Editor */}
+      {showChecklist && (
       <article className="panel-card" data-testid="dashboard-checklist">
         <div className="panel-head">
           <div className="panel-title-group">
@@ -385,9 +398,12 @@ export const HomeschoolPanels: React.FC<{
           </div>
         </div>
       </article>
+      )}
 
       {/* Review Queue + Homeschool Records */}
-      <div className="bento-two-col">
+      {(showReview || showRecords) && (
+      <div className={showReview && showRecords ? 'bento-two-col' : 'stack-col'}>
+        {showReview && (
         <article className="panel-card" data-testid="dashboard-review-queue">
           <div className="panel-head">
             <div className="panel-title-group">
@@ -534,7 +550,9 @@ export const HomeschoolPanels: React.FC<{
             </div>
           ) : null}
         </article>
+        )}
 
+        {showRecords && (
         <article className="panel-card" id="homeschool-records" data-testid="dashboard-records">
           <div className="panel-head">
             <div className="panel-title-group">
@@ -657,7 +675,9 @@ export const HomeschoolPanels: React.FC<{
             </ul>
           </div>
         </article>
+        )}
       </div>
+      )}
     </section>
   );
 };

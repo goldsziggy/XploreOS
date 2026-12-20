@@ -24,6 +24,7 @@ import {
   GrokBotCliAdapter,
   buildKidSafePromptEnvelope,
   redactOutboundPii,
+  resolveDefaultGrokbotXdgConfigHome,
   type GrokBotCliCredentials,
   type GrokBotCliProbeResult,
 } from './grokbot-cli-adapter.js';
@@ -631,7 +632,8 @@ export class GrokbotBridgeService {
     const apiBase = row?.apiBase.trim() || process.env.CURSOR_API_BASE_URL?.trim() || undefined;
     const gatewayUrl = bundle?.gatewayUrl || process.env.GROK_BOT_GATEWAY_URL?.trim() || undefined;
     const gatewayToken = bundle?.gatewayToken || process.env.GROK_BOT_GATEWAY_TOKEN?.trim() || undefined;
-    const xdgConfigHome = this.envXdgConfigHome || process.env.XDG_CONFIG_HOME?.trim() || undefined;
+    const xdgConfigHome =
+      this.envXdgConfigHome || resolveDefaultGrokbotXdgConfigHome();
     return {
       ...(accessToken ? { accessToken } : {}),
       ...(apiBase ? { apiBase } : {}),
@@ -737,7 +739,10 @@ export class GrokbotBridgeService {
       refreshToken: pick('GROKBOT_REFRESH_TOKEN'),
       gatewayUrl: pick('GROK_BOT_GATEWAY_URL'),
       gatewayToken: pick('GROK_BOT_GATEWAY_TOKEN'),
-      xdgConfigHome: pick('GROKBOT_XDG_CONFIG_HOME') ?? pick('XDG_CONFIG_HOME'),
+      xdgConfigHome:
+        pick('GROKBOT_XDG_CONFIG_HOME') ??
+        fileVars.XDG_CONFIG_HOME?.trim() ??
+        resolveDefaultGrokbotXdgConfigHome(),
       allowedAgentId: pick('GROKBOT_ALLOWED_AGENT_ID'),
       displayName: pick('GROKBOT_DISPLAY_NAME'),
       avatarUrl: pick('GROKBOT_AVATAR_URL'),
@@ -850,7 +855,8 @@ export class GrokbotBridgeService {
       row.accessToken.trim() ||
         row.refreshToken.trim() ||
         hasGatewayCreds ||
-        this.cliProbe?.appSessionUsable
+        this.cliProbe?.appSessionUsable ||
+        this.cliProbe?.gatewayAuthPresent
     );
     const effectiveEngine: GrokbotEngine =
       row.mode === 'mock'
@@ -939,6 +945,15 @@ export class GrokbotBridgeService {
       delete nextBundle.gatewayToken;
       nextLastError = null;
       if (!input.mode) nextMode = 'mock';
+      if (this.cliProbe) {
+        this.cliProbe = {
+          ...this.cliProbe,
+          gatewayAuthPresent: false,
+          appSessionPresent: false,
+          appSessionUsable: false,
+          appSessionError: null,
+        };
+      }
     } else {
       if (typeof input.accessToken === 'string' && input.accessToken.trim().length > 0) {
         nextAccessToken = input.accessToken.trim();

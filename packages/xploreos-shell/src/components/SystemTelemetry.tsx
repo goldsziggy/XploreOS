@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import type { SystemTelemetry } from '@xploreos/shared';
-import { BatteryCharging, Cpu, Fan, HardDrive, Laptop, MemoryStick, Monitor, ShieldCheck, Wifi } from 'lucide-react';
+import type { SystemTelemetry, ThermalProfile } from '@xploreos/shared';
+import { BatteryCharging, Cpu, Fan, HardDrive, Laptop, MemoryStick, Monitor, ShieldCheck, Thermometer, Wifi } from 'lucide-react';
 import { fetchSystemTelemetry } from '../utils/api';
 
 function formatUptime(seconds: number): string {
@@ -19,6 +19,19 @@ function thresholdColor(pct: number, invert = false): string {
   if (pct >= 88) return 'var(--xplore-semantic-stop)';
   if (pct >= 70) return 'var(--xplore-semantic-warn)';
   return 'var(--xplore-semantic-ok)';
+}
+
+function thermalTempColor(tempC: number | null): string {
+  if (tempC === null) return 'var(--xplore-text-muted)';
+  if (tempC >= 85) return 'var(--xplore-semantic-stop)';
+  if (tempC >= 72) return 'var(--xplore-semantic-warn)';
+  return 'var(--xplore-semantic-ok)';
+}
+
+function formatThermalProfile(profile: ThermalProfile): string {
+  if (profile === 'quiet') return 'Quiet';
+  if (profile === 'cool') return 'Max Cool';
+  return 'Balanced';
 }
 
 const MetricBar: React.FC<{ percent: number; color: string }> = ({ percent, color }) => (
@@ -84,6 +97,22 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
   const ramPct = Math.round((telemetry.memoryUsedMb / Math.max(1, telemetry.memoryTotalMb)) * 100);
   const storagePct = Math.round((telemetry.storageUsedGb / Math.max(1, telemetry.storageTotalGb)) * 100);
   const battPct = telemetry.batteryPercent ?? 100;
+  const thermal = telemetry.thermal;
+  const liveCpuTempC = thermal?.cpuTempC ?? telemetry.cpuTempC;
+  const fanRpms =
+    thermal && thermal.fanRpms.length > 0
+      ? thermal.fanRpms
+      : telemetry.fanRpm !== null
+        ? [telemetry.fanRpm]
+        : [];
+  const fanRpmLabel =
+    fanRpms.length > 1
+      ? `${fanRpms.map((rpm, idx) => `F${idx + 1} ${rpm}`).join(' / ')} RPM`
+      : fanRpms.length === 1
+        ? `${fanRpms[0]} RPM`
+        : 'Auto';
+  const thermalProfileLabel = formatThermalProfile(thermal?.thermalProfile ?? 'balanced');
+  const fanControlActive = thermal?.fanControlActive ?? false;
 
   return (
     <div
@@ -171,12 +200,21 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
         {/* CPU & Thermals */}
         <div className="xploreos-cc-tile">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-              <Cpu size={15} color="var(--xplore-accent-cyan)" /> CPU Load
+              <Cpu size={15} color="var(--xplore-accent-cyan)" /> CPU &amp; Thermals
             </span>
-            <span style={{ fontFamily: 'var(--xplore-font-mono)', fontSize: 13, fontWeight: 700 }}>
-              {Math.round(telemetry.cpuLoadPercent)}%
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontFamily: 'var(--xplore-font-mono)', fontSize: 12.5, fontWeight: 700 }}>
+              <span>{Math.round(telemetry.cpuLoadPercent)}%</span>
+              {liveCpuTempC !== null && (
+                <span
+                  data-testid="telemetry-cpu-temp"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: thermalTempColor(liveCpuTempC) }}
+                >
+                  <Thermometer size={12} />
+                  {Math.round(liveCpuTempC)}°C
+                </span>
+              )}
             </span>
           </div>
           <MetricBar percent={telemetry.cpuLoadPercent} color={thresholdColor(telemetry.cpuLoadPercent)} />
@@ -184,10 +222,47 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
               {telemetry.cpuModel}
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'var(--xplore-font-mono)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <span
+              data-testid="telemetry-fan-rpms"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontFamily: 'var(--xplore-font-mono)', whiteSpace: 'nowrap', flexShrink: 0 }}
+            >
               <Fan size={11} />
-              {telemetry.fanRpm !== null ? `${telemetry.fanRpm} RPM` : 'Auto'}
-              {telemetry.cpuTempC !== null ? ` · ${Math.round(telemetry.cpuTempC)}°C` : ''}
+              {fanRpmLabel}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
+            <span
+              data-testid="telemetry-thermal-profile"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '2px 8px',
+                borderRadius: 999,
+                fontSize: 10.5,
+                fontWeight: 600,
+                background: 'var(--xplore-surface-tile-hover)',
+                border: '1px solid var(--xplore-border-hairline)',
+                color: 'var(--xplore-text-secondary)',
+              }}
+            >
+              {thermalProfileLabel}
+            </span>
+            <span
+              data-testid="telemetry-fan-control-status"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                padding: '2px 8px',
+                borderRadius: 999,
+                fontSize: 10.5,
+                fontWeight: 600,
+                background: 'var(--xplore-surface-elevated)',
+                border: `1px solid ${fanControlActive ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)'}`,
+                color: fanControlActive ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)',
+              }}
+            >
+              {fanControlActive ? 'Fan Control Active' : 'SMC Auto'}
             </span>
           </div>
         </div>

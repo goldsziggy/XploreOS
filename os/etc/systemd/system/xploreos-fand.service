@@ -1,0 +1,15 @@
+[Unit]
+Description=XploreOS Silent 2015 MacBook Pro Fan Controller
+After=multi-user.target mbp2015-acpi.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/libexec/xploreos/xploreos-fand.py
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

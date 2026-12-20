@@ -1,5 +1,6 @@
 import { adminUrlFor, preferHttpsAdminUrl, type DeviceTlsInfo } from '@xploreos/shared';
 import type {
+  ActivePlaySession,
   AgeTheme,
   AppManifest,
   ChildProfile,
@@ -11,7 +12,10 @@ import type {
   GameProgressSummary,
   GameSaveSlot,
   GamepadsState,
+  GrokbotConfig,
   GrokbotKidState,
+  GrokbotMessage,
+  GrokbotSessionStatus,
   GrokbotStarterPrompt,
   KidBootstrapResponse,
   MailContact,
@@ -21,6 +25,9 @@ import type {
   ScreenTimeStatus,
   SystemPolicies,
   SystemTelemetry,
+  TailscaleStatus,
+  ThermalProfile,
+  ThermalTelemetry,
   UnifiedWindowEntry,
   VisualTheme,
   WifiNetwork,
@@ -38,7 +45,11 @@ export function setShellProfileId(profileId: string | null): void {
 export function agentFetch(input: string, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   if (shellProfileId) headers.set('x-xplore-profile', shellProfileId);
-  return fetch(input, { ...init, headers });
+  let signal = init?.signal;
+  if (!signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    signal = AbortSignal.timeout(15_000);
+  }
+  return fetch(input, { ...init, headers, signal });
 }
 
 export const DEFAULT_POLICIES: SystemPolicies = {
@@ -1493,14 +1504,17 @@ export async function verifyParentPin(pin: string): Promise<{ ok: boolean; error
 }
 
 export async function scanWifiNetworks(
-  pin: string
-): Promise<{ ok: boolean; networks: WifiNetwork[]; error?: string; unauthorized?: boolean; offline?: boolean }> {
+  pin: string,
+  parentToken?: string
+): Promise<{ ok: boolean; networks: WifiNetwork[]; controls?: DeviceControlsState; error?: string; unauthorized?: boolean; offline?: boolean }> {
   const cleanPin = pin.trim();
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (parentToken) headers['x-parent-token'] = parentToken;
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/scan`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: cleanPin }),
+      headers,
+      body: JSON.stringify({ pin: cleanPin, ...(parentToken ? { token: parentToken } : {}) }),
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.status === 403 || res.status === 401) {
@@ -1530,7 +1544,7 @@ export async function scanWifiNetworks(
         active: Boolean(item.active),
       }))
       .filter((n) => n.ssid.length > 0);
-    return { ok: true, networks, offline: false };
+    return { ok: true, networks, controls: extractControlsPayload(json), offline: false };
   } catch {
     return { ok: false, networks: [], unauthorized: true, error: 'Parent PIN required.', offline: true };
   }
@@ -1539,17 +1553,23 @@ export async function scanWifiNetworks(
 export async function connectWifiNetwork(
   pin: string,
   ssid: string,
-  password?: string
+  password?: string,
+  parentToken?: string
 ): Promise<DeviceControlMutationResult> {
   const cleanPin = pin.trim();
   try {
-    const body: { pin: string; ssid: string; password?: string } = { pin: cleanPin, ssid };
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (parentToken) headers['x-parent-token'] = parentToken;
+    const body: { pin: string; ssid: string; password?: string; token?: string } = { pin: cleanPin, ssid };
     if (password && password.length > 0) {
       body.password = password;
     }
+    if (parentToken) {
+      body.token = parentToken;
+    }
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/connect`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1578,13 +1598,19 @@ export async function connectWifiNetwork(
   }
 }
 
-export async function toggleWifiRadio(pin: string, enabled: boolean): Promise<DeviceControlMutationResult> {
+export async function toggleWifiRadio(
+  pin: string,
+  enabled: boolean,
+  parentToken?: string
+): Promise<DeviceControlMutationResult> {
   const cleanPin = pin.trim();
   try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (parentToken) headers['x-parent-token'] = parentToken;
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/controls/wifi/toggle`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pin: cleanPin, enabled }),
+      headers,
+      body: JSON.stringify({ pin: cleanPin, enabled, ...(parentToken ? { token: parentToken } : {}) }),
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (res.status === 403 || res.status === 401) {
@@ -1731,6 +1757,19 @@ export async function extendChildTime(
   }
 }
 
+export interface ParentGrokbotSummary {
+  config: GrokbotConfig;
+  messageCount: number;
+  recentMessages: GrokbotMessage[];
+}
+
+export interface ParentOverridesSummary {
+  freeExploreMode: boolean;
+  bedtimeOverrideUntilMs: number;
+  unlockedSlugs: string[];
+  pinLockedOut?: boolean;
+}
+
 export interface ParentOverview {
   children: Array<ChildProfile & { screenTime?: ScreenTimeStatus; balance?: number }>;
   apps: AppManifest[];
@@ -1743,7 +1782,36 @@ export interface ParentOverview {
     status: string;
   }>;
   policies: SystemPolicies;
+  mustChangePin?: boolean;
   tls?: DeviceTlsInfo;
+  grokbotSession?: GrokbotSessionStatus;
+  grokbot?: ParentGrokbotSummary;
+  systemTelemetry?: SystemTelemetry;
+  thermal?: ThermalTelemetry;
+  deviceControls?: DeviceControlsState;
+  tailscale?: TailscaleStatus;
+  frozenSession?: ActivePlaySession | null;
+  overrides?: ParentOverridesSummary;
+}
+
+function extractGrokbotSession(json: Record<string, unknown>): GrokbotSessionStatus | undefined {
+  if (json.session && typeof json.session === 'object') {
+    return json.session as GrokbotSessionStatus;
+  }
+  if (typeof json.serviceState === 'string' && typeof json.authState === 'string') {
+    return json as unknown as GrokbotSessionStatus;
+  }
+  return undefined;
+}
+
+function extractThermalTelemetry(json: Record<string, unknown>): ThermalTelemetry | undefined {
+  if (json.thermal && typeof json.thermal === 'object') {
+    return json.thermal as ThermalTelemetry;
+  }
+  if (typeof json.thermalProfile === 'string') {
+    return json as unknown as ThermalTelemetry;
+  }
+  return undefined;
 }
 
 export async function fetchParentOverview(token: string): Promise<ParentOverview | null> {
@@ -1753,12 +1821,45 @@ export async function fetchParentOverview(token: string): Promise<ParentOverview
     });
     if (!res.ok) return null;
     const json = await readJson(res);
+    const systemTelemetry =
+      json.systemTelemetry && typeof json.systemTelemetry === 'object'
+        ? (json.systemTelemetry as SystemTelemetry)
+        : undefined;
+    const thermal =
+      json.thermal && typeof json.thermal === 'object'
+        ? (json.thermal as ThermalTelemetry)
+        : systemTelemetry?.thermal;
     return {
       children: Array.isArray(json.children) ? (json.children as ParentOverview['children']) : [],
       apps: Array.isArray(json.apps) ? (json.apps as AppManifest[]) : [],
       quarantine: Array.isArray(json.quarantine) ? (json.quarantine as ParentOverview['quarantine']) : [],
       policies: (json.policies as SystemPolicies) ?? DEFAULT_POLICIES,
+      mustChangePin: typeof json.mustChangePin === 'boolean' ? json.mustChangePin : undefined,
       tls: json.tls && typeof json.tls === 'object' ? (json.tls as DeviceTlsInfo) : undefined,
+      grokbotSession:
+        json.grokbotSession && typeof json.grokbotSession === 'object'
+          ? (json.grokbotSession as GrokbotSessionStatus)
+          : undefined,
+      grokbot:
+        json.grokbot && typeof json.grokbot === 'object' ? (json.grokbot as ParentGrokbotSummary) : undefined,
+      systemTelemetry,
+      thermal,
+      deviceControls:
+        json.deviceControls && typeof json.deviceControls === 'object'
+          ? normalizeDeviceControls(json.deviceControls as Partial<DeviceControlsState>)
+          : undefined,
+      tailscale:
+        json.tailscale && typeof json.tailscale === 'object' ? (json.tailscale as TailscaleStatus) : undefined,
+      frozenSession:
+        json.frozenSession === null
+          ? null
+          : json.frozenSession && typeof json.frozenSession === 'object'
+            ? (json.frozenSession as ActivePlaySession)
+            : undefined,
+      overrides:
+        json.overrides && typeof json.overrides === 'object'
+          ? (json.overrides as ParentOverridesSummary)
+          : undefined,
     };
   } catch {
     return null;
@@ -1785,6 +1886,81 @@ export async function parentJson(
   } catch {
     return { ok: false, error: 'XploreOS could not save that.', json: {} };
   }
+}
+
+export interface ParentGrokbotSessionResult {
+  ok: boolean;
+  session?: GrokbotSessionStatus;
+  error?: string;
+}
+
+export async function fetchParentGrokbotStatus(token: string): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/status', 'GET');
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function startParentGrokbotAuth(
+  token: string,
+  mode: 'local_display' | 'remote_stream' = 'local_display'
+): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/auth/start', 'POST', { mode });
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function stopParentGrokbotAuth(token: string): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/auth/stop', 'POST', {});
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function restartParentGrokbotApp(token: string): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/restart', 'POST', {});
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function resetParentGrokbotSession(token: string): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/reset', 'POST', {});
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function testParentGrokbotCli(token: string): Promise<ParentGrokbotSessionResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/test-cli', 'POST', {});
+  return {
+    ok: res.ok,
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export async function setParentThermalProfile(
+  token: string,
+  profile: ThermalProfile
+): Promise<{ ok: boolean; thermal?: ThermalTelemetry; error?: string }> {
+  const res = await parentJson(token, '/api/kid/parent/device/thermal-profile', 'POST', { profile });
+  return {
+    ok: res.ok,
+    thermal: extractThermalTelemetry(res.json),
+    error: res.error,
+  };
 }
 
 export async function fetchKidChecklist(): Promise<Record<string, unknown> | null> {

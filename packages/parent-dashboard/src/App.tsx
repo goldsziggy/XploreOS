@@ -1,44 +1,60 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { DeviceControlsState, DeviceTlsInfo } from '@xploreos/shared';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  DeviceControlsState,
+  DeviceTlsInfo,
+  GatewayTileId,
+  GrokbotSessionStatus,
+  ThermalTelemetry,
+} from '@xploreos/shared';
+import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import {
-  AlertCircle,
-  CheckCircle2,
-  ChevronDown,
-  Info,
-  RefreshCw,
-  Sun,
-  Volume2,
-  VolumeX,
-  Zap,
-} from 'lucide-react';
-import {
+  adjustCoins,
   AdminAuthError,
+  buildAuthenticatedWsUrl,
   DEFAULT_DEVICE_CONTROLS,
   DEFAULT_GROKBOT_CONFIG,
+  DEFAULT_GROKBOT_SESSION,
   DEFAULT_POLICIES,
+  extendDashboardChild,
   fetchAdminOverview,
   fetchAuthStatus,
+  fetchHomeschoolDaySummary,
   loginDashboard,
+  logoutDashboard,
+  normalizeGrokbotSession,
+  normalizeThermalTelemetry,
   saveFirstParentPin,
-  setAdminBrightness,
   setAdminVolume,
+  setFreeExploreMode,
+  setThermalProfile,
+  startGrokbotAuth,
+  updateGrokbotConfig,
   type AdminOverview,
-  type DashboardChild,
+  type HomeschoolDaySummary,
 } from './api';
+import { BottomTabBar } from './components/BottomTabBar';
 import { CertTrustHelp } from './components/CertTrustHelp';
-import { ChildThemeCard } from './components/ChildThemeCard';
-import { DeviceControlsStrip } from './components/DeviceControlsStrip';
-import { GrokbotCard } from './components/GrokbotCard';
-import { HomeschoolPanels } from './components/HomeschoolPanels';
-import { MailQuarantineCard } from './components/MailQuarantineCard';
-import { MasterOverrideBar } from './components/MasterOverrideBar';
-import { PiggyBankCard, QuestSenderCard } from './components/PiggyBankCard';
-import { SideloadAppsCard } from './components/SideloadAppsCard';
-import { SystemAccessPanel } from './components/SystemAccessPanel';
-import { TailscaleCard } from './components/TailscaleCard';
-import { TypingSkillsCard } from './components/TypingSkillsCard';
-
-type NavTab = 'dashboard' | 'sparky' | 'catalog' | 'mail' | 'system';
+import { CommandPill } from './components/CommandPill';
+import { GatewayHub } from './components/GatewayHub';
+import { GrokbotAuthModal } from './components/GrokbotAuthModal';
+import { QuickOverridesSheet } from './components/QuickOverridesSheet';
+import { TileWorkspace } from './components/TileWorkspace';
+import { TopGatewayBar } from './components/TopGatewayBar';
+import { useColorScheme } from './hooks/useColorScheme';
+import {
+  formatThermalLabel,
+  type CommandContext,
+  type ParsedCommandAction,
+} from './utils/command-parser';
+import { computeLiveTileSummaries, GATEWAY_TILE_META } from './utils/gateway-tiles';
+import { buildGatewayHash, DEFAULT_TILE_TABS, parseGatewayHash } from './utils/hash-route';
+import {
+  DEFAULT_PINNED_TILES,
+  GATEWAY_TILE_IDS,
+  loadPinnedTiles,
+  savePinnedTiles,
+  togglePinnedTile,
+} from './utils/pinned-tiles';
 
 interface ToastMessage {
   id: number;
@@ -75,19 +91,11 @@ const EMPTY_OVERVIEW: AdminOverview = {
   },
 };
 
-function childAgeTag(child?: DashboardChild): string {
-  if (!child) return 'Explorer';
-  if (child.theme === 'little') return 'Age 4–6';
-  if (child.theme === 'adventurers') return 'Age 9–12';
-  return 'Age 6–8';
-}
-
-function formatClock(date: Date): string {
-  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
-
 export default function App() {
+  const { appearance, resolvedTheme, setAppearance } = useColorScheme();
+
   const [overview, setOverview] = useState<AdminOverview>(EMPTY_OVERVIEW);
+  const [homeschoolSummary, setHomeschoolSummary] = useState<HomeschoolDaySummary | null>(null);
   const [connected, setConnected] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -101,28 +109,48 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [signInTls, setSignInTls] = useState<DeviceTlsInfo | undefined>();
 
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
   const [selectedChildId, setSelectedChildId] = useState('');
   const selectedChildIdRef = useRef('');
-  const [nowClock, setNowClock] = useState<Date>(() => new Date());
 
-  // Header quick slider draft states (prevent background refresh snapping mid-drag)
-  const [headerVolDraft, setHeaderVolDraft] = useState<number | null>(null);
-  const [headerBrightDraft, setHeaderBrightDraft] = useState<number | null>(null);
-  const volTimerRef = useRef<number | null>(null);
-  const brightTimerRef = useRef<number | null>(null);
+  // Hash-synced Level 1 Hub <-> Level 2 Metro Pivot Workspace route
+  const [route, setRoute] = useState(() =>
+    typeof window !== 'undefined' ? parseGatewayHash(window.location.hash) : { tileId: null, tab: null }
+  );
+
+  // Long-press pinnable bottom tab bar favorites (max 3)
+  const [pinnedTiles, setPinnedTiles] = useState<GatewayTileId[]>(() =>
+    loadPinnedTiles(undefined, DEFAULT_PINNED_TILES)
+  );
+
+  const [quickOverridesOpen, setQuickOverridesOpen] = useState(false);
+  const [grokbotAuthModalOpen, setGrokbotAuthModalOpen] = useState(false);
+  const commandInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     selectedChildIdRef.current = selectedChildId;
   }, [selectedChildId]);
 
+  // Keep hash route synced with browser/mobile back-forward navigation
   useEffect(() => {
-    const id = window.setInterval(() => setNowClock(new Date()), 15000);
-    return () => {
-      window.clearInterval(id);
-      if (volTimerRef.current !== null) window.clearTimeout(volTimerRef.current);
-      if (brightTimerRef.current !== null) window.clearTimeout(brightTimerRef.current);
+    const onHashChange = () => {
+      setRoute(parseGatewayHash(window.location.hash));
     };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const navigateTo = useCallback((tileId: GatewayTileId | null, tab?: string | null) => {
+    const nextHash = buildGatewayHash(tileId, tab);
+    if (typeof window !== 'undefined') {
+      if (nextHash) {
+        if (window.location.hash !== nextHash) {
+          window.location.hash = nextHash;
+        }
+      } else if (window.location.hash) {
+        window.history.pushState(null, '', `${window.location.pathname}${window.location.search}`);
+      }
+    }
+    setRoute(parseGatewayHash(nextHash));
   }, []);
 
   const pushToast = useCallback((kind: 'success' | 'error' | 'info', message: string) => {
@@ -130,10 +158,32 @@ export default function App() {
     setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4200);
+    }, 4000);
   }, []);
 
-  // ALWAYS preserves selectedChildId across all manual, automatic, and component-triggered refreshes
+  const handleTogglePin = useCallback(
+    (tileId: GatewayTileId) => {
+      const title = GATEWAY_TILE_META[tileId].title;
+      setPinnedTiles((current) => {
+        const res = togglePinnedTile(current, tileId);
+        if (res.action === 'limit_reached') {
+          pushToast('info', 'Up to 3 tiles can be pinned — unpin one first.');
+          return current;
+        }
+        const saved = savePinnedTiles(res.next);
+        pushToast(
+          'info',
+          res.action === 'pinned'
+            ? `Pinned ${title} to bottom bar.`
+            : `Unpinned ${title} from bottom bar.`
+        );
+        return saved;
+      });
+    },
+    [pushToast]
+  );
+
+  // ALWAYS preserves selectedChildId across manual, automatic, and component-triggered refreshes
   const refreshOverview = useCallback(async (manual = false, profileIdOverride?: string) => {
     if (manual) setRefreshing(true);
     const targetProfileId = profileIdOverride ?? (selectedChildIdRef.current || undefined);
@@ -144,11 +194,22 @@ export default function App() {
       setLoadError(null);
       setLastUpdated(new Date());
       setAuthMode('ready');
-      setSelectedChildId((current) => {
-        const resolved = current || data.activeProfileId || data.children?.[0]?.id || '';
-        selectedChildIdRef.current = resolved;
-        return resolved;
-      });
+
+      const resolvedChildId =
+        profileIdOverride ||
+        selectedChildIdRef.current ||
+        data.activeProfileId ||
+        data.children?.[0]?.id ||
+        '';
+      if (resolvedChildId && resolvedChildId !== selectedChildIdRef.current) {
+        selectedChildIdRef.current = resolvedChildId;
+        setSelectedChildId(resolvedChildId);
+      }
+      if (resolvedChildId) {
+        void fetchHomeschoolDaySummary(resolvedChildId)
+          .then((summary) => setHomeschoolSummary(summary))
+          .catch(() => undefined);
+      }
     } catch (err) {
       if (err instanceof AdminAuthError) {
         setAuthMode(err.code === 'PIN_CHANGE_REQUIRED' ? 'first-run' : 'pin');
@@ -173,6 +234,33 @@ export default function App() {
     [refreshOverview]
   );
 
+  const updateControlsState = useCallback((nextControls: DeviceControlsState) => {
+    setOverview((prev) => ({ ...prev, deviceControls: nextControls }));
+  }, []);
+
+  const updateThermalState = useCallback((nextThermal: ThermalTelemetry) => {
+    setOverview((prev) => ({
+      ...prev,
+      thermal: nextThermal,
+      systemTelemetry: prev.systemTelemetry
+        ? {
+            ...prev.systemTelemetry,
+            cpuTempC: nextThermal.cpuTempC ?? prev.systemTelemetry.cpuTempC,
+            fanRpm:
+              nextThermal.fanRpms.length > 0
+                ? Math.max(...nextThermal.fanRpms)
+                : prev.systemTelemetry.fanRpm,
+            thermal: nextThermal,
+          }
+        : prev.systemTelemetry,
+    }));
+  }, []);
+
+  const updateGrokbotSessionState = useCallback((nextSession: GrokbotSessionStatus) => {
+    setOverview((prev) => ({ ...prev, grokbotSession: nextSession }));
+  }, []);
+
+  // Boot auth check
   useEffect(() => {
     void fetchAuthStatus()
       .then((status) => {
@@ -186,7 +274,7 @@ export default function App() {
       .catch(() => setAuthMode('pin'));
   }, [refreshOverview]);
 
-  // Calm 45s heartbeat fallback while primary real-time sync arrives over /ws/admin
+  // Calm 45s heartbeat fallback while real-time push arrives over /ws/admin
   useEffect(() => {
     if (authMode !== 'ready') return;
     const timer = window.setInterval(() => {
@@ -195,11 +283,7 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [authMode, refreshOverview]);
 
-  const updateControlsState = useCallback((nextControls: DeviceControlsState) => {
-    setOverview((prev) => ({ ...prev, deviceControls: nextControls }));
-  }, []);
-
-  // Event-driven WebSocket push (/ws/admin) for <200ms live updates without polling storms
+  // Event-driven WebSocket push (/ws/admin) for live controls, thermal, Grokbot session & telemetry
   useEffect(() => {
     if (authMode !== 'ready' || typeof window === 'undefined' || typeof WebSocket === 'undefined') {
       return;
@@ -219,25 +303,13 @@ export default function App() {
       refreshDebounceTimer = window.setTimeout(() => {
         refreshDebounceTimer = null;
         if (!disposed) void refreshOverview(false);
-      }, 100);
-    };
-
-    const buildWsUrl = (): string => {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      let url = `${proto}//${window.location.host}/ws/admin`;
-      try {
-        const token = sessionStorage.getItem('xploreos.dashboardToken');
-        if (token) url += `?token=${encodeURIComponent(token)}`;
-      } catch {
-        // Same-origin HttpOnly cookie authenticates HTTPS sessions
-      }
-      return url;
+      }, 120);
     };
 
     const connect = () => {
       if (disposed) return;
       try {
-        socket = new WebSocket(buildWsUrl());
+        socket = new WebSocket(buildAuthenticatedWsUrl('/ws/admin'));
       } catch {
         scheduleReconnect();
         return;
@@ -256,10 +328,34 @@ export default function App() {
           return;
         }
         const type = typeof parsed.type === 'string' ? parsed.type : '';
-        if (type === 'DEVICE_CONTROLS_UPDATED' && parsed.controls && typeof parsed.controls === 'object') {
+        if (
+          type === 'DEVICE_CONTROLS_UPDATED' &&
+          parsed.controls &&
+          typeof parsed.controls === 'object'
+        ) {
           updateControlsState(parsed.controls as DeviceControlsState);
           setLastUpdated(new Date());
           return;
+        }
+        if (type === 'THERMAL_UPDATED' && parsed.thermal && typeof parsed.thermal === 'object') {
+          const nextThermal = normalizeThermalTelemetry(parsed.thermal);
+          if (nextThermal) {
+            updateThermalState(nextThermal);
+            setLastUpdated(new Date());
+            return;
+          }
+        }
+        if (
+          type === 'GROKBOT_SESSION_UPDATED' &&
+          parsed.session &&
+          typeof parsed.session === 'object'
+        ) {
+          const nextSession = normalizeGrokbotSession(parsed.session);
+          if (nextSession) {
+            updateGrokbotSessionState(nextSession);
+            setLastUpdated(new Date());
+            return;
+          }
         }
         if (type) {
           scheduleOverviewRefresh();
@@ -313,74 +409,222 @@ export default function App() {
         }
       }
     };
-  }, [authMode, refreshOverview, updateControlsState]);
+  }, [
+    authMode,
+    refreshOverview,
+    updateControlsState,
+    updateThermalState,
+    updateGrokbotSessionState,
+  ]);
 
-  // Header Sound & Display quick handlers
+  // Global keyboard shortcuts: Cmd/Ctrl+K focuses CommandPill, 1–8 opens Hub tiles
+  useEffect(() => {
+    if (authMode !== 'ready') return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        commandInputRef.current?.focus();
+        commandInputRef.current?.select();
+        return;
+      }
+
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (grokbotAuthModalOpen || quickOverridesOpen) return;
+
+      const target = ev.target as HTMLElement | null;
+      const isEditing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditing) return;
+
+      if (route.tileId === null && ev.key >= '1' && ev.key <= '8') {
+        const idx = Number.parseInt(ev.key, 10) - 1;
+        const tileId = GATEWAY_TILE_IDS[idx];
+        if (tileId) {
+          ev.preventDefault();
+          navigateTo(tileId, DEFAULT_TILE_TABS[tileId]);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [authMode, grokbotAuthModalOpen, quickOverridesOpen, route.tileId, navigateTo]);
+
+  const childrenList = overview.children ?? [];
+  const activeChild =
+    childrenList.find((child) => child.id === selectedChildId) ?? childrenList[0];
+
+  const tileSummaries = useMemo(
+    () =>
+      computeLiveTileSummaries({
+        overview,
+        activeChild,
+        homeschoolSummary,
+      }),
+    [overview, activeChild, homeschoolSummary]
+  );
+
   const controls = overview.deviceControls ?? {
     ...DEFAULT_DEVICE_CONTROLS,
     maxVolumePercent: overview.policies.maxVolumePercent,
   };
-  const maxVolume = Math.max(0, Math.min(100, controls.maxVolumePercent ?? overview.policies.maxVolumePercent));
-  const headerVolume = Math.min(maxVolume, headerVolDraft ?? controls.volumePercent);
-  const headerBrightness = headerBrightDraft ?? controls.brightnessPercent;
+  const freeExploreMode = Boolean(
+    overview.overrides?.freeExploreMode ?? overview.policies.freeExploreMode
+  );
+  const thermalProfile =
+    overview.thermal?.thermalProfile ??
+    overview.systemTelemetry?.thermal?.thermalProfile ??
+    'balanced';
 
-  const commitHeaderVolume = async (nextVol: number) => {
-    const clamped = Math.max(0, Math.min(maxVolume, Math.round(nextVol)));
-    try {
-      const res = await setAdminVolume({ volumePercent: clamped });
-      if (res.controls) updateControlsState(res.controls);
-      else await refreshCurrent();
-    } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Volume update failed');
-    } finally {
-      setHeaderVolDraft(null);
-    }
-  };
+  const commandContext: CommandContext = useMemo(
+    () => ({
+      activeChildId: activeChild?.id ?? selectedChildId,
+      activeChildName: activeChild?.displayName ?? 'Explorer',
+      children: childrenList,
+      balance: activeChild?.balance ?? overview.balance,
+      freeExploreMode,
+      thermalProfile,
+      sparkyEnabled: overview.grokbot.config.enabled,
+      volumePercent: controls.volumePercent,
+      muted: controls.muted,
+      dailyExtensionMinutes: activeChild?.screenTime?.extensionMinutes ?? 0,
+    }),
+    [
+      activeChild,
+      selectedChildId,
+      childrenList,
+      overview.balance,
+      freeExploreMode,
+      thermalProfile,
+      overview.grokbot.config.enabled,
+      controls.volumePercent,
+      controls.muted,
+    ]
+  );
 
-  const handleHeaderVolumeSlide = (val: number) => {
-    const clamped = Math.max(0, Math.min(maxVolume, val));
-    setHeaderVolDraft(clamped);
-    if (volTimerRef.current !== null) window.clearTimeout(volTimerRef.current);
-    volTimerRef.current = window.setTimeout(() => {
-      volTimerRef.current = null;
-      void commitHeaderVolume(clamped);
-    }, 160);
-  };
+  const handleApplyCommandAction = useCallback(
+    async (action: ParsedCommandAction) => {
+      try {
+        switch (action.type) {
+          case 'adjust_coins':
+            await adjustCoins({
+              delta: action.delta,
+              note: action.note,
+              announceOnScreenTts: true,
+              profileId: action.profileId,
+            });
+            await refreshCurrent();
+            pushToast(
+              'success',
+              `${action.delta > 0 ? '+' : ''}${action.delta} Coins applied to ${action.childName}.`
+            );
+            break;
 
-  const handleHeaderMuteToggle = async () => {
-    try {
-      const res = await setAdminVolume({ muted: !controls.muted });
-      if (res.controls) updateControlsState(res.controls);
-      else await refreshCurrent();
-    } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Mute toggle failed');
-    }
-  };
+          case 'set_free_explore':
+            await setFreeExploreMode(action.enabled);
+            await refreshCurrent();
+            pushToast(
+              action.enabled ? 'success' : 'info',
+              action.enabled ? 'Free Explore Mode enabled.' : 'Free Explore Mode disabled.'
+            );
+            break;
 
-  const commitHeaderBrightness = async (nextVal: number) => {
-    const clamped = Math.max(15, Math.min(100, Math.round(nextVal)));
-    try {
-      const res = await setAdminBrightness({ brightnessPercent: clamped });
-      if (res.controls) updateControlsState(res.controls);
-      else await refreshCurrent();
-    } catch (err) {
-      pushToast('error', err instanceof Error ? err.message : 'Brightness update failed');
-    } finally {
-      setHeaderBrightDraft(null);
-    }
-  };
+          case 'set_thermal_profile': {
+            const res = await setThermalProfile(action.profile);
+            updateThermalState(res.thermal);
+            await refreshCurrent();
+            pushToast('success', `Fan profile set to ${formatThermalLabel(action.profile)}.`);
+            break;
+          }
 
-  const handleHeaderBrightnessSlide = (val: number) => {
-    const clamped = Math.max(15, Math.min(100, val));
-    setHeaderBrightDraft(clamped);
-    if (brightTimerRef.current !== null) window.clearTimeout(brightTimerRef.current);
-    brightTimerRef.current = window.setTimeout(() => {
-      brightTimerRef.current = null;
-      void commitHeaderBrightness(clamped);
-    }, 160);
-  };
+          case 'set_sparky_enabled':
+            await updateGrokbotConfig({ enabled: action.enabled });
+            await refreshCurrent();
+            pushToast(
+              action.enabled ? 'success' : 'info',
+              action.enabled ? 'Ask Sparky resumed.' : 'Ask Sparky paused immediately.'
+            );
+            break;
 
-  // Auth Gate (Obsidian-Glass)
+          case 'extend_screen_time': {
+            const targetId = action.profileId ?? activeChild?.id;
+            if (!targetId) {
+              pushToast('error', 'No child profile selected.');
+              return;
+            }
+            await extendDashboardChild(targetId, action.kind);
+            await refreshCurrent();
+            pushToast('success', `Extended ${action.childName} (${action.minutesLabel}).`);
+            break;
+          }
+
+          case 'set_volume': {
+            const res = await setAdminVolume({
+              volumePercent: action.volumePercent,
+              muted: action.muted,
+            });
+            if (res.controls) updateControlsState(res.controls);
+            else await refreshCurrent();
+            pushToast(
+              'success',
+              action.muted
+                ? 'Mac audio muted.'
+                : action.volumePercent !== undefined
+                  ? `Mac volume set to ${action.volumePercent}%.`
+                  : 'Mac audio unmuted.'
+            );
+            break;
+          }
+        }
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Command failed');
+      }
+    },
+    [activeChild?.id, pushToast, refreshCurrent, updateControlsState, updateThermalState]
+  );
+
+  const handleCommandNavigate = useCallback(
+    (tileId: GatewayTileId, tab?: string, openGrokbotAuth?: boolean) => {
+      navigateTo(tileId, tab ?? tileSummaries[tileId].defaultTab ?? DEFAULT_TILE_TABS[tileId]);
+      if (openGrokbotAuth) {
+        void startGrokbotAuth('remote_stream')
+          .then((res) => {
+            updateGrokbotSessionState(res.session);
+            setGrokbotAuthModalOpen(true);
+          })
+          .catch((err: unknown) =>
+            pushToast(
+              'error',
+              err instanceof Error ? err.message : 'Unable to start Grokbot sign-in stream'
+            )
+          );
+      }
+    },
+    [navigateTo, pushToast, tileSummaries, updateGrokbotSessionState]
+  );
+
+  const handlePrintRecords = useCallback(() => {
+    navigateTo('today-school', 'records');
+    window.setTimeout(() => {
+      document.body.classList.add('printing-records');
+      window.print();
+      document.body.classList.remove('printing-records');
+    }, 350);
+  }, [navigateTo]);
+
+  const handleSignOut = useCallback(() => {
+    void logoutDashboard().finally(() => {
+      setConnected(false);
+      setPin('');
+      setAuthError(null);
+      setAuthMode('pin');
+    });
+  }, []);
+
+  // Auth Gate (Airy Daylight / Codex Obsidian adaptive)
   if (authMode === 'loading' || authMode === 'pin' || authMode === 'first-run') {
     return (
       <div className="auth-gate">
@@ -415,16 +659,16 @@ export default function App() {
           <div className="auth-badge-row">
             <span className="pill-badge pill-emerald">
               <span className="status-dot dot-emerald" />
-              XploreOS · :8443
+              XploreOS Gateway · :8443
             </span>
           </div>
-          <h1 className="auth-title">XploreOS Parent Console</h1>
+          <h1 className="auth-title">Parent Gateway</h1>
           <p className="panel-subtitle" style={{ marginBottom: 16 }}>
             {authMode === 'first-run'
               ? 'Choose a new 4–8 digit Parent PIN. 1234 is not allowed.'
               : authMode === 'loading'
                 ? 'Connecting to XploreOS control plane…'
-                : 'Enter the Parent PIN to open the telemetry console.'}
+                : 'Enter the Parent PIN to open the gateway.'}
           </p>
           {authMode !== 'loading' ? (
             <div className="stack-col">
@@ -447,7 +691,9 @@ export default function App() {
                   inputMode="numeric"
                   aria-label="Parent PIN again"
                   placeholder="Confirm Parent PIN"
-                  onChange={(event) => setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                  onChange={(event) =>
+                    setPinAgain(event.target.value.replace(/\D/g, '').slice(0, 8))
+                  }
                 />
               ) : null}
               {authError ? (
@@ -470,430 +716,113 @@ export default function App() {
   }
 
   const adminPort = overview.deviceStatus.adminPort ?? 8443;
-  const childrenList = overview.children ?? [];
-  const activeChild =
-    childrenList.find((child) => child.id === selectedChildId) ?? childrenList[0];
-
-  const freeExploreMode = Boolean(
-    overview.overrides?.freeExploreMode ?? overview.policies.freeExploreMode
+  const overridesAlert = Boolean(
+    freeExploreMode || overview.frozenSession?.frozen || activeChild?.screenTime?.timeUp
   );
-  const bedtimeOverrideUntilMs =
-    overview.overrides?.bedtimeOverrideUntilMs ?? overview.policies.bedtimeOverrideUntilMs ?? 0;
-  const bedtimeOverrideActive = bedtimeOverrideUntilMs > Date.now();
-
-  const batteryPct = overview.systemTelemetry?.batteryPercent ?? controls.batteryPercent ?? 100;
-  const batteryCharging =
-    overview.systemTelemetry?.acConnected ??
-    (controls.acConnected || controls.batteryStatus === 'charging');
-  const batteryTone =
-    batteryPct <= 14 && !batteryCharging
-      ? 'crimson'
-      : batteryPct <= 35 && !batteryCharging
-        ? 'amber'
-        : 'emerald';
-  const filledSegments = Math.max(0, Math.min(6, Math.round((batteryPct / 100) * 6)));
-
-  const screenTime = activeChild?.screenTime;
-  const screenTimeDisplay = freeExploreMode
-    ? { label: 'Free Explore', tone: 'emerald' as const }
-    : bedtimeOverrideActive
-      ? { label: 'Bedtime Override', tone: 'emerald' as const }
-      : screenTime?.bedtimeActive
-        ? { label: 'Bedtime Lock', tone: 'crimson' as const }
-        : screenTime?.timeUp
-          ? { label: 'Time Up', tone: 'crimson' as const }
-          : {
-              label:
-                screenTime !== undefined
-                  ? `${screenTime.remainingMinutes}m left`
-                  : `${overview.policies.dailyScreenLimitMinutes}m cap`,
-              tone: 'amber' as const,
-            };
-
-  const navTabs: Array<{ id: NavTab; label: string; badge?: number; dot?: 'emerald' | 'amber' }> = [
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'sparky', label: 'Sparky AI', dot: overview.grokbot.config.enabled ? undefined : 'amber' },
-    { id: 'catalog', label: 'App Catalog' },
-    {
-      id: 'mail',
-      label: 'Mail Quarantine',
-      badge: overview.quarantine.length > 0 ? overview.quarantine.length : undefined,
-    },
-    {
-      id: 'system',
-      label: 'System & Access',
-      dot: overview.tailscale?.connected ? 'emerald' : undefined,
-    },
-  ];
 
   return (
-    <div className="console-app">
-      {/* Compact Telemetry Top Header Bar (Matching Mock 17) */}
-      <header className="telemetry-topbar">
-        <div className="topbar-left">
-          <div className="topbar-brand-block">
-            <div className="topbar-title-line">
-              <h1 className="console-title">XploreOS Parent Console · :{adminPort}</h1>
-            </div>
-            <div className="topbar-mcp-line">
-              <span
-                className={`mcp-status-pill ${connected ? 'online' : 'offline'}`}
-                role="status"
-                data-testid="mcp-status-pill"
-              >
-                <span className={`status-dot ${connected ? 'dot-emerald' : 'dot-crimson'}`} />
-                {connected ? 'MCP Connected' : `Offline :${adminPort}`}
-              </span>
-            </div>
-          </div>
+    <div className="gw-shell">
+      <TopGatewayBar
+        overview={overview}
+        connected={connected}
+        refreshing={refreshing}
+        activeChild={activeChild}
+        childrenList={childrenList}
+        tls={overview.tls ?? signInTls}
+        appearance={appearance}
+        resolvedTheme={resolvedTheme}
+        onSelectAppearance={setAppearance}
+        onSelectChild={handleSelectChild}
+        onRefresh={() => refreshOverview(true)}
+        onPrintRecords={handlePrintRecords}
+        onSignOut={handleSignOut}
+        onToast={pushToast}
+      />
 
-          {/* Active Child Selector Pill */}
-          {activeChild && (
-            <div className="child-selector-pill" data-testid="header-child-selector">
-              {activeChild.avatarUrl ? (
-                <img
-                  src={activeChild.avatarUrl}
-                  alt={activeChild.displayName}
-                  className="child-pill-avatar"
-                />
-              ) : (
-                <span className="child-pill-avatar-fallback">
-                  {activeChild.displayName.slice(0, 1).toUpperCase()}
-                </span>
-              )}
-              {childrenList.length > 1 ? (
-                <label className="child-select-wrap">
-                  <select
-                    className="child-select-native"
-                    value={activeChild.id}
-                    aria-label="Switch active child"
-                    onChange={(e) => handleSelectChild(e.target.value)}
-                  >
-                    {childrenList.map((child) => (
-                      <option key={child.id} value={child.id}>
-                        {child.displayName} · {childAgeTag(child)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={13} className="child-select-chevron" />
-                </label>
-              ) : (
-                <span className="child-pill-label">
-                  {activeChild.displayName} · {childAgeTag(activeChild)}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Right Telemetry Capsules */}
-        <div className="topbar-right">
-          {/* BATTERY */}
-          <div className="telemetry-capsule" title="Device Battery Status">
-            <span className="capsule-label">BATTERY</span>
-            <div className="capsule-battery-row">
-              <span className={`capsule-value tone-${batteryTone} mono-value`}>
-                {batteryCharging && <Zap size={11} style={{ marginRight: 2 }} />}
-                {controls.batteryPresent ? `${batteryPct}%` : 'AC'}
-              </span>
-              <div className="battery-segments" aria-hidden="true">
-                {[0, 1, 2, 3, 4, 5].map((idx) => (
-                  <span
-                    key={idx}
-                    className={`battery-seg ${idx < filledSegments ? `filled-${batteryTone}` : ''}`}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* SCREEN TIME */}
-          <div className="telemetry-capsule" title="Active Child Screen Time">
-            <span className="capsule-label">SCREEN TIME</span>
-            <span className={`capsule-value tone-${screenTimeDisplay.tone} mono-value`}>
-              {screenTimeDisplay.label}
-            </span>
-          </div>
-
-          {/* SOUND */}
-          <div className="telemetry-capsule capsule-slider" title={`Volume (${controls.muted ? 'Muted' : `${headerVolume}%`})`}>
-            <span className="capsule-label">SOUND</span>
-            <div className="capsule-slider-row">
-              <button
-                type="button"
-                className="capsule-icon-btn"
-                disabled={!connected}
-                onClick={() => void handleHeaderMuteToggle()}
-                aria-label={controls.muted ? 'Unmute sound' : 'Mute sound'}
-              >
-                {controls.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-              </button>
-              <input
-                type="range"
-                className="pill-slider header-slider"
-                min={0}
-                max={Math.max(0, maxVolume)}
-                step={1}
-                value={controls.muted ? 0 : headerVolume}
-                disabled={!connected || maxVolume === 0}
-                aria-label="Quick volume slider"
-                onChange={(e) => handleHeaderVolumeSlide(Number(e.target.value))}
-                onPointerUp={() => {
-                  if (volTimerRef.current !== null && headerVolDraft !== null) {
-                    window.clearTimeout(volTimerRef.current);
-                    volTimerRef.current = null;
-                    void commitHeaderVolume(headerVolDraft);
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          {/* DISPLAY */}
-          <div className="telemetry-capsule capsule-slider" title={`Display Brightness (${headerBrightness}%)`}>
-            <span className="capsule-label">DISPLAY</span>
-            <div className="capsule-slider-row">
-              <Sun size={13} className="muted-icon" />
-              <input
-                type="range"
-                className="pill-slider header-slider"
-                min={15}
-                max={100}
-                step={1}
-                value={headerBrightness}
-                disabled={!connected}
-                aria-label="Quick display brightness slider"
-                onChange={(e) => handleHeaderBrightnessSlide(Number(e.target.value))}
-                onPointerUp={() => {
-                  if (brightTimerRef.current !== null && headerBrightDraft !== null) {
-                    window.clearTimeout(brightTimerRef.current);
-                    brightTimerRef.current = null;
-                    void commitHeaderBrightness(headerBrightDraft);
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Live Clock + Refresh */}
-          <div className="topbar-clock-group">
-            <time className="topbar-clock mono-value">{formatClock(nowClock)}</time>
-            <button
-              type="button"
-              className="icon-action-btn"
-              onClick={() => void refreshOverview(true)}
-              disabled={refreshing}
-              title="Refresh telemetry now"
-              aria-label="Refresh telemetry"
-            >
-              <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Clean 5-Tab Navigation Bar (Matching Mock 17) */}
-      <nav className="console-nav-bar" aria-label="Console Sections" role="tablist">
-        {navTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            className={`console-nav-tab ${activeTab === tab.id ? 'active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
-            data-testid={`nav-tab-${tab.id}`}
-          >
-            <span>{tab.label}</span>
-            {tab.badge !== undefined && <span className="nav-tab-badge">{tab.badge}</span>}
-            {tab.dot && <span className={`status-dot dot-${tab.dot}`} />}
-          </button>
-        ))}
-      </nav>
-
-      {/* Main Workspace */}
-      <main className="console-workspace">
-        {loadError && (
-          <div className="alert-banner alert-crimson" style={{ marginBottom: 14 }} role="alert">
-            <AlertCircle size={16} />
-            <span>
-              Waiting for <code>xploreos-agent</code> on port :{adminPort} ({loadError})
-            </span>
-          </div>
-        )}
-
-        {/* TAB 1: DASHBOARD (Mock 17 Bento Overview) */}
-        {activeTab === 'dashboard' && (
-          <div className="workspace-stack">
-            <MasterOverrideBar
-              profileId={selectedChildId}
-              childName={activeChild?.displayName}
-              apps={overview.apps}
-              overrides={overview.overrides}
-              freeExploreMode={freeExploreMode}
-              bedtimeOverrideUntilMs={bedtimeOverrideUntilMs}
-              bedtimeActive={screenTime?.bedtimeActive}
-              timeUp={screenTime?.timeUp}
-              frozenAppTitle={overview.frozenSession?.frozen ? overview.frozenSession.appTitle : null}
-              connected={connected}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <GrokbotCard
-              grokbot={overview.grokbot}
-              connected={connected}
-              mode="compact"
-              activeChild={activeChild}
-              lastUpdated={lastUpdated}
-              onOpenFullConfig={() => setActiveTab('sparky')}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <div className="bento-three-col">
-              <PiggyBankCard
-                profileId={selectedChildId}
-                childName={activeChild?.displayName}
-                balance={overview.balance}
-                piggyBank={overview.piggyBank}
-                ledger={overview.ledger}
-                frozenSession={overview.frozenSession}
-                onRefresh={refreshCurrent}
-                onToast={pushToast}
-              />
-
-              <SideloadAppsCard
-                apps={overview.apps}
-                compact
-                unlockedSlugs={overview.overrides?.unlockedSlugs ?? overview.piggyBank.unlockedSlugs}
-                freeExploreMode={freeExploreMode}
-                windows={overview.windows}
-                onOpenFullCatalog={() => setActiveTab('catalog')}
-                onRefresh={refreshCurrent}
-                onToast={pushToast}
-              />
-
-              <MailQuarantineCard
-                quarantine={overview.quarantine}
-                contacts={overview.contacts}
-                recentDeliveredMail={overview.recentDeliveredMail}
-                childrenProfiles={childrenList}
-                compact
-                onOpenFullMail={() => setActiveTab('mail')}
-                onRefresh={refreshCurrent}
-                onToast={pushToast}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: SPARKY AI */}
-        {activeTab === 'sparky' && (
-          <div className="workspace-stack">
-            <GrokbotCard
-              grokbot={overview.grokbot}
-              connected={connected}
-              mode="full"
-              activeChild={activeChild}
-              lastUpdated={lastUpdated}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-          </div>
-        )}
-
-        {/* TAB 3: APP CATALOG + PROFILES + HOMESCHOOL + SKILLS */}
-        {activeTab === 'catalog' && (
-          <div className="workspace-stack">
-            <SideloadAppsCard
-              apps={overview.apps}
-              compact={false}
-              unlockedSlugs={overview.overrides?.unlockedSlugs ?? overview.piggyBank.unlockedSlugs}
-              freeExploreMode={freeExploreMode}
-              windows={overview.windows}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <ChildThemeCard
-              apps={overview.apps}
-              childrenProfiles={childrenList}
-              selectedId={selectedChildId}
-              onSelect={handleSelectChild}
-              onChanged={() => void refreshCurrent()}
-              onToast={pushToast}
-            />
-
-            <HomeschoolPanels
-              profileId={selectedChildId}
-              apps={overview.apps}
-              onToast={pushToast}
-            />
-
-            <TypingSkillsCard profileId={selectedChildId} onToast={pushToast} />
-          </div>
-        )}
-
-        {/* TAB 4: MAIL QUARANTINE + CONTACTS + QUEST POSTCARD / WRITING PROMPT */}
-        {activeTab === 'mail' && (
-          <div className="workspace-stack">
-            <MailQuarantineCard
-              quarantine={overview.quarantine}
-              contacts={overview.contacts}
-              recentDeliveredMail={overview.recentDeliveredMail}
-              childrenProfiles={childrenList}
-              compact={false}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <QuestSenderCard
-              profileId={selectedChildId}
-              childName={activeChild?.displayName}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-          </div>
-        )}
-
-        {/* TAB 5: SYSTEM & ACCESS */}
-        {activeTab === 'system' && (
-          <div className="workspace-stack">
-            <TailscaleCard
-              tailscale={overview.tailscale}
-              tls={overview.tls ?? signInTls}
-              lanIp={overview.deviceControls?.lanIp ?? overview.systemTelemetry?.lanIp ?? null}
-              adminPort={adminPort}
-              connected={connected}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <SystemAccessPanel
-              dictation={overview.dictation}
-              systemTelemetry={overview.systemTelemetry}
-              windows={overview.windows}
-              policies={overview.policies}
-              initialLogs={overview.systemLogs}
-              connected={connected}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <DeviceControlsStrip
-              deviceControls={overview.deviceControls}
-              policyMaxVolumePercent={overview.policies.maxVolumePercent}
-              connected={connected}
-              onControlsUpdated={updateControlsState}
-              onRefresh={refreshCurrent}
-              onToast={pushToast}
-            />
-
-            <CertTrustHelp tls={overview.tls ?? signInTls} compact />
-          </div>
+      <main className="gw-main">
+        {route.tileId === null ? (
+          <GatewayHub
+            summaries={tileSummaries}
+            pinnedTiles={pinnedTiles}
+            loadError={loadError}
+            adminPort={adminPort}
+            onOpenTile={(id, defaultTab) =>
+              navigateTo(id, defaultTab ?? DEFAULT_TILE_TABS[id])
+            }
+            onTogglePin={handleTogglePin}
+          />
+        ) : (
+          <TileWorkspace
+            tileId={route.tileId}
+            activeTab={route.tab ?? DEFAULT_TILE_TABS[route.tileId]}
+            summary={tileSummaries[route.tileId]}
+            pinned={pinnedTiles.includes(route.tileId)}
+            overview={overview}
+            activeChild={activeChild}
+            selectedChildId={selectedChildId}
+            childrenList={childrenList}
+            connected={connected}
+            lastUpdated={lastUpdated}
+            tls={overview.tls ?? signInTls}
+            appearance={appearance}
+            resolvedTheme={resolvedTheme}
+            onSelectAppearance={setAppearance}
+            onBack={() => navigateTo(null)}
+            onSelectTab={(tabId) => navigateTo(route.tileId, tabId)}
+            onTogglePin={handleTogglePin}
+            onSelectChild={handleSelectChild}
+            onControlsUpdated={updateControlsState}
+            onThermalUpdated={updateThermalState}
+            onGrokbotSessionUpdated={updateGrokbotSessionState}
+            onOpenGrokbotAuthModal={() => setGrokbotAuthModalOpen(true)}
+            onRefresh={refreshCurrent}
+            onToast={pushToast}
+          />
         )}
       </main>
+
+      {/* Floating Thumb-Zone Codex Command & Diff Pill */}
+      <CommandPill
+        inputRef={commandInputRef}
+        context={commandContext}
+        connected={connected}
+        onApplyAction={handleApplyCommandAction}
+        onNavigate={handleCommandNavigate}
+      />
+
+      {/* Pinnable Bottom Tab Bar */}
+      <BottomTabBar
+        activeTileId={route.tileId}
+        pinnedTiles={pinnedTiles}
+        overridesAlert={overridesAlert}
+        onGoHome={() => navigateTo(null)}
+        onOpenTile={(id) => navigateTo(id, tileSummaries[id].defaultTab ?? DEFAULT_TILE_TABS[id])}
+        onOpenQuickOverrides={() => setQuickOverridesOpen(true)}
+      />
+
+      {/* 1-Thumb Emergency Quick Overrides Bottom Sheet */}
+      <QuickOverridesSheet
+        open={quickOverridesOpen}
+        connected={connected}
+        profileId={selectedChildId}
+        childName={activeChild?.displayName}
+        freeExploreMode={freeExploreMode}
+        frozenAppTitle={overview.frozenSession?.frozen ? overview.frozenSession.appTitle : null}
+        timeUp={activeChild?.screenTime?.timeUp}
+        onClose={() => setQuickOverridesOpen(false)}
+        onRefresh={refreshCurrent}
+        onToast={pushToast}
+      />
+
+      {/* 3-Step Guided Grokbot App Sign-In Modal (RFB 3.8 Canvas over /ws/admin/grokbot-auth) */}
+      <GrokbotAuthModal
+        open={grokbotAuthModalOpen}
+        session={overview.grokbotSession ?? DEFAULT_GROKBOT_SESSION}
+        onSessionUpdated={updateGrokbotSessionState}
+        onClose={() => setGrokbotAuthModalOpen(false)}
+        onRefresh={refreshCurrent}
+        onToast={pushToast}
+      />
 
       {/* Live Toast Notifications */}
       {toasts.length > 0 && (

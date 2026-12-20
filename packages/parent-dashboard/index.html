@@ -2,8 +2,34 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>XPLOREOS PARENT CONTROL</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F7F9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0D11" />
+    <meta id="gw-theme-color" name="theme-color" content="#F6F7F9" />
+    <title>XploreOS Parent Gateway</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('xploreos-gateway-appearance') || 'system';
+          var isDark =
+            pref === 'dark' ||
+            (pref !== 'light' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var resolved = isDark ? 'dark' : 'light';
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+          var meta = document.getElementById('gw-theme-color');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0B0D11' : '#F6F7F9');
+        } catch (_err) {
+          var fallbackDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          document.documentElement.dataset.theme = fallbackDark ? 'dark' : 'light';
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -40,6 +40,7 @@ interface SystemAccessPanelProps {
   policies: SystemPolicies;
   initialLogs?: SystemLogEntry[];
   connected: boolean;
+  section?: 'all' | 'input' | 'schedule' | 'telemetry' | 'logs';
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
 }
@@ -79,6 +80,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
   policies,
   initialLogs,
   connected,
+  section = 'all',
   onRefresh,
   onToast,
 }) => {
@@ -248,11 +250,18 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
       ? Math.round((telemetry.storageUsedGb / telemetry.storageTotalGb) * 100)
       : 0;
 
+  const showInput = section === 'all' || section === 'input';
+  const showSchedule = section === 'all' || section === 'schedule';
+  const showTelemetry = section === 'all' || section === 'telemetry';
+  const showLogs = section === 'all' || section === 'logs';
+
   return (
     <div className="system-access-stack">
       {/* Row: Dictation Hotkey ("Handy" STT) + Bedtime/Volume Policies */}
-      <div className="bento-two-col">
+      {(showInput || showSchedule) && (
+      <div className={showInput && showSchedule ? 'bento-two-col' : 'stack-col'}>
         {/* Dictation Hotkey ("Handy" STT) Control */}
+        {showInput && (
         <section
           className="panel-card"
           aria-label="Dictation Hotkey Control"
@@ -401,8 +410,10 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
             </div>
           )}
         </section>
+        )}
 
         {/* System Bedtime & Max Volume Ceiling Policies */}
+        {showSchedule && (
         <form
           className="panel-card"
           onSubmit={handleSavePolicies}
@@ -480,9 +491,12 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
             </button>
           </div>
         </form>
+        )}
       </div>
+      )}
 
       {/* Live Device Hardware Telemetry & Running Windows */}
+      {showTelemetry && (
       <section
         className="panel-card"
         aria-label="Live Device Hardware Telemetry"
@@ -668,8 +682,10 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* System Audit Logs Viewer */}
+      {showLogs && (
       <section
         className="panel-card"
         aria-label="System Audit Logs"
@@ -750,6 +766,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
           )}
         </div>
       </section>
+      )}
     </div>
   );
 };

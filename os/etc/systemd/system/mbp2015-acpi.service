@@ -1,10 +1,10 @@
 [Unit]
-Description=Configure 2015 MacBook Pro ACPI Wakeups and Apple Function Keys
+Description=Configure 2015 MacBook Pro ACPI Wakeups, Apple Function Keys, and Discrete GPU Power-Off
 After=multi-user.target
 
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'for dev in XHC1 LID0; do grep -q "$dev.*enabled" /proc/acpi/wakeup && echo $dev > /proc/acpi/wakeup || true; done; [ -w /sys/module/hid_apple/parameters/fnmode ] && echo 1 > /sys/module/hid_apple/parameters/fnmode || true'
+ExecStart=/bin/sh -c 'for dev in XHC1 LID0; do grep -q "$dev.*enabled" /proc/acpi/wakeup && echo $dev > /proc/acpi/wakeup || true; done; [ -w /sys/module/hid_apple/parameters/fnmode ] && echo 1 > /sys/module/hid_apple/parameters/fnmode || true; [ -w /sys/kernel/debug/vgaswitcheroo/switch ] && grep -q "IGD:+" /sys/kernel/debug/vgaswitcheroo/switch && grep -q "DIS:" /sys/kernel/debug/vgaswitcheroo/switch && echo OFF > /sys/kernel/debug/vgaswitcheroo/switch || true'
 RemainAfterExit=yes
 
 [Install]

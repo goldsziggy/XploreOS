@@ -27,6 +27,12 @@ export default defineConfig({
         changeOrigin: false,
         secure: false,
       },
+      '/ws': {
+        target: 'https://127.0.0.1:8443',
+        changeOrigin: false,
+        secure: false,
+        ws: true,
+      },
     },
   },
 });

@@ -1,10 +1,389 @@
-import React, { useEffect, useState } from 'react';
-import { AGE_THEMES, PROFILE_AVATARS, THEME_TOKENS, themeCssVars, type AgeTheme } from '@xploreos/shared';
-import { ShieldOff, Sparkles } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AGE_THEMES,
+  PROFILE_AVATARS,
+  THEME_TOKENS,
+  VISUAL_THEMES,
+  VISUAL_THEME_META,
+  adminUrlFor,
+  resolveVisualTheme,
+  themeCssVars,
+  type AgeTheme,
+  type DeviceControlsState,
+  type GatewayTileId,
+  type GrokbotSessionStatus,
+  type SystemTelemetry,
+  type ThermalProfile,
+  type ThermalTelemetry,
+  type VisualTheme,
+  type WifiNetwork,
+} from '@xploreos/shared';
+import {
+  ArrowLeft,
+  BatteryCharging,
+  BookOpenCheck,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Coins,
+  Cpu,
+  Fan,
+  Gamepad2,
+  Globe,
+  Keyboard,
+  Lock,
+  Mail,
+  Palette,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+  Sparkles,
+  Terminal,
+  Thermometer,
+  Trash2,
+  UserPlus,
+  Wifi,
+  WifiOff,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { ParentOverview } from '../utils/api';
-import { clearParentLocks, fetchParentOverview, parentJson, setParentFreeExplore } from '../utils/api';
-import { LearningDesk } from './LearningDesk';
+import {
+  clearParentLocks,
+  connectWifiNetwork,
+  fetchDeviceControls,
+  fetchParentGrokbotStatus,
+  fetchParentOverview,
+  fetchSystemTelemetry,
+  parentJson,
+  resetParentGrokbotSession,
+  restartParentGrokbotApp,
+  scanWifiNetworks,
+  setParentFreeExplore,
+  setParentThermalProfile,
+  startParentGrokbotAuth,
+  stopParentGrokbotAuth,
+  testParentGrokbotCli,
+  toggleWifiRadio,
+} from '../utils/api';
 import { HomeschoolParent } from './HomeschoolParent';
+import { LearningDesk } from './LearningDesk';
+
+type StatusTone = 'neutral' | 'ok' | 'warn' | 'alert';
+
+interface HubTileDescriptor {
+  id: GatewayTileId;
+  title: string;
+  subtitle: string;
+  badgeText: string;
+  tone: StatusTone;
+  accentBg: string;
+  accentColor: string;
+  icon: React.ReactNode;
+}
+
+const THERMAL_PROFILES: ReadonlyArray<{
+  id: ThermalProfile;
+  label: string;
+  floor: string;
+  detail: string;
+}> = [
+  { id: 'quiet', label: 'Quiet', floor: '62°C floor', detail: 'Whisper-low fan curve for reading & sleep.' },
+  { id: 'balanced', label: 'Balanced', floor: '60°C floor', detail: 'Everyday MacBook Pro acoustic & thermal balance.' },
+  { id: 'cool', label: 'Max Cool', floor: '52°C floor', detail: 'Early ramp-up for active games & warm rooms.' },
+];
+
+function ageTierShortLabel(theme?: AgeTheme): string {
+  if (theme === 'little') return 'Age 4–6';
+  if (theme === 'adventurers') return 'Age 9–12';
+  return 'Age 6–8';
+}
+
+function formatShortTime(iso?: string | null): string {
+  if (!iso) return 'Just now';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return 'Just now';
+  return parsed.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function tempColor(tempC: number | null): string {
+  if (tempC === null) return 'var(--xplore-text-primary, #F3F4F6)';
+  if (tempC >= 82) return 'var(--xplore-semantic-stop, #EF4444)';
+  if (tempC >= 68) return 'var(--xplore-semantic-warn, #F59E0B)';
+  return 'var(--xplore-semantic-ok, #10B981)';
+}
+
+function tonePillStyle(tone: StatusTone): React.CSSProperties {
+  if (tone === 'ok') {
+    return {
+      background: 'rgba(16, 185, 129, 0.14)',
+      border: '1px solid rgba(16, 185, 129, 0.38)',
+      color: 'var(--xplore-semantic-ok, #10B981)',
+    };
+  }
+  if (tone === 'warn') {
+    return {
+      background: 'rgba(245, 158, 11, 0.15)',
+      border: '1px solid rgba(245, 158, 11, 0.42)',
+      color: 'var(--xplore-semantic-warn, #F59E0B)',
+    };
+  }
+  if (tone === 'alert') {
+    return {
+      background: 'rgba(239, 68, 68, 0.15)',
+      border: '1px solid rgba(239, 68, 68, 0.44)',
+      color: 'var(--xplore-semantic-stop, #EF4444)',
+    };
+  }
+  return {
+    background: 'var(--xplore-surface-input, #171E2B)',
+    border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+    color: 'var(--xplore-text-secondary, #D1D5DB)',
+  };
+}
+
+const PARENT_MODE_STYLES = `
+.pm-root {
+  height: 100vh;
+  overflow-y: auto;
+  background: var(--xplore-canvas-bg, #0E1117);
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-family: var(--xplore-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif);
+}
+.pm-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--xplore-surface-window, #121720);
+  border-bottom: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+}
+.pm-topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 12px 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pm-main {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 18px 22px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.pm-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--xplore-surface-elevated, #151B26);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+}
+.pm-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 940px) {
+  .pm-hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .pm-hub-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.pm-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 132px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--xplore-surface-tile, #1D2534);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  color: var(--xplore-text-primary, #F3F4F6);
+  cursor: pointer;
+  transition: transform 110ms ease, background 120ms ease, border-color 120ms ease;
+}
+.pm-tile:hover,
+.pm-tile:focus-visible {
+  background: var(--xplore-surface-tile-hover, #283244);
+  border-color: var(--xplore-border-strong, rgba(255, 255, 255, 0.24));
+  transform: translateY(-2px);
+  outline: none;
+}
+.pm-tile:focus-visible {
+  box-shadow: 0 0 0 2px var(--xplore-accent-cyan, #38BDF8);
+}
+.pm-tile:active {
+  transform: scale(0.985);
+}
+.pm-tile-warn {
+  border-color: rgba(245, 158, 11, 0.52);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.14);
+}
+.pm-tile-alert {
+  border-color: rgba(239, 68, 68, 0.56);
+  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.16);
+}
+.pm-panel {
+  background: var(--xplore-surface-elevated, #151B26);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  border-radius: 18px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pm-subcard {
+  background: var(--xplore-surface-tile, #1D2534);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pm-pivot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  padding-bottom: 10px;
+}
+.pm-pivot-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--xplore-text-muted, #9CA3AF);
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+.pm-pivot-tab:hover {
+  background: var(--xplore-surface-tile, #1D2534);
+  color: var(--xplore-text-primary, #F3F4F6);
+}
+.pm-pivot-tab.active {
+  background: var(--xplore-surface-tile, #1D2534);
+  border-color: var(--xplore-accent-cyan, #38BDF8);
+  color: var(--xplore-text-primary, #F3F4F6);
+}
+.pm-child-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-tile, #1D2534);
+  color: var(--xplore-text-secondary, #D1D5DB);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+.pm-child-pill:hover {
+  background: var(--xplore-surface-tile-hover, #283244);
+  color: var(--xplore-text-primary, #F3F4F6);
+}
+.pm-child-pill.active {
+  border-color: var(--xplore-accent-cyan, #38BDF8);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--xplore-text-primary, #F3F4F6);
+}
+.pm-input {
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-input, #171E2B);
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-size: 13.5px;
+  font-family: inherit;
+}
+.pm-input:focus {
+  outline: 2px solid var(--xplore-accent-cyan, #38BDF8);
+  outline-offset: 1px;
+}
+.pm-bento-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.pm-bento-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 820px) {
+  .pm-bento-2,
+  .pm-bento-3 {
+    grid-template-columns: 1fr;
+  }
+}
+.pm-tabular {
+  font-variant-numeric: tabular-nums;
+}
+.pm-mono {
+  font-family: var(--xplore-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.pm-learning-host input,
+.pm-learning-host textarea,
+.pm-learning-host select {
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-input, #171E2B);
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-size: 13px;
+  font-family: inherit;
+}
+.pm-learning-host button:not([style*="background"]) {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-tile, #1D2534);
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pm-learning-host ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.pm-learning-host li {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--xplore-surface-tile, #1D2534);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  display: grid;
+  gap: 6px;
+}
+`;
 
 export const ParentMode: React.FC<{
   token: string;
@@ -13,34 +392,211 @@ export const ParentMode: React.FC<{
 }> = ({ token, onClose, onChanged }) => {
   const [overview, setOverview] = useState<ParentOverview | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
+  const [activeTile, setActiveTile] = useState<GatewayTileId | null>(null);
+  const [pivotTab, setPivotTab] = useState<string>('default');
+
   const [error, setError] = useState<string | null>(null);
   const [statusNote, setStatusNote] = useState<string | null>(null);
-  const [name, setName] = useState('');
+
+  // Add child inline popover
+  const [showAddChild, setShowAddChild] = useState(false);
+  const [newChildName, setNewChildName] = useState('');
+
+  // Screen Time slider draft (smooth drag + crisp save)
+  const [dailyMinutesDraft, setDailyMinutesDraft] = useState<number | null>(null);
+  const sliderSaveTimerRef = useRef<number | null>(null);
+
+  // Piggy Bank note
+  const [coinNote, setCoinNote] = useState('');
+
+  // Mail quarantine sibling assignment
   const [mailChild, setMailChild] = useState<Record<string, string>>({});
 
-  const reload = async () => {
+  // Grokbot session state (Option B local_display + polling)
+  const [grokbotSession, setGrokbotSession] = useState<GrokbotSessionStatus | null>(null);
+  const [grokbotBusy, setGrokbotBusy] = useState<string | null>(null);
+  const [confirmResetGrokbot, setConfirmResetGrokbot] = useState(false);
+  const prevGrokbotConnectedRef = useRef<boolean>(false);
+
+  // Thermal & Telemetry fallback state
+  const [thermalOverride, setThermalOverride] = useState<ThermalTelemetry | null>(null);
+  const [telemetryFallback, setTelemetryFallback] = useState<SystemTelemetry | null>(null);
+  const [controlsFallback, setControlsFallback] = useState<DeviceControlsState | null>(null);
+  const [thermalBusy, setThermalBusy] = useState<ThermalProfile | null>(null);
+
+  // Wi-Fi manager state
+  const [wifiNetworks, setWifiNetworks] = useState<WifiNetwork[]>([]);
+  const [wifiScanning, setWifiScanning] = useState(false);
+  const [wifiToggling, setWifiToggling] = useState(false);
+  const [selectedSsid, setSelectedSsid] = useState<string | null>(null);
+  const [wifiPassword, setWifiPassword] = useState('');
+  const [manualSsid, setManualSsid] = useState('');
+  const [showManualWifi, setShowManualWifi] = useState(false);
+  const [wifiConnectingSsid, setWifiConnectingSsid] = useState<string | null>(null);
+  const [wifiPin, setWifiPin] = useState('');
+  const [wifiNeedsPin, setWifiNeedsPin] = useState(false);
+  const [wifiPendingAction, setWifiPendingAction] = useState<
+    | { kind: 'scan' }
+    | { kind: 'connect'; ssid: string; password: string }
+    | { kind: 'toggle'; enabled: boolean }
+    | null
+  >(null);
+
+  const reload = useCallback(async () => {
     const next = await fetchParentOverview(token);
+    if (!next) return;
     setOverview(next);
-    if (next && !selectedId && next.children[0]) setSelectedId(next.children[0].id);
-  };
+    if (next.grokbotSession) setGrokbotSession(next.grokbotSession);
+    if (next.thermal) setThermalOverride(next.thermal);
+    setSelectedId((prev) => {
+      if (prev && next.children.some((c) => c.id === prev)) return prev;
+      return next.children[0]?.id ?? '';
+    });
+  }, [token]);
 
   useEffect(() => {
     void reload();
+  }, [reload]);
+
+  // Lightweight fallback fetch for telemetry / device controls / grokbot status if overview omitted them
+  useEffect(() => {
+    let active = true;
+    const hydrateMissing = async () => {
+      const [tel, ctrls, grok] = await Promise.all([
+        fetchSystemTelemetry(),
+        fetchDeviceControls(),
+        fetchParentGrokbotStatus(token),
+      ]);
+      if (!active) return;
+      setTelemetryFallback(tel.telemetry);
+      setControlsFallback(ctrls.controls);
+      if (grok.ok && grok.session) {
+        setGrokbotSession((prev) => prev ?? grok.session ?? null);
+      }
+    };
+    void hydrateMissing();
+    return () => {
+      active = false;
+    };
   }, [token]);
 
-  const child = overview?.children.find((item) => item.id === selectedId) ?? overview?.children[0];
-  const previewTheme: AgeTheme = child?.theme ?? 'explorers';
-  const tokens = THEME_TOKENS[previewTheme];
-  const freeExplore = Boolean(overview?.policies?.freeExploreMode);
+  // Escape returns from workspace to Hub
+  useEffect(() => {
+    if (!activeTile) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setActiveTile(null);
+        setPivotTab('default');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTile]);
 
-  const save = async (path: string, method: string, body: unknown) => {
-    const result = await parentJson(token, path, method, body);
-    if (!result.ok) setError(result.error ?? 'Could not save');
-    else {
-      setError(null);
-      await reload();
-      onChanged();
+  // Clear pending debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (sliderSaveTimerRef.current !== null) {
+        window.clearTimeout(sliderSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const child = overview?.children.find((item) => item.id === selectedId) ?? overview?.children[0];
+
+  // Reset slider draft whenever active child or saved limit updates
+  useEffect(() => {
+    setDailyMinutesDraft(null);
+  }, [child?.id, child?.dailyLimitMinutes]);
+
+  const effectiveGrokbotSession = grokbotSession ?? overview?.grokbotSession ?? null;
+  const effectiveTelemetry = overview?.systemTelemetry ?? telemetryFallback;
+  const effectiveControls = overview?.deviceControls ?? controlsFallback;
+  const effectiveThermal: ThermalTelemetry = thermalOverride ??
+    overview?.thermal ??
+    effectiveTelemetry?.thermal ?? {
+      cpuTempC: effectiveTelemetry?.cpuTempC ?? null,
+      fanRpms: effectiveTelemetry?.fanRpm != null ? [effectiveTelemetry.fanRpm] : [],
+      fanMinRpm: null,
+      fanMaxRpm: null,
+      thermalProfile: 'balanced',
+      fanControlActive: false,
+      dgpuPoweredOff: false,
+    };
+
+  const primaryFanRpm = effectiveThermal.fanRpms[0] ?? effectiveTelemetry?.fanRpm ?? null;
+  const liveCpuTempC = effectiveThermal.cpuTempC ?? effectiveTelemetry?.cpuTempC ?? null;
+
+  // Poll Grokbot session status every 3s while activeAuthMode === 'local_display'
+  useEffect(() => {
+    if (effectiveGrokbotSession?.activeAuthMode !== 'local_display') {
+      prevGrokbotConnectedRef.current = Boolean(
+        effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession?.authState === 'authenticated'
+      );
+      return;
     }
+    let cancelled = false;
+    const poll = async () => {
+      const res = await fetchParentGrokbotStatus(token);
+      if (cancelled || !res.ok || !res.session) return;
+      setGrokbotSession(res.session);
+      const nowConnected = res.session.cliHealthy && res.session.authState === 'authenticated';
+      if (nowConnected && !prevGrokbotConnectedRef.current) {
+        prevGrokbotConnectedRef.current = true;
+        setStatusNote('Grokbot CLI Connected! Returning to quiet background mode.');
+        setError(null);
+        void reload();
+        onChanged();
+      }
+    };
+    const id = window.setInterval(() => void poll(), 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [effectiveGrokbotSession?.activeAuthMode, token, reload, onChanged]);
+
+  // Gently refresh live thermal/telemetry every 5s while viewing Mac, Fan & Wi-Fi workspace
+  useEffect(() => {
+    if (activeTile !== 'mac-tailscale') return;
+    const id = window.setInterval(() => {
+      void reload();
+      void fetchSystemTelemetry().then((tel) => {
+        if (!tel.offline) setTelemetryFallback(tel.telemetry);
+      });
+    }, 5000);
+    return () => window.clearInterval(id);
+  }, [activeTile, reload]);
+
+  const previewTheme: AgeTheme = child?.theme ?? 'explorers';
+  const activeVisualTheme: VisualTheme = resolveVisualTheme(child?.visualTheme);
+  const tokens = THEME_TOKENS[previewTheme];
+  const freeExplore = Boolean(overview?.overrides?.freeExploreMode ?? overview?.policies?.freeExploreMode);
+  const frozenSession = overview?.frozenSession ?? null;
+
+  const openWorkspace = (tile: GatewayTileId, defaultPivot = 'default') => {
+    setActiveTile(tile);
+    setPivotTab(defaultPivot);
+    setConfirmResetGrokbot(false);
+    if (tile === 'ask-sparky') {
+      void fetchParentGrokbotStatus(token).then((res) => {
+        if (res.ok && res.session) setGrokbotSession(res.session);
+      });
+    }
+  };
+
+  const save = async (path: string, method: string, body: unknown, successMsg?: string) => {
+    const result = await parentJson(token, path, method, body);
+    if (!result.ok) {
+      setError(result.error ?? 'Could not save');
+      return false;
+    }
+    setError(null);
+    if (successMsg) setStatusNote(successMsg);
+    await reload();
+    onChanged();
+    return true;
   };
 
   const handleToggleFreeExplore = async () => {
@@ -51,7 +607,11 @@ export const ParentMode: React.FC<{
       return;
     }
     setError(null);
-    setStatusNote(nextEnabled ? 'Free Explore Mode enabled — all Play locks and timers bypassed.' : 'Free Explore Mode turned off.');
+    setStatusNote(
+      nextEnabled
+        ? 'Free Explore Mode enabled — all Play locks and timers bypassed.'
+        : 'Free Explore Mode turned off.'
+    );
     await reload();
     onChanged();
   };
@@ -68,349 +628,2417 @@ export const ParentMode: React.FC<{
     onChanged();
   };
 
-  return (
-    <div
-      data-testid="parent-mode"
-      style={{
-        height: '100vh',
-        overflowY: 'auto',
-        background: '#0E1117',
-        color: '#F3F4F6',
-        padding: 24,
-      }}
-    >
-      <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, maxWidth: 1120, margin: '0 auto' }}>
-        <div>
-          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.14em', color: '#9CA3AF' }}>XPLOREOS · LOCAL ADMIN</div>
-          <h1 style={{ margin: '4px 0 0', fontSize: 26, fontWeight: 700 }}>Parent Mode</h1>
-        </div>
-        <button type="button" className="xploreos-pill-btn" onClick={onClose}>
-          Back to profiles
-        </button>
-      </header>
+  const handleGrokbotAction = async (
+    actionKey: string,
+    fn: () => Promise<{ ok: boolean; session?: GrokbotSessionStatus; error?: string }>,
+    successMsg: string
+  ) => {
+    setGrokbotBusy(actionKey);
+    setError(null);
+    try {
+      const res = await fn();
+      if (!res.ok) {
+        setError(res.error ?? 'Grokbot action failed');
+        return;
+      }
+      if (res.session) setGrokbotSession(res.session);
+      setStatusNote(successMsg);
+      await reload();
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
 
-      <div style={{ maxWidth: 1120, margin: '16px auto 0', display: 'flex', flexDirection: 'column', gap: 14 }}>
-        {/* Master Override Controls (1-Click Free Explore + Clear All Locks) */}
-        <section
-          data-testid="parent-master-overrides"
-          className="xploreos-cc-tile"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 12,
-            padding: '14px 16px',
-            borderColor: freeExplore ? 'rgba(16, 185, 129, 0.45)' : 'rgba(255,255,255,0.12)',
-          }}
-        >
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 700 }}>Instant Walled-Garden Overrides</div>
-            <div style={{ fontSize: 12.5, color: '#9CA3AF', marginTop: 2 }}>
-              Hardware air-gap stays active while giving kids zero-friction exploration whenever you choose.
+  const handleSelectThermalProfile = async (profile: ThermalProfile) => {
+    setThermalBusy(profile);
+    setError(null);
+    try {
+      const res = await setParentThermalProfile(token, profile);
+      if (!res.ok) {
+        setError(res.error ?? `Could not switch fan curve to ${profile}`);
+        return;
+      }
+      if (res.thermal) setThermalOverride(res.thermal);
+      const label = THERMAL_PROFILES.find((p) => p.id === profile)?.label ?? profile;
+      setStatusNote(`Thermal profile set to ${label}.`);
+      await reload();
+      onChanged();
+    } finally {
+      setThermalBusy(null);
+    }
+  };
+
+  const runWifiScan = async (pinToUse = wifiPin) => {
+    setWifiScanning(true);
+    setError(null);
+    try {
+      const res = await scanWifiNetworks(pinToUse, token);
+      if (res.unauthorized) {
+        setWifiNeedsPin(true);
+        setWifiPendingAction({ kind: 'scan' });
+        setError(res.error ?? 'Enter Parent PIN to scan Wi-Fi networks.');
+        return;
+      }
+      if (!res.ok) {
+        setError(res.error ?? 'Could not scan Wi-Fi networks.');
+        return;
+      }
+      setWifiNeedsPin(false);
+      setWifiPendingAction(null);
+      setWifiNetworks(res.networks);
+      if (res.controls) setControlsFallback(res.controls);
+      setStatusNote(`Found ${res.networks.length} Wi-Fi network${res.networks.length === 1 ? '' : 's'}.`);
+    } finally {
+      setWifiScanning(false);
+    }
+  };
+
+  const runWifiConnect = async (ssid: string, password: string, pinToUse = wifiPin) => {
+    const cleanSsid = ssid.trim();
+    if (!cleanSsid) return;
+    setWifiConnectingSsid(cleanSsid);
+    setError(null);
+    try {
+      const res = await connectWifiNetwork(pinToUse, cleanSsid, password, token);
+      if (res.unauthorized) {
+        setWifiNeedsPin(true);
+        setWifiPendingAction({ kind: 'connect', ssid: cleanSsid, password });
+        setError(res.error ?? 'Enter Parent PIN to change Wi-Fi.');
+        return;
+      }
+      if (!res.ok) {
+        setError(res.error ?? `Could not connect to ${cleanSsid}`);
+        return;
+      }
+      setWifiNeedsPin(false);
+      setWifiPendingAction(null);
+      setSelectedSsid(null);
+      setWifiPassword('');
+      setManualSsid('');
+      setShowManualWifi(false);
+      if (res.controls) setControlsFallback(res.controls);
+      setStatusNote(`Connected to ${cleanSsid}.`);
+      await reload();
+      onChanged();
+    } finally {
+      setWifiConnectingSsid(null);
+    }
+  };
+
+  const runWifiToggle = async (enabled: boolean, pinToUse = wifiPin) => {
+    setWifiToggling(true);
+    setError(null);
+    try {
+      const res = await toggleWifiRadio(pinToUse, enabled, token);
+      if (res.unauthorized) {
+        setWifiNeedsPin(true);
+        setWifiPendingAction({ kind: 'toggle', enabled });
+        setError(res.error ?? 'Enter Parent PIN to toggle Wi-Fi.');
+        return;
+      }
+      if (!res.ok) {
+        setError(res.error ?? 'Could not toggle Wi-Fi radio.');
+        return;
+      }
+      setWifiNeedsPin(false);
+      setWifiPendingAction(null);
+      if (res.controls) setControlsFallback(res.controls);
+      setStatusNote(enabled ? 'Wi-Fi enabled.' : 'Wi-Fi turned off.');
+      await reload();
+      onChanged();
+    } finally {
+      setWifiToggling(false);
+    }
+  };
+
+  const handleConfirmWifiPin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleanPin = wifiPin.trim();
+    if (!cleanPin) return;
+    const pending = wifiPendingAction;
+    if (!pending || pending.kind === 'scan') {
+      await runWifiScan(cleanPin);
+    } else if (pending.kind === 'connect') {
+      await runWifiConnect(pending.ssid, pending.password, cleanPin);
+    } else if (pending.kind === 'toggle') {
+      await runWifiToggle(pending.enabled, cleanPin);
+    }
+  };
+
+  // Compute live Hub tile statuses
+  const screenTimeStatus: { text: string; tone: StatusTone } = (() => {
+    if (freeExplore) return { text: 'Free Explore', tone: 'ok' };
+    if (child?.screenTime?.timeUp || child?.screenTime?.bedtimeActive || frozenSession?.frozen) {
+      return { text: 'Paused', tone: 'warn' };
+    }
+    if (child?.screenTime) {
+      return {
+        text: `${child.screenTime.remainingMinutes}m left`,
+        tone: child.screenTime.remainingMinutes <= 10 ? 'warn' : 'ok',
+      };
+    }
+    return { text: `${child?.dailyLimitMinutes ?? 90}m limit`, tone: 'neutral' };
+  })();
+
+  const sparkyStatus: { text: string; tone: StatusTone } = (() => {
+    if (overview?.grokbot?.config && !overview.grokbot.config.enabled) {
+      return { text: 'Paused', tone: 'alert' };
+    }
+    if (effectiveGrokbotSession?.activeAuthMode === 'local_display') {
+      return { text: 'Signing In…', tone: 'warn' };
+    }
+    if (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') {
+      return { text: 'CLI Connected', tone: 'ok' };
+    }
+    if (effectiveGrokbotSession) {
+      if (effectiveGrokbotSession.authState === 'checking') {
+        return { text: 'Checking…', tone: 'neutral' };
+      }
+      return { text: 'Sign-In Needed', tone: 'warn' };
+    }
+    if (overview?.grokbot?.config?.connectionStatus === 'connected') {
+      return { text: 'CLI Connected', tone: 'ok' };
+    }
+    return { text: 'Sign-In Needed', tone: 'warn' };
+  })();
+
+  const quarantineCount = overview?.quarantine.length ?? 0;
+  const totalApps = overview?.apps.length ?? 0;
+  const allowedAppsCount = child
+    ? child.appsRestricted
+      ? child.allowedAppSlugs.length
+      : totalApps
+    : totalApps;
+
+  const macTileStatus: { text: string; tone: StatusTone } = (() => {
+    const parts: string[] = [];
+    if (liveCpuTempC !== null) parts.push(`${Math.round(liveCpuTempC)}°C`);
+    if (primaryFanRpm !== null) parts.push(`${primaryFanRpm} RPM`);
+    if (parts.length > 0) {
+      return {
+        text: parts.join(' · '),
+        tone: liveCpuTempC !== null && liveCpuTempC >= 82 ? 'warn' : 'ok',
+      };
+    }
+    const ssid = effectiveControls?.wifiSsid ?? effectiveTelemetry?.wifiSsid;
+    if (ssid) return { text: ssid, tone: 'ok' };
+    return { text: 'Mac Ready', tone: 'neutral' };
+  })();
+
+  const hubTiles: HubTileDescriptor[] = [
+    {
+      id: 'screen-time',
+      title: 'Screen Time',
+      subtitle: 'Daily budget, +15m extensions & overrides',
+      badgeText: screenTimeStatus.text,
+      tone: screenTimeStatus.tone,
+      accentBg: 'rgba(56, 189, 248, 0.16)',
+      accentColor: '#38BDF8',
+      icon: <Clock size={18} />,
+    },
+    {
+      id: 'piggy-bank',
+      title: 'Piggy Bank',
+      subtitle: 'Live coin balance & instant bonuses',
+      badgeText: `${child?.balance ?? 0} coins`,
+      tone: 'neutral',
+      accentBg: 'rgba(245, 158, 11, 0.16)',
+      accentColor: '#F59E0B',
+      icon: <Coins size={18} />,
+    },
+    {
+      id: 'today-school',
+      title: 'Today & School',
+      subtitle: 'Weekday checklists, turn-ins & verses',
+      badgeText: 'School & Tasks',
+      tone: 'neutral',
+      accentBg: 'rgba(16, 185, 129, 0.16)',
+      accentColor: '#10B981',
+      icon: <BookOpenCheck size={18} />,
+    },
+    {
+      id: 'ask-sparky',
+      title: 'Ask Sparky & Grokbot Login',
+      subtitle: 'On-Mac sign-in, CLI proxy & session health',
+      badgeText: sparkyStatus.text,
+      tone: sparkyStatus.tone,
+      accentBg: 'rgba(129, 140, 248, 0.18)',
+      accentColor: '#818CF8',
+      icon: <Sparkles size={18} />,
+    },
+    {
+      id: 'games',
+      title: 'Games',
+      subtitle: 'Per-child app catalog & restrictions',
+      badgeText: `${allowedAppsCount} apps`,
+      tone: 'neutral',
+      accentBg: 'rgba(251, 146, 60, 0.16)',
+      accentColor: '#FB923C',
+      icon: <Gamepad2 size={18} />,
+    },
+    {
+      id: 'clubhouse-mail',
+      title: 'Clubhouse Mail',
+      subtitle: 'Quarantine review & family approvals',
+      badgeText: quarantineCount > 0 ? `${quarantineCount} held` : 'Clear',
+      tone: quarantineCount > 0 ? 'alert' : 'ok',
+      accentBg: quarantineCount > 0 ? 'rgba(244, 63, 94, 0.16)' : 'rgba(56, 189, 248, 0.16)',
+      accentColor: quarantineCount > 0 ? '#F43F5E' : '#38BDF8',
+      icon: <Mail size={18} />,
+    },
+    {
+      id: 'theme-keys',
+      title: 'Theme & Keys',
+      subtitle: 'Avatar, visual theme, density & ⌘ keys',
+      badgeText: `${VISUAL_THEME_META[activeVisualTheme].label} · ${ageTierShortLabel(child?.theme)}`,
+      tone: 'neutral',
+      accentBg: 'rgba(168, 85, 247, 0.16)',
+      accentColor: '#A855F7',
+      icon: <Palette size={18} />,
+    },
+    {
+      id: 'mac-tailscale',
+      title: 'Mac, Fan & Wi-Fi',
+      subtitle: 'CPU °C, fan curve, Wi-Fi & TLS console',
+      badgeText: macTileStatus.text,
+      tone: macTileStatus.tone,
+      accentBg: 'rgba(20, 184, 166, 0.16)',
+      accentColor: '#14B8A6',
+      icon: <Fan size={18} />,
+    },
+  ];
+
+  const activeTileMeta = activeTile ? hubTiles.find((t) => t.id === activeTile) ?? null : null;
+  const lanIp = effectiveControls?.lanIp ?? effectiveTelemetry?.lanIp ?? null;
+  const lanConsoleUrl = lanIp ? adminUrlFor(lanIp) : 'https://xploreos.local:8443';
+
+  return (
+    <div data-testid="parent-mode" className="pm-root">
+      <style>{PARENT_MODE_STYLES}</style>
+
+      {/* Always-Visible Top Bar */}
+      <header className="pm-topbar">
+        <div className="pm-topbar-inner">
+          {/* Left: Back to Hub (when drilled in) + XPLOREOS · PARENT MODE badge */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {activeTile ? (
+              <button
+                type="button"
+                data-testid="parent-back-to-hub"
+                className="xploreos-pill-btn"
+                style={{ padding: '6px 12px', fontSize: 13 }}
+                onClick={() => {
+                  setActiveTile(null);
+                  setPivotTab('default');
+                }}
+              >
+                <ArrowLeft size={15} />
+                Hub
+              </button>
+            ) : null}
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 7,
+                padding: '5px 11px',
+                borderRadius: 999,
+                background: 'var(--xplore-surface-tile, #1D2534)',
+                border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+                fontSize: 11.5,
+                fontWeight: 800,
+                letterSpacing: '0.11em',
+                color: 'var(--xplore-text-secondary, #D1D5DB)',
+              }}
+            >
+              <ShieldCheck size={14} color="var(--xplore-accent-cyan, #38BDF8)" />
+              XPLOREOS · PARENT MODE
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              data-testid="parent-free-explore-toggle"
-              className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
-              style={{ padding: '8px 14px', fontSize: 13.5 }}
-              onClick={() => void handleToggleFreeExplore()}
-            >
-              <Sparkles size={15} />
-              Free Explore Mode: {freeExplore ? 'ON' : 'OFF'}
-            </button>
-            <button
-              type="button"
-              data-testid="parent-clear-all-locks-btn"
-              className="xploreos-pill-btn xploreos-pill-amber"
-              style={{ padding: '8px 14px', fontSize: 13.5 }}
-              onClick={() => void handleClearAllLocks()}
-            >
-              <ShieldOff size={15} />
-              Clear All Locks
-            </button>
-          </div>
-        </section>
 
-        {error ? (
-          <div role="alert" style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(239,68,68,0.16)', color: '#FCA5A5', fontSize: 13.5 }}>
-            {error}
-          </div>
-        ) : null}
-        {statusNote ? (
-          <div role="status" style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(16,185,129,0.16)', color: '#6EE7B7', fontSize: 13.5 }}>
-            {statusNote}
-          </div>
-        ) : null}
+          {/* Center: Sibling Profile Switcher Pills + Add Explorer */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {(overview?.children ?? []).map((item) => {
+              const isSelected = item.id === child?.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`pm-child-pill ${isSelected ? 'active' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setSelectedId(item.id)}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: isSelected
+                        ? 'var(--xplore-accent-cyan, #38BDF8)'
+                        : 'var(--xplore-text-muted, #9CA3AF)',
+                    }}
+                  />
+                  <span>{item.displayName}</span>
+                  <span style={{ opacity: 0.72, fontSize: 11.5 }}>· {ageTierShortLabel(item.theme)}</span>
+                </button>
+              );
+            })}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 16 }}>
-          <aside style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {overview?.children.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedId(item.id)}
-                style={{
-                  textAlign: 'left',
-                  padding: 10,
-                  borderRadius: 12,
-                  border: item.id === child?.id ? '1.5px solid #38BDF8' : '1px solid rgba(255,255,255,0.11)',
-                  background: item.id === child?.id ? 'rgba(56,189,248,0.14)' : 'rgba(20, 25, 34, 0.85)',
-                  color: '#F3F4F6',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 10,
+            {showAddChild ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const clean = newChildName.trim() || 'Explorer';
+                  void save(
+                    '/api/kid/parent/children',
+                    'POST',
+                    { displayName: clean, theme: 'explorers', dailyLimitMinutes: 90 },
+                    `Added explorer ${clean}.`
+                  ).then((ok) => {
+                    if (ok) {
+                      setNewChildName('');
+                      setShowAddChild(false);
+                    }
+                  });
                 }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
               >
-                <img src={item.avatarUrl} alt="" width={38} height={38} style={{ borderRadius: '50%', objectFit: 'cover' }} />
-                <span>{item.displayName}</span>
-              </button>
-            ))}
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                void save('/api/kid/parent/children', 'POST', { displayName: name || 'Explorer', theme: 'explorers', dailyLimitMinutes: 90 });
-                setName('');
-              }}
-              style={{ display: 'flex', gap: 6, marginTop: 4 }}
-            >
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="New explorer"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: '6px 9px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.14)',
-                  background: 'rgba(20,25,34,0.9)',
-                  color: '#F3F4F6',
-                }}
-              />
-              <button type="submit" className="xploreos-pill-btn">Add</button>
-            </form>
-          </aside>
-
-          {child ? (
-            <section
-              data-testid="parent-child-editor"
-              className="xploreos-cc-tile"
-              style={{ padding: 18, gap: 16 }}
-            >
-              <h2 style={{ margin: 0, fontSize: 20 }}>{child.displayName}</h2>
-
-              <div
-                role="group"
-                aria-label="Choose a picture"
-                style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 54px)', gap: 10, maxWidth: 380 }}
-              >
-                {PROFILE_AVATARS.map((avatar) => {
-                  const selected = child.avatarUrl === avatar.url;
-                  return (
-                    <button
-                      key={avatar.id}
-                      type="button"
-                      title={avatar.label}
-                      aria-label={avatar.label}
-                      aria-pressed={selected}
-                      onClick={() => void save(`/api/kid/parent/children/${child.id}`, 'PATCH', { avatarUrl: avatar.url })}
-                      style={{
-                        width: 54,
-                        height: 54,
-                        padding: 0,
-                        borderRadius: '50%',
-                        border: selected ? '2.5px solid #38BDF8' : '2px solid transparent',
-                        background: 'transparent',
-                        overflow: 'hidden',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <img src={avatar.url} alt="" width={54} height={54} style={{ width: 54, height: 54, objectFit: 'cover', display: 'block' }} />
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {AGE_THEMES.map((theme) => (
-                  <button
-                    key={theme}
-                    type="button"
-                    data-testid={`parent-theme-${theme}`}
-                    className={`xploreos-pill-btn ${child.theme === theme ? 'xploreos-pill-blue' : ''}`}
-                    onClick={() => void save(`/api/kid/parent/children/${child.id}`, 'PATCH', { theme })}
-                  >
-                    {THEME_TOKENS[theme].label}
-                  </button>
-                ))}
-              </div>
-
-              <div
-                data-testid="parent-theme-preview"
-                style={{
-                  ...themeCssVars(previewTheme),
-                  background: '#0E1117',
-                  color: '#F3F4F6',
-                  border: '1px solid rgba(255,255,255,0.12)',
-                  borderRadius: tokens.radius.card,
-                  padding: tokens.space.pad,
-                }}
-              >
-                <strong style={{ fontSize: tokens.type.title }}>{tokens.label}</strong>
-                <div style={{ fontSize: tokens.type.body, color: '#9CA3AF', marginTop: 4 }}>{tokens.blurb}</div>
-              </div>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13.5 }}>
-                <span>Daily screen minutes: <strong>{child.dailyLimitMinutes}m</strong></span>
                 <input
-                  type="range"
-                  min={10}
-                  max={240}
-                  value={child.dailyLimitMinutes}
-                  onChange={(event) =>
-                    void save(`/api/kid/parent/children/${child.id}`, 'PATCH', {
-                      dailyLimitMinutes: Number(event.target.value),
-                    })
-                  }
+                  value={newChildName}
+                  onChange={(event) => setNewChildName(event.target.value)}
+                  placeholder="Explorer name"
+                  aria-label="New explorer name"
+                  autoFocus
+                  className="pm-input"
+                  style={{ width: 136, padding: '5px 9px', fontSize: 12.5 }}
                 />
-              </label>
+                <button type="submit" className="xploreos-pill-btn xploreos-pill-green" style={{ padding: '5px 10px', fontSize: 12.5 }}>
+                  Add
+                </button>
+                <button
+                  type="button"
+                  className="xploreos-pill-btn"
+                  style={{ padding: '5px 7px' }}
+                  aria-label="Cancel add explorer"
+                  onClick={() => {
+                    setShowAddChild(false);
+                    setNewChildName('');
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              </form>
+            ) : (
+              <button
+                type="button"
+                className="pm-child-pill"
+                onClick={() => setShowAddChild(true)}
+                title="Add another sibling profile"
+              >
+                <Plus size={13} />
+                Add
+              </button>
+            )}
+          </div>
 
-              <div>
-                <div style={{ fontSize: 13.5 }}>Coins: <strong>{child.balance ?? 0}</strong></div>
-                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                  {[15, -10].map((delta) => (
-                    <button
-                      key={delta}
-                      type="button"
-                      className="xploreos-pill-btn"
-                      onClick={() => void save(`/api/kid/parent/children/${child.id}/coins`, 'POST', { delta, note: 'Parent Mode' })}
-                    >
-                      {delta > 0 ? `+${delta}` : delta}
-                    </button>
-                  ))}
+          {/* Right: Lock & Return to Kid Desktop */}
+          <button
+            type="button"
+            data-testid="parent-lock-close-btn"
+            className="xploreos-pill-btn"
+            style={{ padding: '7px 14px', fontSize: 13, fontWeight: 700 }}
+            onClick={onClose}
+          >
+            <Lock size={14} />
+            Lock &amp; Return to Kid Desktop
+          </button>
+        </div>
+      </header>
+
+      <main className="pm-main">
+        {/* Global Inline Error / Status Banners */}
+        {error ? (
+          <div
+            role="alert"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: 'rgba(239, 68, 68, 0.14)',
+              border: '1px solid rgba(239, 68, 68, 0.42)',
+              color: 'var(--xplore-semantic-stop, #EF4444)',
+              fontSize: 13.5,
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <ShieldAlert size={16} />
+              {error}
+            </span>
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Dismiss error"
+              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+
+        {statusNote ? (
+          <div
+            role="status"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              padding: '10px 14px',
+              borderRadius: 12,
+              background: 'rgba(16, 185, 129, 0.13)',
+              border: '1px solid rgba(16, 185, 129, 0.36)',
+              color: 'var(--xplore-semantic-ok, #10B981)',
+              fontSize: 13.5,
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CheckCircle2 size={16} />
+              {statusNote}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStatusNote(null)}
+              aria-label="Dismiss status"
+              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+
+        {/* ============================================================
+            LEVEL 1 — 4×2 DESKTOP METRO / CARD-GRID LAUNCHER HUB
+           ============================================================ */}
+        {activeTile === null ? (
+          <>
+            {/* Quick Overrides Strip */}
+            <section
+              data-testid="parent-master-overrides"
+              className="pm-strip"
+              style={{
+                borderColor: freeExplore
+                  ? 'rgba(16, 185, 129, 0.45)'
+                  : 'var(--xplore-border-hairline, rgba(255, 255, 255, 0.11))',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <div
+                  style={{
+                    width: 30,
+                    height: 30,
+                    borderRadius: 9,
+                    background: 'rgba(245, 158, 11, 0.16)',
+                    color: '#F59E0B',
+                    display: 'grid',
+                    placeItems: 'center',
+                  }}
+                >
+                  <Zap size={16} />
                 </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 13.5 }}>Extend today</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
-                  {(['plus_15', 'plus_30', 'plus_60', 'until_bedtime'] as const).map((kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      className="xploreos-pill-btn"
-                      onClick={() => void save(`/api/kid/parent/children/${child.id}/extend`, 'POST', { kind, source: 'parent_mode' })}
-                    >
-                      {kind === 'until_bedtime' ? 'Until bedtime' : kind.replace('plus_', '+')}
-                    </button>
-                  ))}
-                </div>
-                <div style={{ marginTop: 6, fontSize: 12.5, color: '#9CA3AF' }}>
-                  {child.screenTime
-                    ? `${child.screenTime.remainingMinutes} min left · ${child.screenTime.usedAwakeMinutes} awake used · ${child.screenTime.extensionMinutes} added today`
-                    : 'Time loads with the child'}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 13.5, fontWeight: 600 }}>Allowed Apps</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-                  {(overview?.apps ?? []).map((app) => {
-                    const allowed = !child.appsRestricted || child.allowedAppSlugs.includes(app.slug);
-                    return (
-                      <label key={app.slug} style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={allowed}
-                          onChange={(event) => {
-                            const known = (overview?.apps ?? []).map((item) => item.slug);
-                            const current = child.appsRestricted ? child.allowedAppSlugs : known;
-                            const next = event.target.checked
-                              ? [...new Set([...current, app.slug])]
-                              : current.filter((slug) => slug !== app.slug);
-                            void save(`/api/kid/parent/children/${child.id}/apps`, 'PUT', { slugs: next });
-                          }}
-                        />
-                        {app.title}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <LearningDesk token={token} childId={child.id} />
-              <HomeschoolParent token={token} childId={child.id} />
-
-              <div>
-                <h3 style={{ marginBottom: 6 }}>Mail waiting</h3>
-                {(overview?.quarantine ?? []).length === 0 ? <p style={{ color: '#9CA3AF', fontSize: 13.5 }}>No mail is waiting.</p> : null}
-                {(overview?.quarantine ?? []).map((item) => (
-                  <div key={item.id} style={{ borderTop: '1px solid rgba(255,255,255,0.1)', padding: '8px 0' }}>
-                    <strong>{item.childName ? `${item.childName}: ` : ''}{item.subjectPlain}</strong>
-                    <div style={{ fontSize: 13, color: '#9CA3AF' }}>{item.reason}</div>
-                    {!item.profileId && (overview?.children.length ?? 0) > 1 ? (
-                      <label>
-                        Deliver to{' '}
-                        <select
-                          value={mailChild[item.id] ?? overview?.children[0]?.id ?? ''}
-                          onChange={(event) => setMailChild((prev) => ({ ...prev, [item.id]: event.target.value }))}
-                        >
-                          {overview?.children.map((explorer) => (
-                            <option key={explorer.id} value={explorer.id}>
-                              {explorer.displayName}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null}
-                    <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                      <button
-                        type="button"
-                        className="xploreos-pill-btn xploreos-pill-green"
-                        onClick={() =>
-                          void save(`/api/kid/parent/mail/${item.id}`, 'POST', {
-                            action: 'approve_once',
-                            profileId: item.profileId || mailChild[item.id] || overview?.children[0]?.id,
-                          })
-                        }
-                      >
-                        Approve once
-                      </button>
-                      <button
-                        type="button"
-                        className="xploreos-pill-btn xploreos-pill-danger"
-                        onClick={() => void save(`/api/kid/parent/mail/${item.id}`, 'POST', { action: 'block' })}
-                      >
-                        Block
-                      </button>
-                    </div>
+                <div>
+                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>
+                    Quick Overrides{child ? ` · ${child.displayName}` : ''}
                   </div>
-                ))}
+                  <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                    {frozenSession?.frozen
+                      ? `Paused app: ${frozenSession.appTitle}`
+                      : 'Hardware air-gap remains active during instant parent overrides.'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  data-testid="parent-free-explore-toggle"
+                  className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
+                  style={{ padding: '7px 13px', fontSize: 13 }}
+                  onClick={() => void handleToggleFreeExplore()}
+                >
+                  <Sparkles size={14} />
+                  Free Explore Mode: {freeExplore ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="parent-clear-all-locks-btn"
+                  className="xploreos-pill-btn xploreos-pill-amber"
+                  style={{ padding: '7px 13px', fontSize: 13 }}
+                  onClick={() => void handleClearAllLocks()}
+                >
+                  <ShieldOff size={14} />
+                  Clear All Locks / Resume App
+                </button>
+                <button
+                  type="button"
+                  disabled={!child}
+                  className="xploreos-pill-btn xploreos-pill-blue"
+                  style={{ padding: '7px 12px', fontSize: 13 }}
+                  onClick={() =>
+                    child &&
+                    void save(
+                      `/api/kid/parent/children/${child.id}/extend`,
+                      'POST',
+                      { kind: 'plus_15', source: 'parent_mode' },
+                      `Added +15 minutes for ${child.displayName}.`
+                    )
+                  }
+                >
+                  +15m Today
+                </button>
+                <button
+                  type="button"
+                  disabled={!child}
+                  className="xploreos-pill-btn"
+                  style={{ padding: '7px 12px', fontSize: 13 }}
+                  onClick={() =>
+                    child &&
+                    void save(
+                      `/api/kid/parent/children/${child.id}/coins`,
+                      'POST',
+                      { delta: 15, note: 'Parent Mode Quick Bonus' },
+                      `Granted +15 coins to ${child.displayName}.`
+                    )
+                  }
+                >
+                  +15 Coins
+                </button>
               </div>
             </section>
-          ) : (
-            <p style={{ color: '#9CA3AF' }}>Add an explorer to begin.</p>
-          )}
-        </div>
 
-        <section data-testid="parent-cert" className="xploreos-cc-tile" style={{ padding: 18 }}>
-          <h2 style={{ marginTop: 0, fontSize: 17 }}>Device Certificate &amp; Parent Console</h2>
-          <p style={{ margin: '0 0 6px', fontSize: 13.5, color: '#D1D5DB' }}>
-            Remote Parent Console: <strong>https://xploreos.local:8443</strong>
-          </p>
-          <p style={{ margin: 0, fontSize: 12.5, color: '#9CA3AF' }}>
-            SHA-256{' '}
-            <code data-testid="parent-cert-fingerprint" style={{ wordBreak: 'break-all', fontFamily: 'var(--xplore-font-mono)', color: '#F3F4F6' }}>
-              {overview?.tls?.fingerprintSha256 || 'Waiting for Mac…'}
-            </code>
-          </p>
-        </section>
-      </div>
+            {/* 4×2 Metro Card Grid */}
+            <section data-testid="parent-mode-hub" className="pm-hub-grid" aria-label="Parent Mode Hub">
+              {hubTiles.map((tile) => {
+                const alertClass =
+                  tile.tone === 'alert' ? 'pm-tile-alert' : tile.tone === 'warn' ? 'pm-tile-warn' : '';
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    data-testid={`parent-tile-${tile.id}`}
+                    className={`pm-tile ${alertClass}`}
+                    onClick={() => openWorkspace(tile.id)}
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>{tile.title}</span>
+                        <ChevronRight
+                          size={16}
+                          style={{ color: 'var(--xplore-text-muted, #9CA3AF)', flexShrink: 0, marginTop: 2 }}
+                        />
+                      </div>
+                      <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', lineHeight: 1.35 }}>
+                        {tile.subtitle}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        marginTop: 16,
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: 10,
+                          background: tile.accentBg,
+                          color: tile.accentColor,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        {tile.icon}
+                      </span>
+                      <span
+                        className="pm-tabular"
+                        style={{
+                          ...tonePillStyle(tile.tone),
+                          fontSize: 12,
+                          fontWeight: 700,
+                          padding: '4px 10px',
+                          borderRadius: 999,
+                          whiteSpace: 'nowrap',
+                          maxWidth: '78%',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {tile.badgeText}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </section>
+
+            {/* Compact Device Glance Footer on Hub */}
+            <footer
+              className="pm-strip"
+              style={{
+                padding: '10px 16px',
+                fontSize: 12.5,
+                color: 'var(--xplore-text-muted, #9CA3AF)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <Globe size={14} color="var(--xplore-accent-cyan, #38BDF8)" />
+                  Remote Console:{' '}
+                  <strong className="pm-mono" style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                    https://xploreos.local:8443
+                  </strong>
+                </span>
+                {lanIp ? (
+                  <span className="pm-mono">LAN {lanIp}</span>
+                ) : null}
+                {effectiveTelemetry?.batteryPercent != null ? (
+                  <span className="pm-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <BatteryCharging size={14} />
+                    {effectiveTelemetry.batteryPercent}%
+                  </span>
+                ) : null}
+                {overview?.tailscale?.connected ? (
+                  <span style={{ color: 'var(--xplore-semantic-ok, #10B981)', fontWeight: 600 }}>
+                    Tailscale Connected
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="xploreos-pill-btn"
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => void reload()}
+              >
+                <RefreshCw size={12} />
+                Refresh
+              </button>
+            </footer>
+          </>
+        ) : (
+          /* ============================================================
+             LEVEL 2 — TAP-IN PIVOT WORKSPACES
+             ============================================================ */
+          <section data-testid={`parent-workspace-${activeTile}`} className="pm-panel">
+            {/* Workspace Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                {activeTileMeta ? (
+                  <div
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 12,
+                      background: activeTileMeta.accentBg,
+                      color: activeTileMeta.accentColor,
+                      display: 'grid',
+                      placeItems: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {activeTileMeta.icon}
+                  </div>
+                ) : null}
+                <div>
+                  <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{activeTileMeta?.title}</h2>
+                  <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                    {activeTileMeta?.subtitle}
+                    {child && activeTile !== 'mac-tailscale' && activeTile !== 'ask-sparky'
+                      ? ` · Editing ${child.displayName}`
+                      : ''}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="xploreos-pill-btn"
+                style={{ padding: '6px 12px', fontSize: 13 }}
+                onClick={() => {
+                  setActiveTile(null);
+                  setPivotTab('default');
+                }}
+              >
+                <ArrowLeft size={14} />
+                Back to Hub
+              </button>
+            </div>
+
+            {/* --------------------------------------------------------
+                WORKSPACE 1: SCREEN TIME
+               -------------------------------------------------------- */}
+            {activeTile === 'screen-time' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Screen Time views">
+                  {[
+                    { id: 'default', label: 'Daily Budget & Extensions' },
+                    { id: 'overrides', label: 'Overrides & Bedtime' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : pivotTab === 'overrides' ? (
+                  <div className="pm-bento-2">
+                    <div className="pm-subcard">
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>Instant Overrides</div>
+                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        Bypass Play coin gates or immediately unfreeze a paused session without disabling the network air-gap.
+                      </p>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                        <button
+                          type="button"
+                          data-testid="parent-free-explore-toggle"
+                          className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
+                          onClick={() => void handleToggleFreeExplore()}
+                        >
+                          <Sparkles size={14} />
+                          Free Explore Mode: {freeExplore ? 'ON' : 'OFF'}
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="parent-clear-all-locks-btn"
+                          className="xploreos-pill-btn xploreos-pill-amber"
+                          onClick={() => void handleClearAllLocks()}
+                        >
+                          <ShieldOff size={14} />
+                          Clear All Locks / Resume App
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="pm-subcard">
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>Device Bedtime Schedule</div>
+                      <div className="pm-tabular" style={{ fontSize: 22, fontWeight: 700 }}>
+                        {overview?.policies.bedtimeStart ?? '20:00'} – {overview?.policies.bedtimeEnd ?? '07:00'}
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        {child.screenTime?.bedtimeActive
+                          ? 'Bedtime window is currently active.'
+                          : 'Device is within allowed daytime hours.'}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {/* Live Status Metrics */}
+                    <div className="pm-bento-3">
+                      <div className="pm-subcard">
+                        <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Remaining Today</span>
+                        <strong className="pm-tabular" style={{ fontSize: 24 }}>
+                          {freeExplore
+                            ? 'Unlimited'
+                            : child.screenTime
+                              ? `${child.screenTime.remainingMinutes} min`
+                              : `${child.dailyLimitMinutes} min`}
+                        </strong>
+                      </div>
+                      <div className="pm-subcard">
+                        <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Used Awake Today</span>
+                        <strong className="pm-tabular" style={{ fontSize: 24 }}>
+                          {child.screenTime ? `${child.screenTime.usedAwakeMinutes} min` : '0 min'}
+                        </strong>
+                      </div>
+                      <div className="pm-subcard">
+                        <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Extensions Added</span>
+                        <strong className="pm-tabular" style={{ fontSize: 24 }}>
+                          +{child.screenTime?.extensionMinutes ?? 0} min
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Daily Minutes Slider */}
+                    <div className="pm-subcard">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <label htmlFor="pm-daily-minutes-slider" style={{ fontSize: 14, fontWeight: 700 }}>
+                          Daily screen minutes ({child.displayName})
+                        </label>
+                        <strong className="pm-tabular" style={{ fontSize: 18, color: 'var(--xplore-accent-cyan, #38BDF8)' }}>
+                          {dailyMinutesDraft ?? child.dailyLimitMinutes}m
+                        </strong>
+                      </div>
+                      <input
+                        id="pm-daily-minutes-slider"
+                        type="range"
+                        min={10}
+                        max={240}
+                        step={5}
+                        value={dailyMinutesDraft ?? child.dailyLimitMinutes}
+                        onChange={(event) => {
+                          const nextMinutes = Number(event.target.value);
+                          setDailyMinutesDraft(nextMinutes);
+                          if (sliderSaveTimerRef.current !== null) {
+                            window.clearTimeout(sliderSaveTimerRef.current);
+                          }
+                          sliderSaveTimerRef.current = window.setTimeout(() => {
+                            sliderSaveTimerRef.current = null;
+                            void save(
+                              `/api/kid/parent/children/${child.id}`,
+                              'PATCH',
+                              { dailyLimitMinutes: nextMinutes },
+                              `Daily budget for ${child.displayName} set to ${nextMinutes}m.`
+                            );
+                          }, 180);
+                        }}
+                        style={{ width: '100%', accentColor: 'var(--xplore-accent-cyan, #38BDF8)' }}
+                      />
+                      <div
+                        className="pm-tabular"
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 11.5,
+                          color: 'var(--xplore-text-muted, #9CA3AF)',
+                        }}
+                      >
+                        <span>10m</span>
+                        <span>60m</span>
+                        <span>120m</span>
+                        <span>180m</span>
+                        <span>240m</span>
+                      </div>
+                    </div>
+
+                    {/* Extend Today + Overrides */}
+                    <div className="pm-bento-2">
+                      <div className="pm-subcard">
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>Extend Today</div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {(['plus_15', 'plus_30', 'plus_60', 'until_bedtime'] as const).map((kind) => (
+                            <button
+                              key={kind}
+                              type="button"
+                              className="xploreos-pill-btn xploreos-pill-blue"
+                              onClick={() =>
+                                void save(
+                                  `/api/kid/parent/children/${child.id}/extend`,
+                                  'POST',
+                                  { kind, source: 'parent_mode' },
+                                  kind === 'until_bedtime'
+                                    ? `Extended ${child.displayName} until bedtime.`
+                                    : `Added +${kind.replace('plus_', '')}m for ${child.displayName}.`
+                                )
+                              }
+                            >
+                              {kind === 'until_bedtime' ? 'Until bedtime' : `+${kind.replace('plus_', '')}m`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="pm-subcard">
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>Instant Overrides</div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            data-testid="parent-free-explore-toggle"
+                            className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
+                            onClick={() => void handleToggleFreeExplore()}
+                          >
+                            <Sparkles size={14} />
+                            Free Explore: {freeExplore ? 'ON' : 'OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="parent-clear-all-locks-btn"
+                            className="xploreos-pill-btn xploreos-pill-amber"
+                            onClick={() => void handleClearAllLocks()}
+                          >
+                            <ShieldOff size={14} />
+                            Clear Locks
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 2: PIGGY BANK
+               -------------------------------------------------------- */}
+            {activeTile === 'piggy-bank' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Piggy Bank views">
+                  {[
+                    { id: 'default', label: 'Balance & Quick Grants' },
+                    { id: 'siblings', label: 'All Explorers' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : pivotTab === 'siblings' ? (
+                  <div className="pm-bento-3">
+                    {(overview?.children ?? []).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedId(item.id);
+                          setPivotTab('default');
+                        }}
+                        className="pm-subcard"
+                        style={{
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          borderColor:
+                            item.id === child.id
+                              ? 'var(--xplore-accent-cyan, #38BDF8)'
+                              : 'var(--xplore-border-hairline, rgba(255,255,255,0.11))',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <img src={item.avatarUrl} alt="" width={36} height={36} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: 14 }}>{item.displayName}</div>
+                            <div className="pm-tabular" style={{ fontSize: 13, color: '#F59E0B', fontWeight: 700 }}>
+                              {item.balance ?? 0} coins
+                            </div>
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="pm-bento-2">
+                    <div className="pm-subcard" style={{ justifyContent: 'center' }}>
+                      <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', fontWeight: 600 }}>
+                        {child.displayName}’s Live Balance
+                      </span>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+                        <strong className="pm-tabular" style={{ fontSize: 40, color: '#F59E0B', lineHeight: 1.1 }}>
+                          {child.balance ?? 0}
+                        </strong>
+                        <span style={{ fontSize: 15, color: 'var(--xplore-text-muted, #9CA3AF)', fontWeight: 600 }}>
+                          coins
+                        </span>
+                      </div>
+                      <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        Coins are earned in Learn apps and redeemed for Play sessions.
+                      </span>
+                    </div>
+
+                    <div className="pm-subcard">
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>Instant Grant / Adjust</div>
+                      <input
+                        className="pm-input"
+                        value={coinNote}
+                        onChange={(event) => setCoinNote(event.target.value)}
+                        placeholder="Optional note (e.g., Great reading today!)"
+                        aria-label="Coin adjustment note"
+                      />
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                        {[
+                          { delta: 15, cls: 'xploreos-pill-green', label: '+15 Coins' },
+                          { delta: 25, cls: 'xploreos-pill-green', label: '+25 Coins' },
+                          { delta: -10, cls: 'xploreos-pill-danger', label: '-10 Coins' },
+                        ].map((btn) => (
+                          <button
+                            key={btn.delta}
+                            type="button"
+                            className={`xploreos-pill-btn ${btn.cls}`}
+                            style={{ padding: '8px 14px', fontSize: 13.5 }}
+                            onClick={() =>
+                              void save(
+                                `/api/kid/parent/children/${child.id}/coins`,
+                                'POST',
+                                { delta: btn.delta, note: coinNote.trim() || 'Parent Mode' },
+                                `${btn.delta > 0 ? `+${btn.delta}` : btn.delta} coins applied for ${child.displayName}.`
+                              ).then((ok) => {
+                                if (ok) setCoinNote('');
+                              })
+                            }
+                          >
+                            {btn.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 3: TODAY & SCHOOL
+               -------------------------------------------------------- */}
+            {activeTile === 'today-school' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Today and School views">
+                  {[
+                    { id: 'default', label: 'Homeschool' },
+                    { id: 'learning', label: 'Learning Desk' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : pivotTab === 'learning' ? (
+                  <div className="pm-learning-host">
+                    <LearningDesk token={token} childId={child.id} />
+                  </div>
+                ) : (
+                  <HomeschoolParent token={token} childId={child.id} />
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 4: ASK SPARKY & GROKBOT LOGIN (Option B)
+               -------------------------------------------------------- */}
+            {activeTile === 'ask-sparky' ? (
+              <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Ask Sparky views">
+                  {[
+                    { id: 'default', label: 'Grokbot Account & On-Mac Login' },
+                    { id: 'activity', label: `Recent Sparky Activity (${overview?.grokbot?.messageCount ?? 0})` },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {pivotTab === 'activity' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="pm-subcard">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                        <strong>{overview?.grokbot?.config.displayName ?? 'Sparky'} Status</strong>
+                        <span
+                          style={{
+                            ...tonePillStyle(overview?.grokbot?.config.enabled === false ? 'alert' : 'ok'),
+                            padding: '3px 10px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {overview?.grokbot?.config.enabled === false
+                            ? 'Paused'
+                            : overview?.grokbot?.config.mode === 'live'
+                              ? 'Live Engine'
+                              : 'Preview / Mock'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        Total sanitized messages logged: {overview?.grokbot?.messageCount ?? 0}
+                      </div>
+                    </div>
+
+                    {(overview?.grokbot?.recentMessages ?? []).length === 0 ? (
+                      <div className="pm-subcard" style={{ color: 'var(--xplore-text-muted, #9CA3AF)', fontSize: 13 }}>
+                        No recent Sparky conversations recorded yet.
+                      </div>
+                    ) : (
+                      (overview?.grokbot?.recentMessages ?? []).slice(-10).map((msg) => (
+                        <div key={msg.id} className="pm-subcard" style={{ gap: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            <strong style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                              {msg.role === 'kid' ? child?.displayName ?? 'Explorer' : overview?.grokbot?.config.displayName ?? 'Sparky'}
+                            </strong>
+                            <span>{formatShortTime(msg.createdAt)}</span>
+                          </div>
+                          <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap' }}>{msg.textSanitized}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* 3 Live Status Cards */}
+                    <div className="pm-bento-3">
+                      {/* Card 1: Thick Client */}
+                      <div className="pm-subcard">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            Thick Client
+                          </span>
+                          <span
+                            style={{
+                              ...tonePillStyle(
+                                effectiveGrokbotSession?.serviceState === 'running'
+                                  ? 'ok'
+                                  : effectiveGrokbotSession?.serviceState === 'error'
+                                    ? 'alert'
+                                    : 'warn'
+                              ),
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {effectiveGrokbotSession?.serviceState === 'running'
+                              ? 'Running'
+                              : effectiveGrokbotSession?.serviceState === 'error'
+                                ? 'Error'
+                                : 'Stopped'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>
+                          {effectiveGrokbotSession?.appInstalled === false ? 'App Not Installed' : 'Grokbot Desktop'}
+                        </div>
+                        <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          {effectiveGrokbotSession?.appVersion
+                            ? /^\d/.test(effectiveGrokbotSession.appVersion)
+                              ? `v${effectiveGrokbotSession.appVersion}`
+                              : effectiveGrokbotSession.appVersion
+                            : 'Background service'}
+                        </div>
+                      </div>
+
+                      {/* Card 2: Account Session */}
+                      <div className="pm-subcard">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            Account Session
+                          </span>
+                          <span
+                            style={{
+                              ...tonePillStyle(
+                                effectiveGrokbotSession?.authState === 'authenticated'
+                                  ? 'ok'
+                                  : effectiveGrokbotSession?.authState === 'expired'
+                                    ? 'alert'
+                                    : 'warn'
+                              ),
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {effectiveGrokbotSession?.authState === 'authenticated'
+                              ? 'Signed In'
+                              : effectiveGrokbotSession?.authState === 'expired'
+                                ? 'Expired'
+                                : effectiveGrokbotSession?.authState === 'checking'
+                                  ? 'Checking…'
+                                  : 'Sign-In Needed'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>
+                          {effectiveGrokbotSession?.activeAuthMode === 'local_display'
+                            ? 'On-Mac Sign-In Active'
+                            : effectiveGrokbotSession?.activeAuthMode === 'remote_stream'
+                              ? 'Remote Stream Active'
+                              : 'Quiet Background Mode'}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          Parent-only account login
+                        </div>
+                      </div>
+
+                      {/* Card 3: CLI Proxy */}
+                      <div className="pm-subcard">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            CLI Proxy (grok-bot-cli)
+                          </span>
+                          <span
+                            style={{
+                              ...tonePillStyle(effectiveGrokbotSession?.cliHealthy ? 'ok' : 'warn'),
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {effectiveGrokbotSession?.cliHealthy ? 'Connected' : 'Offline'}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>
+                          {effectiveGrokbotSession?.cliHealthy ? 'Sparky Ready' : 'Waiting for Login'}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          Checked {formatShortTime(effectiveGrokbotSession?.lastCheckedAt)}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Local Display Active Banner (Option B) */}
+                    {effectiveGrokbotSession?.activeAuthMode === 'local_display' ? (
+                      <div
+                        data-testid="parent-grokbot-local-banner"
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: 14,
+                          background: 'rgba(56, 189, 248, 0.13)',
+                          border: '1px solid rgba(56, 189, 248, 0.45)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: 1, minWidth: 240 }}>
+                          <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                            Grokbot Sign-In Workspace Open (Polling every 3s)
+                          </div>
+                          <div style={{ fontSize: 13, color: 'var(--xplore-text-secondary, #D1D5DB)' }}>
+                            Grokbot app is open on the secure Parent workspace — sign in with the MacBook keyboard. It will return to quiet background mode automatically once CLI Connected turns green.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={grokbotBusy !== null}
+                          className="xploreos-pill-btn xploreos-pill-amber"
+                          style={{ padding: '8px 14px', fontSize: 13 }}
+                          onClick={() =>
+                            void handleGrokbotAction(
+                              'stop',
+                              () => stopParentGrokbotAuth(token),
+                              'Grokbot returned to quiet background mode.'
+                            )
+                          }
+                        >
+                          {grokbotBusy === 'stop' ? 'Closing…' : 'Close & Return to Background'}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {effectiveGrokbotSession?.lastAuthError ? (
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          borderRadius: 12,
+                          background: 'rgba(239, 68, 68, 0.12)',
+                          border: '1px solid rgba(239, 68, 68, 0.35)',
+                          color: 'var(--xplore-semantic-stop, #EF4444)',
+                          fontSize: 13,
+                        }}
+                      >
+                        Last Grokbot auth note: {effectiveGrokbotSession.lastAuthError}
+                      </div>
+                    ) : null}
+
+                    {/* Primary & Secondary Actions */}
+                    <div className="pm-subcard" style={{ gap: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontSize: 15, fontWeight: 700 }}>On-Mac Grokbot App Sign-In</div>
+                          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                            Opens the Grokbot desktop window directly on this MacBook’s secure Parent workspace so you can sign in locally with the keyboard.
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="parent-open-grokbot-local-btn"
+                          disabled={grokbotBusy !== null || effectiveGrokbotSession?.activeAuthMode === 'local_display'}
+                          className="xploreos-pill-btn xploreos-pill-blue"
+                          style={{ padding: '10px 16px', fontSize: 14, fontWeight: 700 }}
+                          onClick={() =>
+                            void handleGrokbotAction(
+                              'start',
+                              () => startParentGrokbotAuth(token, 'local_display'),
+                              'Opened Grokbot app on this Mac’s secure Parent workspace.'
+                            )
+                          }
+                        >
+                          <Play size={15} />
+                          {grokbotBusy === 'start'
+                            ? 'Opening Grokbot…'
+                            : effectiveGrokbotSession?.activeAuthMode === 'local_display'
+                              ? 'Grokbot Open on This Mac'
+                              : 'Open Grokbot App on This Mac'}
+                        </button>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                          paddingTop: 10,
+                          borderTop: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          disabled={grokbotBusy !== null}
+                          className="xploreos-pill-btn xploreos-pill-green"
+                          onClick={() =>
+                            void handleGrokbotAction(
+                              'test',
+                              () => testParentGrokbotCli(token),
+                              'Checked grok-bot-cli connection.'
+                            )
+                          }
+                        >
+                          <Terminal size={14} />
+                          {grokbotBusy === 'test' ? 'Testing CLI…' : 'Test CLI Connection'}
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={grokbotBusy !== null}
+                          className="xploreos-pill-btn"
+                          onClick={() =>
+                            void handleGrokbotAction(
+                              'restart',
+                              () => restartParentGrokbotApp(token),
+                              'Restarted background Grokbot service.'
+                            )
+                          }
+                        >
+                          <RotateCcw size={14} />
+                          {grokbotBusy === 'restart' ? 'Restarting…' : 'Restart Background App'}
+                        </button>
+
+                        {confirmResetGrokbot ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <button
+                              type="button"
+                              disabled={grokbotBusy !== null}
+                              className="xploreos-pill-btn xploreos-pill-danger"
+                              onClick={() => {
+                                setConfirmResetGrokbot(false);
+                                void handleGrokbotAction(
+                                  'reset',
+                                  () => resetParentGrokbotSession(token),
+                                  'Signed out and cleared Grokbot session.'
+                                );
+                              }}
+                            >
+                              <Trash2 size={14} />
+                              Confirm Sign Out &amp; Reset
+                            </button>
+                            <button
+                              type="button"
+                              className="xploreos-pill-btn"
+                              onClick={() => setConfirmResetGrokbot(false)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={grokbotBusy !== null}
+                            className="xploreos-pill-btn xploreos-pill-danger"
+                            onClick={() => setConfirmResetGrokbot(true)}
+                          >
+                            <Trash2 size={14} />
+                            Sign Out &amp; Reset Session
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 5: GAMES & APP ACCESS
+               -------------------------------------------------------- */}
+            {activeTile === 'games' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Games views">
+                  <button type="button" role="tab" aria-selected className="pm-pivot-tab active">
+                    Allowed Apps ({allowedAppsCount}/{totalApps})
+                  </button>
+                </div>
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div className="pm-subcard" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>
+                          Per-Child App Restrictions ({child.displayName})
+                        </div>
+                        <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          {child.appsRestricted
+                            ? `Custom allowlist active — ${child.allowedAppSlugs.length} of ${totalApps} apps enabled.`
+                            : 'All catalog apps are currently available to this explorer.'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`xploreos-pill-btn ${child.appsRestricted ? 'xploreos-pill-amber' : 'xploreos-pill-green'}`}
+                        onClick={() => {
+                          const known = (overview?.apps ?? []).map((item) => item.slug);
+                          const nextSlugs = child.appsRestricted
+                            ? known
+                            : known.filter((slug) => {
+                                const app = overview?.apps.find((a) => a.slug === slug);
+                                return app?.economyTier !== 'play';
+                              });
+                          void save(
+                            `/api/kid/parent/children/${child.id}/apps`,
+                            'PUT',
+                            { slugs: nextSlugs },
+                            child.appsRestricted
+                              ? `Enabled all apps for ${child.displayName}.`
+                              : `Switched ${child.displayName} to Learn-only allowlist.`
+                          );
+                        }}
+                      >
+                        {child.appsRestricted ? 'Allow All Apps' : 'Restrict Play Apps'}
+                      </button>
+                    </div>
+
+                    <div className="pm-bento-2">
+                      {(overview?.apps ?? []).map((app) => {
+                        const allowed = !child.appsRestricted || child.allowedAppSlugs.includes(app.slug);
+                        return (
+                          <label
+                            key={app.slug}
+                            className="pm-subcard"
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              cursor: 'pointer',
+                              borderColor: allowed
+                                ? 'rgba(56, 189, 248, 0.34)'
+                                : 'var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                              <input
+                                type="checkbox"
+                                checked={allowed}
+                                onChange={(event) => {
+                                  const known = (overview?.apps ?? []).map((item) => item.slug);
+                                  const current = child.appsRestricted ? child.allowedAppSlugs : known;
+                                  const next = event.target.checked
+                                    ? [...new Set([...current, app.slug])]
+                                    : current.filter((slug) => slug !== app.slug);
+                                  void save(`/api/kid/parent/children/${child.id}/apps`, 'PUT', { slugs: next });
+                                }}
+                                style={{ width: 17, height: 17, accentColor: 'var(--xplore-accent-cyan, #38BDF8)', flexShrink: 0 }}
+                              />
+                              <img
+                                src={app.iconUrl}
+                                alt=""
+                                width={34}
+                                height={34}
+                                style={{ borderRadius: 8, objectFit: 'cover', flexShrink: 0 }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {app.title}
+                                </div>
+                                <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {app.subtitle || app.slug}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              style={{
+                                ...tonePillStyle(app.economyTier === 'play' ? 'warn' : 'ok'),
+                                fontSize: 11,
+                                fontWeight: 700,
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                textTransform: 'uppercase',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {app.economyTier}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 6: CLUBHOUSE MAIL
+               -------------------------------------------------------- */}
+            {activeTile === 'clubhouse-mail' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Clubhouse Mail views">
+                  <button type="button" role="tab" aria-selected className="pm-pivot-tab active">
+                    Quarantine Review ({quarantineCount})
+                  </button>
+                </div>
+
+                {quarantineCount === 0 ? (
+                  <div className="pm-subcard" style={{ alignItems: 'center', padding: 26, textAlign: 'center' }}>
+                    <CheckCircle2 size={28} color="var(--xplore-semantic-ok, #10B981)" />
+                    <strong style={{ fontSize: 15 }}>Inbox Clear</strong>
+                    <span style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                      No mail is waiting for parent review.
+                    </span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {(overview?.quarantine ?? []).map((item) => (
+                      <div key={item.id} className="pm-subcard">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                          <div>
+                            <strong style={{ fontSize: 14.5 }}>
+                              {item.childName ? `${item.childName}: ` : ''}
+                              {item.subjectPlain}
+                            </strong>
+                            <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                              {item.reason}
+                            </div>
+                          </div>
+                          <span
+                            style={{
+                              ...tonePillStyle('alert'),
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              padding: '3px 9px',
+                              borderRadius: 999,
+                            }}
+                          >
+                            Held
+                          </span>
+                        </div>
+
+                        {!item.profileId && (overview?.children.length ?? 0) > 1 ? (
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                            <span>Deliver to</span>
+                            <select
+                              className="pm-input"
+                              style={{ padding: '5px 9px' }}
+                              value={mailChild[item.id] ?? overview?.children[0]?.id ?? ''}
+                              onChange={(event) => setMailChild((prev) => ({ ...prev, [item.id]: event.target.value }))}
+                            >
+                              {overview?.children.map((explorer) => (
+                                <option key={explorer.id} value={explorer.id}>
+                                  {explorer.displayName}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        ) : null}
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn xploreos-pill-green"
+                            onClick={() =>
+                              void save(
+                                `/api/kid/parent/mail/${item.id}`,
+                                'POST',
+                                {
+                                  action: 'approve_once',
+                                  profileId: item.profileId || mailChild[item.id] || overview?.children[0]?.id,
+                                },
+                                'Approved mail for delivery.'
+                              )
+                            }
+                          >
+                            <Check size={14} />
+                            Approve once
+                          </button>
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn xploreos-pill-blue"
+                            onClick={() =>
+                              void save(
+                                `/api/kid/parent/mail/${item.id}`,
+                                'POST',
+                                {
+                                  action: 'approve_whitelist',
+                                  profileId: item.profileId || mailChild[item.id] || overview?.children[0]?.id,
+                                },
+                                'Approved and whitelisted sender.'
+                              )
+                            }
+                          >
+                            <UserPlus size={14} />
+                            Approve &amp; Whitelist
+                          </button>
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn xploreos-pill-danger"
+                            onClick={() => void save(`/api/kid/parent/mail/${item.id}`, 'POST', { action: 'block' }, 'Blocked mail.')}
+                          >
+                            <X size={14} />
+                            Block
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 7: THEME & KEYS
+               -------------------------------------------------------- */}
+            {activeTile === 'theme-keys' ? (
+              <>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Theme and Keys views">
+                  {[
+                    { id: 'default', label: 'All Appearance & Keys' },
+                    { id: 'themes', label: 'Visual & Age Tier' },
+                    { id: 'avatar-keys', label: 'Avatar & Mac Shortcuts' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : (
+                  <div className="pm-bento-2">
+                    {/* Visual Theme + Age Tier Column */}
+                    {pivotTab === 'default' || pivotTab === 'themes' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        <div className="pm-subcard">
+                          <div style={{ fontSize: 13.5, fontWeight: 700 }}>Visual Theme</div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                            {VISUAL_THEMES.map((vt) => {
+                              const meta = VISUAL_THEME_META[vt];
+                              const sw = meta.previewPalette;
+                              const selected = activeVisualTheme === vt;
+                              return (
+                                <button
+                                  key={vt}
+                                  type="button"
+                                  data-testid={`parent-visual-theme-${vt}`}
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    void save(
+                                      `/api/kid/parent/children/${child.id}`,
+                                      'PATCH',
+                                      { visualTheme: vt },
+                                      `${child.displayName}’s visual theme set to ${meta.label}.`
+                                    )
+                                  }
+                                  style={{
+                                    textAlign: 'left',
+                                    padding: '10px 12px',
+                                    borderRadius: 12,
+                                    border: selected
+                                      ? '1.5px solid var(--xplore-accent-cyan, #38BDF8)'
+                                      : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+                                    background: selected
+                                      ? 'rgba(56, 189, 248, 0.12)'
+                                      : 'var(--xplore-surface-input, #171E2B)',
+                                    color: 'var(--xplore-text-primary, #F3F4F6)',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    flexDirection: 'column',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                    {[sw.canvas, sw.chrome, sw.titlebar, sw.window, sw.accent].map((hex, i) => (
+                                      <span
+                                        key={i}
+                                        style={{
+                                          width: 12,
+                                          height: 12,
+                                          borderRadius: '50%',
+                                          background: hex,
+                                          border: '1px solid rgba(128,128,128,0.4)',
+                                        }}
+                                      />
+                                    ))}
+                                  </div>
+                                  <div style={{ fontSize: 13, fontWeight: 700 }}>{meta.label}</div>
+                                  <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>{meta.tagline}</div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="pm-subcard">
+                          <div style={{ fontSize: 13.5, fontWeight: 700 }}>Age Tier &amp; Desktop Density</div>
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            {AGE_THEMES.map((theme) => (
+                              <button
+                                key={theme}
+                                type="button"
+                                data-testid={`parent-theme-${theme}`}
+                                className={`xploreos-pill-btn ${child.theme === theme ? 'xploreos-pill-blue' : ''}`}
+                                onClick={() =>
+                                  void save(
+                                    `/api/kid/parent/children/${child.id}`,
+                                    'PATCH',
+                                    { theme },
+                                    `${child.displayName} set to ${THEME_TOKENS[theme].label}.`
+                                  )
+                                }
+                              >
+                                {THEME_TOKENS[theme].label} ({THEME_TOKENS[theme].ages})
+                              </button>
+                            ))}
+                          </div>
+
+                          <div
+                            data-testid="parent-theme-preview"
+                            style={{
+                              ...themeCssVars(previewTheme, activeVisualTheme),
+                              background: VISUAL_THEME_META[activeVisualTheme].previewPalette.window,
+                              color: VISUAL_THEME_META[activeVisualTheme].previewPalette.ink,
+                              border: `1px solid ${VISUAL_THEME_META[activeVisualTheme].previewPalette.border}`,
+                              borderRadius: tokens.radius.card,
+                              padding: tokens.space.pad,
+                              marginTop: 4,
+                            }}
+                          >
+                            <strong style={{ fontSize: tokens.type.title }}>{tokens.label}</strong>
+                            <div
+                              style={{
+                                fontSize: tokens.type.body,
+                                color: VISUAL_THEME_META[activeVisualTheme].previewPalette.inkMuted,
+                                marginTop: 4,
+                              }}
+                            >
+                              {tokens.blurb}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Avatar + Mac Keyboard Shortcuts Column */}
+                    {pivotTab === 'default' || pivotTab === 'avatar-keys' ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        <div className="pm-subcard">
+                          <div style={{ fontSize: 13.5, fontWeight: 700 }}>Explorer Avatar</div>
+                          <div
+                            role="group"
+                            aria-label="Choose a picture"
+                            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 52px)', gap: 10 }}
+                          >
+                            {PROFILE_AVATARS.map((avatar) => {
+                              const selected = child.avatarUrl === avatar.url;
+                              return (
+                                <button
+                                  key={avatar.id}
+                                  type="button"
+                                  title={avatar.label}
+                                  aria-label={avatar.label}
+                                  aria-pressed={selected}
+                                  onClick={() =>
+                                    void save(
+                                      `/api/kid/parent/children/${child.id}`,
+                                      'PATCH',
+                                      { avatarUrl: avatar.url },
+                                      `Updated ${child.displayName}’s avatar to ${avatar.label}.`
+                                    )
+                                  }
+                                  style={{
+                                    width: 52,
+                                    height: 52,
+                                    padding: 0,
+                                    borderRadius: '50%',
+                                    border: selected
+                                      ? '2.5px solid var(--xplore-accent-cyan, #38BDF8)'
+                                      : '2px solid transparent',
+                                    background: 'transparent',
+                                    overflow: 'hidden',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <img
+                                    src={avatar.url}
+                                    alt=""
+                                    width={52}
+                                    height={52}
+                                    style={{ width: 52, height: 52, objectFit: 'cover', display: 'block' }}
+                                  />
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="pm-subcard">
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <Keyboard size={18} color="var(--xplore-accent-cyan, #38BDF8)" />
+                              <div>
+                                <div style={{ fontSize: 14, fontWeight: 700 }}>Mac Keyboard Shortcuts (⌘+Arrows)</div>
+                                <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                                  Maps ⌘+C/V/X/Z/A, ⌘+Arrows (line start/end), and ⌥+Arrows word jumps on the MacBook Pro keyboard.
+                                </div>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              data-testid="parent-mac-keyboard-toggle"
+                              aria-pressed={child.macKeyboardMode !== false}
+                              className={`xploreos-pill-btn ${child.macKeyboardMode !== false ? 'xploreos-pill-green' : ''}`}
+                              style={{ flexShrink: 0 }}
+                              onClick={() => {
+                                const nextMode = !(child.macKeyboardMode !== false);
+                                void save(
+                                  `/api/kid/parent/children/${child.id}`,
+                                  'PATCH',
+                                  { macKeyboardMode: nextMode },
+                                  `Mac Keyboard Shortcuts ${nextMode ? 'enabled' : 'disabled'} for ${child.displayName}.`
+                                );
+                              }}
+                            >
+                              {child.macKeyboardMode !== false ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
+                WORKSPACE 8: MAC, FAN & WI-FI
+               -------------------------------------------------------- */}
+            {activeTile === 'mac-tailscale' ? (
+              <div data-testid="parent-mac-fan-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="pm-pivot-bar" role="tablist" aria-label="Mac hardware views">
+                  {[
+                    { id: 'default', label: 'All Hardware' },
+                    { id: 'thermal', label: 'Thermal & Fan' },
+                    { id: 'wifi', label: 'Wi-Fi' },
+                    { id: 'console', label: 'Console & TLS' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Thermal & Fan Control Panel */}
+                {pivotTab === 'default' || pivotTab === 'thermal' ? (
+                  <div className="pm-subcard" style={{ gap: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Thermometer size={18} color="var(--xplore-accent-cyan, #38BDF8)" />
+                        <strong style={{ fontSize: 15 }}>Thermal &amp; Fan Control</strong>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            ...tonePillStyle(effectiveThermal.fanControlActive ? 'ok' : 'neutral'),
+                            fontSize: 12,
+                            fontWeight: 700,
+                            padding: '3px 10px',
+                            borderRadius: 999,
+                          }}
+                        >
+                          {effectiveThermal.fanControlActive ? 'Fan Control Active' : 'System Auto Fan'}
+                        </span>
+                        {effectiveThermal.dgpuPoweredOff ? (
+                          <span
+                            style={{
+                              ...tonePillStyle('ok'),
+                              fontSize: 12,
+                              fontWeight: 700,
+                              padding: '3px 10px',
+                              borderRadius: 999,
+                            }}
+                          >
+                            dGPU Off
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="pm-bento-3">
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          background: 'var(--xplore-surface-input, #171E2B)',
+                          border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                        }}
+                      >
+                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>CPU Temperature</div>
+                        <div
+                          data-testid="parent-thermal-cpu-temp"
+                          className="pm-mono"
+                          style={{ fontSize: 26, fontWeight: 700, color: tempColor(liveCpuTempC), marginTop: 2 }}
+                        >
+                          {liveCpuTempC !== null ? `${Math.round(liveCpuTempC)}°C` : '—'}
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          background: 'var(--xplore-surface-input, #171E2B)',
+                          border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                        }}
+                      >
+                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Fan Speed</div>
+                        <div
+                          data-testid="parent-thermal-fan-rpm"
+                          className="pm-mono"
+                          style={{ fontSize: 26, fontWeight: 700, marginTop: 2 }}
+                        >
+                          {primaryFanRpm !== null ? `${primaryFanRpm} RPM` : 'Auto'}
+                        </div>
+                        {effectiveThermal.fanMinRpm != null && effectiveThermal.fanMaxRpm != null ? (
+                          <div className="pm-mono" style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            Range {effectiveThermal.fanMinRpm}–{effectiveThermal.fanMaxRpm} RPM
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div
+                        style={{
+                          padding: 12,
+                          borderRadius: 12,
+                          background: 'var(--xplore-surface-input, #171E2B)',
+                          border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                        }}
+                      >
+                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Mac Hardware</div>
+                        <div className="pm-tabular" style={{ fontSize: 14, fontWeight: 700, marginTop: 4 }}>
+                          {effectiveTelemetry
+                            ? `CPU ${Math.round(effectiveTelemetry.cpuLoadPercent)}% · RAM ${Math.round(
+                                (effectiveTelemetry.memoryUsedMb / Math.max(1, effectiveTelemetry.memoryTotalMb)) * 100
+                              )}%`
+                            : 'MacBook Pro'}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                          {effectiveTelemetry?.hardwareModel ?? 'xploreos.local'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Quiet / Balanced / Max Cool Selector */}
+                    <div className="pm-bento-3">
+                      {THERMAL_PROFILES.map((item) => {
+                        const active = effectiveThermal.thermalProfile === item.id;
+                        const busy = thermalBusy === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            data-testid={`parent-thermal-${item.id}`}
+                            aria-pressed={active}
+                            disabled={thermalBusy !== null}
+                            onClick={() => void handleSelectThermalProfile(item.id)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '12px 14px',
+                              borderRadius: 12,
+                              cursor: thermalBusy !== null ? 'wait' : 'pointer',
+                              border: active
+                                ? '1.5px solid var(--xplore-accent-cyan, #38BDF8)'
+                                : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+                              background: active
+                                ? 'rgba(56, 189, 248, 0.14)'
+                                : 'var(--xplore-surface-input, #171E2B)',
+                              color: 'var(--xplore-text-primary, #F3F4F6)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 4,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                              <strong style={{ fontSize: 14 }}>{busy ? `${item.label}…` : item.label}</strong>
+                              <span
+                                className="pm-mono"
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  color: active
+                                    ? 'var(--xplore-accent-cyan, #38BDF8)'
+                                    : 'var(--xplore-text-muted, #9CA3AF)',
+                                }}
+                              >
+                                {item.floor}
+                              </span>
+                            </div>
+                            <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                              {item.detail}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Wi-Fi Manager & Console/TLS Grid */}
+                <div className={pivotTab === 'default' ? 'pm-bento-2' : ''}>
+                  {/* Wi-Fi Manager */}
+                  {pivotTab === 'default' || pivotTab === 'wifi' ? (
+                    <div className="pm-subcard" style={{ gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {effectiveControls?.wifiEnabled === false ? (
+                            <WifiOff size={17} color="var(--xplore-semantic-warn, #F59E0B)" />
+                          ) : (
+                            <Wifi size={17} color="var(--xplore-semantic-ok, #10B981)" />
+                          )}
+                          <strong style={{ fontSize: 14.5 }}>Wi-Fi Manager</strong>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            disabled={wifiToggling}
+                            aria-pressed={effectiveControls?.wifiEnabled !== false}
+                            className={`xploreos-pill-btn ${effectiveControls?.wifiEnabled === false ? 'xploreos-pill-amber' : 'xploreos-pill-green'}`}
+                            style={{ fontSize: 12, padding: '5px 10px' }}
+                            onClick={() => void runWifiToggle(!(effectiveControls?.wifiEnabled ?? true))}
+                          >
+                            {effectiveControls?.wifiEnabled === false ? 'Wi-Fi: OFF' : 'Wi-Fi: ON'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="parent-wifi-scan-btn"
+                            disabled={wifiScanning}
+                            className="xploreos-pill-btn xploreos-pill-blue"
+                            style={{ fontSize: 12, padding: '5px 10px' }}
+                            onClick={() => void runWifiScan()}
+                          >
+                            <RefreshCw size={12} />
+                            {wifiScanning ? 'Scanning…' : 'Scan Wi-Fi'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        Current:{' '}
+                        <strong style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                          {effectiveControls?.wifiConnected && effectiveControls?.wifiSsid
+                            ? `${effectiveControls.wifiSsid} (${effectiveControls.wifiSignal}%)`
+                            : effectiveTelemetry?.wifiSsid ?? 'Not connected'}
+                        </strong>
+                      </div>
+
+                      {/* Inline PIN prompt only if backend requires numeric PIN on /api/kid/controls/wifi/* */}
+                      {wifiNeedsPin ? (
+                        <form
+                          onSubmit={(event) => void handleConfirmWifiPin(event)}
+                          style={{
+                            display: 'flex',
+                            gap: 6,
+                            alignItems: 'center',
+                            padding: 10,
+                            borderRadius: 10,
+                            background: 'rgba(245, 158, 11, 0.12)',
+                            border: '1px solid rgba(245, 158, 11, 0.36)',
+                          }}
+                        >
+                          <input
+                            type="password"
+                            inputMode="numeric"
+                            value={wifiPin}
+                            onChange={(event) => setWifiPin(event.target.value.replace(/\D/g, '').slice(0, 8))}
+                            placeholder="Confirm Parent PIN"
+                            aria-label="Confirm Parent PIN for Wi-Fi"
+                            className="pm-input"
+                            style={{ flex: 1, minWidth: 120, padding: '6px 9px' }}
+                          />
+                          <button type="submit" className="xploreos-pill-btn xploreos-pill-green" style={{ fontSize: 12.5 }}>
+                            Continue
+                          </button>
+                        </form>
+                      ) : null}
+
+                      {/* Scanned Networks List */}
+                      {wifiNetworks.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 220, overflowY: 'auto' }}>
+                          {wifiNetworks.map((net) => {
+                            const isConnected = net.active || net.ssid === effectiveControls?.wifiSsid;
+                            const isSelected = selectedSsid === net.ssid;
+                            return (
+                              <div
+                                key={net.ssid}
+                                style={{
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 6,
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  border: isConnected
+                                    ? '1px solid rgba(16, 185, 129, 0.45)'
+                                    : isSelected
+                                      ? '1px solid var(--xplore-accent-cyan, #38BDF8)'
+                                      : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                }}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (isConnected) return;
+                                    setSelectedSsid((prev) => (prev === net.ssid ? null : net.ssid));
+                                    setWifiPassword('');
+                                  }}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: 'inherit',
+                                    padding: 0,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                    gap: 8,
+                                    cursor: isConnected ? 'default' : 'pointer',
+                                    textAlign: 'left',
+                                  }}
+                                >
+                                  <span style={{ fontSize: 13, fontWeight: 600 }}>{net.ssid}</span>
+                                  <span className="pm-tabular" style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                    {isConnected ? 'Connected · ' : ''}
+                                    {net.signal}% · {net.security}
+                                  </span>
+                                </button>
+
+                                {isSelected && !isConnected ? (
+                                  <div style={{ display: 'flex', gap: 6 }}>
+                                    <input
+                                      type="password"
+                                      value={wifiPassword}
+                                      onChange={(event) => setWifiPassword(event.target.value)}
+                                      placeholder="Wi-Fi password"
+                                      aria-label={`Password for ${net.ssid}`}
+                                      className="pm-input"
+                                      style={{ flex: 1, padding: '6px 9px', fontSize: 12.5 }}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'Enter') {
+                                          event.preventDefault();
+                                          void runWifiConnect(net.ssid, wifiPassword);
+                                        }
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={wifiConnectingSsid === net.ssid}
+                                      className="xploreos-pill-btn xploreos-pill-green"
+                                      style={{ fontSize: 12.5 }}
+                                      onClick={() => void runWifiConnect(net.ssid, wifiPassword)}
+                                    >
+                                      {wifiConnectingSsid === net.ssid ? 'Joining…' : 'Connect'}
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          Click “Scan Wi-Fi” to list nearby networks or join a hidden SSID below.
+                        </div>
+                      )}
+
+                      <div>
+                        <button
+                          type="button"
+                          className="xploreos-pill-btn"
+                          style={{ fontSize: 12, padding: '5px 10px' }}
+                          onClick={() => setShowManualWifi((prev) => !prev)}
+                        >
+                          {showManualWifi ? 'Hide Manual SSID' : 'Join Hidden Network'}
+                        </button>
+                      </div>
+
+                      {showManualWifi ? (
+                        <form
+                          onSubmit={(event) => {
+                            event.preventDefault();
+                            void runWifiConnect(manualSsid, wifiPassword);
+                          }}
+                          style={{ display: 'grid', gap: 6 }}
+                        >
+                          <input
+                            className="pm-input"
+                            placeholder="Network SSID"
+                            value={manualSsid}
+                            onChange={(event) => setManualSsid(event.target.value)}
+                          />
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input
+                              type="password"
+                              className="pm-input"
+                              placeholder="Password (leave blank if open)"
+                              value={wifiPassword}
+                              onChange={(event) => setWifiPassword(event.target.value)}
+                              style={{ flex: 1 }}
+                            />
+                            <button
+                              type="submit"
+                              disabled={!manualSsid.trim() || wifiConnectingSsid !== null}
+                              className="xploreos-pill-btn xploreos-pill-green"
+                            >
+                              Connect
+                            </button>
+                          </div>
+                        </form>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Parent Console & TLS Trust */}
+                  {pivotTab === 'default' || pivotTab === 'console' ? (
+                    <div data-testid="parent-cert" className="pm-subcard" style={{ gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Cpu size={17} color="var(--xplore-accent-cyan, #38BDF8)" />
+                        <strong style={{ fontSize: 14.5 }}>Parent Console &amp; TLS Trust</strong>
+                      </div>
+
+                      <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
+                        <div>
+                          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Remote Parent Console</div>
+                          <strong className="pm-mono">https://xploreos.local:8443</strong>
+                          {lanIp ? (
+                            <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                              LAN IP: {lanIp} · {lanConsoleUrl}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>Tailscale Remote Access</div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                            <span
+                              style={{
+                                ...tonePillStyle(overview?.tailscale?.connected ? 'ok' : 'neutral'),
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                padding: '2px 9px',
+                                borderRadius: 999,
+                              }}
+                            >
+                              {overview?.tailscale?.connected
+                                ? 'Connected'
+                                : overview?.tailscale?.installed
+                                  ? overview.tailscale.backendState || 'Disconnected'
+                                  : 'Not Installed'}
+                            </span>
+                            {overview?.tailscale?.tailnetIp ? (
+                              <span className="pm-mono" style={{ fontSize: 12 }}>
+                                {overview.tailscale.tailnetIp}
+                              </span>
+                            ) : null}
+                          </div>
+                          {overview?.tailscale?.magicDnsUrl ? (
+                            <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-accent-cyan, #38BDF8)', marginTop: 2 }}>
+                              {overview.tailscale.magicDnsUrl}
+                            </div>
+                          ) : null}
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            Device Certificate SHA-256 Fingerprint
+                          </div>
+                          <code
+                            data-testid="parent-cert-fingerprint"
+                            className="pm-mono"
+                            style={{
+                              display: 'block',
+                              marginTop: 4,
+                              padding: '8px 10px',
+                              borderRadius: 9,
+                              background: 'var(--xplore-surface-input, #171E2B)',
+                              border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                              fontSize: 11.5,
+                              wordBreak: 'break-all',
+                              color: 'var(--xplore-text-primary, #F3F4F6)',
+                            }}
+                          >
+                            {overview?.tls?.fingerprintSha256 || 'Waiting for Mac…'}
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </section>
+        )}
+      </main>
     </div>
   );
 };

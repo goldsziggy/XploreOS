@@ -1,7 +1,7 @@
 [Unit]
 Description=XploreOS Root Control Daemon, CDR Mail Proxy & MCP Server
 After=network-online.target nftables.service xploreos-firstboot.service
-Wants=network-online.target xploreos-firstboot.service
+Wants=network-online.target xploreos-firstboot.service xploreos-grokbot-app.service
 
 [Service]
 Type=simple
@@ -17,6 +17,8 @@ Environment=XPLOREOS_BACKUP_ROOT=/var/lib/xploreos/backups
 Environment=XPLOREOS_APPS_ROOT=/var/lib/xploreos/apps
 Environment=XPLOREOS_MAIL_MEDIA_DIR=/var/lib/xploreos/mail-media
 Environment=XPLOREOS_GROKBOT_MEDIA_DIR=/var/lib/xploreos/grokbot-media
+Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
+Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
 Environment=XPLOREOS_STARTER_GAMES_DIR=/usr/share/xploreos/starter-games
 Environment=XPLOREOS_ASSETS_DIR=/usr/share/xploreos/assets
 Environment=XPLOREOS_SHELL_DIST_DIR=/usr/share/xploreos/shell-dist

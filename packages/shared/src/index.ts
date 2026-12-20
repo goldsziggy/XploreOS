@@ -299,6 +299,45 @@ export const TailscaleStatusSchema = z.object({
 });
 export type TailscaleStatus = z.infer<typeof TailscaleStatusSchema>;
 
+export const ThermalProfileSchema = z.enum(['quiet', 'balanced', 'cool']);
+export type ThermalProfile = z.infer<typeof ThermalProfileSchema>;
+
+export const ThermalTelemetrySchema = z.object({
+  cpuTempC: z.number().nullable().default(null),
+  fanRpms: z.array(z.number().int().nonnegative()).default([]),
+  fanMinRpm: z.number().int().nonnegative().nullable().default(null),
+  fanMaxRpm: z.number().int().nonnegative().nullable().default(null),
+  thermalProfile: ThermalProfileSchema.default('balanced'),
+  fanControlActive: z.boolean().default(false),
+  dgpuPoweredOff: z.boolean().default(false),
+});
+export type ThermalTelemetry = z.infer<typeof ThermalTelemetrySchema>;
+
+export const GrokbotSessionStatusSchema = z.object({
+  appInstalled: z.boolean(),
+  appVersion: z.string().nullable(),
+  serviceState: z.enum(['running', 'stopped', 'error']),
+  authState: z.enum(['authenticated', 'needs_login', 'expired', 'checking']),
+  cliHealthy: z.boolean(),
+  activeAuthMode: z.enum(['none', 'remote_stream', 'local_display']),
+  authStreamWsPath: z.string().nullable(),
+  lastCheckedAt: z.string(),
+  lastAuthError: z.string().nullable(),
+});
+export type GrokbotSessionStatus = z.infer<typeof GrokbotSessionStatusSchema>;
+
+export const GatewayTileIdSchema = z.enum([
+  'screen-time',
+  'piggy-bank',
+  'today-school',
+  'ask-sparky',
+  'games',
+  'clubhouse-mail',
+  'theme-keys',
+  'mac-tailscale',
+]);
+export type GatewayTileId = z.infer<typeof GatewayTileIdSchema>;
+
 export const SystemTelemetrySchema = z.object({
   hostname: z.string(),
   osVersion: z.string(),
@@ -312,6 +351,7 @@ export const SystemTelemetrySchema = z.object({
   storageTotalGb: z.number().nonnegative(),
   fanRpm: z.number().int().nonnegative().nullable().default(null),
   cpuTempC: z.number().nullable().default(null),
+  thermal: ThermalTelemetrySchema.optional(),
   uptimeSeconds: z.number().int().nonnegative(),
   displayWidth: z.number().int().positive(),
   displayHeight: z.number().int().positive(),
@@ -516,6 +556,14 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('GAMEPADS_UPDATED'),
     gamepads: GamepadsStateSchema,
+  }),
+  z.object({
+    type: z.literal('GROKBOT_SESSION_UPDATED'),
+    session: GrokbotSessionStatusSchema,
+  }),
+  z.object({
+    type: z.literal('THERMAL_UPDATED'),
+    thermal: ThermalTelemetrySchema,
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;

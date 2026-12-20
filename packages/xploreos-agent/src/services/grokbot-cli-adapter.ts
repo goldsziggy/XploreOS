@@ -37,12 +37,31 @@ export interface GrokBotCliAdapterOptions {
   getCredentials?: () => GrokBotCliCredentials;
 }
 
+export const DEFAULT_LINUX_GROKBOT_PROFILE_DIR = '/var/lib/xploreos/grokbot-profile';
+
+export function resolveDefaultGrokbotXdgConfigHome(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  pathExists: (p: string) => boolean = existsSync
+): string | undefined {
+  const explicitProfile = env.XPLOREOS_GROKBOT_PROFILE_DIR?.trim();
+  if (explicitProfile) return explicitProfile;
+  if (platform === 'linux' && pathExists(DEFAULT_LINUX_GROKBOT_PROFILE_DIR)) {
+    return DEFAULT_LINUX_GROKBOT_PROFILE_DIR;
+  }
+  const explicitXdg = env.XDG_CONFIG_HOME?.trim();
+  if (explicitXdg) return explicitXdg;
+  return undefined;
+}
+
 export interface GrokBotCliProbeResult {
   available: boolean;
   binPath: string | null;
   version: string | null;
   gatewayAuthPresent: boolean;
+  appSessionPresent?: boolean;
   appSessionUsable: boolean;
+  appSessionError?: string | null;
   resolvedStore: string | null;
   doctorOk: boolean;
   error: string | null;
@@ -541,10 +560,10 @@ export class GrokBotCliAdapter {
     if (creds.gatewayToken?.trim()) {
       env.GROK_BOT_GATEWAY_TOKEN = creds.gatewayToken.trim();
     }
-    if (creds.xdgConfigHome?.trim()) {
-      env.XDG_CONFIG_HOME = creds.xdgConfigHome.trim();
-    } else if (process.env.XDG_CONFIG_HOME?.trim()) {
-      env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME.trim();
+    const resolvedXdgConfigHome =
+      creds.xdgConfigHome?.trim() || resolveDefaultGrokbotXdgConfigHome();
+    if (resolvedXdgConfigHome) {
+      env.XDG_CONFIG_HOME = resolvedXdgConfigHome;
     }
 
     return env;
@@ -698,12 +717,18 @@ export class GrokBotCliAdapter {
       const parsed = parseJsonFromStdout(docRes.stdout) as Record<string, unknown> | null;
       if (parsed && typeof parsed === 'object') {
         const session = (parsed.grokBotAppSession ?? {}) as Record<string, unknown>;
+        const appSessionPresent = Boolean(session.present);
+        const appSessionUsable = Boolean(session.usable);
+        const appSessionError =
+          typeof session.error === 'string' && session.error.trim() ? session.error.trim() : null;
         return {
           available: true,
           binPath,
           version,
           gatewayAuthPresent: Boolean(parsed.gatewayAuthPresent),
-          appSessionUsable: Boolean(session.usable),
+          appSessionPresent,
+          appSessionUsable,
+          appSessionError,
           resolvedStore: typeof parsed.resolved === 'string' ? parsed.resolved : null,
           doctorOk: docRes.exitCode === 0,
           error: docRes.exitCode === 0 ? null : docRes.stderr.trim() || null,

@@ -204,18 +204,23 @@ export class ScreenTimeStore {
       overrides?.bedtimeOverrideUntilMs && overrides.bedtimeOverrideUntilMs > now.getTime()
     );
     const bedtimeActive = bedtimeOverridden ? false : isBedtime(now, bedtimeStart, bedtimeEnd);
+    const current = this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides);
     const state = this.memory.get(profileId) ?? { lastPingMs: null, remainderSec: 0 };
     const nowMs = now.getTime();
-    if (visible && !bedtimeActive && !overrides?.freeExploreMode) {
+    if (visible && !bedtimeActive && !overrides?.freeExploreMode && !current.timeUp && current.remainingMinutes > 0) {
       state.remainderSec += accrueAwakeSeconds(state.lastPingMs, nowMs, false);
       const whole = Math.floor(state.remainderSec / 60);
       if (whole > 0) {
-        this.addUsedMinutes(profileId, localDayKey(now), whole);
-        state.remainderSec -= whole * 60;
+        const cappedWhole = Math.min(whole, current.remainingMinutes);
+        if (cappedWhole > 0) {
+          this.addUsedMinutes(profileId, localDayKey(now), cappedWhole);
+        }
+        state.remainderSec = cappedWhole < whole ? 0 : state.remainderSec - whole * 60;
       }
       state.lastPingMs = nowMs;
     } else {
       state.lastPingMs = null;
+      state.remainderSec = 0;
     }
     this.memory.set(profileId, state);
     return this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides);
@@ -255,6 +260,7 @@ export class ScreenTimeStore {
         input.source,
         Math.floor(now.getTime() / 1000)
       );
+    this.memory.delete(input.profileId);
     return this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now, input.overrides);
   }
 
@@ -265,16 +271,40 @@ export class ScreenTimeStore {
     bedtimeStart: string;
     bedtimeEnd: string;
     now?: Date;
+    overrides?: { freeExploreMode?: boolean; bedtimeOverrideUntilMs?: number };
   }): { ok: true; status: ScreenTimeStatus; clamped: boolean } | { ok: false; error: string; status: ScreenTimeStatus } {
     const now = input.now ?? new Date();
-    const current = this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now);
+    const current = this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now, input.overrides);
     if (current.bedtimeActive) {
       return { ok: false, error: 'Bedtime has started. Extra minutes wait until tomorrow.', status: current };
     }
-    const resolved = resolveGrant(input.kind, now, input.bedtimeStart, input.bedtimeEnd);
+    const bedtimeOverridden = Boolean(
+      input.overrides?.bedtimeOverrideUntilMs && input.overrides.bedtimeOverrideUntilMs > now.getTime()
+    );
+    let resolved = resolveGrant(input.kind, now, input.bedtimeStart, input.bedtimeEnd);
+    if (bedtimeOverridden && resolved.appliedMinutes <= 0) {
+      const overrideLeft = Math.max(
+        1,
+        Math.ceil(((input.overrides?.bedtimeOverrideUntilMs ?? now.getTime()) - now.getTime()) / 60_000)
+      );
+      const requested =
+        input.kind === 'plus_15'
+          ? 15
+          : input.kind === 'plus_30'
+            ? 30
+            : input.kind === 'plus_60'
+              ? 60
+              : overrideLeft;
+      const applied = Math.min(requested, overrideLeft);
+      resolved = { requestedMinutes: requested, appliedMinutes: applied, clamped: applied < requested };
+    }
     if (resolved.appliedMinutes <= 0) {
       return { ok: false, error: 'There is no awake time left before bedtime.', status: current };
     }
+    // Clear any historical deficit if usedAwakeMinutes previously exceeded limit + extensions
+    // while sitting on the TimeUpOverlay so granting +15m ALWAYS yields >= 15m remaining!
+    const deficit = Math.max(0, current.usedAwakeMinutes - (current.limitMinutes + current.extensionMinutes));
+    const appliedWithDeficit = resolved.appliedMinutes + deficit;
     const day = localDayKey(now);
     this.sqlite
       .prepare(
@@ -287,14 +317,15 @@ export class ScreenTimeStore {
         day,
         input.kind,
         resolved.requestedMinutes,
-        resolved.appliedMinutes,
+        appliedWithDeficit,
         input.source,
         Math.floor(now.getTime() / 1000)
       );
+    this.memory.delete(input.profileId);
     return {
       ok: true,
       clamped: resolved.clamped,
-      status: this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now),
+      status: this.status(input.profileId, input.bedtimeStart, input.bedtimeEnd, now, input.overrides),
     };
   }
 

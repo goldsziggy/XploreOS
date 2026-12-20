@@ -8,10 +8,28 @@
 # Base: Universal Blue base-main, Fedora 45. Tag 41 is no longer published.
 # 45-20261211 is the current Fedora 45 build (same digest as tags 45 and latest
 # on 2026-12-15). The date tag is pinned; `latest` and bare `45` keep moving.
+FROM ghcr.io/ublue-os/base-main:45-20261211 AS mbpfan-builder
+
+ARG MBPFAN_VERSION=2.5.0
+RUN set -eu; \
+    dnf5 install -y --setopt=install_weak_deps=False gcc make curl tar gzip; \
+    mkdir -p /tmp/mbpfan-src /out/usr/sbin /out/usr/lib/systemd/system; \
+    curl -fsSL "https://github.com/linux-on-mac/mbpfan/archive/refs/tags/v${MBPFAN_VERSION}.tar.gz" \
+      -o /tmp/mbpfan.tar.gz; \
+    tar -xzf /tmp/mbpfan.tar.gz -C /tmp/mbpfan-src --strip-components=1; \
+    make -C /tmp/mbpfan-src -j"$(nproc)"; \
+    install -m 0755 /tmp/mbpfan-src/bin/mbpfan /out/usr/sbin/mbpfan; \
+    if [ -f /tmp/mbpfan-src/mbpfan.service ]; then \
+      install -m 0644 /tmp/mbpfan-src/mbpfan.service /out/usr/lib/systemd/system/mbpfan.service; \
+    fi; \
+    rm -rf /tmp/mbpfan-src /tmp/mbpfan.tar.gz
+
 FROM ghcr.io/ublue-os/base-main:45-20261211
 
 ARG AGENT_DIR=packages/xploreos-agent
 ARG SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell
+# Optional Grokbot Linux Thick Client download URL (AppImage or executable) baked into /opt/grokbot/
+ARG GROKBOT_APP_URL=""
 # Optional remote desktop view for agent/developer debugging (wayvnc + grim).
 # Strictly OFF by default to keep production kid appliances minimal and locked down.
 ARG INSTALL_REMOTE_DESKTOP=0
@@ -30,8 +48,8 @@ RUN set -eu; \
       gtk3 webkit2gtk4.1 libsoup3; \
     for optional_pkg in \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
-      brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale \
-      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp; do \
+      brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
+      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
           || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 45 repos; skipping."; true; }; \
@@ -48,6 +66,17 @@ RUN set -eu; \
     fi; \
     dnf5 clean all; \
     rm -rf /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* /var/log/hawkey.log /tmp/* /var/tmp/*
+
+# 1b. Install Kernel 7.3+ hwmon-compatible mbpfan v2.5.0 & optional Grokbot Thick Client binary
+COPY --from=mbpfan-builder /out/usr/sbin/mbpfan /usr/sbin/mbpfan
+COPY --from=mbpfan-builder /out/usr/lib/systemd/system/ /usr/lib/systemd/system/
+RUN set -eu; \
+    mkdir -p /opt/grokbot; \
+    if [ -n "${GROKBOT_APP_URL}" ]; then \
+      echo "Downloading Grokbot Thick Client from ${GROKBOT_APP_URL}..."; \
+      curl -fsSL "${GROKBOT_APP_URL}" -o /opt/grokbot/GrokBot.AppImage; \
+      chmod 0755 /opt/grokbot/GrokBot.AppImage; \
+    fi
 
 # 2. Install XploreOS control plane daemon, parent dashboard SPA, shell binary & static assets
 #    Place binaries/scripts under immutable /usr (NOT /usr/local, which symlinks to mutable
@@ -73,9 +102,12 @@ RUN set -eu; \
 
 # 4. Install locked OS configs, systemd units, greetd auto-login, tmpfiles & logind drop-in
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf
+COPY os/etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf /etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf
 COPY os/etc/modprobe.d/hid_apple.conf /etc/modprobe.d/hid_apple.conf
 COPY os/etc/modprobe.d/xploreos-audio.conf /etc/modprobe.d/xploreos-audio.conf
 COPY os/etc/modules-load.d/xploreos-gamepads.conf /etc/modules-load.d/xploreos-gamepads.conf
+COPY os/etc/modules-load.d/xploreos-thermal.conf /etc/modules-load.d/xploreos-thermal.conf
+COPY os/etc/mbpfan.conf /etc/mbpfan.conf
 COPY os/etc/udev/rules.d/71-xploreos-gamepads.rules /etc/udev/rules.d/71-xploreos-gamepads.rules
 COPY os/etc/bluetooth/main.conf /etc/bluetooth/main.conf
 COPY os/etc/sysctl.d/90-xploreos-net.conf /etc/sysctl.d/90-xploreos-net.conf
@@ -92,13 +124,17 @@ COPY os/etc/systemd/logind.conf.d/xploreos.conf /etc/systemd/logind.conf.d/xplor
 COPY os/etc/tmpfiles.d/xploreos.conf /usr/lib/tmpfiles.d/xploreos.conf
 COPY os/etc/systemd/system/mbp2015-acpi.service /etc/systemd/system/mbp2015-acpi.service
 COPY os/etc/systemd/system/xploreos-prochot-guard.service /etc/systemd/system/xploreos-prochot-guard.service
+COPY os/etc/systemd/system/xploreos-fand.service /etc/systemd/system/xploreos-fand.service
+COPY os/etc/systemd/system/xploreos-grokbot-app.service /etc/systemd/system/xploreos-grokbot-app.service
 COPY os/etc/systemd/system/xploreos-agent.service /etc/systemd/system/xploreos-agent.service
 COPY os/etc/systemd/system/xploreos-firstboot.service /etc/systemd/system/xploreos-firstboot.service
 
 # 5. Wire nftables include, enable boot services, and enforce bootc / ostree cleanliness
 RUN set -eu; \
-    mkdir -p /etc/sysconfig /etc/systemd/system-sleep; \
-    printf '#!/bin/sh\n[ "$1" = "post" ] && exec /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py\nexit 0\n' \
+    mkdir -p /etc/sysconfig /etc/systemd/system-sleep /etc/xploreos; \
+    printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json; \
+    chmod 0644 /etc/xploreos/thermal.json; \
+    printf '#!/bin/sh\nif [ "$1" = "post" ]; then\n  /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py || true\n  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true\nfi\nexit 0\n' \
       > /etc/systemd/system-sleep/xploreos-prochot-guard; \
     chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard; \
     touch /etc/sysconfig/nftables.conf; \
@@ -115,6 +151,7 @@ RUN set -eu; \
     systemctl enable -f \
       greetd.service \
       xploreos-agent.service \
+      xploreos-grokbot-app.service \
       xploreos-firstboot.service \
       mbp2015-acpi.service \
       xploreos-prochot-guard.service \
