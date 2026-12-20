@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import type { AppManifest, GameMediaType } from '@xploreos/shared';
 import { GamePackageSpecSchema } from '@xploreos/shared';
 import { BUNDLED_STARTER_GAMES } from '../starter-seed.js';
-import { buildSanList, certMatchesSans, describeCertificate, regenerateTls } from './tls.js';
+import { buildSanList, certIsIosCompliant, certMatchesSans, describeCertificate, regenerateTls } from './tls.js';
 import { isPublicAdminPath } from './admin-auth.js';
 import { certSansIncludeTailscale, parseTailscaleStatusJson, TailscaleService } from './tailscale.js';
 import {
@@ -363,6 +363,7 @@ test('dual-stack TLS SANs, Tailscale IPv4+IPv6 parsing, shields-up=false, public
       tailscaleDns: 'xploreos.taila3fb2f.ts.net',
     });
     const info = describeCertificate(mat.cert);
+    assert.equal(certIsIosCompliant(mat.cert), true, 'TLS cert must satisfy Apple iOS <=398d + serverAuth EKU');
     assert.equal(certMatchesSans(mat.cert, sans.filter((s) => s !== 'IP:2001:db8::42')), true);
     assert.equal(
       certSansIncludeTailscale(

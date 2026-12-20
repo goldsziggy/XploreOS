@@ -104,6 +104,7 @@ import {
 } from './services/admin-auth.js';
 import {
   buildSanList,
+  certIsIosCompliant,
   certMatchesSans,
   collectLocalNetworkSanIps,
   describeCertificate,
@@ -4370,7 +4371,7 @@ async function ensureTlsSansCurrent(tsHint?: Awaited<ReturnType<typeof tailscale
       tailscaleIpv6: ts?.tailnetIpv6 ?? netIps.tailscaleIpv6,
       tailscaleDns: ts?.magicDnsName ?? null,
     });
-    if (!certMatchesSans(tlsMaterial.cert, desiredSans)) {
+    if (!certIsIosCompliant(tlsMaterial.cert) || !certMatchesSans(tlsMaterial.cert, desiredSans)) {
       await regenerateTlsWithNetworkSans(ts ?? undefined);
     }
   })()
@@ -4980,6 +4981,11 @@ adminServer.setNotFoundHandler(async (req, reply) => {
 // Start Servers & Graceful Shutdown
 // ===========================================================================
 await kidServer.listen({ host: '127.0.0.1', port: KID_PORT });
+adminServer.server.on('tlsClientError', (err: Error, tlsSocket: { remoteAddress?: string }) => {
+  const peer = tlsSocket?.remoteAddress ?? 'unknown';
+  recordSystemLog('tls', 'warn', `TLS handshake error from ${peer}: ${err.message}`);
+  console.warn(`[xploreos-tls] Handshake error from ${peer}: ${err.message}`);
+});
 try {
   // Bind dual-stack IPv6+IPv4 (:: with ipv6Only: false) so mDNS IPv6, LAN IPv4,
   // Tailscale 100.x.y.z, and Tailscale fd7a:115c:a1e0:: all reach :8443 cleanly.

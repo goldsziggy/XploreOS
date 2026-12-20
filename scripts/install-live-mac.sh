@@ -145,6 +145,17 @@ if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewa
   firewall-cmd --permanent --add-port=41641/udp >/dev/null 2>&1 || true
   firewall-cmd --reload >/dev/null 2>&1 || true
 fi
+# Prevent Avahi mDNS from advertising tailscale0 or link-local IPv6 fe80:: records that break iOS Safari with Tailscale ON
+if [[ -f /etc/avahi/avahi-daemon.conf ]]; then
+  sed -i -E \
+    -e 's/^#?use-ipv6=.*/use-ipv6=no/' \
+    -e 's/^#?deny-interfaces=.*/deny-interfaces=tailscale0/' \
+    -e 's/^#?publish-aaaa-on-ipv4=.*/publish-aaaa-on-ipv4=no/' \
+    /etc/avahi/avahi-daemon.conf 2>/dev/null || true
+  grep -q '^deny-interfaces=' /etc/avahi/avahi-daemon.conf || sed -i '/^\[server\]/a deny-interfaces=tailscale0' /etc/avahi/avahi-daemon.conf 2>/dev/null || true
+  grep -q '^publish-aaaa-on-ipv4=' /etc/avahi/avahi-daemon.conf || sed -i '/^\[publish\]/a publish-aaaa-on-ipv4=no' /etc/avahi/avahi-daemon.conf 2>/dev/null || true
+  systemctl restart avahi-daemon 2>/dev/null || true
+fi
 # Disable CS4208 idle codec power-save live to eliminate mic wakeup DC pops on 2015 MacBook Pro
 if [[ -w /sys/module/snd_hda_intel/parameters/power_save ]]; then
   echo 0 > /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || true

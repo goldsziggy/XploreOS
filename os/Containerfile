@@ -104,6 +104,11 @@ RUN set -eu; \
     touch /etc/sysconfig/nftables.conf; \
     grep -qxF 'include "/etc/nftables/xploreos-sandbox.nft"' /etc/sysconfig/nftables.conf \
       || echo 'include "/etc/nftables/xploreos-sandbox.nft"' >> /etc/sysconfig/nftables.conf; \
+    if [ -f /etc/avahi/avahi-daemon.conf ]; then \
+      sed -i -E -e 's/^#?use-ipv6=.*/use-ipv6=no/' -e 's/^#?deny-interfaces=.*/deny-interfaces=tailscale0/' -e 's/^#?publish-aaaa-on-ipv4=.*/publish-aaaa-on-ipv4=no/' /etc/avahi/avahi-daemon.conf || true; \
+      grep -q '^deny-interfaces=' /etc/avahi/avahi-daemon.conf || sed -i '/^\[server\]/a deny-interfaces=tailscale0' /etc/avahi/avahi-daemon.conf || true; \
+      grep -q '^publish-aaaa-on-ipv4=' /etc/avahi/avahi-daemon.conf || sed -i '/^\[publish\]/a publish-aaaa-on-ipv4=no' /etc/avahi/avahi-daemon.conf || true; \
+    fi; \
     systemctl set-default graphical.target; \
     systemctl disable getty@tty1.service || true; \
     systemctl mask getty@tty1.service || true; \

@@ -237,6 +237,24 @@ export function certMatchesSans(cert: Buffer | string, requiredSans: string[]): 
   return required.every((entry) => actual.has(entry.toLowerCase()));
 }
 
+export function certIsIosCompliant(cert: Buffer | string): boolean {
+  try {
+    const parsed = new X509Certificate(cert);
+    const notBeforeMs = Date.parse(parsed.validFrom);
+    const notAfterMs = Date.parse(parsed.validTo);
+    if (!Number.isFinite(notBeforeMs) || !Number.isFinite(notAfterMs)) return false;
+    const validityDays = (notAfterMs - notBeforeMs) / (24 * 60 * 60 * 1000);
+    // Apple HT211025: iOS 13+ hard-rejects TLS server certs valid for > 398 days
+    if (validityDays > 397) return false;
+    // Apple HT210176: iOS 13+ requires ExtendedKeyUsage id-kp-serverAuth (1.3.6.1.5.5.7.3.1)
+    const eku = parsed.keyUsage ?? [];
+    const hasServerAuth = eku.includes('1.3.6.1.5.5.7.3.1');
+    return hasServerAuth;
+  } catch {
+    return false;
+  }
+}
+
 async function generateCertificateFiles(
   keyPath: string,
   certPath: string,
@@ -257,8 +275,9 @@ async function generateCertificateFiles(
       '-newkey',
       'rsa:2048',
       '-sha256',
+      // Apple iOS/macOS HT211025 hard max is 398 days — use 365 days
       '-days',
-      '825',
+      '365',
       '-nodes',
       '-keyout',
       tmpKeyPath,
@@ -266,6 +285,13 @@ async function generateCertificateFiles(
       tmpCertPath,
       '-subj',
       '/CN=xploreos.local',
+      '-addext',
+      'basicConstraints=critical,CA:TRUE,pathlen:0',
+      '-addext',
+      'keyUsage=critical,digitalSignature,keyEncipherment,keyCertSign',
+      // Apple iOS HT210176 mandates ExtendedKeyUsage serverAuth
+      '-addext',
+      'extendedKeyUsage=serverAuth',
       '-addext',
       `subjectAltName=${sans.join(',')}`,
     ]);
