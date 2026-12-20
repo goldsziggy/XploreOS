@@ -8,6 +8,12 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      install_remote_desktop:
+        description: "Install optional Remote Desktop view (wayvnc + grim, off by default)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -85,6 +91,7 @@ jobs:
             -f os/Containerfile \
             --build-arg AGENT_DIR=build/xploreos-agent \
             --build-arg SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell \
+            --build-arg INSTALL_REMOTE_DESKTOP=${{ inputs.install_remote_desktop == true && '1' || '0' }} \
             -t "${{ steps.meta.outputs.image_latest_ref }}" \
             -t "${{ steps.meta.outputs.image_sha_ref }}" \
             .
