@@ -102,8 +102,9 @@ mkdir -p \
   /var/home/kid/profiles/child-explorer/Desk/School \
   /var/home/kid/profiles/child-explorer/Desk/Trash \
   /var/home/kid/profiles/child-explorer/saves \
+  /var/home/kid/.cache/xploreos-shell-chromium \
   "${STT_DIR}"
-chown -R "${KID_UID}:${KID_GID}" /var/home/kid/profiles
+chown -R "${KID_UID}:${KID_GID}" /var/home/kid/profiles /var/home/kid/.cache/xploreos-shell-chromium
 
 # Provision offline local STT engine (sherpa-onnx-offline static Linux x64 + Moonshine tiny-en int8) if missing
 if [[ ! -x /usr/local/bin/sherpa-onnx-offline || ! -f "${STT_DIR}/tokens.txt" ]]; then
@@ -161,8 +162,27 @@ if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active firewalld >/de
   firewall-cmd --reload >/dev/null 2>&1 || true
 fi
 
+# Install 2015 MacBook Pro false BD PROCHOT thermal-safety guard (boot + resume)
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]]; then
+  sed \
+    -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+    "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" \
+    > /etc/systemd/system/xploreos-prochot-guard.service
+  chmod 0644 /etc/systemd/system/xploreos-prochot-guard.service
+  mkdir -p /etc/systemd/system-sleep
+  cat > /etc/systemd/system-sleep/xploreos-prochot-guard <<EOF
+#!/bin/sh
+[ "\$1" = "post" ] && exec /usr/bin/python3 ${RUNNERS_DIR}/xploreos-prochot-guard.py
+exit 0
+EOF
+  chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard
+fi
+
 # Restart xploreos-agent and verify health
 systemctl daemon-reload
+if [[ -f /etc/systemd/system/xploreos-prochot-guard.service ]]; then
+  systemctl enable --now xploreos-prochot-guard.service || true
+fi
 systemctl restart xploreos-agent.service
 for _ in $(seq 1 80); do
   if curl -fsS -m 1 http://127.0.0.1:4000/api/kid/controls >/dev/null 2>&1; then

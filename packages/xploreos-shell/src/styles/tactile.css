@@ -8,8 +8,8 @@
 .xploreos-menubar {
   height: var(--xplore-menubar-h, 36px);
   background: rgba(16, 20, 28, 0.86);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--xplore-border-hairline);
   display: flex;
   align-items: center;
@@ -147,8 +147,8 @@
   left: 50%;
   transform: translateX(-50%);
   background: var(--xplore-surface-glass);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   border: 1px solid var(--xplore-border-hairline);
   border-radius: 20px;
   padding: 8px 12px 6px;
@@ -331,12 +331,10 @@
 
 .xploreos-window {
   position: absolute;
-  background: var(--xplore-surface-window);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--xplore-border-hairline);
+  background: #121720;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 14px;
-  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -345,7 +343,40 @@
 
 .xploreos-window.focused {
   border-color: rgba(255, 255, 255, 0.18);
-  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.56);
+}
+
+.xploreos-window-body {
+  contain: layout paint;
+}
+
+/* During active window drag/resize: drop remaining glass blur & tighten shadows for 60fps Retina compositing */
+html.is-dragging .xploreos-menubar,
+html.is-resizing .xploreos-menubar,
+.is-dragging .xploreos-menubar,
+.is-resizing .xploreos-menubar,
+html.is-dragging .xploreos-dock,
+html.is-resizing .xploreos-dock,
+.is-dragging .xploreos-dock,
+.is-resizing .xploreos-dock {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.is-dragging .xploreos-window,
+html.is-resizing .xploreos-window,
+.is-dragging .xploreos-window,
+.is-resizing .xploreos-window,
+.is-dragging .xploreos-window.focused,
+.is-resizing .xploreos-window.focused,
+.xploreos-window.is-dragging,
+.xploreos-window.is-resizing {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+html.is-dragging .xploreos-window-body iframe,
+html.is-resizing .xploreos-window-body iframe {
+  pointer-events: none;
 }
 
 .xploreos-window.animated {
@@ -410,9 +441,7 @@
   pointer-events: none;
   border-radius: 14px;
   border: 1.5px solid rgba(56, 189, 248, 0.55);
-  background: rgba(20, 28, 42, 0.46);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(20, 28, 42, 0.58);
   z-index: 70;
 }
 
@@ -706,13 +735,11 @@
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 64px);
   overflow-y: auto;
-  background: var(--xplore-surface-elevated);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(18, 23, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
   padding: 14px;
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   color: var(--xplore-text-primary);
   z-index: 108;
   display: flex;
@@ -898,11 +925,9 @@
   min-width: 210px;
   padding: 14px 20px;
   border-radius: 16px;
-  background: var(--xplore-surface-elevated);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--xplore-border-hairline);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.56);
+  background: rgba(18, 23, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -939,11 +964,9 @@
   gap: 12px;
   padding: 9px 18px;
   border-radius: 999px;
-  background: rgba(18, 24, 34, 0.94);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(18, 23, 32, 0.96);
   border: 1.5px solid rgba(56, 189, 248, 0.5);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   color: var(--xplore-text-primary);
   max-width: min(520px, 90vw);
 }
@@ -951,13 +974,11 @@
 .xploreos-context-menu {
   position: fixed;
   min-width: 196px;
-  background: rgba(16, 21, 30, 0.96);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--xplore-border-strong);
+  background: rgba(18, 23, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 12px;
   padding: 5px;
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.68);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   z-index: 160;
   display: flex;
   flex-direction: column;
@@ -1018,11 +1039,9 @@
   gap: 12px;
   padding: 16px 20px;
   border-radius: 20px;
-  background: var(--xplore-surface-elevated);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid var(--xplore-border-strong);
-  box-shadow: 0 28px 68px rgba(0, 0, 0, 0.68);
+  background: rgba(18, 23, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   max-width: 88vw;
   overflow-x: auto;
 }

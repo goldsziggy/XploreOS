@@ -16,6 +16,8 @@ default_floating_border none
 # Persistent SpaceX/xAI Obsidian Top Telemetry Bar for native Wayland apps on Workspace 2+.
 # Hidden on Workspace 1 so xploreos-shell owns 100% of the desktop; toggled to `mode dock`
 # by SwayIpcService / workspace switches whenever Workspace 2+ is focused.
+# With mode hide + hidden_state hide and stop_signal=19/cont_signal=18 emitted by
+# xploreos-swaybar.py, swaybar SIGSTOPs the status process (0% CPU, 0 HTTP) on Workspace 1.
 bar xploreos-native-bar {
     position top
     height 36

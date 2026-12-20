@@ -81,7 +81,7 @@ export interface XploreFinderProps {
   onNotify: (msg: string) => void;
 }
 
-export const XploreFinder: React.FC<XploreFinderProps> = ({
+export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
   initialFolder = 'My Art',
   folderRequestNonce = 0,
   preselectFileName = null,
@@ -121,6 +121,14 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const marqueeOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const marqueeRafRef = useRef<number | null>(null);
+  const marqueePointRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (marqueeRafRef.current !== null) window.cancelAnimationFrame(marqueeRafRef.current);
+    };
+  }, []);
 
   const entryKey = (e: DeskFileEntry) => `${e.folder}/${e.subpath ?? ''}/${e.name}`;
 
@@ -581,39 +589,51 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const origin = marqueeOriginRef.current;
-    const container = canvasRef.current;
-    if (!origin || !container) return;
-    const rect = container.getBoundingClientRect();
-    const cx = e.clientX - rect.left + container.scrollLeft;
-    const cy = e.clientY - rect.top + container.scrollTop;
-    const box = {
-      x: Math.min(origin.x, cx),
-      y: Math.min(origin.y, cy),
-      w: Math.abs(cx - origin.x),
-      h: Math.abs(cy - origin.y),
-    };
-    setMarquee(box);
+    if (!marqueeOriginRef.current) return;
+    marqueePointRef.current = { clientX: e.clientX, clientY: e.clientY };
+    if (marqueeRafRef.current !== null) return;
+    marqueeRafRef.current = window.requestAnimationFrame(() => {
+      marqueeRafRef.current = null;
+      const origin = marqueeOriginRef.current;
+      const container = canvasRef.current;
+      const pt = marqueePointRef.current;
+      if (!origin || !container || !pt) return;
+      const rect = container.getBoundingClientRect();
+      const cx = pt.clientX - rect.left + container.scrollLeft;
+      const cy = pt.clientY - rect.top + container.scrollTop;
+      const box = {
+        x: Math.min(origin.x, cx),
+        y: Math.min(origin.y, cy),
+        w: Math.abs(cx - origin.x),
+        h: Math.abs(cy - origin.y),
+      };
+      setMarquee(box);
 
-    if (box.w > 6 || box.h > 6) {
-      const hits: string[] = [];
-      itemRefs.current.forEach((el, key) => {
-        const er = el.getBoundingClientRect();
-        const ex = er.left - rect.left + container.scrollLeft;
-        const ey = er.top - rect.top + container.scrollTop;
-        const intersects = !(
-          ex + er.width < box.x ||
-          ex > box.x + box.w ||
-          ey + er.height < box.y ||
-          ey > box.y + box.h
-        );
-        if (intersects) hits.push(key);
-      });
-      setSelectedKeys(hits);
-    }
+      if (box.w > 6 || box.h > 6) {
+        const hits: string[] = [];
+        itemRefs.current.forEach((el, key) => {
+          const er = el.getBoundingClientRect();
+          const ex = er.left - rect.left + container.scrollLeft;
+          const ey = er.top - rect.top + container.scrollTop;
+          const intersects = !(
+            ex + er.width < box.x ||
+            ex > box.x + box.w ||
+            ey + er.height < box.y ||
+            ey > box.y + box.h
+          );
+          if (intersects) hits.push(key);
+        });
+        setSelectedKeys(hits);
+      }
+    });
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (marqueeRafRef.current !== null) {
+      window.cancelAnimationFrame(marqueeRafRef.current);
+      marqueeRafRef.current = null;
+    }
+    marqueePointRef.current = null;
     if (!marqueeOriginRef.current) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -961,6 +981,9 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                           <img
                             src={imgSrc}
                             alt={entry.name}
+                            width={98}
+                            height={84}
+                            decoding="async"
                             draggable={false}
                             style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                           />
@@ -1228,6 +1251,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
                 <img
                   src={resolveLoopbackUrl(quickLookEntry.previewImageUrl)}
                   alt={quickLookEntry.name}
+                  decoding="async"
                   style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10, background: '#FAF7F0' }}
                 />
               ) : quickLookLoading ? (
@@ -1292,4 +1316,6 @@ export const XploreFinder: React.FC<XploreFinderProps> = ({
       )}
     </div>
   );
-};
+});
+
+XploreFinder.displayName = 'XploreFinder';

@@ -469,7 +469,29 @@ function withEconomyChild<T>(profileId: string, fn: () => T): T {
   }
 }
 
-const wsClients = new Set<{ send: (payload: string) => void; readyState?: number }>();
+type WsClientLike = {
+  send: (payload: string) => void;
+  readyState?: number;
+  close?: (code?: number, reason?: string) => void;
+};
+
+const wsClients = new Set<WsClientLike>();
+const adminWsClients = new Set<WsClientLike>();
+const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
+  'COINS_UPDATED',
+  'GROKBOT_UPDATED',
+  'OVERRIDES_UPDATED',
+  'DEVICE_CONTROLS_UPDATED',
+  'MAIL_UPDATED',
+  'CHECKLIST_UPDATED',
+  'TAILSCALE_UPDATED',
+  'POLICIES_UPDATED',
+  'CATALOG_UPDATED',
+  'PLAY_FROZEN',
+  'PLAY_RESUMED',
+  'PROFILE_UPDATED',
+  'WINDOWS_UPDATED',
+]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
 const MILESTONE_DEDUP_WINDOW_MS = 2000;
@@ -1353,6 +1375,15 @@ const bridge: XploreOsStateBridge = {
         wsClients.delete(client);
       }
     }
+    if (ADMIN_MIRRORED_WS_EVENTS.has(event.type)) {
+      for (const client of adminWsClients) {
+        try {
+          client.send(payload);
+        } catch {
+          adminWsClients.delete(client);
+        }
+      }
+    }
   },
 
   setFreeExploreMode(enabled: boolean) {
@@ -1489,6 +1520,7 @@ economy.setFreeExploreMode(initialPolicies.freeExploreMode);
 
 const tailscaleService = new TailscaleService({
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getCurrentCertSans: () => deviceTls.sans ?? [],
 });
 
 let dictationService: HandyDictationService | null = null;
@@ -1850,11 +1882,49 @@ kidServer.addHook('onRequest', async (req) => {
   if (profileId && isChildId(sqlite, profileId)) bindChildSession(profileId);
 });
 
-kidServer.get('/ws', { websocket: true }, (socket) => {
+function isChecklistMutationPath(url: string, method: string): boolean {
+  if (method !== 'POST' && method !== 'PUT' && method !== 'PATCH' && method !== 'DELETE') {
+    return false;
+  }
+  const pathOnly = url.split('?')[0] ?? url;
+  return (
+    pathOnly.startsWith('/api/kid/checklist') ||
+    pathOnly === '/api/kid/work' ||
+    pathOnly.startsWith('/api/kid/parent/homeschool/') ||
+    pathOnly.startsWith('/api/admin/checklist') ||
+    pathOnly.startsWith('/api/admin/homeschool/')
+  );
+}
+
+const checklistBroadcastHook = async (req: FastifyRequest, reply: FastifyReply) => {
+  if (
+    reply.statusCode >= 200 &&
+    reply.statusCode < 300 &&
+    isChecklistMutationPath(req.url, req.method)
+  ) {
+    const params = req.params as { profileId?: string } | undefined;
+    const profileId =
+      typeof params?.profileId === 'string' && params.profileId
+        ? params.profileId
+        : sessionChildId;
+    bridge.broadcastShellEvent({ type: 'CHECKLIST_UPDATED', profileId });
+  }
+};
+
+kidServer.addHook('onResponse', checklistBroadcastHook);
+
+const registerKidWsClient = (socket: {
+  send: (payload: string) => void;
+  readyState?: number;
+  on: (event: string, listener: () => void) => void;
+}) => {
   wsClients.add(socket);
   socket.on('close', () => wsClients.delete(socket));
   socket.on('error', () => wsClients.delete(socket));
-});
+};
+
+kidServer.get('/ws', { websocket: true }, registerKidWsClient);
+kidServer.get('/ws/kid', { websocket: true }, registerKidWsClient);
 
 function kidScreenTime(profileId = sessionChildId) {
   const policies = bridge.getPolicies();
@@ -2134,7 +2204,10 @@ function applyTimeGrant(
   return { ok: true, body: { ok: true, clamped: result.clamped, screenTime: result.status } };
 }
 
-kidServer.get('/api/kid/controls', async () => {
+kidServer.get<{ Querystring: { refresh?: string } }>('/api/kid/controls', async (req) => {
+  if (req.query?.refresh === '1' || req.query?.refresh === 'true') {
+    return systemControls.refreshFromSystem(true);
+  }
   systemControls.refreshPowerState();
   return systemControls.getState();
 });
@@ -3246,8 +3319,29 @@ const adminServer = Fastify({
   bodyLimit: 35 * 1024 * 1024,
   https: { key: tlsMaterial.key, cert: tlsMaterial.cert },
 });
+await adminServer.register(websocket);
+
+function readAdminRequestToken(req: FastifyRequest, allowQueryToken = false): string {
+  const bearer = readBearerToken(
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  );
+  const cookie = readCookie(
+    typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
+    SESSION_COOKIE
+  );
+  let queryToken = '';
+  if (allowQueryToken) {
+    try {
+      queryToken = new URL(req.url, 'https://localhost').searchParams.get('token')?.trim() ?? '';
+    } catch {
+      queryToken = '';
+    }
+  }
+  return bearer || cookie || queryToken || '';
+}
 
 adminServer.addHook('onRequest', async (req, reply) => {
+  const pathOnly = req.url.split('?')[0] ?? req.url;
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
   const corsDecision = evaluateAdminCors({
     origin,
@@ -3255,8 +3349,12 @@ adminServer.addHook('onRequest', async (req, reply) => {
     allowedOrigins: configuredCorsOrigins,
   });
   if (origin && !corsDecision.allow) {
-    const pathOnly = req.url.split('?')[0] ?? req.url;
-    if (pathOnly.startsWith('/api/') || pathOnly === '/mcp' || pathOnly.startsWith('/mcp/')) {
+    if (
+      pathOnly.startsWith('/api/') ||
+      pathOnly === '/mcp' ||
+      pathOnly.startsWith('/mcp/') ||
+      pathOnly === '/ws/admin'
+    ) {
       return reply.code(403).send({ ok: false, error: 'Cross-origin request blocked' });
     }
     return;
@@ -3270,13 +3368,29 @@ adminServer.addHook('onRequest', async (req, reply) => {
     if (req.method === 'OPTIONS') return reply.code(204).send();
   }
 
-  if (!adminPathNeedsAuth(req.url, req.method)) return;
-  const bearer = readBearerToken(typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined);
-  const cookie = readCookie(typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined, SESSION_COOKIE);
-  const token = bearer || cookie || '';
+  const isAdminWs = pathOnly === '/ws/admin';
+  if (!isAdminWs && !adminPathNeedsAuth(req.url, req.method)) return;
+  const token = readAdminRequestToken(req, isAdminWs);
   if (!verifySessionToken(token, adminSessionSecret)) {
     return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
   }
+});
+
+adminServer.addHook('onResponse', checklistBroadcastHook);
+
+adminServer.get('/ws/admin', { websocket: true }, (socket, req) => {
+  const token = readAdminRequestToken(req, true);
+  if (!verifySessionToken(token, adminSessionSecret)) {
+    try {
+      socket.close(4401, 'Parent sign-in required');
+    } catch {
+      // Ignore close errors
+    }
+    return;
+  }
+  adminWsClients.add(socket);
+  socket.on('close', () => adminWsClients.delete(socket));
+  socket.on('error', () => adminWsClients.delete(socket));
 });
 
 function payLearnCoins(profileId: string, slug: string, coins: number, label: string): PayResult {
@@ -3613,7 +3727,11 @@ adminServer.post<{ Params: { id: string }; Body?: { kind?: ScreenTimeGrantKind }
   }
 );
 
-adminServer.get('/api/admin/controls', async () => {
+adminServer.get<{ Querystring: { refresh?: string } }>('/api/admin/controls', async (req) => {
+  if (req.query?.refresh === '1' || req.query?.refresh === 'true') {
+    const controls = await systemControls.refreshFromSystem(true);
+    return { ok: true, controls };
+  }
   systemControls.refreshPowerState();
   return { ok: true, controls: systemControls.getState() };
 });
@@ -3912,7 +4030,8 @@ adminServer.put<{ Body?: { hotkey?: DictationHotkey; mode?: DictationMode } }>(
 );
 
 async function regenerateTlsWithNetworkSans() {
-  const ts = await tailscaleService.getStatus(deviceTls.sans ?? []);
+  tailscaleService.invalidateCache();
+  const ts = await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true });
   const lanIp = systemControls.getLanIp();
   const nextTls = await regenerateTls(TLS_DIR, {
     lanIp: lanIp && lanIp !== '127.0.0.1' ? lanIp : null,
@@ -3927,14 +4046,16 @@ async function regenerateTlsWithNetworkSans() {
   if (typeof rawServer?.setSecureContext === 'function') {
     rawServer.setSecureContext({ key: nextTls.key, cert: nextTls.cert });
   }
-  const updatedTailscale = await tailscaleService.getStatus(deviceTls.sans ?? []);
+  tailscaleService.invalidateCache();
+  const updatedTailscale = await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true });
   bridge.broadcastShellEvent({ type: 'TAILSCALE_UPDATED', tailscale: updatedTailscale });
   recordSystemLog('tls', 'info', `Regenerated HTTPS TLS cert with SANs: ${(deviceTls.sans ?? []).join(', ')}`);
   return { tls: deviceTls, tailscale: updatedTailscale };
 }
 
-adminServer.get('/api/admin/tailscale/status', async () => {
-  return tailscaleService.getStatus(deviceTls.sans ?? []);
+adminServer.get<{ Querystring: { force?: string } }>('/api/admin/tailscale/status', async (req) => {
+  const force = req.query?.force === '1' || req.query?.force === 'true';
+  return tailscaleService.getStatus(deviceTls.sans ?? [], { force });
 });
 
 adminServer.post<{ Body?: { authKey?: string } }>('/api/admin/tailscale/up', async (req) => {
@@ -4416,6 +4537,7 @@ adminServer.setNotFoundHandler(async (req, reply) => {
   if (
     req.method !== 'GET' ||
     urlPath.startsWith('/api/') ||
+    urlPath.startsWith('/ws') ||
     urlPath.startsWith('/mcp') ||
     urlPath.startsWith('/media/')
   ) {
@@ -4469,6 +4591,7 @@ if (systemControls.mustChangePin()) {
 }
 
 async function shutdown() {
+  clearInterval(powerPollTimer);
   clearInterval(tickTimer);
   swayIpc.stopPolling();
   dictationService?.dispose();

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { uiSfx } from '../utils/sound-fx';
 
 export interface ContextMenuItem {
@@ -59,7 +60,7 @@ export const ContextMenu: React.FC<{
 
   if (!menu || menu.items.length === 0) return null;
 
-  return (
+  const content = (
     <div
       ref={menuRef}
       role="menu"
@@ -99,4 +100,6 @@ export const ContextMenu: React.FC<{
       ))}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(content, document.body) : content;
 };

@@ -6,7 +6,7 @@ const BAR_WEIGHTS = [0.42, 0.72, 1.0, 0.84, 0.58, 0.92, 0.66, 0.45];
 
 export const DictationHud: React.FC<{
   dictation: DictationState;
-}> = ({ dictation }) => {
+}> = React.memo(({ dictation }) => {
   if (dictation.status === 'idle') return null;
 
   const isListening = dictation.status === 'listening';
@@ -119,4 +119,6 @@ export const DictationHud: React.FC<{
       </span>
     </div>
   );
-};
+});
+
+DictationHud.displayName = 'DictationHud';

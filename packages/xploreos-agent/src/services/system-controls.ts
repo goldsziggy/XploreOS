@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile);
 
 const MIN_BRIGHTNESS_PERCENT = 15;
 const MAX_BRIGHTNESS_PERCENT = 100;
+const SLOW_CLI_TTL_MS = 20_000;
 
 type AudioBackend = 'wpctl' | 'pactl' | 'amixer' | null;
 
@@ -200,12 +201,18 @@ export class SystemControlsService {
   private readonly getMaxVolumePercent: () => number;
 
   private readonly audioBackend: AudioBackend;
+  private readonly hasPactl: boolean;
+  private readonly hasAmixer: boolean;
+  private readonly hasRunuser: boolean;
   private readonly hasBrightnessctl: boolean;
   private readonly hasNmcli: boolean;
   private readonly displayBacklightDev: SysfsBacklightDevice | null;
   private readonly keyboardBacklightDev: SysfsBacklightDevice | null;
   private readonly hasPowerSupplySysfs: boolean;
   private readonly mode: 'linux' | 'mock';
+  private cachedKidRuntimeDir: string | null = null;
+  private lastSlowCliRefreshAtMs = 0;
+  private slowCliRefreshInFlight: Promise<void> | null = null;
 
   private volumePercent = 60;
   private muted = false;
@@ -235,11 +242,15 @@ export class SystemControlsService {
 
     const forceMock = process.env.XPLOREOS_CONTROLS_MOCK === '1';
     if (!forceMock && process.platform === 'linux') {
-      if (findBinaryOnLinux('wpctl')) {
+      const hasWpctl = findBinaryOnLinux('wpctl');
+      this.hasPactl = findBinaryOnLinux('pactl');
+      this.hasAmixer = findBinaryOnLinux('amixer');
+      this.hasRunuser = findBinaryOnLinux('runuser');
+      if (hasWpctl) {
         this.audioBackend = 'wpctl';
-      } else if (findBinaryOnLinux('pactl')) {
+      } else if (this.hasPactl) {
         this.audioBackend = 'pactl';
-      } else if (findBinaryOnLinux('amixer')) {
+      } else if (this.hasAmixer) {
         this.audioBackend = 'amixer';
       } else {
         this.audioBackend = null;
@@ -260,6 +271,9 @@ export class SystemControlsService {
           : 'mock';
     } else {
       this.audioBackend = null;
+      this.hasPactl = false;
+      this.hasAmixer = false;
+      this.hasRunuser = false;
       this.hasBrightnessctl = false;
       this.hasNmcli = false;
       this.displayBacklightDev = null;
@@ -404,7 +418,7 @@ export class SystemControlsService {
 
   async init(): Promise<void> {
     if (this.mode !== 'linux') return;
-    await this.refreshLinuxHardwareState();
+    await this.refreshFromSystem(true);
     // Enforce parent maxVolumePercent ceiling at boot
     const maxCap = clampInt(this.getMaxVolumePercent(), 0, 100);
     if (this.volumePercent > maxCap) {
@@ -413,24 +427,27 @@ export class SystemControlsService {
   }
 
   private resolveKidRuntimeDir(): string {
+    if (this.cachedKidRuntimeDir) return this.cachedKidRuntimeDir;
     try {
       const passwd = readFileSync('/etc/passwd', 'utf8');
       for (const line of passwd.split(/\r?\n/)) {
         const parts = line.split(':');
         if (parts[0] === 'kid' && parts[2] && /^\d+$/.test(parts[2])) {
-          return `/run/user/${parts[2]}`;
+          this.cachedKidRuntimeDir = `/run/user/${parts[2]}`;
+          return this.cachedKidRuntimeDir;
         }
       }
     } catch {
       // Fallback to default UID 1000
     }
-    return '/run/user/1000';
+    this.cachedKidRuntimeDir = '/run/user/1000';
+    return this.cachedKidRuntimeDir;
   }
 
   private async runAudioExec(cmd: string, args: string[]): Promise<string> {
     const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
     const kidRuntimeDir = this.resolveKidRuntimeDir();
-    if (isRoot && cmd !== 'amixer' && existsSync(kidRuntimeDir) && findBinaryOnLinux('runuser')) {
+    if (isRoot && cmd !== 'amixer' && existsSync(kidRuntimeDir) && this.hasRunuser) {
       try {
         const { stdout } = await execFileAsync(
           'runuser',
@@ -456,8 +473,49 @@ export class SystemControlsService {
     return stdout;
   }
 
-  private async refreshLinuxHardwareState(): Promise<void> {
-    // 1. Audio volume/mute
+  /**
+   * Refresh live hardware controls state. Direct sysfs reads (display backlight,
+   * keyboard backlight, battery/AC) run with zero subprocesses; slow CLI queries
+   * (`wpctl`/`pactl`, `nmcli`, fallback `brightnessctl`) are cached behind a 20s TTL
+   * unless `forceRefresh` is true.
+   */
+  async refreshFromSystem(forceRefresh = false): Promise<DeviceControlsState> {
+    if (this.mode !== 'linux') {
+      return this.getState();
+    }
+
+    // 1. Direct sysfs reads (zero subprocess spawns)
+    const sysfsDisplay = readSysfsBrightnessPercent(
+      this.displayBacklightDev,
+      MIN_BRIGHTNESS_PERCENT,
+      MAX_BRIGHTNESS_PERCENT
+    );
+    if (sysfsDisplay !== null) {
+      this.brightnessPercent = sysfsDisplay;
+    }
+
+    const sysfsKbd = readSysfsBrightnessPercent(this.keyboardBacklightDev, 0, 100);
+    if (sysfsKbd !== null) {
+      this.keyboardBacklightPercent = sysfsKbd;
+    }
+
+    this.refreshPowerState();
+
+    // 2. Slow CLI reads (wpctl/pactl volume, nmcli Wi-Fi, fallback brightnessctl) behind 20s TTL
+    const now = Date.now();
+    const cacheValid =
+      !forceRefresh &&
+      this.lastSlowCliRefreshAtMs > 0 &&
+      now - this.lastSlowCliRefreshAtMs < SLOW_CLI_TTL_MS;
+
+    if (!cacheValid) {
+      await this.refreshLinuxSlowCliState(sysfsDisplay === null, sysfsKbd === null);
+    }
+
+    return this.getState();
+  }
+
+  private async refreshLinuxAudioState(): Promise<void> {
     if (this.audioBackend === 'wpctl') {
       try {
         const out = await this.runAudioExec('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@']);
@@ -472,78 +530,102 @@ export class SystemControlsService {
       } catch {
         // Keep persisted fallback
       }
+      return;
     }
 
-    // 2. Display brightness & keyboard backlight (brightnessctl + direct sysfs fallback)
-    let displaySynced = false;
-    if (this.hasBrightnessctl) {
+    if (this.audioBackend === 'pactl') {
       try {
-        const displayArgs = this.displayBacklightDev
-          ? ['-d', this.displayBacklightDev.name]
-          : ['-c', 'backlight'];
-        const [{ stdout: cur }, { stdout: max }] = await Promise.all([
-          execFileAsync('brightnessctl', [...displayArgs, 'get'], { timeout: 3000 }),
-          execFileAsync('brightnessctl', [...displayArgs, 'max'], { timeout: 3000 }),
+        const [volOut, muteOut] = await Promise.all([
+          this.runAudioExec('pactl', ['get-sink-volume', '@DEFAULT_SINK@']),
+          this.runAudioExec('pactl', ['get-sink-mute', '@DEFAULT_SINK@']),
         ]);
-        const maxVal = Number(max.trim());
-        const curVal = Number(cur.trim());
-        if (maxVal > 0 && Number.isFinite(curVal)) {
-          this.brightnessPercent = clampInt(
-            (curVal / maxVal) * 100,
-            MIN_BRIGHTNESS_PERCENT,
-            MAX_BRIGHTNESS_PERCENT
-          );
-          displaySynced = true;
+        const pctMatch = /(\d+)%/.exec(volOut);
+        if (pctMatch) {
+          const maxCap = clampInt(this.getMaxVolumePercent(), 0, 100);
+          this.volumePercent = clampInt(Number(pctMatch[1]), 0, maxCap);
         }
+        this.muted = /Mute:\s*yes/i.test(muteOut);
       } catch {
-        // Fall through to direct sysfs read
+        // Keep persisted fallback
       }
     }
-    if (!displaySynced) {
-      const sysfsPct = readSysfsBrightnessPercent(
-        this.displayBacklightDev,
-        MIN_BRIGHTNESS_PERCENT,
-        MAX_BRIGHTNESS_PERCENT
-      );
-      if (sysfsPct !== null) {
-        this.brightnessPercent = sysfsPct;
-      }
+  }
+
+  private async refreshLinuxSlowCliState(
+    needDisplayCli: boolean,
+    needKbdCli: boolean
+  ): Promise<void> {
+    if (this.slowCliRefreshInFlight) {
+      return this.slowCliRefreshInFlight;
     }
 
-    let kbdSynced = false;
-    if (this.hasBrightnessctl) {
-      try {
-        const kbdArgs = this.keyboardBacklightDev
-          ? ['-d', this.keyboardBacklightDev.name]
-          : ['-c', 'leds', '-d', '*kbd_backlight*'];
-        const [{ stdout: cur }, { stdout: max }] = await Promise.all([
-          execFileAsync('brightnessctl', [...kbdArgs, 'get'], { timeout: 3000 }),
-          execFileAsync('brightnessctl', [...kbdArgs, 'max'], { timeout: 3000 }),
-        ]);
-        const maxVal = Number(max.trim());
-        const curVal = Number(cur.trim());
-        if (maxVal > 0 && Number.isFinite(curVal)) {
-          this.keyboardBacklightPercent = clampInt((curVal / maxVal) * 100, 0, 100);
-          kbdSynced = true;
-        }
-      } catch {
-        // Fall through to direct sysfs read
+    const run = (async () => {
+      const tasks: Promise<void>[] = [
+        this.refreshLinuxAudioState(),
+        this.refreshLinuxWifiStatus(),
+      ];
+
+      if (needDisplayCli && this.hasBrightnessctl) {
+        tasks.push(
+          (async () => {
+            try {
+              const displayArgs = this.displayBacklightDev
+                ? ['-d', this.displayBacklightDev.name]
+                : ['-c', 'backlight'];
+              const [{ stdout: cur }, { stdout: max }] = await Promise.all([
+                execFileAsync('brightnessctl', [...displayArgs, 'get'], { timeout: 3000 }),
+                execFileAsync('brightnessctl', [...displayArgs, 'max'], { timeout: 3000 }),
+              ]);
+              const maxVal = Number(max.trim());
+              const curVal = Number(cur.trim());
+              if (maxVal > 0 && Number.isFinite(curVal)) {
+                this.brightnessPercent = clampInt(
+                  (curVal / maxVal) * 100,
+                  MIN_BRIGHTNESS_PERCENT,
+                  MAX_BRIGHTNESS_PERCENT
+                );
+              }
+            } catch {
+              // Keep persisted fallback
+            }
+          })()
+        );
       }
-    }
-    if (!kbdSynced) {
-      const sysfsKbdPct = readSysfsBrightnessPercent(this.keyboardBacklightDev, 0, 100);
-      if (sysfsKbdPct !== null) {
-        this.keyboardBacklightPercent = sysfsKbdPct;
+
+      if (needKbdCli && this.hasBrightnessctl) {
+        tasks.push(
+          (async () => {
+            try {
+              const kbdArgs = this.keyboardBacklightDev
+                ? ['-d', this.keyboardBacklightDev.name]
+                : ['-c', 'leds', '-d', '*kbd_backlight*'];
+              const [{ stdout: cur }, { stdout: max }] = await Promise.all([
+                execFileAsync('brightnessctl', [...kbdArgs, 'get'], { timeout: 3000 }),
+                execFileAsync('brightnessctl', [...kbdArgs, 'max'], { timeout: 3000 }),
+              ]);
+              const maxVal = Number(max.trim());
+              const curVal = Number(cur.trim());
+              if (maxVal > 0 && Number.isFinite(curVal)) {
+                this.keyboardBacklightPercent = clampInt((curVal / maxVal) * 100, 0, 100);
+              }
+            } catch {
+              // Keep persisted fallback
+            }
+          })()
+        );
       }
-    }
 
-    // 3. Wi-Fi radio and active connection
-    await this.refreshLinuxWifiStatus();
+      await Promise.all(tasks);
+      this.lastSlowCliRefreshAtMs = Date.now();
+      this.persistState();
+    })();
 
-    // 4. Battery & MagSafe AC power state
-    this.refreshPowerState();
-
-    this.persistState();
+    this.slowCliRefreshInFlight = run.finally(() => {
+      if (this.slowCliRefreshInFlight === run) {
+        this.slowCliRefreshInFlight = null;
+      }
+    });
+    return this.slowCliRefreshInFlight;
   }
 
   refreshPowerState(): { changed: boolean; acChanged: boolean } {
@@ -836,10 +918,10 @@ export class SystemControlsService {
         args: ['set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', `${targetPercent}%`],
       });
     }
-    if (this.audioBackend === 'pactl' || findBinaryOnLinux('pactl')) {
+    if (this.audioBackend === 'pactl' || this.hasPactl) {
       attempts.push({ cmd: 'pactl', args: ['set-sink-volume', '@DEFAULT_SINK@', `${targetPercent}%`] });
     }
-    if (this.audioBackend === 'amixer' || findBinaryOnLinux('amixer')) {
+    if (this.audioBackend === 'amixer' || this.hasAmixer) {
       attempts.push({ cmd: 'amixer', args: ['-q', 'sset', 'Master', `${targetPercent}%`] });
     }
 
@@ -864,13 +946,13 @@ export class SystemControlsService {
         args: ['set-mute', '@DEFAULT_AUDIO_SINK@', muted ? '1' : '0'],
       });
     }
-    if (this.audioBackend === 'pactl' || findBinaryOnLinux('pactl')) {
+    if (this.audioBackend === 'pactl' || this.hasPactl) {
       attempts.push({
         cmd: 'pactl',
         args: ['set-sink-mute', '@DEFAULT_SINK@', muted ? '1' : '0'],
       });
     }
-    if (this.audioBackend === 'amixer' || findBinaryOnLinux('amixer')) {
+    if (this.audioBackend === 'amixer' || this.hasAmixer) {
       attempts.push({
         cmd: 'amixer',
         args: ['-q', 'sset', 'Master', muted ? 'mute' : 'unmute'],
@@ -898,8 +980,9 @@ export class SystemControlsService {
     this.brightnessPercent = target;
 
     if (this.mode === 'linux') {
-      let applied = false;
-      if (this.hasBrightnessctl) {
+      // Prefer direct sysfs write (zero subprocesses when running as root) before falling back to brightnessctl
+      let applied = writeSysfsBrightnessPercent(this.displayBacklightDev, target);
+      if (!applied && this.hasBrightnessctl) {
         try {
           const displayArgs = this.displayBacklightDev
             ? ['-d', this.displayBacklightDev.name]
@@ -910,16 +993,13 @@ export class SystemControlsService {
           applied = true;
         } catch (err) {
           console.warn(
-            '[xploreos-controls] brightnessctl display set failed, trying sysfs fallback:',
+            '[xploreos-controls] brightnessctl display set failed:',
             err instanceof Error ? err.message : err
           );
         }
       }
-      if (!applied) {
-        const ok = writeSysfsBrightnessPercent(this.displayBacklightDev, target);
-        if (!ok && this.displayBacklightDev) {
-          console.warn('[xploreos-controls] sysfs display brightness write failed');
-        }
+      if (!applied && this.displayBacklightDev) {
+        console.warn('[xploreos-controls] display brightness write failed');
       }
     }
 
@@ -936,8 +1016,9 @@ export class SystemControlsService {
     this.keyboardBacklightPercent = target;
 
     if (this.mode === 'linux') {
-      let applied = false;
-      if (this.hasBrightnessctl) {
+      // Prefer direct sysfs write (zero subprocesses when running as root) before falling back to brightnessctl
+      let applied = writeSysfsBrightnessPercent(this.keyboardBacklightDev, target);
+      if (!applied && this.hasBrightnessctl) {
         try {
           const kbdArgs = this.keyboardBacklightDev
             ? ['-d', this.keyboardBacklightDev.name]
@@ -948,16 +1029,13 @@ export class SystemControlsService {
           applied = true;
         } catch (err) {
           console.warn(
-            '[xploreos-controls] brightnessctl keyboard backlight set failed, trying sysfs fallback:',
+            '[xploreos-controls] brightnessctl keyboard backlight set failed:',
             err instanceof Error ? err.message : err
           );
         }
       }
-      if (!applied) {
-        const ok = writeSysfsBrightnessPercent(this.keyboardBacklightDev, target);
-        if (!ok && this.keyboardBacklightDev) {
-          console.warn('[xploreos-controls] sysfs keyboard backlight write failed');
-        }
+      if (!applied && this.keyboardBacklightDev) {
+        console.warn('[xploreos-controls] keyboard backlight write failed');
       }
     }
 
@@ -1016,6 +1094,7 @@ export class SystemControlsService {
           this.wifiConnected = true;
           this.wifiSsid = activeNet.ssid;
           this.wifiSignal = activeNet.signal;
+          this.lastSlowCliRefreshAtMs = Date.now();
           this.persistState();
         }
         return networks;
@@ -1061,6 +1140,7 @@ export class SystemControlsService {
           this.wifiSsid = cleanSsid;
           this.wifiSignal = this.wifiSignal || 75;
         }
+        this.lastSlowCliRefreshAtMs = Date.now();
         this.persistState();
         return { ok: true, controls: this.getState() };
       } catch (err) {
@@ -1114,6 +1194,7 @@ export class SystemControlsService {
       } else {
         await this.refreshLinuxWifiStatus();
       }
+      this.lastSlowCliRefreshAtMs = Date.now();
       this.persistState();
       return this.getState();
     }

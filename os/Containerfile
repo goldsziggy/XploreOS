@@ -84,12 +84,16 @@ COPY os/etc/chromium/policies/managed/xploreos.json /etc/chromium/policies/manag
 COPY os/etc/systemd/logind.conf.d/xploreos.conf /etc/systemd/logind.conf.d/xploreos.conf
 COPY os/etc/tmpfiles.d/xploreos.conf /usr/lib/tmpfiles.d/xploreos.conf
 COPY os/etc/systemd/system/mbp2015-acpi.service /etc/systemd/system/mbp2015-acpi.service
+COPY os/etc/systemd/system/xploreos-prochot-guard.service /etc/systemd/system/xploreos-prochot-guard.service
 COPY os/etc/systemd/system/xploreos-agent.service /etc/systemd/system/xploreos-agent.service
 COPY os/etc/systemd/system/xploreos-firstboot.service /etc/systemd/system/xploreos-firstboot.service
 
 # 5. Wire nftables include, enable boot services, and enforce bootc / ostree cleanliness
 RUN set -eu; \
-    mkdir -p /etc/sysconfig; \
+    mkdir -p /etc/sysconfig /etc/systemd/system-sleep; \
+    printf '#!/bin/sh\n[ "$1" = "post" ] && exec /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py\nexit 0\n' \
+      > /etc/systemd/system-sleep/xploreos-prochot-guard; \
+    chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard; \
     touch /etc/sysconfig/nftables.conf; \
     grep -qxF 'include "/etc/nftables/xploreos-sandbox.nft"' /etc/sysconfig/nftables.conf \
       || echo 'include "/etc/nftables/xploreos-sandbox.nft"' >> /etc/sysconfig/nftables.conf; \
@@ -101,6 +105,7 @@ RUN set -eu; \
       xploreos-agent.service \
       xploreos-firstboot.service \
       mbp2015-acpi.service \
+      xploreos-prochot-guard.service \
       nftables.service \
       thermald.service; \
     for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service sshd.service; do \

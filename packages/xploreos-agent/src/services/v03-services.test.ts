@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,10 +22,21 @@ import {
   KEY_LEFTMETA,
   KEY_RIGHTALT,
   KEY_RIGHTMETA,
+  buildSherpaOnnxArgs,
   buildWavFromPcm16,
   computePcm16Rms,
   parseEvdevEvents,
+  resolveSttThreads,
 } from './dictation.js';
+import {
+  SWAY_IPC_TYPE,
+  decodeSwayIpcFrames,
+  encodeSwayIpcMessage,
+} from './sway-ipc.js';
+import {
+  computeCpuDeltaPercent,
+  parseProcStatCpuTicks,
+} from './system-telemetry.js';
 import {
   TailscaleService,
   parseTailscaleStatusJson,
@@ -765,4 +776,206 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
   assert.ok(dictListen?.full_text.includes('\u25cf Dictation: Listening...'));
   assert.ok(dictTranscribe?.full_text.includes('\u25cc Dictation: Transcribing...'));
   assert.ok(dictSent?.full_text.includes('\u2713 Dictation: Sent'));
+
+  // Verify Swaybar protocol header includes SIGSTOP (19) and SIGCONT (18) for 0% Workspace 1 idle CPU
+  const srcText = raw.toString('ascii');
+  assert.ok(srcText.includes('"stop_signal":19'), 'swaybar header must declare stop_signal:19 (SIGSTOP)');
+  assert.ok(srcText.includes('"cont_signal":18'), 'swaybar header must declare cont_signal:18 (SIGCONT)');
+});
+
+test('Sway binary IPC framing and /proc/stat CPU delta math handle split frames and accurate load', () => {
+  const f1 = encodeSwayIpcMessage(SWAY_IPC_TYPE.SUBSCRIBE, JSON.stringify(['window', 'workspace']));
+  const f2 = encodeSwayIpcMessage(SWAY_IPC_TYPE.GET_WORKSPACES);
+  const combined = Buffer.concat([f1, f2]);
+  const splitAt = f1.length + 5;
+
+  const first = decodeSwayIpcFrames(combined.subarray(0, splitAt));
+  assert.equal(first.frames.length, 1);
+  assert.equal(first.frames[0].type, SWAY_IPC_TYPE.SUBSCRIBE);
+  assert.deepEqual(JSON.parse(first.frames[0].payload), ['window', 'workspace']);
+  assert.equal(first.remainder.length, 5);
+
+  const second = decodeSwayIpcFrames(Buffer.concat([first.remainder, combined.subarray(splitAt)]));
+  assert.equal(second.frames.length, 1);
+  assert.equal(second.frames[0].type, SWAY_IPC_TYPE.GET_WORKSPACES);
+  assert.equal(second.frames[0].payload, '');
+  assert.equal(second.remainder.length, 0);
+
+  const t0 = parseProcStatCpuTicks('cpu  100 0 50 850 0 0 0 0\n');
+  const t1 = parseProcStatCpuTicks('cpu  110 0 60 1030 0 0 0 0\n');
+  assert.ok(t0 && t1);
+  // Busy delta = 20, total delta = 200 -> 10.0%
+  assert.equal(computeCpuDeltaPercent(t0!, t1!), 10);
+});
+
+// ============================================================================
+// 7. v0.3.2 Performance Invariants (2015 MacBook Pro Kernel, STT Thread Cap, Poll Cleanup)
+// ============================================================================
+
+test('os/iso/config.toml sets iommu=pt alongside intel_iommu=on and hid_apple.fnmode=1', () => {
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const configPath = path.resolve(thisDir, '../../../../os/iso/config.toml');
+  const contents = fs.readFileSync(configPath, 'utf8');
+
+  const match = /^bootloader\s+--append="([^"]+)"/m.exec(contents);
+  assert.ok(match, 'expected kickstart bootloader --append="..." line in os/iso/config.toml');
+  const kernelArgs = match[1].split(/\s+/);
+  assert.ok(kernelArgs.includes('hid_apple.fnmode=1'), 'missing hid_apple.fnmode=1');
+  assert.ok(kernelArgs.includes('intel_iommu=on'), 'missing intel_iommu=on');
+  assert.ok(kernelArgs.includes('iommu=pt'), 'missing iommu=pt passthrough DMA flag');
+  assert.match(contents, /radeon\.modeset=0\s+amdgpu\.modeset=0/);
+});
+
+test('dictation STT helpers cap default sherpa-onnx threads to 2 and honor XPLOREOS_STT_THREADS', () => {
+  assert.equal(resolveSttThreads(undefined, 8), 2);
+  assert.equal(resolveSttThreads(undefined, 4), 2);
+  assert.equal(resolveSttThreads(undefined, 2), 2);
+  assert.equal(resolveSttThreads(undefined, 1), 1);
+  assert.equal(resolveSttThreads('3', 4), 3);
+  assert.equal(resolveSttThreads('1', 4), 1);
+  assert.equal(resolveSttThreads('0', 4), 2);
+  assert.equal(resolveSttThreads('invalid', 4), 2);
+
+  const prevEnv = process.env.XPLOREOS_STT_THREADS;
+  delete process.env.XPLOREOS_STT_THREADS;
+  try {
+    // Moonshine ONNX layout
+    const moonshineArgs = buildSherpaOnnxArgs(
+      '/var/lib/xploreos/stt',
+      [
+        'tokens.txt',
+        'preprocess.onnx',
+        'encode.int8.onnx',
+        'uncached_decode.int8.onnx',
+        'cached_decode.int8.onnx',
+      ],
+      '/tmp/sample.wav'
+    );
+    assert.ok(moonshineArgs.includes('--num-threads=2'), `expected --num-threads=2 in ${moonshineArgs.join(' ')}`);
+    assert.ok(moonshineArgs.some((a) => a.startsWith('--moonshine-preprocessor=')));
+    assert.equal(moonshineArgs[moonshineArgs.length - 1], '/tmp/sample.wav');
+
+    // Transducer ONNX layout with explicit override
+    const transducerArgs = buildSherpaOnnxArgs(
+      '/var/lib/xploreos/stt',
+      ['tokens.txt', 'encoder.onnx', 'decoder.onnx', 'joiner.onnx'],
+      '/tmp/sample.wav',
+      1
+    );
+    assert.ok(transducerArgs.includes('--num-threads=1'));
+    assert.ok(transducerArgs.some((a) => a.startsWith('--joiner=')));
+
+    // Whisper ONNX layout
+    const whisperArgs = buildSherpaOnnxArgs(
+      '/var/lib/xploreos/stt',
+      ['tokens.txt', 'tiny-encoder.onnx', 'tiny-decoder.onnx'],
+      '/tmp/sample.wav',
+      2
+    );
+    assert.ok(whisperArgs.includes('--num-threads=2'));
+    assert.ok(whisperArgs.some((a) => a.startsWith('--whisper-encoder=')));
+    assert.ok(whisperArgs.includes('--whisper-language=en'));
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.XPLOREOS_STT_THREADS;
+    } else {
+      process.env.XPLOREOS_STT_THREADS = prevEnv;
+    }
+  }
+});
+
+test('GrokBotCliAdapter killActiveProcess cancels pending poll sleep timers immediately', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-gbot-pollcancel-'));
+  const sentMarker = path.join(tmpDir, 'sent.ok');
+  const mockCliPath = path.join(tmpDir, 'mock-gbot-poll.mjs');
+  fs.writeFileSync(
+    mockCliPath,
+    `
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (args[0] === 'send') {
+  fs.writeFileSync(${JSON.stringify(sentMarker)}, 'ok');
+  console.log(JSON.stringify({ id: 'bot-1', delivery: 'accepted', exitCode: 0 }));
+  process.exit(0);
+}
+if (args[0] === 'thread') {
+  console.log(JSON.stringify({ cursor: 'c1', entryCount: 0, gapReset: false, transcript: { entries: [] } }));
+  process.exit(0);
+}
+`,
+    'utf8'
+  );
+
+  try {
+    const adapter = new GrokBotCliAdapter({
+      binPath: mockCliPath,
+      pollIntervalMs: 10_000,
+      pollTimeoutMs: 20_000,
+    });
+
+    const startedAt = Date.now();
+    const runPromise = adapter.sendAndPoll({
+      target: 'bot-1',
+      prompt: 'Hello!',
+      cursor: 'c0',
+    });
+
+    // Wait deterministically for `send` to finish and enter the 10s poll sleep
+    for (let i = 0; i < 80 && (!fs.existsSync(sentMarker) || adapter.hasActiveProcess()); i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    await new Promise((r) => setTimeout(r, 25));
+    adapter.killActiveProcess();
+
+    const result = await runPromise;
+    const elapsedMs = Date.now() - startedAt;
+    assert.equal(result.interrupted, true);
+    assert.ok(elapsedMs < 3_000, `expected immediate poll cancellation, took ${elapsedMs}ms`);
+    assert.equal(adapter.hasActiveProcess(), false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('os/runners/xploreos-prochot-guard.py is pure ASCII and enforces strict thermal safety gates', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const scriptPath = path.join(repoRoot, 'os/runners/xploreos-prochot-guard.py');
+  const rawBytes = fs.readFileSync(scriptPath);
+  for (let i = 0; i < rawBytes.length; i += 1) {
+    assert.ok(rawBytes[i] <= 0x7f, `Non-ASCII byte 0x${rawBytes[i].toString(16)} at offset ${i}`);
+  }
+
+  const pyCode = [
+    'import importlib.util, json',
+    `spec = importlib.util.spec_from_file_location('pg', ${JSON.stringify(scriptPath)})`,
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'res = {',
+    '  "cool_false_prochot": mod.should_clear_bd_prochot(45000, 27000, 0x883b080c, 0x4005d)[0],',
+    '  "hot_cpu": mod.should_clear_bd_prochot(82000, 27000, 0x883b080c, 0x4005d)[0],',
+    '  "hot_bat": mod.should_clear_bd_prochot(45000, 58000, 0x883b080c, 0x4005d)[0],',
+    '  "die_thermal_bit0": mod.should_clear_bd_prochot(45000, 27000, 0x883b080d, 0x4005d)[0],',
+    '  "already_cleared": mod.should_clear_bd_prochot(45000, 27000, 0x883b080c, 0x4005c)[0],',
+    '  "no_prochot": mod.should_clear_bd_prochot(45000, 27000, 0x883b0808, 0x4005d)[0],',
+    '  "missing_coretemp": mod.should_clear_bd_prochot(None, 27000, 0x883b080c, 0x4005d)[0],',
+    '}',
+    'print(json.dumps(res))',
+  ].join('\n');
+
+  const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+  const out = spawnSync(pyBin, ['-c', pyCode], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+  if (out.error && (out.error as NodeJS.ErrnoException).code === 'ENOENT') {
+    return;
+  }
+  assert.equal(out.status, 0, out.stderr || 'python safety gate test failed');
+  const parsed = JSON.parse(out.stdout.trim()) as Record<string, boolean>;
+  assert.deepEqual(parsed, {
+    cool_false_prochot: true,
+    hot_cpu: false,
+    hot_bat: false,
+    die_thermal_bit0: false,
+    already_cleared: false,
+    no_prochot: false,
+    missing_coretemp: false,
+  });
 });

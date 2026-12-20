@@ -1,16 +1,153 @@
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import type { AppManifest, UnifiedWindowEntry } from '@xploreos/shared';
-
-const execFileAsync = promisify(execFile);
 
 const DEFAULT_BAR_ID = 'xploreos-native-bar';
 const DEFAULT_RUNNER_DIR = '/usr/libexec/xploreos';
-const DEFAULT_POLL_MS = 1500;
-const SWAYMSG_TIMEOUT_MS = 2500;
+const IPC_REQUEST_TIMEOUT_MS = 2000;
+const IPC_EVENT_DEBOUNCE_MS = 60;
+const IPC_RECONNECT_BACKOFF_MS = 5000;
 const PROFILE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+const SWAY_IPC_MAGIC = Buffer.from('i3-ipc', 'ascii');
+const SWAY_IPC_HEADER_BYTES = 14;
+
+export const SWAY_IPC_TYPE = {
+  RUN_COMMAND: 0,
+  GET_WORKSPACES: 1,
+  SUBSCRIBE: 2,
+  GET_OUTPUTS: 3,
+  GET_TREE: 4,
+} as const;
+
+export const SWAY_IPC_EVENT_BIT = 0x80000000;
+
+export const SWAY_IPC_EVENT = {
+  WORKSPACE: 0x80000000,
+  WINDOW: 0x80000003,
+  SHUTDOWN: 0x80000006,
+} as const;
+
+/**
+ * Encode an i3/Sway binary IPC frame:
+ * 6-byte ASCII magic ("i3-ipc") + UInt32LE payload byte length + UInt32LE message type + UTF-8 payload.
+ */
+export function encodeSwayIpcMessage(type: number, payload = ''): Buffer {
+  const payloadBuf = Buffer.from(payload, 'utf8');
+  const frame = Buffer.allocUnsafe(SWAY_IPC_HEADER_BYTES + payloadBuf.length);
+  SWAY_IPC_MAGIC.copy(frame, 0);
+  frame.writeUInt32LE(payloadBuf.length >>> 0, 6);
+  frame.writeUInt32LE(type >>> 0, 10);
+  if (payloadBuf.length > 0) {
+    payloadBuf.copy(frame, SWAY_IPC_HEADER_BYTES);
+  }
+  return frame;
+}
+
+/**
+ * Decode zero or more complete i3/Sway binary IPC frames from a byte stream buffer,
+ * returning parsed frames and any unconsumed trailing bytes for the next chunk.
+ */
+export function decodeSwayIpcFrames(buf: Buffer): {
+  frames: Array<{ type: number; payload: string }>;
+  remainder: Buffer;
+} {
+  const frames: Array<{ type: number; payload: string }> = [];
+  let offset = 0;
+
+  while (offset < buf.length) {
+    const magicIdx = buf.indexOf(SWAY_IPC_MAGIC, offset);
+    if (magicIdx === -1) {
+      const keepStart = Math.max(offset, buf.length - (SWAY_IPC_MAGIC.length - 1));
+      return { frames, remainder: Buffer.from(buf.subarray(keepStart)) };
+    }
+    offset = magicIdx;
+    if (buf.length - offset < SWAY_IPC_HEADER_BYTES) {
+      return { frames, remainder: Buffer.from(buf.subarray(offset)) };
+    }
+    const payloadLen = buf.readUInt32LE(offset + 6);
+    const msgType = buf.readUInt32LE(offset + 10);
+    const totalLen = SWAY_IPC_HEADER_BYTES + payloadLen;
+    if (buf.length - offset < totalLen) {
+      return { frames, remainder: Buffer.from(buf.subarray(offset)) };
+    }
+    const payload = buf
+      .subarray(offset + SWAY_IPC_HEADER_BYTES, offset + totalLen)
+      .toString('utf8');
+    frames.push({ type: msgType, payload });
+    offset += totalLen;
+  }
+
+  return { frames, remainder: Buffer.alloc(0) };
+}
+
+/**
+ * Perform a single binary Sway IPC request directly over the UNIX domain socket
+ * with zero child-process forks.
+ */
+export function sendSwayIpcRequest(
+  sockPath: string,
+  type: number,
+  payload = '',
+  timeoutMs = IPC_REQUEST_TIMEOUT_MS
+): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
+    const expectedType = type >>> 0;
+    let settled = false;
+    let rxBuf: Buffer = Buffer.alloc(0);
+
+    const finish = (result: string | null, sock?: net.Socket) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (sock) {
+        try {
+          sock.removeAllListeners();
+          sock.destroy();
+        } catch {
+          // Ignore teardown errors
+        }
+      }
+      resolve(result);
+    };
+
+    let sock: net.Socket;
+    try {
+      sock = net.createConnection(sockPath);
+    } catch {
+      resolve(null);
+      return;
+    }
+
+    const timer = setTimeout(() => finish(null, sock), timeoutMs);
+    timer.unref?.();
+
+    sock.on('connect', () => {
+      try {
+        sock.write(encodeSwayIpcMessage(expectedType, payload));
+      } catch {
+        finish(null, sock);
+      }
+    });
+
+    sock.on('data', (chunk: Buffer) => {
+      rxBuf = rxBuf.length > 0 ? Buffer.concat([rxBuf, chunk]) : chunk;
+      const { frames, remainder } = decodeSwayIpcFrames(rxBuf);
+      rxBuf = remainder;
+      for (const frame of frames) {
+        if (frame.type === expectedType) {
+          finish(frame.payload, sock);
+          return;
+        }
+      }
+    });
+
+    sock.on('error', () => finish(null, sock));
+    sock.on('close', () => finish(null, sock));
+  });
+}
 
 export interface SwayOutputGeometry {
   width: number;
@@ -146,7 +283,6 @@ export class SwayIpcService {
   private readonly kidPort: number;
   private readonly runnerDir: string;
   private readonly barId: string;
-  private readonly pollIntervalMs: number;
   private readonly forceMock: boolean;
 
   private cachedKidIds: { uid: number; gid: number } | null | undefined = undefined;
@@ -160,15 +296,19 @@ export class SwayIpcService {
   private lastBarVisible: boolean | null = null;
   private lastEmitSignature = '';
 
-  private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private pollInFlight = false;
+  private subscriberActive = false;
+  private subscriberSocket: net.Socket | null = null;
+  private subscriberRxBuf: Buffer = Buffer.alloc(0);
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private syncInFlight = false;
+  private syncPending = false;
   private onChangeCallback: ((windows: UnifiedWindowEntry[], activeWorkspace: number) => void) | null = null;
 
   constructor(options: SwayIpcOptions = {}) {
     this.kidPort = options.kidPort ?? Number(process.env.XPLOREOS_KID_PORT ?? 4000);
     this.runnerDir = options.runnerDir ?? DEFAULT_RUNNER_DIR;
     this.barId = options.barId ?? DEFAULT_BAR_ID;
-    this.pollIntervalMs = Math.max(500, options.pollIntervalMs ?? DEFAULT_POLL_MS);
     this.forceMock = process.env.XPLOREOS_SWAY_MOCK === '1' || process.platform !== 'linux';
   }
 
@@ -291,28 +431,11 @@ export class SwayIpcService {
     };
   }
 
-  private async runSwaymsg(args: string[]): Promise<string | null> {
+  private async sendIpc(type: number, payload = ''): Promise<string | null> {
     if (this.forceMock) return null;
     const session = this.resolveKidSessionEnv();
     if (!session?.swaySock) return null;
-
-    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    try {
-      const { stdout } = await execFileAsync('swaymsg', args, {
-        ...(isRoot ? { uid: session.uid, gid: session.gid } : {}),
-        env: {
-          ...process.env,
-          XDG_RUNTIME_DIR: session.runtimeDir,
-          SWAYSOCK: session.swaySock,
-          ...(session.waylandDisplay ? { WAYLAND_DISPLAY: session.waylandDisplay } : {}),
-        },
-        timeout: SWAYMSG_TIMEOUT_MS,
-        maxBuffer: 4 * 1024 * 1024,
-      });
-      return stdout;
-    } catch {
-      return null;
-    }
+    return sendSwayIpcRequest(session.swaySock, type, payload, IPC_REQUEST_TIMEOUT_MS);
   }
 
   private matchTrackedApp(pid: number, appId: string): TrackedExternalApp | null {
@@ -406,7 +529,7 @@ export class SwayIpcService {
       return list;
     }
 
-    const raw = await this.runSwaymsg(['-t', 'get_tree']);
+    const raw = await this.sendIpc(SWAY_IPC_TYPE.GET_TREE);
     if (!raw) return [...this.cachedWindows];
 
     let tree: SwayTreeNode;
@@ -472,7 +595,7 @@ export class SwayIpcService {
       return this.cachedActiveWorkspace;
     }
 
-    const raw = await this.runSwaymsg(['-t', 'get_workspaces']);
+    const raw = await this.sendIpc(SWAY_IPC_TYPE.GET_WORKSPACES);
     if (!raw) return this.cachedActiveWorkspace;
 
     try {
@@ -497,7 +620,7 @@ export class SwayIpcService {
     const fallback: SwayOutputGeometry = { width: 2560, height: 1600, scale: 2 };
     if (!this.isAvailable()) return fallback;
 
-    const raw = await this.runSwaymsg(['-t', 'get_outputs']);
+    const raw = await this.sendIpc(SWAY_IPC_TYPE.GET_OUTPUTS);
     if (!raw) return fallback;
 
     try {
@@ -532,7 +655,7 @@ export class SwayIpcService {
     this.lastBarVisible = visible;
     if (!this.isAvailable()) return true;
     const mode = visible ? 'dock' : 'hide';
-    const out = await this.runSwaymsg(['bar', this.barId, 'mode', mode]);
+    const out = await this.sendIpc(SWAY_IPC_TYPE.RUN_COMMAND, `bar ${this.barId} mode ${mode}`);
     return out !== null;
   }
 
@@ -551,7 +674,7 @@ export class SwayIpcService {
 
     const cmd = `workspace number ${target}; bar ${this.barId} mode ${showBar ? 'dock' : 'hide'}`;
     this.lastBarVisible = showBar;
-    const out = await this.runSwaymsg([cmd]);
+    const out = await this.sendIpc(SWAY_IPC_TYPE.RUN_COMMAND, cmd);
     return out !== null;
   }
 
@@ -580,9 +703,10 @@ export class SwayIpcService {
       const showBar = targetWs >= 2;
       this.lastBarVisible = showBar;
       this.cachedActiveWorkspace = targetWs;
-      const out = await this.runSwaymsg([
-        `[con_id=${conId}] focus; bar ${this.barId} mode ${showBar ? 'dock' : 'hide'}`,
-      ]);
+      const out = await this.sendIpc(
+        SWAY_IPC_TYPE.RUN_COMMAND,
+        `[con_id=${conId}] focus; bar ${this.barId} mode ${showBar ? 'dock' : 'hide'}`
+      );
       return out !== null;
     }
 
@@ -603,9 +727,10 @@ export class SwayIpcService {
     }
 
     this.lastBarVisible = false;
-    const out = await this.runSwaymsg([
-      `workspace number 1; bar ${this.barId} mode hide; [app_id="xploreos-shell"] focus`,
-    ]);
+    const out = await this.sendIpc(
+      SWAY_IPC_TYPE.RUN_COMMAND,
+      `workspace number 1; bar ${this.barId} mode hide; [app_id="xploreos-shell"] focus`
+    );
     return out !== null;
   }
 
@@ -825,7 +950,7 @@ export class SwayIpcService {
     let acted = false;
     const conIdMatch = /^sway-(\d+)$/.exec(matchedWindow?.id ?? opts.id ?? '');
     if (conIdMatch) {
-      const out = await this.runSwaymsg([`[con_id=${conIdMatch[1]}] kill`]);
+      const out = await this.sendIpc(SWAY_IPC_TYPE.RUN_COMMAND, `[con_id=${conIdMatch[1]}] kill`);
       if (out !== null) acted = true;
     }
 
@@ -867,39 +992,168 @@ export class SwayIpcService {
     }
   }
 
+  private async syncFromSway(): Promise<void> {
+    if (this.syncInFlight) {
+      this.syncPending = true;
+      return;
+    }
+    this.syncInFlight = true;
+    try {
+      const [windows, activeWorkspace] = await Promise.all([
+        this.listExternalWindows(),
+        this.getActiveWorkspace(),
+      ]);
+      const shouldShowBar = activeWorkspace >= 2;
+      if (this.lastBarVisible !== shouldShowBar) {
+        await this.setNativeBarVisible(shouldShowBar);
+      }
+      this.emitIfChanged(windows, activeWorkspace);
+    } finally {
+      this.syncInFlight = false;
+      if (this.syncPending && this.subscriberActive) {
+        this.syncPending = false;
+        void this.syncFromSway();
+      }
+    }
+  }
+
+  private scheduleDebouncedSync(): void {
+    if (!this.subscriberActive) return;
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+    }
+    this.syncDebounceTimer = setTimeout(() => {
+      this.syncDebounceTimer = null;
+      void this.syncFromSway();
+    }, IPC_EVENT_DEBOUNCE_MS);
+    this.syncDebounceTimer.unref?.();
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.subscriberActive || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      this.connectSubscriber();
+    }, IPC_RECONNECT_BACKOFF_MS);
+    this.reconnectTimer.unref?.();
+  }
+
+  private teardownSubscriberSocket(): void {
+    const sock = this.subscriberSocket;
+    this.subscriberSocket = null;
+    this.subscriberRxBuf = Buffer.alloc(0);
+    if (sock) {
+      try {
+        sock.removeAllListeners();
+        sock.destroy();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+  }
+
+  private connectSubscriber(): void {
+    if (!this.subscriberActive || this.subscriberSocket) return;
+    const session = this.resolveKidSessionEnv();
+    if (!session?.swaySock) {
+      this.scheduleReconnect();
+      return;
+    }
+
+    let sock: net.Socket;
+    try {
+      sock = net.createConnection(session.swaySock);
+    } catch {
+      this.scheduleReconnect();
+      return;
+    }
+
+    this.subscriberSocket = sock;
+    this.subscriberRxBuf = Buffer.alloc(0);
+    sock.unref?.();
+
+    sock.on('connect', () => {
+      if (!this.subscriberActive || this.subscriberSocket !== sock) {
+        this.teardownSubscriberSocket();
+        return;
+      }
+      try {
+        sock.write(
+          encodeSwayIpcMessage(
+            SWAY_IPC_TYPE.SUBSCRIBE,
+            JSON.stringify(['window', 'workspace'])
+          )
+        );
+      } catch {
+        this.teardownSubscriberSocket();
+        this.scheduleReconnect();
+        return;
+      }
+      // Perform one initial binary sync to populate cache & bar mode
+      void this.syncFromSway();
+    });
+
+    sock.on('data', (chunk: Buffer) => {
+      if (this.subscriberSocket !== sock) return;
+      this.subscriberRxBuf =
+        this.subscriberRxBuf.length > 0 ? Buffer.concat([this.subscriberRxBuf, chunk]) : chunk;
+      const { frames, remainder } = decodeSwayIpcFrames(this.subscriberRxBuf);
+      this.subscriberRxBuf = remainder;
+
+      let needsSync = false;
+      for (const frame of frames) {
+        if (frame.type === SWAY_IPC_EVENT.SHUTDOWN) {
+          this.teardownSubscriberSocket();
+          this.scheduleReconnect();
+          return;
+        }
+        if (
+          frame.type === SWAY_IPC_EVENT.WINDOW ||
+          frame.type === SWAY_IPC_EVENT.WORKSPACE
+        ) {
+          needsSync = true;
+        }
+      }
+      if (needsSync) {
+        this.scheduleDebouncedSync();
+      }
+    });
+
+    sock.on('error', () => {
+      if (this.subscriberSocket === sock) {
+        this.teardownSubscriberSocket();
+      }
+      this.scheduleReconnect();
+    });
+
+    sock.on('close', () => {
+      if (this.subscriberSocket === sock) {
+        this.teardownSubscriberSocket();
+      }
+      this.scheduleReconnect();
+    });
+  }
+
   startPolling(
     onChange: (windows: UnifiedWindowEntry[], activeWorkspace: number) => void
   ): void {
     this.onChangeCallback = onChange;
-    if (this.pollTimer || this.forceMock) return;
-
-    this.pollTimer = setInterval(() => {
-      if (this.pollInFlight || !this.isAvailable()) return;
-      this.pollInFlight = true;
-      void (async () => {
-        try {
-          const [windows, activeWorkspace] = await Promise.all([
-            this.listExternalWindows(),
-            this.getActiveWorkspace(),
-          ]);
-          const shouldShowBar = activeWorkspace >= 2;
-          if (this.lastBarVisible !== shouldShowBar) {
-            await this.setNativeBarVisible(shouldShowBar);
-          }
-          this.emitIfChanged(windows, activeWorkspace);
-        } finally {
-          this.pollInFlight = false;
-        }
-      })();
-    }, this.pollIntervalMs);
-    this.pollTimer.unref?.();
+    if (this.subscriberActive || this.forceMock) return;
+    this.subscriberActive = true;
+    this.connectSubscriber();
   }
 
   stopPolling(): void {
-    if (this.pollTimer) {
-      clearInterval(this.pollTimer);
-      this.pollTimer = null;
+    this.subscriberActive = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
     }
+    if (this.syncDebounceTimer) {
+      clearTimeout(this.syncDebounceTimer);
+      this.syncDebounceTimer = null;
+    }
+    this.teardownSubscriberSocket();
     this.onChangeCallback = null;
   }
 }

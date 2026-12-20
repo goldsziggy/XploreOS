@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgeTheme, GrokbotRemoteAgent } from '@xploreos/shared';
@@ -403,21 +404,6 @@ function redactSecretsFromText(text: string, creds: GrokBotCliCredentials): stri
   return out;
 }
 
-function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 export class GrokBotCliAdapter {
   private readonly customBinPath?: string;
   private readonly nodePath: string;
@@ -426,8 +412,8 @@ export class GrokBotCliAdapter {
   private readonly pollTimeoutMs: number;
   private readonly getCredentials?: () => GrokBotCliCredentials;
 
-  private activeChild: ChildProcess | null = null;
   private readonly activeChildren = new Set<ChildProcess>();
+  private readonly activePollCancels = new Set<() => void>();
 
   constructor(options: GrokBotCliAdapterOptions = {}) {
     this.customBinPath = options.binPath;
@@ -447,18 +433,16 @@ export class GrokBotCliAdapter {
   }
 
   hasActiveProcess(): boolean {
-    return this.activeChild !== null || this.activeChildren.size > 0;
+    return this.activeChildren.size > 0;
   }
 
   /**
-   * Immediately sends SIGKILL to any active `gbot` child process so Parent "Pause AI"
-   * or Kid "Stop" halts active inference instantaneously.
+   * Immediately sends SIGKILL to any active `gbot` child process and cancels pending
+   * poll sleep timers so Parent "Pause AI" or Kid "Stop" halts active inference instantaneously.
    */
   killActiveProcess(): boolean {
     let killed = false;
     const targets = new Set<ChildProcess>(this.activeChildren);
-    if (this.activeChild) targets.add(this.activeChild);
-    this.activeChild = null;
     this.activeChildren.clear();
 
     for (const child of targets) {
@@ -471,7 +455,33 @@ export class GrokBotCliAdapter {
         }
       }
     }
+
+    for (const cancel of [...this.activePollCancels]) {
+      cancel();
+    }
+    this.activePollCancels.clear();
+
     return killed;
+  }
+
+  private waitForNextPoll(ms: number, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (cancelled: boolean) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        this.activePollCancels.delete(onKill);
+        resolve(cancelled);
+      };
+      const onAbort = () => finish(true);
+      const onKill = () => finish(true);
+      const timer = setTimeout(() => finish(false), ms);
+      this.activePollCancels.add(onKill);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
   }
 
   private resolveCredentials(override?: GrokBotCliCredentials): GrokBotCliCredentials {
@@ -572,7 +582,15 @@ export class GrokBotCliAdapter {
         windowsHide: true,
       });
 
-      this.activeChild = child;
+      if (process.platform === 'linux' && typeof child.pid === 'number' && child.pid > 0) {
+        try {
+          // Lower scheduling priority (nice +5) so background gbot runs never starve Sway/Chromium 60fps UI
+          os.setPriority(child.pid, 5);
+        } catch {
+          // Process already exited or priority adjustment disallowed
+        }
+      }
+
       this.activeChildren.add(child);
 
       let stdout = '';
@@ -580,7 +598,6 @@ export class GrokBotCliAdapter {
       let settled = false;
 
       const cleanup = () => {
-        if (this.activeChild === child) this.activeChild = null;
         this.activeChildren.delete(child);
         clearTimeout(timer);
         options.signal?.removeEventListener('abort', onAbort);
@@ -896,9 +913,9 @@ export class GrokBotCliAdapter {
         };
       }
 
-      await sleepWithSignal(pollIntervalMs, signal);
+      const cancelled = await this.waitForNextPoll(pollIntervalMs, signal);
 
-      if (signal?.aborted) {
+      if (cancelled || signal?.aborted) {
         this.killActiveProcess();
         return {
           text: lastEmittedText,

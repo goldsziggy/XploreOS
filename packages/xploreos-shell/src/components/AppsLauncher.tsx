@@ -23,7 +23,7 @@ const FILTER_TABS: Array<{ id: AppsFilter; label: string }> = [
   { id: 'play', label: 'Play · 20' },
 ];
 
-export const AppsLauncher: React.FC<AppsLauncherProps> = ({
+export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
   apps,
   filter,
   unlockedSlugs,
@@ -170,6 +170,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = ({
                   <img
                     src={coverSrc}
                     alt={card.title}
+                    width={320}
+                    height={200}
+                    decoding="async"
                     draggable={false}
                     style={{
                       width: '100%',
@@ -304,4 +307,6 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = ({
       )}
     </div>
   );
-};
+});
+
+AppsLauncher.displayName = 'AppsLauncher';

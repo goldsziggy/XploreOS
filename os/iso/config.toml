@@ -28,11 +28,13 @@ text
 #   hid_apple.fnmode=1 : Use Mac media/hardware keys by default (F1/F2 brightness, F5/F6 keyboard
 #                        backlight, F10-F12 mute/volume; hold Fn for F1-F12, Fn+F12 or F3 = Home)
 #   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
+#   iommu=pt           : Passthrough DMA for host Intel i915 GPU and PCIe SSD I/O to eliminate
+#                        VT-d page-table overhead on Haswell/Broadwell MacBooks
 #
 # DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
 # Add `radeon.modeset=0 amdgpu.modeset=0` to disable the hot discrete Radeon
 # and run on integrated Intel Iris Pro (i915).
-bootloader --append="hid_apple.fnmode=1 intel_iommu=on"
+bootloader --append="hid_apple.fnmode=1 intel_iommu=on iommu=pt"
 
 lang en_US.UTF-8
 keyboard us

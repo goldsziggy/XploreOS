@@ -8,18 +8,21 @@ Home (F12), Today progress, Coins, Time Left, active Dictation HUD, Battery,
 and Clock stay persistently visible and clickable.
 """
 
+import http.client
 import json
 import os
 import subprocess
 import sys
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 AGENT_BASE = os.environ.get("XPLOREOS_AGENT_URL", "http://127.0.0.1:4000").rstrip("/")
 BAR_ID = "xploreos-native-bar"
+FAST_POLL_SEC = 1.5
+SLOW_POLL_SEC = 4.5
+HTTP_TIMEOUT_SEC = 1.0
 
 # SpaceX / xAI v0.3 Palette Tokens
 BG_SURFACE = "#141922"
@@ -37,48 +40,144 @@ SEMANTIC_WARN = "#F59E0B"
 SEMANTIC_CYAN = "#38BDF8"
 SEMANTIC_STOP = "#EF4444"
 
+WAKE_EVENT = threading.Event()
+FORCE_REFRESH_EVENT = threading.Event()
 
-def http_get_json(path: str, timeout: float = 0.8):
-    req = urllib.request.Request(f"{AGENT_BASE}{path}", method="GET")
+
+class KeepAliveHttpClient:
+    """Reusable persistent HTTP/1.1 keep-alive client with automatic reconnect."""
+
+    def __init__(self, base_url: str, default_timeout: float = HTTP_TIMEOUT_SEC) -> None:
+        parsed = urlparse(base_url)
+        self.scheme = (parsed.scheme or "http").lower()
+        self.host = parsed.hostname or "127.0.0.1"
+        self.port = parsed.port or (443 if self.scheme == "https" else 80)
+        self.base_path = parsed.path.rstrip("/")
+        self.default_timeout = default_timeout
+        self._lock = threading.Lock()
+        self._conn: http.client.HTTPConnection | None = None
+
+    def _close_locked(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+    def _ensure_conn_locked(self, timeout: float) -> http.client.HTTPConnection:
+        if self._conn is None:
+            if self.scheme == "https":
+                self._conn = http.client.HTTPSConnection(self.host, self.port, timeout=timeout)
+            else:
+                self._conn = http.client.HTTPConnection(self.host, self.port, timeout=timeout)
+        else:
+            self._conn.timeout = timeout
+            if self._conn.sock is not None:
+                try:
+                    self._conn.sock.settimeout(timeout)
+                except Exception:
+                    pass
+        return self._conn
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        body: bytes | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> tuple[int, bytes] | None:
+        req_timeout = self.default_timeout if timeout is None else timeout
+        full_path = f"{self.base_path}{path}" if path.startswith("/") else f"{self.base_path}/{path}"
+        req_headers = {"Connection": "keep-alive"}
+        if headers:
+            req_headers.update(headers)
+
+        with self._lock:
+            for attempt in range(2):
+                reused = self._conn is not None
+                conn = self._ensure_conn_locked(req_timeout)
+                try:
+                    conn.request(method, full_path, body=body, headers=req_headers)
+                    resp = conn.getresponse()
+                    data = resp.read()
+                    status = resp.status
+                    if resp.will_close:
+                        self._close_locked()
+                    return status, data
+                except (
+                    http.client.RemoteDisconnected,
+                    http.client.CannotSendRequest,
+                    http.client.ResponseNotReady,
+                    http.client.BadStatusLine,
+                    BrokenPipeError,
+                    ConnectionResetError,
+                    OSError,
+                ):
+                    self._close_locked()
+                    if reused and attempt == 0:
+                        continue
+                    return None
+                except Exception:
+                    self._close_locked()
+                    return None
+        return None
+
+
+_HTTP_CLIENT = KeepAliveHttpClient(AGENT_BASE, default_timeout=HTTP_TIMEOUT_SEC)
+
+
+def http_get_json(path: str, timeout: float = HTTP_TIMEOUT_SEC):
+    res = _HTTP_CLIENT.request("GET", path, timeout=timeout)
+    if res is None:
+        return None
+    status, data = res
+    if status < 200 or status >= 300:
+        return None
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        return json.loads(data.decode("utf-8"))
     except Exception:
         return None
 
 
-def http_post_json(path: str, payload: dict | None = None, timeout: float = 1.0) -> bool:
+def http_post_json(path: str, payload: dict | None = None, timeout: float = HTTP_TIMEOUT_SEC) -> bool:
     body = json.dumps(payload or {}).encode("utf-8")
-    req = urllib.request.Request(
-        f"{AGENT_BASE}{path}",
-        data=body,
+    res = _HTTP_CLIENT.request(
+        "POST",
+        path,
+        body=body,
         headers={"Content-Type": "application/json"},
-        method="POST",
+        timeout=timeout,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout):
-            return True
-    except Exception:
+    if res is None:
         return False
+    status, _ = res
+    return 200 <= status < 300
 
 
 def trigger_return_home() -> None:
     """Return to Workspace 1 (XploreOS Shell) and hide the native workspace bar."""
-    http_post_json("/api/kid/windows/home", {}, timeout=1.0)
-    try:
-        subprocess.run(
-            ["swaymsg", f"workspace number 1; bar {BAR_ID} mode hide"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=1.5,
-            check=False,
-        )
-    except Exception:
-        pass
+    ok = http_post_json("/api/kid/windows/home", {}, timeout=HTTP_TIMEOUT_SEC)
+    if not ok:
+        try:
+            subprocess.run(
+                ["swaymsg", f"workspace number 1; bar {BAR_ID} mode hide"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=1.5,
+                check=False,
+            )
+        except Exception:
+            pass
+    FORCE_REFRESH_EVENT.set()
+    WAKE_EVENT.set()
 
 
 def trigger_dictation_toggle() -> None:
-    http_post_json("/api/kid/dictation/toggle", {}, timeout=0.8)
+    http_post_json("/api/kid/dictation/toggle", {}, timeout=HTTP_TIMEOUT_SEC)
+    FORCE_REFRESH_EVENT.set()
+    WAKE_EVENT.set()
 
 
 def click_event_loop() -> None:
@@ -106,6 +205,9 @@ def click_event_loop() -> None:
                 threading.Thread(target=trigger_return_home, daemon=True).start()
             elif name == "dictation":
                 threading.Thread(target=trigger_dictation_toggle, daemon=True).start()
+            else:
+                FORCE_REFRESH_EVENT.set()
+                WAKE_EVENT.set()
     except Exception:
         pass
 
@@ -352,8 +454,9 @@ def main() -> None:
     listener = threading.Thread(target=click_event_loop, daemon=True)
     listener.start()
 
-    # Emit Swaybar JSON protocol v1 header
-    sys.stdout.write('{"version":1,"click_events":true}\n[\n')
+    # Emit Swaybar JSON protocol v1 header with explicit SIGSTOP (19) / SIGCONT (18)
+    # so Sway pauses this process completely (0% CPU, 0 HTTP) while hidden on Workspace 1.
+    sys.stdout.write('{"version":1,"click_events":true,"stop_signal":19,"cont_signal":18}\n[\n')
     sys.stdout.flush()
 
     bootstrap_cache = None
@@ -363,16 +466,20 @@ def main() -> None:
 
     while True:
         now = time.monotonic()
-        if now - last_slow_poll >= 2.0:
+        force_refresh = FORCE_REFRESH_EVENT.is_set()
+        if force_refresh:
+            FORCE_REFRESH_EVENT.clear()
+
+        if force_refresh or last_slow_poll == 0.0 or (now - last_slow_poll) >= SLOW_POLL_SEC:
             last_slow_poll = now
-            fresh_boot = http_get_json("/api/kid/bootstrap", timeout=0.8)
+            fresh_boot = http_get_json("/api/kid/bootstrap", timeout=HTTP_TIMEOUT_SEC)
             if fresh_boot is not None:
                 bootstrap_cache = fresh_boot
-            fresh_cl = http_get_json("/api/kid/checklist", timeout=0.8)
+            fresh_cl = http_get_json("/api/kid/checklist", timeout=HTTP_TIMEOUT_SEC)
             if fresh_cl is not None:
                 checklist_cache = fresh_cl
 
-        dictation = http_get_json("/api/kid/dictation/state", timeout=0.5)
+        dictation = http_get_json("/api/kid/dictation/state", timeout=HTTP_TIMEOUT_SEC)
         blocks = build_blocks(bootstrap_cache, checklist_cache, dictation)
 
         prefix = "" if first_frame else ","
@@ -383,7 +490,8 @@ def main() -> None:
         except BrokenPipeError:
             break
 
-        time.sleep(0.5)
+        WAKE_EVENT.wait(timeout=FAST_POLL_SEC)
+        WAKE_EVENT.clear()
 
 
 if __name__ == "__main__":

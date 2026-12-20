@@ -124,6 +124,7 @@ export class ChrootedDeskFs {
   private readonly kidIds: { uid: number; gid: number } | null;
 
   private tuxWatchers = new Map<string, FSWatcher>();
+  private tuxDebounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private tuxPollTimer: ReturnType<typeof setInterval> | null = null;
   private tuxSeenFiles = new Map<string, string>();
   private tuxSyncInFlight = false;
@@ -1085,6 +1086,17 @@ export class ChrootedDeskFs {
       }
     };
 
+    const scheduleDirSync = (dir: string): void => {
+      const prev = this.tuxDebounceTimers.get(dir);
+      if (prev) clearTimeout(prev);
+      const timer = setTimeout(() => {
+        this.tuxDebounceTimers.delete(dir);
+        void syncOneDir(dir);
+      }, 60);
+      timer.unref?.();
+      this.tuxDebounceTimers.set(dir, timer);
+    };
+
     const scanAllAndAttachWatchers = async (): Promise<void> => {
       if (this.tuxSyncInFlight) return;
       this.tuxSyncInFlight = true;
@@ -1094,7 +1106,7 @@ export class ChrootedDeskFs {
           if (!this.tuxWatchers.has(dir)) {
             try {
               const watcher = watch(dir, () => {
-                void syncOneDir(dir);
+                scheduleDirSync(dir);
               });
               watcher.on('error', () => {
                 watcher.close();
@@ -1113,9 +1125,11 @@ export class ChrootedDeskFs {
     };
 
     void scanAllAndAttachWatchers();
+    // On Linux inotify (fs.watch) delivers <200ms art sync, so calm the fallback poll to 30s
+    const fallbackPollMs = process.platform === 'linux' || this.tuxWatchers.size > 0 ? 30_000 : 3_000;
     this.tuxPollTimer = setInterval(() => {
       void scanAllAndAttachWatchers();
-    }, 3000);
+    }, fallbackPollMs);
     this.tuxPollTimer.unref?.();
   }
 
@@ -1124,6 +1138,10 @@ export class ChrootedDeskFs {
       clearInterval(this.tuxPollTimer);
       this.tuxPollTimer = null;
     }
+    for (const timer of this.tuxDebounceTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.tuxDebounceTimers.clear();
     for (const watcher of this.tuxWatchers.values()) {
       try {
         watcher.close();

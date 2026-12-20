@@ -106,7 +106,7 @@ export default function App() {
   const selectedChildIdRef = useRef('');
   const [nowClock, setNowClock] = useState<Date>(() => new Date());
 
-  // Header quick slider draft states (prevent 4s poll snapping mid-drag)
+  // Header quick slider draft states (prevent background refresh snapping mid-drag)
   const [headerVolDraft, setHeaderVolDraft] = useState<number | null>(null);
   const [headerBrightDraft, setHeaderBrightDraft] = useState<number | null>(null);
   const volTimerRef = useRef<number | null>(null);
@@ -186,17 +186,134 @@ export default function App() {
       .catch(() => setAuthMode('pin'));
   }, [refreshOverview]);
 
+  // Calm 45s heartbeat fallback while primary real-time sync arrives over /ws/admin
   useEffect(() => {
     if (authMode !== 'ready') return;
     const timer = window.setInterval(() => {
       void refreshOverview(false);
-    }, 4000);
+    }, 45_000);
     return () => window.clearInterval(timer);
   }, [authMode, refreshOverview]);
 
   const updateControlsState = useCallback((nextControls: DeviceControlsState) => {
     setOverview((prev) => ({ ...prev, deviceControls: nextControls }));
   }, []);
+
+  // Event-driven WebSocket push (/ws/admin) for <200ms live updates without polling storms
+  useEffect(() => {
+    if (authMode !== 'ready' || typeof window === 'undefined' || typeof WebSocket === 'undefined') {
+      return;
+    }
+
+    let disposed = false;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let refreshDebounceTimer: number | null = null;
+    let backoffMs = 3_000;
+
+    const scheduleOverviewRefresh = () => {
+      if (disposed) return;
+      if (refreshDebounceTimer !== null) {
+        window.clearTimeout(refreshDebounceTimer);
+      }
+      refreshDebounceTimer = window.setTimeout(() => {
+        refreshDebounceTimer = null;
+        if (!disposed) void refreshOverview(false);
+      }, 100);
+    };
+
+    const buildWsUrl = (): string => {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      let url = `${proto}//${window.location.host}/ws/admin`;
+      try {
+        const token = sessionStorage.getItem('xploreos.dashboardToken');
+        if (token) url += `?token=${encodeURIComponent(token)}`;
+      } catch {
+        // Same-origin HttpOnly cookie authenticates HTTPS sessions
+      }
+      return url;
+    };
+
+    const connect = () => {
+      if (disposed) return;
+      try {
+        socket = new WebSocket(buildWsUrl());
+      } catch {
+        scheduleReconnect();
+        return;
+      }
+
+      socket.onopen = () => {
+        backoffMs = 3_000;
+      };
+
+      socket.onmessage = (event) => {
+        if (disposed || typeof event.data !== 'string') return;
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(event.data) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+        const type = typeof parsed.type === 'string' ? parsed.type : '';
+        if (type === 'DEVICE_CONTROLS_UPDATED' && parsed.controls && typeof parsed.controls === 'object') {
+          updateControlsState(parsed.controls as DeviceControlsState);
+          setLastUpdated(new Date());
+          return;
+        }
+        if (type) {
+          scheduleOverviewRefresh();
+        }
+      };
+
+      socket.onerror = () => {
+        try {
+          socket?.close();
+        } catch {
+          // Ignore close errors
+        }
+      };
+
+      socket.onclose = (ev) => {
+        socket = null;
+        if (disposed) return;
+        if (ev.code === 4401) {
+          void refreshOverview(false);
+          return;
+        }
+        scheduleReconnect();
+      };
+    };
+
+    const scheduleReconnect = () => {
+      if (disposed || reconnectTimer !== null) return;
+      const delay = backoffMs;
+      backoffMs = Math.min(15_000, backoffMs * 2);
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        connect();
+      }, delay);
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (refreshDebounceTimer !== null) window.clearTimeout(refreshDebounceTimer);
+      if (socket) {
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onerror = null;
+        socket.onclose = null;
+        try {
+          socket.close();
+        } catch {
+          // Ignore
+        }
+      }
+    };
+  }, [authMode, refreshOverview, updateControlsState]);
 
   // Header Sound & Display quick handlers
   const controls = overview.deviceControls ?? {

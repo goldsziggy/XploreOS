@@ -57,7 +57,7 @@ export const StoryWriter: React.FC<{
   onTitleChange?: (title: string) => void;
   onSave: (folder: 'My Stories' | 'School', filename: string, content: string) => Promise<StorySaveResult>;
   onNotify?: (msg: string) => void;
-}> = ({
+}> = React.memo(({
   theme = 'explorers',
   initialTitle = 'THE SECRET TREEHOUSE',
   initialBody =
@@ -555,6 +555,9 @@ export const StoryWriter: React.FC<{
                     <img
                       src={img.src}
                       alt={img.name}
+                      width={160}
+                      height={146}
+                      decoding="async"
                       style={{ width: '100%', height: 146, objectFit: 'cover', borderRadius: 8, display: 'block' }}
                     />
                     <figcaption
@@ -635,6 +638,9 @@ export const StoryWriter: React.FC<{
                     <img
                       src={src}
                       alt={art.name}
+                      width={124}
+                      height={64}
+                      decoding="async"
                       style={{ width: '100%', height: 64, objectFit: 'cover', borderRadius: 7 }}
                     />
                     <span style={{ fontSize: 11.5, wordBreak: 'break-all' }}>{art.name}</span>
@@ -725,4 +731,6 @@ export const StoryWriter: React.FC<{
       )}
     </div>
   );
-};
+});
+
+StoryWriter.displayName = 'StoryWriter';

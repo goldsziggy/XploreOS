@@ -1,12 +1,9 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import {
-  createReadStream,
   existsSync,
   readdirSync,
   readFileSync,
-  realpathSync,
-  type ReadStream,
 } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -199,58 +196,83 @@ function detectWaylandDisplay(runtimeDir: string): string {
   return process.env.WAYLAND_DISPLAY || 'wayland-1';
 }
 
-function discoverLinuxKeyboardEvdevPaths(): string[] {
-  const resolvedPaths = new Set<string>();
-
-  const addCandidate = (p: string) => {
-    if (!existsSync(p)) return;
-    try {
-      const real = realpathSync(p);
-      if (/^\/dev\/input\/event\d+$/.test(real)) {
-        resolvedPaths.add(real);
-      }
-    } catch {
-      if (/^\/dev\/input\/event\d+$/.test(p)) {
-        resolvedPaths.add(p);
-      }
-    }
-  };
-
-  // 1. /dev/input/by-id/*kbd* symlinks
-  const byIdDir = '/dev/input/by-id';
-  if (existsSync(byIdDir)) {
-    try {
-      for (const entry of readdirSync(byIdDir)) {
-        if (/kbd/i.test(entry)) {
-          addCandidate(path.join(byIdDir, entry));
-        }
-      }
-    } catch {
-      // ignore
+/**
+ * Resolves offline STT worker thread count, capping default concurrency to 2
+ * so background transcription never starves Sway/Chromium 60fps UI threads on
+ * dual-core 2015 MacBook Pro hardware. Configurable via `XPLOREOS_STT_THREADS`.
+ */
+export function resolveSttThreads(
+  envValue = process.env.XPLOREOS_STT_THREADS,
+  cpuCount = os.cpus().length
+): number {
+  if (envValue !== undefined && envValue.trim() !== '') {
+    const parsed = Number.parseInt(envValue.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return Math.min(16, parsed);
     }
   }
+  const detected = Number.isFinite(cpuCount) && cpuCount >= 1 ? cpuCount : 2;
+  return Math.min(2, Math.max(1, detected));
+}
 
-  // 2. /proc/bus/input/devices entries with `kbd` handler (captures Apple SPI/USB keyboard & keyd virtual kbd)
-  const procDevices = '/proc/bus/input/devices';
-  if (existsSync(procDevices)) {
-    try {
-      const text = readFileSync(procDevices, 'utf8');
-      for (const block of text.split(/\n\n+/)) {
-        const handlersLine = block
-          .split('\n')
-          .find((line) => line.startsWith('H: Handlers='));
-        if (!handlersLine || !/\bkbd\b/.test(handlersLine)) continue;
-        const match = /\b(event\d+)\b/.exec(handlersLine);
-        if (match) {
-          addCandidate(`/dev/input/${match[1]}`);
-        }
-      }
-    } catch {
-      // ignore
+/**
+ * Pure CLI argument builder for `sherpa-onnx-offline` (Moonshine, Transducer, or Whisper ONNX).
+ */
+export function buildSherpaOnnxArgs(
+  modelDir: string,
+  files: string[],
+  wavPath: string,
+  numThreads = resolveSttThreads()
+): string[] {
+  const tokensFile =
+    files.find((f) => /^tokens\.txt$/i.test(f)) ?? files.find((f) => /tokens\.txt$/i.test(f));
+  const tokens = path.join(modelDir, tokensFile ?? 'tokens.txt');
+  const args = [`--tokens=${tokens}`, `--num-threads=${numThreads}`];
+  const joiner = files.find((f) => /joiner.*\.onnx$/i.test(f));
+  const encoder = files.find((f) => /encoder.*\.onnx$/i.test(f));
+  const decoder = files.find((f) => /decoder.*\.onnx$/i.test(f));
+  const moonPre = files.find((f) => /preprocess.*\.onnx$/i.test(f));
+  const moonEnc = files.find((f) => /encode.*\.onnx$/i.test(f));
+  const moonUncached = files.find((f) => /uncached_decode.*\.onnx$/i.test(f));
+  const moonCached = files.find((f) => /cached_decode.*\.onnx$/i.test(f));
+
+  if (moonPre && moonEnc && moonUncached && moonCached) {
+    args.push(
+      `--moonshine-preprocessor=${path.join(modelDir, moonPre)}`,
+      `--moonshine-encoder=${path.join(modelDir, moonEnc)}`,
+      `--moonshine-uncached-decoder=${path.join(modelDir, moonUncached)}`,
+      `--moonshine-cached-decoder=${path.join(modelDir, moonCached)}`
+    );
+  } else if (encoder && decoder && joiner) {
+    args.push(
+      `--encoder=${path.join(modelDir, encoder)}`,
+      `--decoder=${path.join(modelDir, decoder)}`,
+      `--joiner=${path.join(modelDir, joiner)}`
+    );
+  } else if (encoder && decoder) {
+    args.push(
+      `--whisper-encoder=${path.join(modelDir, encoder)}`,
+      `--whisper-decoder=${path.join(modelDir, decoder)}`,
+      '--whisper-language=en',
+      '--whisper-task=transcribe'
+    );
+  }
+  args.push(wavPath);
+  return args;
+}
+
+function wrapLinuxNice(
+  binPath: string,
+  args: string[],
+  platform: NodeJS.Platform = process.platform
+): { command: string; args: string[] } {
+  if (platform === 'linux' && process.platform === 'linux') {
+    const niceBin = findBinary(['/usr/bin/nice', '/bin/nice'], 'nice');
+    if (niceBin) {
+      return { command: niceBin, args: ['-n', '5', binPath, ...args] };
     }
   }
-
-  return [...resolvedPaths];
+  return { command: binPath, args };
 }
 
 function cleanSttTranscript(raw: string): string {
@@ -353,7 +375,6 @@ export class HandyDictationService {
   private state: DictationState;
   private started = false;
   private disposed = false;
-  private evdevStreams: ReadStream[] = [];
   private evdevProc: ChildProcess | null = null;
   private detectedEngine: DetectedSttEngine | null = null;
 
@@ -614,6 +635,7 @@ export class HandyDictationService {
   }
 
   private async beginListening(latched: boolean): Promise<void> {
+    if (this.disposed) return;
     this.clearTimers();
     this.killCaptureProcess();
     this.activeSessionId += 1;
@@ -847,8 +869,8 @@ export class HandyDictationService {
 
     // Use a single lightweight Python select() watcher instead of Node fs.createReadStream
     // so blocking character-device reads on /dev/input/event* NEVER saturate libuv's threadpool.
-    // Periodically rescans /proc/bus/input/devices so hot-plugged USB keyboards and /dev/uinput
-    // virtual keyboards are attached automatically within ~400ms!
+    // Rescans /proc/bus/input/devices every 2.0s for hot-plugged USB/uinput keyboards while
+    // keeping idle CPU at ~0% and preserving <1ms blocking wakeup latency on attached keyboards.
     const python3Bin = findBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
     if (!python3Bin) return;
 
@@ -898,15 +920,15 @@ export class HandyDictationService {
       'last_scan = time.monotonic()',
       'while True:',
       '  now = time.monotonic()',
-      '  if now - last_scan >= 0.4:',
+      '  if now - last_scan >= 2.0:',
       '    sync_devices()',
       '    last_scan = now',
       '  fd_list = list(fds.values())',
       '  if not fd_list:',
-      '    time.sleep(0.4)',
+      '    time.sleep(2.0)',
       '    continue',
       '  try:',
-      '    r, _, _ = select.select(fd_list, [], [], 0.4)',
+      '    r, _, _ = select.select(fd_list, [], [], 2.0)',
       '  except Exception:',
       '    sync_devices()',
       '    time.sleep(0.2)',
@@ -976,14 +998,6 @@ export class HandyDictationService {
       }
       this.evdevProc = null;
     }
-    for (const stream of this.evdevStreams) {
-      try {
-        stream.destroy();
-      } catch {
-        // ignore
-      }
-    }
-    this.evdevStreams = [];
   }
 
   private spawnLinuxAudioCapture(sessionId: number): void {
@@ -1062,12 +1076,26 @@ export class HandyDictationService {
   private killCaptureProcess(): void {
     const proc = this.captureProc;
     this.captureProc = null;
-    if (proc && proc.exitCode === null && !proc.killed) {
+    if (!proc) return;
+    proc.stdout?.destroy();
+    if (proc.exitCode === null && !proc.killed) {
       try {
-        proc.kill('SIGKILL');
+        // SIGTERM first so runuser cleanly forwards termination to pw-record
+        proc.kill('SIGTERM');
       } catch {
         // ignore
       }
+      const forceKill = setTimeout(() => {
+        if (proc.exitCode === null) {
+          try {
+            proc.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }
+      }, 250);
+      forceKill.unref?.();
+      proc.once('close', () => clearTimeout(forceKill));
     }
   }
 
@@ -1078,6 +1106,7 @@ export class HandyDictationService {
 
     await new Promise<void>((resolve) => {
       const killTimer = setTimeout(() => {
+        proc.stdout?.destroy();
         try {
           proc.kill('SIGKILL');
         } catch {
@@ -1205,51 +1234,31 @@ export class HandyDictationService {
       return this.transcribeWavOverride(wavPath);
     }
 
+    const sttThreads = resolveSttThreads();
+
     if (engineInfo.engine === 'whisper-cpp' && engineInfo.binPath && engineInfo.modelPath) {
-      const { stdout } = await execFileAsync(
-        engineInfo.binPath,
-        ['-m', engineInfo.modelPath, '-t', '4', '--no-timestamps', '-nt', '-l', 'en', '-f', wavPath],
-        { timeout: 30_000 }
-      );
+      const whisperArgs = [
+        '-m',
+        engineInfo.modelPath,
+        '-t',
+        String(sttThreads),
+        '--no-timestamps',
+        '-nt',
+        '-l',
+        'en',
+        '-f',
+        wavPath,
+      ];
+      const execSpec = wrapLinuxNice(engineInfo.binPath, whisperArgs, this.platform);
+      const { stdout } = await execFileAsync(execSpec.command, execSpec.args, { timeout: 30_000 });
       return stdout;
     }
 
     if (engineInfo.engine === 'sherpa-onnx' && engineInfo.binPath && engineInfo.sherpaModelDir) {
       const files = existsSync(engineInfo.sherpaModelDir) ? readdirSync(engineInfo.sherpaModelDir) : [];
-      const tokensFile = files.find((f) => /^tokens\.txt$/i.test(f)) ?? files.find((f) => /tokens\.txt$/i.test(f));
-      const tokens = path.join(engineInfo.sherpaModelDir, tokensFile ?? 'tokens.txt');
-      const args = [`--tokens=${tokens}`, '--num-threads=4'];
-      const joiner = files.find((f) => /joiner.*\.onnx$/i.test(f));
-      const encoder = files.find((f) => /encoder.*\.onnx$/i.test(f));
-      const decoder = files.find((f) => /decoder.*\.onnx$/i.test(f));
-      const moonPre = files.find((f) => /preprocess.*\.onnx$/i.test(f));
-      const moonEnc = files.find((f) => /encode.*\.onnx$/i.test(f));
-      const moonUncached = files.find((f) => /uncached_decode.*\.onnx$/i.test(f));
-      const moonCached = files.find((f) => /cached_decode.*\.onnx$/i.test(f));
-
-      if (moonPre && moonEnc && moonUncached && moonCached) {
-        args.push(
-          `--moonshine-preprocessor=${path.join(engineInfo.sherpaModelDir, moonPre)}`,
-          `--moonshine-encoder=${path.join(engineInfo.sherpaModelDir, moonEnc)}`,
-          `--moonshine-uncached-decoder=${path.join(engineInfo.sherpaModelDir, moonUncached)}`,
-          `--moonshine-cached-decoder=${path.join(engineInfo.sherpaModelDir, moonCached)}`
-        );
-      } else if (encoder && decoder && joiner) {
-        args.push(
-          `--encoder=${path.join(engineInfo.sherpaModelDir, encoder)}`,
-          `--decoder=${path.join(engineInfo.sherpaModelDir, decoder)}`,
-          `--joiner=${path.join(engineInfo.sherpaModelDir, joiner)}`
-        );
-      } else if (encoder && decoder) {
-        args.push(
-          `--whisper-encoder=${path.join(engineInfo.sherpaModelDir, encoder)}`,
-          `--whisper-decoder=${path.join(engineInfo.sherpaModelDir, decoder)}`,
-          '--whisper-language=en',
-          '--whisper-task=transcribe'
-        );
-      }
-      args.push(wavPath);
-      const { stdout, stderr } = await execFileAsync(engineInfo.binPath, args, { timeout: 30_000 });
+      const args = buildSherpaOnnxArgs(engineInfo.sherpaModelDir, files, wavPath, sttThreads);
+      const execSpec = wrapLinuxNice(engineInfo.binPath, args, this.platform);
+      const { stdout, stderr } = await execFileAsync(execSpec.command, execSpec.args, { timeout: 30_000 });
       const combined = `${stdout}\n${stderr}`;
       for (const rawLine of combined.split(/\r?\n/)) {
         const trimmed = rawLine.trim();

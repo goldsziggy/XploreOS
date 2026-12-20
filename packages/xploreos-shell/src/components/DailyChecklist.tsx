@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgeTheme, GuideCue, HomeschoolLineId } from '@xploreos/shared';
 import { Check, ChevronLeft, Clock } from 'lucide-react';
 import { claimChecklistItem, fetchKidChecklist, speakText } from '../utils/api';
@@ -74,35 +74,43 @@ export const DailyChecklist: React.FC<{
   childName: string;
   guideOverride?: string;
   collapsed: boolean;
+  refreshNonce?: number;
   onToggleCollapse: () => void;
   onSummaryChange?: (done: number, total: number) => void;
-}> = ({ theme, childName, guideOverride, collapsed, onToggleCollapse, onSummaryChange }) => {
+}> = React.memo(({ theme, childName, guideOverride, collapsed, refreshNonce = 0, onToggleCollapse, onSummaryChange }) => {
   const [list, setList] = useState<ChecklistPayload | null>(null);
   const [speech, setSpeech] = useState<string>('');
   const [guideId, setGuideId] = useState(guideOverride || 'tumble');
   const [lines, setLines] = useState<string[]>(FALLBACK_LINES);
   const lastCueRef = useRef<string>('');
+  const childNameRef = useRef(childName);
+  childNameRef.current = childName;
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
+  const guideOverrideRef = useRef(guideOverride);
+  guideOverrideRef.current = guideOverride;
 
   useEffect(() => {
     if (guideOverride) setGuideId(guideOverride);
   }, [guideOverride]);
 
-  const apply = (payload: ChecklistPayload | null) => {
+  const apply = useCallback((payload: ChecklistPayload | null) => {
     if (!payload) return;
     setList(payload);
-    if (!guideOverride && payload.guideId) setGuideId(payload.guideId);
+    if (!guideOverrideRef.current && payload.guideId) setGuideId(payload.guideId);
     if (payload.cues?.length) {
       const cue = payload.cues[0];
       const cueKey = `${cue.lineId}:${cue.itemId ?? ''}:${cue.note ?? ''}`;
-      const template = lines[lineIndex(cue.lineId)] || FALLBACK_LINES[lineIndex(cue.lineId)] || '';
-      const spoken = template.replace('{note}', cue.note || '').replace('{name}', childName);
+      const currentLines = linesRef.current;
+      const template = currentLines[lineIndex(cue.lineId)] || FALLBACK_LINES[lineIndex(cue.lineId)] || '';
+      const spoken = template.replace('{note}', cue.note || '').replace('{name}', childNameRef.current);
       setSpeech(spoken);
       if (spoken && cueKey !== lastCueRef.current) {
         lastCueRef.current = cueKey;
         void speakText(spoken);
       }
     }
-  };
+  }, []);
 
   useEffect(() => {
     let stop = false;
@@ -111,12 +119,15 @@ export const DailyChecklist: React.FC<{
       if (!stop) apply(payload);
     };
     void load();
-    const timer = window.setInterval(() => void load(), 10000);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      void load();
+    }, 60_000);
     return () => {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [childName, lines]);
+  }, [apply, childName, refreshNonce]);
 
   useEffect(() => {
     let stop = false;
@@ -158,6 +169,9 @@ export const DailyChecklist: React.FC<{
           <img
             src={`/games/guides/${guideId}/portrait.jpg`}
             alt={guideId}
+            width={68}
+            height={68}
+            decoding="async"
             draggable={false}
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = '/assets/avatar-fox.png';
@@ -268,4 +282,6 @@ export const DailyChecklist: React.FC<{
       </div>
     </aside>
   );
-};
+});
+
+DailyChecklist.displayName = 'DailyChecklist';

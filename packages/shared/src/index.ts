@@ -407,6 +407,10 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     displayName: z.string().optional(),
     avatarUrl: z.string().optional(),
   }),
+  z.object({
+    type: z.literal('CHECKLIST_UPDATED'),
+    profileId: z.string().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 

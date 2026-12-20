@@ -31,7 +31,7 @@ export interface ClubhouseMailProps {
   onNotify: (msg: string) => void;
 }
 
-export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
+export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
   refreshNonce,
   onUnreadCountChange,
   onCoinsUpdated,
@@ -386,6 +386,9 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                   <img
                     src={resolveLoopbackUrl(contact.avatarUrl)}
                     alt={contact.displayName}
+                    width={60}
+                    height={60}
+                    decoding="async"
                     style={{
                       width: 60,
                       height: 60,
@@ -499,6 +502,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                       key={idx}
                       src={resolveLoopbackUrl(att.localUrl)}
                       alt={att.filename}
+                      height={74}
+                      decoding="async"
                       style={{ height: 74, borderRadius: 8, objectFit: 'cover', border: '1px solid rgba(255,255,255,0.14)' }}
                     />
                   ) : (
@@ -723,6 +728,9 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
                 <img
                   src={resolveLoopbackUrl(art.previewImageUrl)}
                   alt={art.name}
+                  width={68}
+                  height={50}
+                  decoding="async"
                   style={{ width: 68, height: 50, objectFit: 'cover', borderRadius: 6 }}
                 />
                 <span style={{ fontSize: 11 }}>{art.name}</span>
@@ -733,4 +741,6 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = ({
       )}
     </div>
   );
-};
+});
+
+ClubhouseMail.displayName = 'ClubhouseMail';

@@ -174,7 +174,7 @@ export interface GrokbotPalProps {
 
 const WAVEFORM_BARS = [6, 12, 18, 10, 16, 14, 8, 15, 11, 7];
 
-export const GrokbotPal: React.FC<GrokbotPalProps> = ({
+export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   refreshNonce,
   artRefreshNonce = 0,
   streamUpdate = null,
@@ -635,6 +635,8 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = ({
                             key={i}
                             src={resolveLoopbackUrl(att.localUrl)}
                             alt={att.filename}
+                            height={76}
+                            decoding="async"
                             style={{
                               height: 76,
                               borderRadius: 10,
@@ -875,6 +877,9 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = ({
                   <img
                     src={resolveLoopbackUrl(art.previewImageUrl)}
                     alt={art.name}
+                    width={76}
+                    height={54}
+                    decoding="async"
                     style={{ width: 76, height: 54, borderRadius: 7, objectFit: 'cover' }}
                   />
                   <span style={{ fontSize: 11 }}>{art.name}</span>
@@ -1048,4 +1053,6 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = ({
       )}
     </div>
   );
-};
+});
+
+GrokbotPal.displayName = 'GrokbotPal';

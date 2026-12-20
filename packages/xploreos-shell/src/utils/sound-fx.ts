@@ -16,18 +16,44 @@ const OGG_PATHS: Partial<Record<AvionicsSfxCue, string>> = {
   'coin-chime': '/assets/sfx/coin-chime.ogg',
 };
 
+const IDLE_SUSPEND_MS = 2500;
+
 class AvionicsSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private volumePercent = 65;
   private buffers = new Map<AvionicsSfxCue, AudioBuffer | null>();
   private attemptedPreload = false;
+  private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
 
   setAudioState(state: { muted?: boolean; volumePercent?: number }): void {
     if (typeof state.muted === 'boolean') this.muted = state.muted;
     if (typeof state.volumePercent === 'number' && Number.isFinite(state.volumePercent)) {
       this.volumePercent = Math.max(0, Math.min(100, Math.round(state.volumePercent)));
     }
+    if (this.gainScale() <= 0) {
+      this.clearIdleSuspendTimer();
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    }
+  }
+
+  private clearIdleSuspendTimer(): void {
+    if (this.idleSuspendTimer !== null) {
+      clearTimeout(this.idleSuspendTimer);
+      this.idleSuspendTimer = null;
+    }
+  }
+
+  private scheduleIdleSuspend(): void {
+    this.clearIdleSuspendTimer();
+    this.idleSuspendTimer = setTimeout(() => {
+      this.idleSuspendTimer = null;
+      if (this.ctx && this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    }, IDLE_SUSPEND_MS);
   }
 
   private gainScale(): number {
@@ -35,7 +61,7 @@ class AvionicsSoundEngine {
     return Math.max(0.05, Math.min(1, this.volumePercent / 100));
   }
 
-  private ensure(): AudioContext | null {
+  private ensure(resume = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (this.gainScale() <= 0) return null;
     const AudioCtx =
@@ -45,7 +71,7 @@ class AvionicsSoundEngine {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
     }
-    if (this.ctx.state === 'suspended') {
+    if (resume && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     if (!this.attemptedPreload) {
@@ -58,6 +84,8 @@ class AvionicsSoundEngine {
   private async preloadOggs(): Promise<void> {
     const c = this.ctx;
     if (!c || typeof fetch === 'undefined') return;
+    // Never eagerly resume AudioContext during preload — decodeAudioData works while suspended
+    // and AudioContext is only resumed when an actual cue plays.
     const entries = Object.entries(OGG_PATHS) as Array<[AvionicsSfxCue, string]>;
     await Promise.all(
       entries.map(async ([cue, url]) => {
@@ -86,8 +114,14 @@ class AvionicsSoundEngine {
     const scale = this.gainScale();
     if (scale <= 0) return true; // Muted: treat as handled silently
     const buf = this.buffers.get(cue);
-    const c = this.ensure();
-    if (!buf || !c) return false;
+    if (!buf) {
+      if (!this.attemptedPreload) {
+        this.ensure(false);
+      }
+      return false;
+    }
+    const c = this.ensure(true);
+    if (!c) return false;
     try {
       const src = c.createBufferSource();
       const gain = c.createGain();
@@ -96,6 +130,7 @@ class AvionicsSoundEngine {
       src.connect(gain);
       gain.connect(c.destination);
       src.start();
+      this.scheduleIdleSuspend();
       return true;
     } catch {
       return false;
@@ -112,7 +147,7 @@ class AvionicsSoundEngine {
   ): void {
     const scale = this.gainScale();
     if (scale <= 0) return;
-    const c = this.ensure();
+    const c = this.ensure(true);
     if (!c) return;
     const start = c.currentTime + delaySec;
     const osc = c.createOscillator();
@@ -128,6 +163,7 @@ class AvionicsSoundEngine {
     gain.connect(c.destination);
     osc.start(start);
     osc.stop(start + durationSec + 0.01);
+    this.scheduleIdleSuspend();
   }
 
   hoverPop(): void {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActivePlaySession,
   AgeTheme,
@@ -18,7 +18,6 @@ import type {
 import { SHELL_APP_SLUGS, THEME_TOKENS, themeCssVars } from '@xploreos/shared';
 import {
   AppWindow,
-  Clock,
   Folder,
   FolderPlus,
   LayoutGrid,
@@ -29,7 +28,6 @@ import {
   Palette,
   PenLine,
   Search,
-  Sparkles,
   Trash2,
   UserRound,
   Wifi,
@@ -40,21 +38,18 @@ import './styles/tactile.css';
 import './styles/themes.css';
 import { MacWindow } from './components/MacWindow';
 import { SparkyEmblemSvg, TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
-import { ControlCenter } from './components/ControlCenter';
-import { ParentMode } from './components/ParentMode';
 import { DailyChecklist } from './components/DailyChecklist';
 import { ProfilePicker } from './components/ProfilePicker';
 import { TimeUpOverlay } from './components/TimeUpOverlay';
-import { AppsLauncher, type AppsFilter } from './components/AppsLauncher';
 import { CmdTabSwitcher, type SwitcherEntry } from './components/CmdTabSwitcher';
 import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DictationHud } from './components/DictationHud';
-import { SystemTelemetryPanel } from './components/SystemTelemetry';
-import { PersonalizePanel, type WallpaperId } from './components/PersonalizePanel';
-import { StoryWriter, type ActiveWritingPrompt, type ExternalStoryDoc } from './apps/StoryWriter';
-import { XploreFinder } from './apps/XploreFinder';
-import { ClubhouseMail } from './apps/ClubhouseMail';
-import { GrokbotPal, type GrokbotStreamUpdate } from './apps/GrokbotPal';
+import { TopBarClock } from './components/TopBarClock';
+import { ScreenTimePill } from './components/ScreenTimePill';
+import type { AppsFilter } from './components/AppsLauncher';
+import type { WallpaperId } from './components/PersonalizePanel';
+import type { ActiveWritingPrompt, ExternalStoryDoc } from './apps/StoryWriter';
+import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
   AGENT_HTTP,
   AGENT_WS,
@@ -104,6 +99,119 @@ type AppWindowId =
 
 type ShellPhase = 'picker' | 'desk' | 'parent';
 
+interface XploreosGpuInfo {
+  vendor: string;
+  renderer: string;
+  hardwareAccelerated: boolean;
+}
+
+interface XploreosRafMetrics {
+  frames: number;
+  avgMs: number;
+  p95Ms: number;
+  maxMs: number;
+  fps: number;
+}
+
+interface XploreosPerfProbe {
+  getGpuInfo: () => XploreosGpuInfo;
+  measureRaf: (durationMs?: number) => Promise<XploreosRafMetrics>;
+}
+
+declare global {
+  interface Window {
+    __xploreosPerf?: XploreosPerfProbe;
+  }
+}
+
+// Preloadable lazy helper: once preloaded on Dock/menu hover, renders synchronously with 0 Suspense flash!
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function createPreloadableLazy<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>
+): { Component: React.FC<React.ComponentProps<T>>; preload: () => void } {
+  let loaded: T | null = null;
+  let pending: Promise<{ default: T }> | null = null;
+  const load = () => {
+    if (!pending) {
+      pending = loader().then((mod) => {
+        loaded = mod.default;
+        return mod;
+      });
+    }
+    return pending;
+  };
+  const LazyInner = React.lazy(load);
+  const Wrapper: React.FC<React.ComponentProps<T>> = (props) => {
+    if (loaded) {
+      return React.createElement(loaded, props);
+    }
+    return React.createElement(LazyInner, props);
+  };
+  return {
+    Component: Wrapper,
+    preload: () => {
+      void load();
+    },
+  };
+}
+
+const lazyFinder = createPreloadableLazy(() => import('./apps/XploreFinder').then((m) => ({ default: m.XploreFinder })));
+const lazyWriter = createPreloadableLazy(() => import('./apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
+const lazyMail = createPreloadableLazy(() => import('./apps/ClubhouseMail').then((m) => ({ default: m.ClubhouseMail })));
+const lazyGrokbot = createPreloadableLazy(() => import('./apps/GrokbotPal').then((m) => ({ default: m.GrokbotPal })));
+const lazyTelemetry = createPreloadableLazy(() =>
+  import('./components/SystemTelemetry').then((m) => ({ default: m.SystemTelemetryPanel }))
+);
+const lazyPersonalize = createPreloadableLazy(() =>
+  import('./components/PersonalizePanel').then((m) => ({ default: m.PersonalizePanel }))
+);
+const lazyParentMode = createPreloadableLazy(() =>
+  import('./components/ParentMode').then((m) => ({ default: m.ParentMode }))
+);
+const lazyControlCenter = createPreloadableLazy(() =>
+  import('./components/ControlCenter').then((m) => ({ default: m.ControlCenter }))
+);
+const lazyAppsLauncher = createPreloadableLazy(() =>
+  import('./components/AppsLauncher').then((m) => ({ default: m.AppsLauncher }))
+);
+
+export const preloadFinder = lazyFinder.preload;
+export const preloadWriter = lazyWriter.preload;
+export const preloadMail = lazyMail.preload;
+export const preloadGrokbot = lazyGrokbot.preload;
+export const preloadApps = lazyAppsLauncher.preload;
+export const preloadControlCenter = lazyControlCenter.preload;
+const preloadTelemetry = lazyTelemetry.preload;
+const preloadPersonalize = lazyPersonalize.preload;
+const preloadParentMode = lazyParentMode.preload;
+
+const XploreFinder = lazyFinder.Component;
+const StoryWriter = lazyWriter.Component;
+const ClubhouseMail = lazyMail.Component;
+const GrokbotPal = lazyGrokbot.Component;
+const SystemTelemetryPanel = lazyTelemetry.Component;
+const PersonalizePanel = lazyPersonalize.Component;
+const ParentMode = lazyParentMode.Component;
+const ControlCenter = lazyControlCenter.Component;
+const AppsLauncher = lazyAppsLauncher.Component;
+
+const WindowLazyFallback: React.FC = () => (
+  <div
+    style={{
+      height: '100%',
+      minHeight: 160,
+      display: 'grid',
+      placeItems: 'center',
+      background: '#0E1117',
+      color: '#9CA3AF',
+      fontSize: 13.5,
+      fontWeight: 500,
+    }}
+  >
+    Loading...
+  </div>
+);
+
 const OFFLINE_PROFILES: PickerProfile[] = [
   { id: 'child-explorer', kind: 'child', displayName: 'Explorer', avatarUrl: '/assets/avatar-fox.png', theme: 'explorers' },
   { id: 'child-sprout', kind: 'child', displayName: 'Sprout', avatarUrl: '/assets/avatar-owl.png', theme: 'little' },
@@ -126,10 +234,6 @@ function readStoredSession(): { phase: ShellPhase; child: PickerProfile | null }
 
 function rememberSession(phase: ShellPhase, child: PickerProfile | null): void {
   sessionStorage.setItem('xploreos.session', JSON.stringify({ phase, child }));
-}
-
-function formatClock(date: Date): string {
-  return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 /** Crisp SVG Progress Ring for Top Menu Bar `Today X/Y` pill (Mock 14) */
@@ -194,7 +298,6 @@ export const App: React.FC = () => {
   const [frozenOverlayMinimized, setFrozenOverlayMinimized] = useState<boolean>(false);
   const [unreadMailCount, setUnreadMailCount] = useState<number>(1);
   const [deskFiles, setDeskFiles] = useState<DeskFileEntry[]>(FALLBACK_DESK_FILES);
-  const [clockText, setClockText] = useState<string>(() => formatClock(new Date()));
 
   // Real Multi-Window State: open, minimized (preserving state!), deterministic MRU windowOrder
   const [openWindows, setOpenWindows] = useState<AppWindowId[]>(['grokbot']);
@@ -217,6 +320,7 @@ export const App: React.FC = () => {
   // Today Checklist Drawer & Personalization
   const [todayCollapsed, setTodayCollapsed] = useState<boolean>(false);
   const [todaySummary, setTodaySummary] = useState<{ done: number; total: number }>({ done: 2, total: 4 });
+  const [checklistRefreshNonce, setChecklistRefreshNonce] = useState<number>(0);
   const [wallpaper, setWallpaper] = useState<WallpaperId>('aurora');
   const [guideOverride, setGuideOverride] = useState<string | undefined>(undefined);
 
@@ -239,6 +343,8 @@ export const App: React.FC = () => {
   const desktopIconRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const [desktopMarquee, setDesktopMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const desktopMarqueeOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const desktopMarqueeRafRef = useRef<number | null>(null);
+  const desktopMarqueePointRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
   // Dock & System Menus
   const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
@@ -274,6 +380,7 @@ export const App: React.FC = () => {
   const deviceControlsRef = useRef(deviceControls);
   deviceControlsRef.current = deviceControls;
   const [showControlCenter, setShowControlCenter] = useState<boolean>(false);
+  const [controlCenterMounted, setControlCenterMounted] = useState<boolean>(false);
   const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi'>('default');
   const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
   const [nightWarmth, setNightWarmth] = useState<boolean>(false);
@@ -404,6 +511,50 @@ export const App: React.FC = () => {
     setTodaySummary((prev) => (prev.done === done && prev.total === total ? prev : { done, total }));
   }, []);
 
+  const handleToggleTodayCollapse = useCallback(() => {
+    setTodayCollapsed((c) => !c);
+  }, []);
+
+  const handleOpenTelemetry = useCallback(() => {
+    openOrFocus('telemetry');
+  }, [openOrFocus]);
+
+  const handleCoinsSynced = useCallback((newBalance: number) => {
+    recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
+    setCoins(newBalance);
+  }, []);
+
+  const handleFilesMutated = useCallback(() => {
+    setFilesRefreshNonce((n) => n + 1);
+    void refreshDeskList();
+  }, [refreshDeskList]);
+
+  const handleStorySave = useCallback(
+    async (folder: 'My Stories' | 'School', filename: string, content: string) => {
+      const result = await saveKidStory(folder, filename, content);
+      if (typeof result.balance === 'number') {
+        recentLocalCoinSyncRef.current = { balance: result.balance, at: Date.now() };
+        setCoins(result.balance);
+      }
+      setFilesRefreshNonce((n) => n + 1);
+      void refreshDeskList();
+      return result;
+    },
+    [refreshDeskList]
+  );
+
+  const handleGrokbotNotify = useCallback((msg: string) => showToast(msg, 3600), [showToast]);
+  const handleStoryNotify = useCallback((msg: string) => showToast(msg, 3800), [showToast]);
+  const handleFinderNotify = useCallback((msg: string) => showToast(msg, 3200), [showToast]);
+  const handlePersonalizeNotify = useCallback((msg: string) => showToast(msg, 2400), [showToast]);
+  const handleControlCenterNotify = useCallback((msg: string) => showToast(msg), [showToast]);
+  const handleCloseControlCenter = useCallback(() => setShowControlCenter(false), []);
+  const handleToggleNightWarmth = useCallback(() => setNightWarmth((v) => !v), []);
+  const handleChangePersonalizeTheme = useCallback(
+    (nextTheme: AgeTheme) => setActiveChild((prev) => (prev ? { ...prev, theme: nextTheme } : prev)),
+    []
+  );
+
   const handleBuddyInfoChange = useCallback(
     (info: { enabled: boolean; displayName: string; avatarUrl: string; bedtimeLocked: boolean }) => {
       if (info.displayName) {
@@ -463,10 +614,269 @@ export const App: React.FC = () => {
     if (data.telemetry) setTelemetrySnapshot(data.telemetry);
   }, []);
 
-  // Clock tick
+  // Zero-overhead live GPU & rAF performance probe (0 idle work; invoked only on demand)
   useEffect(() => {
-    const id = window.setInterval(() => setClockText(formatClock(new Date())), 15000);
-    return () => window.clearInterval(id);
+    const getGpuInfo = (): XploreosGpuInfo => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1;
+        canvas.height = 1;
+        const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+        if (!gl) {
+          return { vendor: 'unavailable', renderer: 'unavailable', hardwareAccelerated: false };
+        }
+        const debugInfo = gl.getExtension('WEBGL_debug_renderer_info');
+        const vendor = String(
+          debugInfo ? gl.getParameter(debugInfo.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR) || 'unknown'
+        );
+        const renderer = String(
+          debugInfo ? gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || 'unknown'
+        );
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        const softwarePattern = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+        const hardwareAccelerated = Boolean(renderer && renderer !== 'unavailable' && !softwarePattern.test(renderer));
+        return { vendor, renderer, hardwareAccelerated };
+      } catch {
+        return { vendor: 'error', renderer: 'error', hardwareAccelerated: false };
+      }
+    };
+
+    const measureRaf = (durationMs = 1500): Promise<XploreosRafMetrics> =>
+      new Promise((resolve) => {
+        const targetMs = Math.max(50, Number(durationMs) || 1500);
+        const deltas: number[] = [];
+        let startTs: number | null = null;
+        let prevTs: number | null = null;
+
+        const step = (ts: number) => {
+          if (startTs === null) {
+            startTs = ts;
+            prevTs = ts;
+            window.requestAnimationFrame(step);
+            return;
+          }
+          if (prevTs !== null) {
+            deltas.push(ts - prevTs);
+          }
+          prevTs = ts;
+          if (ts - startTs < targetMs) {
+            window.requestAnimationFrame(step);
+            return;
+          }
+          const frames = deltas.length;
+          if (frames === 0) {
+            resolve({ frames: 0, avgMs: 0, p95Ms: 0, maxMs: 0, fps: 0 });
+            return;
+          }
+          const sum = deltas.reduce((acc, d) => acc + d, 0);
+          const avg = sum / frames;
+          const sorted = [...deltas].sort((a, b) => a - b);
+          const p95Idx = Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95));
+          resolve({
+            frames,
+            avgMs: Number(avg.toFixed(2)),
+            p95Ms: Number(sorted[p95Idx].toFixed(2)),
+            maxMs: Number(sorted[sorted.length - 1].toFixed(2)),
+            fps: avg > 0 ? Number((1000 / avg).toFixed(1)) : 0,
+          });
+        };
+
+        window.requestAnimationFrame(step);
+      });
+
+    window.__xploreosPerf = { getGpuInfo, measureRaf };
+
+    // Opt-in live hardware self-probe (only active when URL contains ?perfProbe=1; 0 overhead otherwise)
+    let probeCancelled = false;
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('perfProbe') === '1') {
+      void (async () => {
+        const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+        const nextFrame = () => new Promise<number>((r) => window.requestAnimationFrame(r));
+        await sleep(600);
+        if (probeCancelled) return;
+        for (let i = 0; i < 30 && !probeCancelled; i += 1) {
+          if (document.querySelector('[data-testid="dock-icon-writer"]')) break;
+          const pickerBtn =
+            document.querySelector<HTMLElement>('[data-testid="profile-child-explorer"]') ||
+            document.querySelector<HTMLElement>('[data-testid^="profile-child-"]');
+          if (pickerBtn) {
+            pickerBtn.click();
+          }
+          await sleep(120);
+        }
+        if (probeCancelled) return;
+
+        // Let initial desktop hydration settle (just like a live user session) before benchmarking
+        await sleep(2200);
+        if (probeCancelled) return;
+
+        // 1. Baseline idle rAF on settled desktop (zero DOM mutations)
+        const idleRaf = await measureRaf(1000);
+        if (probeCancelled) return;
+
+        // 2. Measure Story Writer open latency after Dock hover preload (real user path)
+        const writerDock = document.querySelector<HTMLElement>('[data-testid="dock-icon-writer"]');
+        let windowOpenMs = -1;
+        let windowReopenMs = -1;
+        if (writerDock) {
+          preloadWriter();
+          await sleep(250);
+          const t0 = performance.now();
+          writerDock.click();
+          for (let i = 0; i < 120; i += 1) {
+            if (document.querySelector('[data-testid="story-writer"]')) {
+              await nextFrame();
+              windowOpenMs = Math.round((performance.now() - t0) * 10) / 10;
+              break;
+            }
+            await nextFrame();
+          }
+          await sleep(300);
+          // Close & reopen to measure warm window launch latency
+          const closeBtn = document
+            .querySelector('[data-testid="story-writer"]')
+            ?.closest<HTMLElement>('.xploreos-window')
+            ?.querySelector<HTMLElement>('button[aria-label="Close"]');
+          if (closeBtn) {
+            closeBtn.click();
+            await sleep(200);
+            const t1 = performance.now();
+            writerDock.click();
+            for (let i = 0; i < 120; i += 1) {
+              if (document.querySelector('[data-testid="story-writer"]')) {
+                await nextFrame();
+                windowReopenMs = Math.round((performance.now() - t1) * 10) / 10;
+                break;
+              }
+              await nextFrame();
+            }
+          }
+        }
+        if (probeCancelled) return;
+        await sleep(300);
+
+        // 3. Measure live translate3d window drag frame pacing synced to vsync rAF
+        const winEl = document.querySelector('[data-testid="story-writer"]')?.closest<HTMLElement>('.xploreos-window');
+        const titleEl =
+          winEl?.querySelector<HTMLElement>('.xploreos-window-titlebar') ??
+          document.querySelector<HTMLElement>('.xploreos-window-titlebar');
+        let dragRaf: Record<string, unknown> = { error: 'no-titlebar' };
+        let resizeRaf: Record<string, unknown> = { error: 'no-handle' };
+        if (titleEl && winEl) {
+          const rect = titleEl.getBoundingClientRect();
+          const sx = rect.left + rect.width * 0.5;
+          const sy = rect.top + rect.height * 0.5;
+          titleEl.dispatchEvent(
+            new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: sx, clientY: sy })
+          );
+          const hasDragClass = document.documentElement.classList.contains('is-dragging');
+          let usedTranslate3d = false;
+          let jsTotalMs = 0;
+          let jsMaxMs = 0;
+          const deltas: number[] = [];
+          await nextFrame();
+          let prevTs = performance.now();
+          for (let i = 1; i <= 75; i += 1) {
+            const ts = await nextFrame();
+            deltas.push(ts - prevTs);
+            prevTs = ts;
+            const jsStart = performance.now();
+            const dx = Math.sin((i / 75) * Math.PI * 2) * 160;
+            const dy = (1 - Math.cos((i / 75) * Math.PI * 2)) * 36;
+            titleEl.dispatchEvent(
+              new PointerEvent('pointermove', {
+                bubbles: true,
+                button: 0,
+                pointerId: 1,
+                clientX: sx + dx,
+                clientY: sy + dy,
+              })
+            );
+            const jsDur = performance.now() - jsStart;
+            jsTotalMs += jsDur;
+            if (jsDur > jsMaxMs) jsMaxMs = jsDur;
+            if (winEl.style.transform.includes('translate3d')) usedTranslate3d = true;
+          }
+          titleEl.dispatchEvent(
+            new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, clientX: sx, clientY: sy })
+          );
+          const sorted = [...deltas].sort((a, b) => a - b);
+          const avg = deltas.reduce((a, b) => a + b, 0) / Math.max(1, deltas.length);
+          const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
+          dragRaf = {
+            frames: deltas.length,
+            avgMs: Number(avg.toFixed(2)),
+            p95Ms: Number(p95.toFixed(2)),
+            maxMs: Number((sorted[sorted.length - 1] ?? 0).toFixed(2)),
+            fps: avg > 0 ? Number((1000 / avg).toFixed(1)) : 0,
+            jsAvgMs: Number((jsTotalMs / Math.max(1, deltas.length)).toFixed(2)),
+            jsMaxMs: Number(jsMaxMs.toFixed(2)),
+            hasDragClass,
+            usedTranslate3d,
+          };
+
+          // 4. Measure 8-edge SE resize frame pacing
+          await sleep(200);
+          const seHandle = winEl.querySelector<HTMLElement>('[data-resize-handle="se"]');
+          if (seHandle) {
+            const hr = seHandle.getBoundingClientRect();
+            const hx = hr.left + hr.width * 0.5;
+            const hy = hr.top + hr.height * 0.5;
+            seHandle.dispatchEvent(
+              new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 2, clientX: hx, clientY: hy })
+            );
+            const rDeltas: number[] = [];
+            await nextFrame();
+            let rPrev = performance.now();
+            for (let i = 1; i <= 45; i += 1) {
+              const ts = await nextFrame();
+              rDeltas.push(ts - rPrev);
+              rPrev = ts;
+              const rx = Math.sin((i / 45) * Math.PI * 2) * 80;
+              const ry = Math.sin((i / 45) * Math.PI * 2) * 40;
+              seHandle.dispatchEvent(
+                new PointerEvent('pointermove', {
+                  bubbles: true,
+                  button: 0,
+                  pointerId: 2,
+                  clientX: hx + rx,
+                  clientY: hy + ry,
+                })
+              );
+            }
+            seHandle.dispatchEvent(
+              new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 2, clientX: hx, clientY: hy })
+            );
+            const rSorted = [...rDeltas].sort((a, b) => a - b);
+            const rAvg = rDeltas.reduce((a, b) => a + b, 0) / Math.max(1, rDeltas.length);
+            const rP95 = rSorted[Math.min(rSorted.length - 1, Math.floor(rSorted.length * 0.95))] ?? 0;
+            resizeRaf = {
+              frames: rDeltas.length,
+              avgMs: Number(rAvg.toFixed(2)),
+              p95Ms: Number(rP95.toFixed(2)),
+              maxMs: Number((rSorted[rSorted.length - 1] ?? 0).toFixed(2)),
+              fps: rAvg > 0 ? Number((1000 / rAvg).toFixed(1)) : 0,
+            };
+          }
+        }
+        // Query WebGL GPU renderer LAST so context creation never perturbs drag measurements
+        const gpu = getGpuInfo();
+        if (!probeCancelled) {
+          console.error(
+            `XPLOREOS_PERF_PROBE=${JSON.stringify({ gpu, idleRaf, windowOpenMs, windowReopenMs, dragRaf, resizeRaf })}`
+          );
+        }
+      })();
+    }
+
+    return () => {
+      probeCancelled = true;
+      delete window.__xploreosPerf;
+      if (desktopMarqueeRafRef.current !== null) {
+        window.cancelAnimationFrame(desktopMarqueeRafRef.current);
+        desktopMarqueeRafRef.current = null;
+      }
+    };
   }, []);
 
   // Picker profiles
@@ -511,7 +921,7 @@ export const App: React.FC = () => {
       void postPresence(true).then((next) => {
         if (next) setScreenTime(next);
       });
-    }, 20000);
+    }, 45_000);
     return () => window.clearInterval(presenceId);
   }, [phase, activeChild?.id, refreshDeskList, syncBootstrap]);
 
@@ -569,6 +979,7 @@ export const App: React.FC = () => {
   const openControlCenter = useCallback((section: 'default' | 'wifi' = 'default') => {
     setShowSpotlight(false);
     setShowSystemMenu(false);
+    setControlCenterMounted(true);
     setControlCenterSection(section);
     setControlCenterNonce((n) => n + 1);
     setShowControlCenter(true);
@@ -577,6 +988,7 @@ export const App: React.FC = () => {
   const toggleControlCenter = useCallback(() => {
     setShowSystemMenu(false);
     setShowSpotlight(false);
+    setControlCenterMounted(true);
     setControlCenterSection('default');
     setControlCenterNonce((n) => n + 1);
     setShowControlCenter((prev) => !prev);
@@ -813,6 +1225,13 @@ export const App: React.FC = () => {
               if (msg.guideId) {
                 setGuideOverride(msg.guideId);
               }
+            }
+            break;
+          }
+          case 'CHECKLIST_UPDATED': {
+            const signedIn = activeChildRef.current;
+            if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
+              setChecklistRefreshNonce((n) => n + 1);
             }
             break;
           }
@@ -1282,35 +1701,47 @@ export const App: React.FC = () => {
   };
 
   const handleDesktopPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const origin = desktopMarqueeOriginRef.current;
-    const root = desktopRootRef.current;
-    if (!origin || !root) return;
-    const rect = root.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    const box = {
-      x: Math.min(origin.x, cx),
-      y: Math.min(origin.y, cy),
-      w: Math.abs(cx - origin.x),
-      h: Math.abs(cy - origin.y),
-    };
-    setDesktopMarquee(box);
+    if (!desktopMarqueeOriginRef.current) return;
+    desktopMarqueePointRef.current = { clientX: e.clientX, clientY: e.clientY };
+    if (desktopMarqueeRafRef.current !== null) return;
+    desktopMarqueeRafRef.current = window.requestAnimationFrame(() => {
+      desktopMarqueeRafRef.current = null;
+      const origin = desktopMarqueeOriginRef.current;
+      const root = desktopRootRef.current;
+      const pt = desktopMarqueePointRef.current;
+      if (!origin || !root || !pt) return;
+      const rect = root.getBoundingClientRect();
+      const cx = pt.clientX - rect.left;
+      const cy = pt.clientY - rect.top;
+      const box = {
+        x: Math.min(origin.x, cx),
+        y: Math.min(origin.y, cy),
+        w: Math.abs(cx - origin.x),
+        h: Math.abs(cy - origin.y),
+      };
+      setDesktopMarquee(box);
 
-    if (box.w > 6 || box.h > 6) {
-      const hits: string[] = [];
-      desktopIconRefs.current.forEach((btn, label) => {
-        const br = btn.getBoundingClientRect();
-        const bx = br.left - rect.left;
-        const by = br.top - rect.top;
-        if (!(bx + br.width < box.x || bx > box.x + box.w || by + br.height < box.y || by > box.y + box.h)) {
-          hits.push(label);
-        }
-      });
-      setSelectedDesktopIcons(hits);
-    }
+      if (box.w > 6 || box.h > 6) {
+        const hits: string[] = [];
+        desktopIconRefs.current.forEach((btn, label) => {
+          const br = btn.getBoundingClientRect();
+          const bx = br.left - rect.left;
+          const by = br.top - rect.top;
+          if (!(bx + br.width < box.x || bx > box.x + box.w || by + br.height < box.y || by > box.y + box.h)) {
+            hits.push(label);
+          }
+        });
+        setSelectedDesktopIcons(hits);
+      }
+    });
   };
 
   const handleDesktopPointerUp = () => {
+    if (desktopMarqueeRafRef.current !== null) {
+      window.cancelAnimationFrame(desktopMarqueeRafRef.current);
+      desktopMarqueeRafRef.current = null;
+    }
+    desktopMarqueePointRef.current = null;
     if (!desktopMarqueeOriginRef.current) return;
     desktopMarqueeOriginRef.current = null;
     setDesktopMarquee(null);
@@ -1507,6 +1938,7 @@ export const App: React.FC = () => {
       icon: <FinderDockSvg />,
       running: openWindows.includes('finder'),
       minimized: minimizedWindows.includes('finder'),
+      onPreload: preloadFinder,
       onClick: () => handleDockToggle('finder', SHELL_APP_SLUGS.finder),
       allowed: shellAllowed(SHELL_APP_SLUGS.finder),
     },
@@ -1517,6 +1949,7 @@ export const App: React.FC = () => {
       icon: <LayoutGrid size={22} strokeWidth={1.75} />,
       running: openWindows.includes('apps') || openWindows.includes('active-game'),
       minimized: openWindows.includes('apps') && minimizedWindows.includes('apps'),
+      onPreload: preloadApps,
       onClick: () => handleDockToggle('apps'),
       allowed: true,
     },
@@ -1527,6 +1960,7 @@ export const App: React.FC = () => {
       icon: <PenLine size={21} strokeWidth={1.75} color="#E5C07B" />,
       running: openWindows.includes('writer'),
       minimized: minimizedWindows.includes('writer'),
+      onPreload: preloadWriter,
       onClick: () => handleDockToggle('writer', SHELL_APP_SLUGS.storyWriter),
       allowed: shellAllowed(SHELL_APP_SLUGS.storyWriter),
     },
@@ -1537,6 +1971,7 @@ export const App: React.FC = () => {
       icon: <Palette size={21} strokeWidth={1.75} color="#E5C07B" />,
       running: openWindows.includes('finder') && finderFolder === 'My Art',
       minimized: false,
+      onPreload: preloadFinder,
       onClick: handlePaintDockClick,
       allowed: shellAllowed(SHELL_APP_SLUGS.paint),
     },
@@ -1548,6 +1983,7 @@ export const App: React.FC = () => {
       running: openWindows.includes('mail'),
       minimized: minimizedWindows.includes('mail'),
       badgeCount: unreadMailCount,
+      onPreload: preloadMail,
       onClick: () => handleDockToggle('mail', SHELL_APP_SLUGS.mail),
       allowed: shellAllowed(SHELL_APP_SLUGS.mail),
     },
@@ -1559,6 +1995,7 @@ export const App: React.FC = () => {
       running: openWindows.includes('grokbot'),
       minimized: minimizedWindows.includes('grokbot'),
       extraClassName: 'sparky-tile',
+      onPreload: preloadGrokbot,
       onClick: () => handleDockToggle('grokbot'),
       allowed: true,
     },
@@ -1622,17 +2059,35 @@ export const App: React.FC = () => {
 
   if (phase === 'parent' && parentToken) {
     return (
-      <ParentMode
-        token={parentToken}
-        onClose={() => {
-          setParentToken(null);
-          setPhase('picker');
-          rememberSession('picker', null);
-        }}
-        onChanged={() => {
-          void syncBootstrap();
-        }}
-      />
+      <Suspense
+        fallback={
+          <div
+            style={{
+              height: '100vh',
+              display: 'grid',
+              placeItems: 'center',
+              background: '#0E1117',
+              color: '#9CA3AF',
+              fontSize: 14,
+              fontWeight: 500,
+            }}
+          >
+            Loading...
+          </div>
+        }
+      >
+        <ParentMode
+          token={parentToken}
+          onClose={() => {
+            setParentToken(null);
+            setPhase('picker');
+            rememberSession('picker', null);
+          }}
+          onChanged={() => {
+            void syncBootstrap();
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1646,6 +2101,7 @@ export const App: React.FC = () => {
         showParentPin={phase === 'parent'}
         onPickChild={enterChild}
         onPickParent={() => {
+          preloadParentMode();
           setPinError(null);
           setPhase('parent');
           rememberSession('parent', null);
@@ -1805,6 +2261,8 @@ export const App: React.FC = () => {
                 type="button"
                 data-testid="menu-about-telemetry"
                 className="xploreos-context-item"
+                onMouseEnter={preloadTelemetry}
+                onFocus={preloadTelemetry}
                 onClick={() => {
                   setShowSystemMenu(false);
                   openOrFocus('telemetry');
@@ -1818,6 +2276,8 @@ export const App: React.FC = () => {
                 type="button"
                 data-testid="menu-personalize"
                 className="xploreos-context-item"
+                onMouseEnter={preloadPersonalize}
+                onFocus={preloadPersonalize}
                 onClick={() => {
                   setShowSystemMenu(false);
                   openOrFocus('personalize');
@@ -1832,6 +2292,8 @@ export const App: React.FC = () => {
                 type="button"
                 data-testid="star-menu-wifi-setup"
                 className="xploreos-context-item"
+                onMouseEnter={preloadControlCenter}
+                onFocus={preloadControlCenter}
                 onClick={() => {
                   setShowSystemMenu(false);
                   openControlCenter('wifi');
@@ -1872,6 +2334,8 @@ export const App: React.FC = () => {
                 type="button"
                 data-testid="star-menu-parent-lock"
                 className="xploreos-context-item"
+                onMouseEnter={preloadParentMode}
+                onFocus={preloadParentMode}
                 onClick={() => {
                   setShowSystemMenu(false);
                   setPinError(null);
@@ -1892,28 +2356,34 @@ export const App: React.FC = () => {
         <span style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6', padding: '0 8px' }}>
           {activeMenuTitle}
         </span>
-        {(['File', 'Edit', 'Read Aloud'] as const).map((menuLabel) => (
-          <button
-            key={menuLabel}
-            type="button"
-            className="xploreos-menu-item"
-            onClick={() => {
-              uiSfx.clickThunk();
-              if (menuLabel === 'File') {
-                openFinderAt('My Stories');
-              } else if (menuLabel === 'Edit') {
-                if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your story.');
-                else openOrFocus('writer');
-              } else if (menuLabel === 'Read Aloud') {
-                const msg = 'Tip: Click Read Aloud in Story Writer, Ask Sparky, or press Space in Finder.';
-                showToast(msg, 3600);
-                void speakText(msg);
-              }
-            }}
-          >
-            {menuLabel}
-          </button>
-        ))}
+        {(['File', 'Edit', 'Read Aloud'] as const).map((menuLabel) => {
+          const preloadMenu =
+            menuLabel === 'File' ? preloadFinder : menuLabel === 'Edit' ? preloadWriter : undefined;
+          return (
+            <button
+              key={menuLabel}
+              type="button"
+              className="xploreos-menu-item"
+              onMouseEnter={preloadMenu}
+              onFocus={preloadMenu}
+              onClick={() => {
+                uiSfx.clickThunk();
+                if (menuLabel === 'File') {
+                  openFinderAt('My Stories');
+                } else if (menuLabel === 'Edit') {
+                  if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your story.');
+                  else openOrFocus('writer');
+                } else if (menuLabel === 'Read Aloud') {
+                  const msg = 'Tip: Click Read Aloud in Story Writer, Ask Sparky, or press Space in Finder.';
+                  showToast(msg, 3600);
+                  void speakText(msg);
+                }
+              }}
+            >
+              {menuLabel}
+            </button>
+          );
+        })}
 
         {/* Right Telemetry Cluster (Mock 14) */}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1949,6 +2419,8 @@ export const App: React.FC = () => {
             type="button"
             data-testid="piggy-bank-pill"
             className="xploreos-telemetry-pill"
+            onMouseEnter={preloadApps}
+            onFocus={preloadApps}
             onClick={() => {
               uiSfx.clickThunk();
               openOrFocus('apps');
@@ -1968,15 +2440,12 @@ export const App: React.FC = () => {
           </button>
 
           {/* Timer / Free Explore Pill */}
-          <button
-            type="button"
-            data-testid="topbar-timer-pill"
-            className={`xploreos-telemetry-pill ${freeExploreMode ? 'ok' : remainingMin <= 10 ? 'warn' : ''}`}
-            onClick={() => openOrFocus('telemetry')}
-          >
-            {freeExploreMode ? <Sparkles size={13} color="#10B981" /> : <Clock size={13} color={remainingMin <= 10 ? '#F59E0B' : '#9CA3AF'} />}
-            <span>{freeExploreMode ? 'Free Explore' : `${remainingMin}m`}</span>
-          </button>
+          <ScreenTimePill
+            freeExploreMode={freeExploreMode}
+            remainingMinutes={remainingMin}
+            onPreload={preloadTelemetry}
+            onClick={handleOpenTelemetry}
+          />
 
           {/* Subtle Quick Find Trigger */}
           <button
@@ -2006,6 +2475,8 @@ export const App: React.FC = () => {
               className={`xploreos-qs-btn ${showControlCenter ? 'open' : ''}`}
               aria-label="Control Center"
               aria-expanded={showControlCenter}
+              onMouseEnter={preloadControlCenter}
+              onFocus={preloadControlCenter}
               onClick={() => {
                 uiSfx.clickThunk();
                 toggleControlCenter();
@@ -2024,6 +2495,8 @@ export const App: React.FC = () => {
                 data-testid="menubar-battery-btn"
                 className={`xploreos-qs-btn ${battLow ? 'battery-low' : battCharging ? 'battery-charging' : ''}`}
                 aria-label="Battery"
+                onMouseEnter={preloadControlCenter}
+                onFocus={preloadControlCenter}
                 onClick={() => {
                   uiSfx.clickThunk();
                   toggleControlCenter();
@@ -2035,25 +2508,27 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          <span style={{ fontSize: 12.5, fontWeight: 600, color: '#F3F4F6', minWidth: 58, textAlign: 'right' }}>
-            {clockText}
-          </span>
+          <TopBarClock />
         </div>
       </header>
 
       {/* Avionics Control Center Popover (Mock 15) */}
-      <ControlCenter
-        open={showControlCenter}
-        controls={deviceControls}
-        warmLightEnabled={nightWarmth}
-        initialSection={controlCenterSection}
-        openNonce={controlCenterNonce}
-        triggerContainerRef={quickSettingsTriggerRef}
-        onControlsChange={setDeviceControls}
-        onToggleWarmLight={() => setNightWarmth((v) => !v)}
-        onClose={() => setShowControlCenter(false)}
-        onNotify={(msg) => showToast(msg)}
-      />
+      {controlCenterMounted && (
+        <Suspense fallback={null}>
+          <ControlCenter
+            open={showControlCenter}
+            controls={deviceControls}
+            warmLightEnabled={nightWarmth}
+            initialSection={controlCenterSection}
+            openNonce={controlCenterNonce}
+            triggerContainerRef={quickSettingsTriggerRef}
+            onControlsChange={setDeviceControls}
+            onToggleWarmLight={handleToggleNightWarmth}
+            onClose={handleCloseControlCenter}
+            onNotify={handleControlCenterNotify}
+          />
+        </Suspense>
+      )}
 
       {/* Hardware Hotkey OSD */}
       {hardwareOsd && (() => {
@@ -2130,13 +2605,24 @@ export const App: React.FC = () => {
         childName={activeChild.displayName}
         guideOverride={guideOverride}
         collapsed={todayCollapsed}
-        onToggleCollapse={() => setTodayCollapsed((c) => !c)}
+        refreshNonce={checklistRefreshNonce}
+        onToggleCollapse={handleToggleTodayCollapse}
         onSummaryChange={handleTodaySummaryChange}
       />
 
       {/* Right-Aligned 4 Spatial Desktop Icons (Mock 14) */}
       <aside
         onClick={(e) => e.stopPropagation()}
+        onMouseOver={(e) => {
+          const icon = (e.target as HTMLElement).closest<HTMLElement>('[data-desktop-icon]')?.dataset.desktopIcon;
+          if (icon === 'Games') preloadApps();
+          else if (icon) preloadFinder();
+        }}
+        onFocus={(e) => {
+          const icon = (e.target as HTMLElement).dataset.desktopIcon;
+          if (icon === 'Games') preloadApps();
+          else if (icon) preloadFinder();
+        }}
         style={{
           position: 'absolute',
           right: 16,
@@ -2210,15 +2696,17 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('apps')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <AppsLauncher
-            apps={visibleCatalogApps}
-            filter={appsFilter}
-            unlockedSlugs={unlockedSlugs}
-            freeExploreMode={freeExploreMode}
-            rattlingSlug={rattlingSlug}
-            onFilterChange={setAppsFilter}
-            onLaunch={(app) => void launchApp(app)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <AppsLauncher
+              apps={visibleCatalogApps}
+              filter={appsFilter}
+              unlockedSlugs={unlockedSlugs}
+              freeExploreMode={freeExploreMode}
+              rattlingSlug={rattlingSlug}
+              onFilterChange={setAppsFilter}
+              onLaunch={launchApp}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2242,20 +2730,19 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('grokbot')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <GrokbotPal
-            refreshNonce={grokbotRefreshNonce}
-            focused={focusedWindow === 'grokbot' && !showSpotlight}
-            artRefreshNonce={filesRefreshNonce}
-            streamUpdate={grokbotStreamUpdate}
-            dictation={dictation}
-            onBuddyInfoChange={handleBuddyInfoChange}
-            onCoinsUpdated={(newBalance) => {
-              recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
-              setCoins(newBalance);
-            }}
-            onSendToStoryWriter={handleSendToStoryWriter}
-            onNotify={(msg) => showToast(msg, 3600)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <GrokbotPal
+              refreshNonce={grokbotRefreshNonce}
+              focused={focusedWindow === 'grokbot' && !showSpotlight}
+              artRefreshNonce={filesRefreshNonce}
+              streamUpdate={grokbotStreamUpdate}
+              dictation={dictation}
+              onBuddyInfoChange={handleBuddyInfoChange}
+              onCoinsUpdated={handleCoinsSynced}
+              onSendToStoryWriter={handleSendToStoryWriter}
+              onNotify={handleGrokbotNotify}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2279,25 +2766,18 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('writer')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <StoryWriter
-            theme={ageTheme}
-            focused={focusedWindow === 'writer' && !showSpotlight}
-            externalDocument={externalStoryDoc}
-            activePrompt={activeWritingPrompt}
-            artRefreshNonce={filesRefreshNonce}
-            onTitleChange={setWriterWindowTitle}
-            onSave={async (folder, filename, content) => {
-              const result = await saveKidStory(folder, filename, content);
-              if (typeof result.balance === 'number') {
-                recentLocalCoinSyncRef.current = { balance: result.balance, at: Date.now() };
-                setCoins(result.balance);
-              }
-              setFilesRefreshNonce((n) => n + 1);
-              void refreshDeskList();
-              return result;
-            }}
-            onNotify={(msg) => showToast(msg, 3800)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <StoryWriter
+              theme={ageTheme}
+              focused={focusedWindow === 'writer' && !showSpotlight}
+              externalDocument={externalStoryDoc}
+              activePrompt={activeWritingPrompt}
+              artRefreshNonce={filesRefreshNonce}
+              onTitleChange={setWriterWindowTitle}
+              onSave={handleStorySave}
+              onNotify={handleStoryNotify}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2321,20 +2801,19 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('finder')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <XploreFinder
-            initialFolder={finderFolder}
-            folderRequestNonce={finderFolderNonce}
-            preselectFileName={finderPreselect}
-            focused={focusedWindow === 'finder' && !showSpotlight}
-            refreshNonce={filesRefreshNonce}
-            onFolderChange={setFinderFolder}
-            onOpenDocument={handleOpenDocumentInWriter}
-            onFilesMutated={() => {
-              setFilesRefreshNonce((n) => n + 1);
-              void refreshDeskList();
-            }}
-            onNotify={(msg) => showToast(msg, 3200)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <XploreFinder
+              initialFolder={finderFolder}
+              folderRequestNonce={finderFolderNonce}
+              preselectFileName={finderPreselect}
+              focused={focusedWindow === 'finder' && !showSpotlight}
+              refreshNonce={filesRefreshNonce}
+              onFolderChange={setFinderFolder}
+              onOpenDocument={handleOpenDocumentInWriter}
+              onFilesMutated={handleFilesMutated}
+              onNotify={handleFinderNotify}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2358,15 +2837,14 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('mail')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <ClubhouseMail
-            refreshNonce={mailRefreshNonce}
-            onUnreadCountChange={setUnreadMailCount}
-            onCoinsUpdated={(newBalance) => {
-              recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
-              setCoins(newBalance);
-            }}
-            onNotify={(msg) => showToast(msg, 3600)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <ClubhouseMail
+              refreshNonce={mailRefreshNonce}
+              onUnreadCountChange={setUnreadMailCount}
+              onCoinsUpdated={handleCoinsSynced}
+              onNotify={handleGrokbotNotify}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2413,6 +2891,9 @@ export const App: React.FC = () => {
               <img
                 src={resolveLoopbackUrl(activeGame.iconUrl || '/assets/icon-launchpad.jpg')}
                 alt={activeGame.title}
+                width={96}
+                height={96}
+                decoding="async"
                 style={{ width: 96, height: 96, borderRadius: 16, objectFit: 'cover' }}
               />
               <h2 style={{ margin: 0, fontSize: 20 }}>{activeGame.title}</h2>
@@ -2446,7 +2927,9 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('telemetry')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2469,17 +2952,17 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('personalize')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <PersonalizePanel
-            wallpaper={wallpaper}
-            guideId={guideOverride ?? 'tumble'}
-            theme={ageTheme}
-            onChangeWallpaper={setWallpaper}
-            onChangeGuide={(id) => setGuideOverride(id)}
-            onChangeTheme={(nextTheme) =>
-              setActiveChild((prev) => (prev ? { ...prev, theme: nextTheme } : prev))
-            }
-            onNotify={(msg) => showToast(msg, 2400)}
-          />
+          <Suspense fallback={<WindowLazyFallback />}>
+            <PersonalizePanel
+              wallpaper={wallpaper}
+              guideId={guideOverride ?? 'tumble'}
+              theme={ageTheme}
+              onChangeWallpaper={setWallpaper}
+              onChangeGuide={setGuideOverride}
+              onChangeTheme={handleChangePersonalizeTheme}
+              onNotify={handlePersonalizeNotify}
+            />
+          </Suspense>
         </MacWindow>
       )}
 
@@ -2708,7 +3191,25 @@ export const App: React.FC = () => {
       )}
 
       {/* Translucent Floating Bottom Dock (Mock 14 + Dynamic External Wayland Windows!) */}
-      <nav data-testid="xploreos-dock" className="xploreos-dock" onClick={(e) => e.stopPropagation()}>
+      <nav
+        data-testid="xploreos-dock"
+        className="xploreos-dock"
+        onClick={(e) => e.stopPropagation()}
+        onFocus={(e) => {
+          const testId = (e.target as HTMLElement)?.dataset?.testid;
+          if (testId === 'dock-icon-finder' || testId === 'dock-icon-paint' || testId === 'dock-icon-trash') {
+            preloadFinder();
+          } else if (testId === 'dock-icon-launchpad') {
+            preloadApps();
+          } else if (testId === 'dock-icon-writer') {
+            preloadWriter();
+          } else if (testId === 'dock-icon-mail') {
+            preloadMail();
+          } else if (testId === 'dock-icon-ai-buddy') {
+            preloadGrokbot();
+          }
+        }}
+      >
         {dockItems.map((item, idx) => (
           <TactileDockIcon
             key={item.id}
@@ -2720,7 +3221,10 @@ export const App: React.FC = () => {
             badgeCount={item.badgeCount}
             extraClassName={item.extraClassName}
             isNeighbor={hoveredDockIdx !== null && Math.abs(hoveredDockIdx - idx) === 1}
-            onHoverChange={(h) => setHoveredDockIdx(h ? idx : null)}
+            onHoverChange={(h) => {
+              if (h) item.onPreload?.();
+              setHoveredDockIdx(h ? idx : null);
+            }}
             onClick={item.onClick}
           />
         ))}
@@ -2739,6 +3243,9 @@ export const App: React.FC = () => {
                   <img
                     src={resolveLoopbackUrl(win.iconUrl)}
                     alt={win.title}
+                    width={48}
+                    height={48}
+                    decoding="async"
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
@@ -2765,7 +3272,10 @@ export const App: React.FC = () => {
           running={openWindows.includes('finder') && finderFolder === 'Trash'}
           isDropTarget={trashDockDropActive}
           isNeighbor={hoveredDockIdx === dockItems.length + externalWindows.length - 1}
-          onHoverChange={(h) => setHoveredDockIdx(h ? dockItems.length + externalWindows.length : null)}
+          onHoverChange={(h) => {
+            if (h) preloadFinder();
+            setHoveredDockIdx(h ? dockItems.length + externalWindows.length : null);
+          }}
           onClick={() => openFinderAt('Trash')}
           onDragOver={(e) => {
             e.preventDefault();

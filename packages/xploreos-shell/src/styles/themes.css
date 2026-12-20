@@ -3,8 +3,8 @@
 :root {
   --xplore-canvas-bg: #0e1117;
   --xplore-surface-glass: rgba(20, 25, 34, 0.82);
-  --xplore-surface-window: rgba(20, 25, 34, 0.88);
-  --xplore-surface-elevated: rgba(28, 35, 48, 0.92);
+  --xplore-surface-window: #121720;
+  --xplore-surface-elevated: rgba(18, 23, 32, 0.98);
   --xplore-surface-tile: rgba(34, 42, 56, 0.72);
   --xplore-surface-tile-hover: rgba(45, 55, 74, 0.86);
   --xplore-border-hairline: rgba(255, 255, 255, 0.11);
@@ -80,29 +80,40 @@ body {
   background: rgba(24, 24, 27, 0.36);
 }
 
-/* Matte-Obsidian Root Canvas with Static Atmospheric Radial Gradients (Zero Animation) */
+/* Matte-Obsidian Root Canvas with Static Fixed Aurora Layer (Zero Window-Drag Re-Rasterization) */
 [data-testid='xploreos-desktop-root'] {
-  background-color: var(--xplore-canvas-bg);
+  background-color: #0e1117;
+  color: var(--xplore-text-primary);
+}
+
+[data-testid='xploreos-desktop-root']::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  contain: strict;
+  transform: translateZ(0);
+  backface-visibility: hidden;
   background-image:
     radial-gradient(ellipse 62% 52% at 62% 38%, rgba(196, 128, 62, 0.16) 0%, rgba(196, 128, 62, 0.04) 44%, transparent 72%),
     radial-gradient(ellipse 56% 58% at 32% 56%, rgba(44, 108, 138, 0.17) 0%, rgba(30, 64, 96, 0.05) 48%, transparent 76%),
     radial-gradient(ellipse 80% 70% at 50% 100%, rgba(18, 25, 38, 0.88) 0%, transparent 70%);
-  color: var(--xplore-text-primary);
 }
 
-[data-testid='xploreos-desktop-root'][data-wallpaper='midnight'] {
+[data-testid='xploreos-desktop-root'][data-wallpaper='midnight']::before {
   background-image:
     radial-gradient(ellipse 58% 50% at 55% 32%, rgba(56, 114, 176, 0.18) 0%, transparent 70%),
     radial-gradient(ellipse 54% 52% at 25% 70%, rgba(30, 58, 95, 0.16) 0%, transparent 74%);
 }
 
-[data-testid='xploreos-desktop-root'][data-wallpaper='horizon'] {
+[data-testid='xploreos-desktop-root'][data-wallpaper='horizon']::before {
   background-image:
     radial-gradient(ellipse 68% 46% at 50% 72%, rgba(217, 119, 6, 0.16) 0%, transparent 68%),
     radial-gradient(ellipse 60% 50% at 38% 26%, rgba(30, 64, 100, 0.18) 0%, transparent 72%);
 }
 
-[data-testid='xploreos-desktop-root'][data-wallpaper='nebula'] {
+[data-testid='xploreos-desktop-root'][data-wallpaper='nebula']::before {
   background-image:
     radial-gradient(ellipse 55% 52% at 64% 40%, rgba(16, 185, 129, 0.13) 0%, transparent 70%),
     radial-gradient(ellipse 58% 54% at 30% 48%, rgba(56, 189, 248, 0.14) 0%, transparent 72%);
@@ -166,12 +177,10 @@ body {
   max-height: calc(100vh - var(--xplore-menubar-h, 36px) - 126px);
   overflow-y: auto;
   border-radius: 16px;
-  background: var(--xplore-surface-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(18, 23, 32, 0.96);
   color: var(--xplore-text-primary);
-  border: 1px solid var(--xplore-border-hairline);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
 }

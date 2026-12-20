@@ -25,7 +25,18 @@ function getDockReserve(): number {
   return Number.isFinite(parsed) && parsed >= 36 ? parsed + 44 : 90;
 }
 
-export const MacWindow: React.FC<{
+const RESIZE_HANDLES: ReadonlyArray<{ dir: ResizeDir; style: React.CSSProperties }> = [
+  { dir: 'n', style: { top: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
+  { dir: 's', style: { bottom: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
+  { dir: 'e', style: { right: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
+  { dir: 'w', style: { left: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
+  { dir: 'nw', style: { top: -4, left: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
+  { dir: 'ne', style: { top: -4, right: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
+  { dir: 'sw', style: { bottom: -4, left: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
+  { dir: 'se', style: { bottom: -4, right: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
+];
+
+export interface MacWindowProps {
   title: string;
   focused: boolean;
   minimized?: boolean;
@@ -46,7 +57,9 @@ export const MacWindow: React.FC<{
   onZoom?: () => void;
   onSnapOrMaximize?: () => void;
   children: React.ReactNode;
-}> = ({
+}
+
+const MacWindowInner: React.FC<MacWindowProps> = ({
   title,
   focused,
   minimized = false,
@@ -72,6 +85,10 @@ export const MacWindow: React.FC<{
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+
+  const windowElRef = useRef<HTMLDivElement | null>(null);
 
   const clampRect = useCallback(
     (r: Rect, vw: number, vh: number, minLeft = 8, rightGutter = 8): Rect => {
@@ -99,8 +116,18 @@ export const MacWindow: React.FC<{
   const userMovedRef = useRef(false);
 
   const [savedRect, setSavedRect] = useState<Rect | null>(null);
+  const savedRectRef = useRef<Rect | null>(null);
+  savedRectRef.current = savedRect;
+
   const [isInteracting, setIsInteracting] = useState(false);
   const [snapPreview, setSnapPreview] = useState<SnapZone>(null);
+  const snapPreviewRef = useRef<SnapZone>(null);
+
+  const updateSnapPreview = useCallback((nextZone: SnapZone) => {
+    if (nextZone === snapPreviewRef.current) return;
+    snapPreviewRef.current = nextZone;
+    setSnapPreview(nextZone);
+  }, []);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -108,6 +135,11 @@ export const MacWindow: React.FC<{
     startY: number;
     originRect: Rect;
     wasSnappedOrZoomed: boolean;
+    menuH: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+    rafId: number | null;
   } | null>(null);
 
   const resizeRef = useRef<{
@@ -116,7 +148,30 @@ export const MacWindow: React.FC<{
     startX: number;
     startY: number;
     originRect: Rect;
+    menuH: number;
+    pendingRect: Rect | null;
+    lastAppliedRect: Rect | null;
+    rafId: number | null;
   } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (dragRef.current) {
+        if (dragRef.current.rafId !== null) {
+          window.cancelAnimationFrame(dragRef.current.rafId);
+        }
+        dragRef.current = null;
+        document.documentElement.classList.remove('is-dragging');
+      }
+      if (resizeRef.current) {
+        if (resizeRef.current.rafId !== null) {
+          window.cancelAnimationFrame(resizeRef.current.rafId);
+        }
+        resizeRef.current = null;
+        document.documentElement.classList.remove('is-resizing');
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
@@ -179,14 +234,27 @@ export const MacWindow: React.FC<{
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button')) return;
     onFocus();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events in automated benchmarks do not own an active pointerId
+    }
     setIsInteracting(true);
+    document.documentElement.classList.add('is-dragging');
+    if (windowElRef.current) {
+      windowElRef.current.style.willChange = 'transform';
+    }
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       originRect: rectRef.current,
-      wasSnappedOrZoomed: savedRect !== null,
+      wasSnappedOrZoomed: savedRectRef.current !== null,
+      menuH: getMenuBarHeight(),
+      dx: 0,
+      dy: 0,
+      moved: false,
+      rafId: null,
     };
   };
 
@@ -194,63 +262,126 @@ export const MacWindow: React.FC<{
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
 
-    const dx = e.clientX - drag.startX;
-    const dy = e.clientY - drag.startY;
-    const menuH = getMenuBarHeight();
+    const rawDx = e.clientX - drag.startX;
+    const rawDy = e.clientY - drag.startY;
+    const vw = viewportRef.current.w;
+    const vh = viewportRef.current.h;
+    const menuH = drag.menuH;
 
     // If dragging a maximized/snapped window far enough, restore custom size centered under cursor
-    let base = drag.originRect;
-    if (drag.wasSnappedOrZoomed && savedRect && Math.hypot(dx, dy) > 10) {
+    const saved = savedRectRef.current;
+    if (drag.wasSnappedOrZoomed && saved && Math.hypot(rawDx, rawDy) > 10) {
       const ratioX = Math.max(0.15, Math.min(0.85, (drag.startX - drag.originRect.left) / Math.max(1, drag.originRect.width)));
-      const restoredLeft = e.clientX - savedRect.width * ratioX;
-      base = {
+      const restoredLeft = Math.max(4, Math.min(vw - 180, e.clientX - saved.width * ratioX));
+      const restoredTop = Math.max(menuH + 2, Math.min(vh - 70, Math.max(menuH + 4, e.clientY - 20)));
+      const restored: Rect = {
         left: restoredLeft,
-        top: Math.max(menuH + 4, e.clientY - 20),
-        width: savedRect.width,
-        height: savedRect.height,
+        top: restoredTop,
+        width: saved.width,
+        height: saved.height,
       };
-      drag.originRect = base;
+      drag.originRect = restored;
       drag.startX = e.clientX;
       drag.startY = e.clientY;
       drag.wasSnappedOrZoomed = false;
+      drag.dx = 0;
+      drag.dy = 0;
+      drag.moved = true;
+      if (drag.rafId !== null) {
+        window.cancelAnimationFrame(drag.rafId);
+        drag.rafId = null;
+      }
+      if (windowElRef.current) {
+        windowElRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+      }
+      userMovedRef.current = true;
+      savedRectRef.current = null;
       setSavedRect(null);
+      rectRef.current = restored;
+      setRect(restored);
+      return;
     }
 
-    const nextLeft = Math.max(4, Math.min(viewport.w - 180, base.left + (e.clientX - drag.startX)));
-    const nextTop = Math.max(menuH + 2, Math.min(viewport.h - 70, base.top + (e.clientY - drag.startY)));
-    userMovedRef.current = true;
-    setRect({ ...base, left: nextLeft, top: nextTop });
+    const base = drag.originRect;
+    const nextLeft = Math.max(4, Math.min(vw - 180, base.left + (e.clientX - drag.startX)));
+    const nextTop = Math.max(menuH + 2, Math.min(vh - 70, base.top + (e.clientY - drag.startY)));
+    drag.dx = nextLeft - base.left;
+    drag.dy = nextTop - base.top;
+    if (drag.dx !== 0 || drag.dy !== 0) {
+      drag.moved = true;
+      userMovedRef.current = true;
+    }
 
-    // Edge / Half-screen snap detection
+    if (drag.rafId === null) {
+      drag.rafId = window.requestAnimationFrame(() => {
+        const active = dragRef.current;
+        if (!active) return;
+        active.rafId = null;
+        if (windowElRef.current) {
+          windowElRef.current.style.transform = `translate3d(${active.dx}px, ${active.dy}px, 0)`;
+        }
+      });
+    }
+
+    // Edge / Half-screen snap detection (debounced: only updates React state on zone transitions)
+    let nextZone: SnapZone = null;
     if (e.clientX <= 18) {
-      setSnapPreview('left');
-    } else if (e.clientX >= viewport.w - 18) {
-      setSnapPreview('right');
+      nextZone = 'left';
+    } else if (e.clientX >= vw - 18) {
+      nextZone = 'right';
     } else if (e.clientY <= menuH + 12) {
-      setSnapPreview('maximize');
-    } else {
-      setSnapPreview(null);
+      nextZone = 'maximize';
     }
+    updateSnapPreview(nextZone);
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (drag.rafId !== null) {
+      window.cancelAnimationFrame(drag.rafId);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    dragRef.current = null;
+    document.documentElement.classList.remove('is-dragging');
+
+    const committedRect: Rect = {
+      ...drag.originRect,
+      left: drag.originRect.left + drag.dx,
+      top: drag.originRect.top + drag.dy,
+    };
+    const activeSnap = snapPreviewRef.current;
+    const el = windowElRef.current;
+    if (el) {
+      el.style.transform = '';
+      el.style.willChange = '';
+      if (drag.moved || activeSnap) {
+        el.style.left = `${committedRect.left}px`;
+        el.style.top = `${committedRect.top}px`;
+        // Flush layout before .animated re-attaches so a normal drop never transitions backwards
+        // and a snapped drop animates cleanly from the dragged release position.
+        void el.offsetWidth;
+      }
+    }
+
     setIsInteracting(false);
 
-    if (snapPreview) {
+    if (activeSnap) {
       onSnapOrMaximize?.();
-      const target = computeSnapRect(snapPreview, viewport.w, viewport.h);
-      if (!savedRect) {
+      const target = computeSnapRect(activeSnap, viewportRef.current.w, viewportRef.current.h);
+      if (!savedRectRef.current) {
+        savedRectRef.current = drag.originRect;
         setSavedRect(drag.originRect);
       }
+      rectRef.current = target;
       setRect(target);
-      setSnapPreview(null);
+      updateSnapPreview(null);
       uiSfx.windowSnap();
+    } else if (drag.moved) {
+      rectRef.current = committedRect;
+      setRect(committedRect);
     }
   };
 
@@ -258,16 +389,26 @@ export const MacWindow: React.FC<{
     if (e.button !== 0) return;
     e.stopPropagation();
     onFocus();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore synthetic pointer events
+    }
     userMovedRef.current = true;
     setIsInteracting(true);
+    savedRectRef.current = null;
     setSavedRect(null);
+    document.documentElement.classList.add('is-resizing');
     resizeRef.current = {
       pointerId: e.pointerId,
       dir,
       startX: e.clientX,
       startY: e.clientY,
       originRect: rectRef.current,
+      menuH: getMenuBarHeight() + 4,
+      pendingRect: null,
+      lastAppliedRect: null,
+      rafId: null,
     };
   };
 
@@ -276,12 +417,14 @@ export const MacWindow: React.FC<{
     if (!r || r.pointerId !== e.pointerId) return;
     const dx = e.clientX - r.startX;
     const dy = e.clientY - r.startY;
-    const menuH = getMenuBarHeight() + 4;
-    const maxBottom = viewport.h - 28;
+    const vw = viewportRef.current.w;
+    const vh = viewportRef.current.h;
+    const menuH = r.menuH;
+    const maxBottom = vh - 28;
     let { left: nl, top: nt, width: nw, height: nh } = r.originRect;
 
     if (r.dir.includes('e')) {
-      nw = Math.max(minWidth, Math.min(viewport.w - nl - 6, r.originRect.width + dx));
+      nw = Math.max(minWidth, Math.min(vw - nl - 6, r.originRect.width + dx));
     }
     if (r.dir.includes('s')) {
       nh = Math.max(minHeight, Math.min(maxBottom - nt, r.originRect.height + dy));
@@ -297,31 +440,54 @@ export const MacWindow: React.FC<{
       nt = proposedTop;
     }
 
-    setRect({ left: nl, top: nt, width: nw, height: nh });
+    r.pendingRect = { left: nl, top: nt, width: nw, height: nh };
+    if (r.rafId === null) {
+      r.rafId = window.requestAnimationFrame(() => {
+        const active = resizeRef.current;
+        if (!active || !active.pendingRect) return;
+        active.rafId = null;
+        const next = active.pendingRect;
+        active.lastAppliedRect = next;
+        const el = windowElRef.current;
+        if (el) {
+          el.style.left = `${next.left}px`;
+          el.style.top = `${next.top}px`;
+          el.style.width = `${next.width}px`;
+          el.style.height = `${next.height}px`;
+        }
+      });
+    }
   };
 
   const finishResize = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = resizeRef.current;
     if (!r || r.pointerId !== e.pointerId) return;
+    resizeRef.current = null;
+    if (r.rafId !== null) {
+      window.cancelAnimationFrame(r.rafId);
+    }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
-    resizeRef.current = null;
+    document.documentElement.classList.remove('is-resizing');
+
+    const finalRect = r.pendingRect ?? r.lastAppliedRect;
+    if (finalRect) {
+      const el = windowElRef.current;
+      if (el) {
+        el.style.left = `${finalRect.left}px`;
+        el.style.top = `${finalRect.top}px`;
+        el.style.width = `${finalRect.width}px`;
+        el.style.height = `${finalRect.height}px`;
+        void el.offsetWidth;
+      }
+      rectRef.current = finalRect;
+      setRect(finalRect);
+    }
     setIsInteracting(false);
   };
 
   const snapGhostRect = snapPreview ? computeSnapRect(snapPreview, viewport.w, viewport.h) : null;
-
-  const resizeHandles: Array<{ dir: ResizeDir; style: React.CSSProperties }> = [
-    { dir: 'n', style: { top: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
-    { dir: 's', style: { bottom: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
-    { dir: 'e', style: { right: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
-    { dir: 'w', style: { left: -3, top: 12, bottom: 12, width: 7, cursor: 'ew-resize' } },
-    { dir: 'nw', style: { top: -4, left: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
-    { dir: 'ne', style: { top: -4, right: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
-    { dir: 'sw', style: { bottom: -4, left: -4, width: 14, height: 14, cursor: 'nesw-resize' } },
-    { dir: 'se', style: { bottom: -4, right: -4, width: 14, height: 14, cursor: 'nwse-resize' } },
-  ];
 
   return (
     <>
@@ -338,6 +504,7 @@ export const MacWindow: React.FC<{
         />
       )}
       <div
+        ref={windowElRef}
         data-window-id={windowId}
         data-focused={focused ? 'true' : 'false'}
         onPointerDown={onFocus}
@@ -351,13 +518,14 @@ export const MacWindow: React.FC<{
           display: minimized ? 'none' : 'flex',
         }}
       >
-        {/* Titlebar with pointer-capture 60fps drag + double-click zoom */}
+        {/* Titlebar with pointer-capture 60fps GPU-composited drag + double-click zoom */}
         <div
           className="xploreos-window-titlebar"
           onPointerDown={handleTitlePointerDown}
           onPointerMove={handleTitlePointerMove}
           onPointerUp={finishDrag}
           onPointerCancel={finishDrag}
+          onLostPointerCapture={finishDrag}
           onDoubleClick={(e) => {
             if ((e.target as HTMLElement).closest('button')) return;
             handleZoom();
@@ -425,6 +593,7 @@ export const MacWindow: React.FC<{
 
         {/* Content body */}
         <div
+          className="xploreos-window-body"
           style={{
             flex: 1,
             minHeight: 0,
@@ -437,7 +606,7 @@ export const MacWindow: React.FC<{
         </div>
 
         {/* 8-Edge & Corner Resize Hit Handles */}
-        {resizeHandles.map((handle) => (
+        {RESIZE_HANDLES.map((handle) => (
           <div
             key={handle.dir}
             data-resize-handle={handle.dir}
@@ -445,6 +614,7 @@ export const MacWindow: React.FC<{
             onPointerMove={handleResizeMove}
             onPointerUp={finishResize}
             onPointerCancel={finishResize}
+            onLostPointerCapture={finishResize}
             style={{
               position: 'absolute',
               zIndex: 10,
@@ -457,3 +627,6 @@ export const MacWindow: React.FC<{
     </>
   );
 };
+
+export const MacWindow = React.memo(MacWindowInner);
+MacWindow.displayName = 'MacWindow';

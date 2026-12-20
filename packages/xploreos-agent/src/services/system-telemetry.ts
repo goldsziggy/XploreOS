@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statfsSync } from 'node:fs';
+import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -11,6 +11,16 @@ import {
 } from '@xploreos/shared';
 
 const execFileAsync = promisify(execFile);
+
+const SNAPSHOT_TTL_MS = 5_000;
+const STORAGE_TTL_MS = 30_000;
+const BOOTC_TTL_MS = 60_000;
+const NFT_TTL_MS = 30_000;
+
+export interface CpuTickSample {
+  idle: number;
+  total: number;
+}
 
 export interface SystemTelemetryDeps {
   getDeviceControls?: () => DeviceControlsState;
@@ -27,19 +37,27 @@ export interface SystemTelemetryDeps {
   };
 }
 
-function readText(filePath: string): string | null {
+async function readTextAsync(filePath: string): Promise<string | null> {
   try {
-    return readFileSync(filePath, 'utf8').trim();
+    return (await fs.readFile(filePath, 'utf8')).trim();
   } catch {
     return null;
   }
 }
 
-function readNum(filePath: string): number | null {
-  const raw = readText(filePath);
+async function readNumAsync(filePath: string): Promise<number | null> {
+  const raw = await readTextAsync(filePath);
   if (raw === null || raw === '') return null;
   const num = Number(raw);
   return Number.isFinite(num) ? num : null;
+}
+
+async function readDirSafe(dirPath: string): Promise<string[]> {
+  try {
+    return await fs.readdir(dirPath);
+  } catch {
+    return [];
+  }
 }
 
 function round1(val: number): number {
@@ -49,6 +67,43 @@ function round1(val: number): number {
 function clamp(val: number, min: number, max: number): number {
   if (!Number.isFinite(val)) return min;
   return Math.max(min, Math.min(max, val));
+}
+
+/**
+ * Parse aggregate CPU tick counts from Linux `/proc/stat`.
+ * Line 0 format: `cpu  user nice system idle iowait irq softirq steal guest guest_nice`
+ */
+export function parseProcStatCpuTicks(raw: string): CpuTickSample | null {
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('cpu ')) continue;
+    const parts = trimmed.split(/\s+/).slice(1).map(Number);
+    if (parts.length < 4 || parts.slice(0, 4).some((n) => !Number.isFinite(n))) {
+      return null;
+    }
+    const idle = parts[3] + (Number.isFinite(parts[4]) ? parts[4] : 0);
+    let total = 0;
+    for (const val of parts) {
+      if (Number.isFinite(val) && val >= 0) total += val;
+    }
+    if (total <= 0) return null;
+    return { idle, total };
+  }
+  return null;
+}
+
+/**
+ * Compute aggregate busy CPU percentage across all cores between two `/proc/stat` samples.
+ */
+export function computeCpuDeltaPercent(
+  prev: CpuTickSample,
+  next: CpuTickSample
+): number | null {
+  const deltaTotal = next.total - prev.total;
+  if (!Number.isFinite(deltaTotal) || deltaTotal <= 0) return null;
+  const deltaIdle = Math.max(0, next.idle - prev.idle);
+  const busyPct = ((deltaTotal - deltaIdle) / deltaTotal) * 100;
+  return round1(clamp(busyPct, 0, 100));
 }
 
 function detectLanIp(): string | null {
@@ -66,8 +121,8 @@ function detectLanIp(): string | null {
   return fallback;
 }
 
-function readOsReleaseVersion(): string {
-  const raw = readText('/etc/os-release');
+async function readOsReleaseVersion(): Promise<string> {
+  const raw = await readTextAsync('/etc/os-release');
   if (!raw) return `XploreOS v0.3 (${os.platform()} dev)`;
   let prettyName: string | null = null;
   let name: string | null = null;
@@ -84,17 +139,17 @@ function readOsReleaseVersion(): string {
   return prettyName || (name && versionId ? `${name} ${versionId}` : name) || 'Fedora Atomic (XploreOS)';
 }
 
-function readLinuxHardwareModel(): string {
-  const product = readText('/sys/devices/virtual/dmi/id/product_name');
+async function readLinuxHardwareModel(): Promise<string> {
+  const product = await readTextAsync('/sys/devices/virtual/dmi/id/product_name');
   if (product) return product;
-  const board = readText('/sys/devices/virtual/dmi/id/board_name');
+  const board = await readTextAsync('/sys/devices/virtual/dmi/id/board_name');
   if (board) return board;
   return 'Linux x86_64';
 }
 
-function readCpuModel(): string {
+async function readCpuModel(): Promise<string> {
   if (process.platform === 'linux') {
-    const raw = readText('/proc/cpuinfo');
+    const raw = await readTextAsync('/proc/cpuinfo');
     if (raw) {
       const m = /^model name\s*:\s*(.+)$/im.exec(raw);
       if (m?.[1]) return m[1].trim();
@@ -104,10 +159,10 @@ function readCpuModel(): string {
   return cpus[0]?.model?.trim() || 'Intel Core i5 (MacBookPro)';
 }
 
-function readCpuLoadPercent(): number {
+async function readLoadavgFallbackPercent(): Promise<number> {
   const coreCount = Math.max(1, os.cpus().length || 1);
   if (process.platform === 'linux') {
-    const raw = readText('/proc/loadavg');
+    const raw = await readTextAsync('/proc/loadavg');
     if (raw) {
       const oneMin = Number(raw.split(/\s+/)[0]);
       if (Number.isFinite(oneMin)) {
@@ -123,9 +178,9 @@ function readCpuLoadPercent(): number {
   return 12.4;
 }
 
-function readMemoryMb(): { usedMb: number; totalMb: number } {
+async function readMemoryMb(): Promise<{ usedMb: number; totalMb: number }> {
   if (process.platform === 'linux') {
-    const raw = readText('/proc/meminfo');
+    const raw = await readTextAsync('/proc/meminfo');
     if (raw) {
       const totalMatch = /^MemTotal:\s*(\d+)\s*kB/im.exec(raw);
       const availMatch = /^MemAvailable:\s*(\d+)\s*kB/im.exec(raw);
@@ -144,9 +199,9 @@ function readMemoryMb(): { usedMb: number; totalMb: number } {
   return { usedMb: Math.max(0, totalMb - freeMb), totalMb };
 }
 
-function readUptimeSeconds(): number {
+async function readUptimeSeconds(): Promise<number> {
   if (process.platform === 'linux') {
-    const raw = readText('/proc/uptime');
+    const raw = await readTextAsync('/proc/uptime');
     if (raw) {
       const secs = Number(raw.split(/\s+/)[0]);
       if (Number.isFinite(secs) && secs >= 0) return Math.floor(secs);
@@ -155,22 +210,34 @@ function readUptimeSeconds(): number {
   return Math.max(0, Math.floor(os.uptime()));
 }
 
-function readLinuxFanRpm(): number | null {
+async function readLinuxHwmonSensors(): Promise<{ fanRpm: number | null; cpuTempC: number | null }> {
   const hwmonRoot = '/sys/class/hwmon';
-  if (!existsSync(hwmonRoot)) return null;
+  const hwmonDirs = await readDirSafe(hwmonRoot);
+
   let maxRpm: number | null = null;
-  try {
-    for (const dirName of readdirSync(hwmonRoot)) {
+  const preferredTemps: number[] = [];
+  const fallbackTemps: number[] = [];
+
+  await Promise.all(
+    hwmonDirs.map(async (dirName) => {
       const dir = path.join(hwmonRoot, dirName);
-      let entries: string[];
-      try {
-        entries = readdirSync(dir);
-      } catch {
-        continue;
-      }
-      for (const file of entries) {
-        if (!/^fan\d+_input$/.test(file)) continue;
-        const rpm = readNum(path.join(dir, file));
+      const [sensorNameRaw, entries] = await Promise.all([
+        readTextAsync(path.join(dir, 'name')),
+        readDirSafe(dir),
+      ]);
+      const sensorName = (sensorNameRaw ?? '').toLowerCase();
+      const isPreferred =
+        sensorName === 'coretemp' || sensorName === 'applesmc' || sensorName === 'k10temp';
+
+      const fanFiles = entries.filter((file) => /^fan\d+_input$/.test(file));
+      const tempFiles = entries.filter((file) => /^temp\d+_input$/.test(file));
+
+      const [fanVals, tempVals] = await Promise.all([
+        Promise.all(fanFiles.map((file) => readNumAsync(path.join(dir, file)))),
+        Promise.all(tempFiles.map((file) => readNumAsync(path.join(dir, file)))),
+      ]);
+
+      for (const rpm of fanVals) {
         if (rpm !== null && rpm >= 0 && rpm <= 15000) {
           const rounded = Math.round(rpm);
           if (maxRpm === null || rounded > maxRpm) {
@@ -178,64 +245,40 @@ function readLinuxFanRpm(): number | null {
           }
         }
       }
-    }
-  } catch {
-    return null;
-  }
-  return maxRpm;
-}
 
-function readLinuxCpuTempC(): number | null {
-  const hwmonRoot = '/sys/class/hwmon';
-  const preferred: number[] = [];
-  const fallback: number[] = [];
-
-  if (existsSync(hwmonRoot)) {
-    try {
-      for (const dirName of readdirSync(hwmonRoot)) {
-        const dir = path.join(hwmonRoot, dirName);
-        const sensorName = (readText(path.join(dir, 'name')) ?? '').toLowerCase();
-        const isPreferred = sensorName === 'coretemp' || sensorName === 'applesmc' || sensorName === 'k10temp';
-        let entries: string[];
-        try {
-          entries = readdirSync(dir);
-        } catch {
-          continue;
-        }
-        for (const file of entries) {
-          if (!/^temp\d+_input$/.test(file)) continue;
-          const milli = readNum(path.join(dir, file));
-          if (milli === null) continue;
-          const deg = milli > 200 ? milli / 1000 : milli;
-          if (deg >= 10 && deg <= 115) {
-            if (isPreferred) preferred.push(deg);
-            else fallback.push(deg);
-          }
-        }
-      }
-    } catch {
-      // Fall through to thermal_zone
-    }
-  }
-
-  if (preferred.length > 0) return round1(preferred[0]);
-  if (fallback.length > 0) return round1(fallback[0]);
-
-  const thermalRoot = '/sys/class/thermal';
-  if (existsSync(thermalRoot)) {
-    try {
-      for (const zone of readdirSync(thermalRoot)) {
-        if (!zone.startsWith('thermal_zone')) continue;
-        const milli = readNum(path.join(thermalRoot, zone, 'temp'));
+      for (const milli of tempVals) {
         if (milli === null) continue;
         const deg = milli > 200 ? milli / 1000 : milli;
-        if (deg >= 10 && deg <= 115) return round1(deg);
+        if (deg >= 10 && deg <= 115) {
+          if (isPreferred) preferredTemps.push(deg);
+          else fallbackTemps.push(deg);
+        }
       }
-    } catch {
-      // Ignore
+    })
+  );
+
+  let cpuTempC: number | null =
+    preferredTemps.length > 0
+      ? round1(preferredTemps[0])
+      : fallbackTemps.length > 0
+        ? round1(fallbackTemps[0])
+        : null;
+
+  if (cpuTempC === null) {
+    const thermalRoot = '/sys/class/thermal';
+    const zones = (await readDirSafe(thermalRoot)).filter((z) => z.startsWith('thermal_zone'));
+    for (const zone of zones) {
+      const milli = await readNumAsync(path.join(thermalRoot, zone, 'temp'));
+      if (milli === null) continue;
+      const deg = milli > 200 ? milli / 1000 : milli;
+      if (deg >= 10 && deg <= 115) {
+        cpuTempC = round1(deg);
+        break;
+      }
     }
   }
-  return null;
+
+  return { fanRpm: maxRpm, cpuTempC };
 }
 
 interface LinuxBatteryDetails {
@@ -246,7 +289,7 @@ interface LinuxBatteryDetails {
   acConnected: boolean;
 }
 
-function readLinuxBatteryDetails(): LinuxBatteryDetails {
+async function readLinuxBatteryDetails(): Promise<LinuxBatteryDetails> {
   const root = '/sys/class/power_supply';
   const result: LinuxBatteryDetails = {
     percent: null,
@@ -255,55 +298,72 @@ function readLinuxBatteryDetails(): LinuxBatteryDetails {
     cycleCount: null,
     acConnected: false,
   };
-  if (!existsSync(root)) return result;
+  const entries = await readDirSafe(root);
+  if (entries.length === 0) return result;
 
-  try {
-    let foundMains = false;
-    let mainsOnline = false;
-    for (const entry of readdirSync(root)) {
-      const dir = path.join(root, entry);
-      const type = (readText(path.join(dir, 'type')) ?? '').toLowerCase();
-      if (type === 'mains') {
-        foundMains = true;
-        if (readNum(path.join(dir, 'online')) === 1) mainsOnline = true;
-        continue;
+  let foundMains = false;
+  let mainsOnline = false;
+
+  for (const entry of entries) {
+    const dir = path.join(root, entry);
+    const type = ((await readTextAsync(path.join(dir, 'type'))) ?? '').toLowerCase();
+    if (type === 'mains') {
+      foundMains = true;
+      if ((await readNumAsync(path.join(dir, 'online'))) === 1) mainsOnline = true;
+      continue;
+    }
+    if (type === 'battery' && result.percent === null) {
+      const [
+        cap,
+        statusRaw,
+        energyFull,
+        energyDesign,
+        chargeFull,
+        chargeDesign,
+        cycles,
+      ] = await Promise.all([
+        readNumAsync(path.join(dir, 'capacity')),
+        readTextAsync(path.join(dir, 'status')),
+        readNumAsync(path.join(dir, 'energy_full')),
+        readNumAsync(path.join(dir, 'energy_full_design')),
+        readNumAsync(path.join(dir, 'charge_full')),
+        readNumAsync(path.join(dir, 'charge_full_design')),
+        readNumAsync(path.join(dir, 'cycle_count')),
+      ]);
+
+      if (cap !== null) result.percent = Math.round(clamp(cap, 0, 100));
+
+      const status = (statusRaw ?? 'unknown').toLowerCase().replace(/\s+/g, '_');
+      result.status = status || 'unknown';
+
+      // Apple MacBook Pro BAT0 exposes either energy_full* or charge_full*
+      if (energyFull !== null && energyDesign !== null && energyDesign > 0) {
+        result.healthPercent = Math.round(clamp((energyFull / energyDesign) * 100, 0, 100));
+      } else if (chargeFull !== null && chargeDesign !== null && chargeDesign > 0) {
+        result.healthPercent = Math.round(clamp((chargeFull / chargeDesign) * 100, 0, 100));
       }
-      if (type === 'battery' && result.percent === null) {
-        const cap = readNum(path.join(dir, 'capacity'));
-        if (cap !== null) result.percent = Math.round(clamp(cap, 0, 100));
 
-        const status = (readText(path.join(dir, 'status')) ?? 'unknown').toLowerCase().replace(/\s+/g, '_');
-        result.status = status || 'unknown';
-
-        // Apple MacBook Pro BAT0 exposes either energy_full* or charge_full*
-        const energyFull = readNum(path.join(dir, 'energy_full'));
-        const energyDesign = readNum(path.join(dir, 'energy_full_design'));
-        const chargeFull = readNum(path.join(dir, 'charge_full'));
-        const chargeDesign = readNum(path.join(dir, 'charge_full_design'));
-        if (energyFull !== null && energyDesign !== null && energyDesign > 0) {
-          result.healthPercent = Math.round(clamp((energyFull / energyDesign) * 100, 0, 100));
-        } else if (chargeFull !== null && chargeDesign !== null && chargeDesign > 0) {
-          result.healthPercent = Math.round(clamp((chargeFull / chargeDesign) * 100, 0, 100));
-        }
-
-        const cycles = readNum(path.join(dir, 'cycle_count'));
-        if (cycles !== null && cycles >= 0) {
-          result.cycleCount = Math.round(cycles);
-        }
+      if (cycles !== null && cycles >= 0) {
+        result.cycleCount = Math.round(cycles);
       }
     }
-    result.acConnected = foundMains
-      ? mainsOnline
-      : result.status === 'charging' || result.status === 'full';
-  } catch {
-    // Ignore sysfs read errors
   }
+
+  result.acConnected = foundMains
+    ? mainsOnline
+    : result.status === 'charging' || result.status === 'full';
 
   return result;
 }
 
 export class SystemTelemetryService {
   private readonly isLinux: boolean;
+  private cachedStaticIdentity: {
+    osVersion: string;
+    hardwareModel: string;
+    cpuModel: string;
+  } | null = null;
+  private prevCpuSample: CpuTickSample | null = null;
   private cachedBootc: { value: string | null; checkedAtMs: number } | null = null;
   private cachedNft: { active: boolean; verified: boolean; checkedAtMs: number } | null = null;
   private cachedStorage: { value: { usedGb: number; totalGb: number }; checkedAtMs: number } | null = null;
@@ -314,9 +374,50 @@ export class SystemTelemetryService {
     this.isLinux = process.platform === 'linux' && process.env.XPLOREOS_TELEMETRY_MOCK !== '1';
   }
 
+  private async readStaticIdentity(): Promise<{
+    osVersion: string;
+    hardwareModel: string;
+    cpuModel: string;
+  }> {
+    if (this.cachedStaticIdentity) return this.cachedStaticIdentity;
+    if (!this.isLinux) {
+      this.cachedStaticIdentity = {
+        osVersion: `XploreOS v0.3 (${os.platform()} dev)`,
+        hardwareModel: 'MacBookPro12,1 (Dev)',
+        cpuModel: await readCpuModel(),
+      };
+      return this.cachedStaticIdentity;
+    }
+    const [osVersion, hardwareModel, cpuModel] = await Promise.all([
+      readOsReleaseVersion(),
+      readLinuxHardwareModel(),
+      readCpuModel(),
+    ]);
+    this.cachedStaticIdentity = { osVersion, hardwareModel, cpuModel };
+    return this.cachedStaticIdentity;
+  }
+
+  private async readCpuLoadPercent(): Promise<number> {
+    if (process.platform === 'linux') {
+      const rawStat = await readTextAsync('/proc/stat');
+      if (rawStat) {
+        const sample = parseProcStatCpuTicks(rawStat);
+        if (sample) {
+          const prev = this.prevCpuSample;
+          this.prevCpuSample = sample;
+          if (prev) {
+            const deltaPct = computeCpuDeltaPercent(prev, sample);
+            if (deltaPct !== null) return deltaPct;
+          }
+        }
+      }
+    }
+    return readLoadavgFallbackPercent();
+  }
+
   private async readStorageGb(): Promise<{ usedGb: number; totalGb: number }> {
     const now = Date.now();
-    if (this.cachedStorage && now - this.cachedStorage.checkedAtMs < 15_000) {
+    if (this.cachedStorage && now - this.cachedStorage.checkedAtMs < STORAGE_TTL_MS) {
       return this.cachedStorage.value;
     }
     if (this.isLinux) {
@@ -347,13 +448,15 @@ export class SystemTelemetryService {
 
     try {
       const target = process.platform === 'win32' ? path.parse(process.cwd()).root || 'C:\\' : '/';
-      const st = statfsSync(target);
+      const st = await fs.statfs(target);
       const totalBytes = Number(st.blocks) * Number(st.bsize);
       const availBytes = Number(st.bavail) * Number(st.bsize);
       if (Number.isFinite(totalBytes) && totalBytes > 0) {
         const usedBytes = Math.max(0, totalBytes - availBytes);
         const gb = 1024 * 1024 * 1024;
-        return { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
+        const val = { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
+        this.cachedStorage = { value: val, checkedAtMs: now };
+        return val;
       }
     } catch {
       // Fallback for restricted sandbox
@@ -364,7 +467,7 @@ export class SystemTelemetryService {
   private async readBootcImage(): Promise<string | null> {
     if (!this.isLinux) return 'ghcr.io/goldsziggy/xploreos:v0.3-dev';
     const now = Date.now();
-    if (this.cachedBootc && now - this.cachedBootc.checkedAtMs < 60_000) {
+    if (this.cachedBootc && now - this.cachedBootc.checkedAtMs < BOOTC_TTL_MS) {
       return this.cachedBootc.value;
     }
 
@@ -400,7 +503,7 @@ export class SystemTelemetryService {
       return { active: true, verified: true };
     }
     const now = Date.now();
-    if (this.cachedNft && now - this.cachedNft.checkedAtMs < 10_000) {
+    if (this.cachedNft && now - this.cachedNft.checkedAtMs < NFT_TTL_MS) {
       return { active: this.cachedNft.active, verified: this.cachedNft.verified };
     }
 
@@ -425,7 +528,7 @@ export class SystemTelemetryService {
 
   async collect(deps: SystemTelemetryDeps = {}, options?: { bypassCache?: boolean }): Promise<SystemTelemetry> {
     const now = Date.now();
-    if (!options?.bypassCache && this.cachedSnapshot && now - this.cachedSnapshot.collectedAtMs < 2000) {
+    if (!options?.bypassCache && this.cachedSnapshot && now - this.cachedSnapshot.collectedAtMs < SNAPSHOT_TTL_MS) {
       return this.cachedSnapshot.value;
     }
     if (!options?.bypassCache && this.inflightCollect) {
@@ -454,7 +557,26 @@ export class SystemTelemetryService {
       deps.getTailscaleStatus?.() ?? deps.tailscale?.getStatus() ?? null
     );
 
-    const [storage, bootcImage, nft, geometry, activeWorkspace, tailscale] = await Promise.all([
+    const [
+      identity,
+      cpuLoadPercent,
+      mem,
+      uptimeSeconds,
+      hwmon,
+      linuxBattery,
+      storage,
+      bootcImage,
+      nft,
+      geometry,
+      activeWorkspace,
+      tailscale,
+    ] = await Promise.all([
+      this.readStaticIdentity(),
+      this.readCpuLoadPercent(),
+      readMemoryMb(),
+      readUptimeSeconds(),
+      this.isLinux ? readLinuxHwmonSensors() : Promise.resolve({ fanRpm: 2150, cpuTempC: 46.5 }),
+      this.isLinux ? readLinuxBatteryDetails() : Promise.resolve(null),
       this.readStorageGb(),
       this.readBootcImage(),
       this.checkNftablesAirgap(),
@@ -462,9 +584,6 @@ export class SystemTelemetryService {
       workspacePromise.catch(() => 1),
       tailscalePromise.catch(() => null),
     ]);
-
-    const mem = readMemoryMb();
-    const linuxBattery = this.isLinux ? readLinuxBatteryDetails() : null;
 
     const batteryPercent =
       deviceControls?.batteryPercent ??
@@ -482,18 +601,18 @@ export class SystemTelemetryService {
 
     return SystemTelemetrySchema.parse({
       hostname: os.hostname() || 'xploreos.local',
-      osVersion: this.isLinux ? readOsReleaseVersion() : `XploreOS v0.3 (${os.platform()} dev)`,
+      osVersion: identity.osVersion,
       bootcImage,
-      hardwareModel: this.isLinux ? readLinuxHardwareModel() : 'MacBookPro12,1 (Dev)',
-      cpuModel: readCpuModel(),
-      cpuLoadPercent: readCpuLoadPercent(),
+      hardwareModel: identity.hardwareModel,
+      cpuModel: identity.cpuModel,
+      cpuLoadPercent,
       memoryUsedMb: mem.usedMb,
       memoryTotalMb: mem.totalMb,
       storageUsedGb: storage.usedGb,
       storageTotalGb: storage.totalGb,
-      fanRpm: this.isLinux ? readLinuxFanRpm() : 2150,
-      cpuTempC: this.isLinux ? readLinuxCpuTempC() : 46.5,
-      uptimeSeconds: readUptimeSeconds(),
+      fanRpm: hwmon.fanRpm,
+      cpuTempC: hwmon.cpuTempC,
+      uptimeSeconds,
       displayWidth: Math.max(640, Math.round(geometry.width || 2560)),
       displayHeight: Math.max(480, Math.round(geometry.height || 1600)),
       displayScale: geometry.scale > 0 ? geometry.scale : 2,

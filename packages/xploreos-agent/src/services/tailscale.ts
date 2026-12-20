@@ -234,6 +234,13 @@ function scrubAuthKey(text: string, authKey?: string): string {
   return text.split(authKey.trim()).join('[authkey-redacted]');
 }
 
+export interface TailscaleGetStatusOptions {
+  certSans?: string[];
+  force?: boolean;
+}
+
+const TAILSCALE_STATUS_TTL_MS = 25_000;
+
 export class TailscaleService {
   private readonly adminPort: number;
   private readonly broadcastShellEvent?: (event: ShellWsEvent) => void;
@@ -244,6 +251,8 @@ export class TailscaleService {
 
   private lastLoginUrl: string | null = null;
   private lastError: string | null = null;
+  private cachedStatus: { status: TailscaleStatus; fetchedAtMs: number } | null = null;
+  private inflightStatus: Promise<TailscaleStatus> | null = null;
 
   constructor(options: TailscaleServiceOptions = {}) {
     this.adminPort = options.adminPort ?? 8443;
@@ -284,8 +293,36 @@ export class TailscaleService {
     return verifyKidAirgapFromNftOutput(res.stdout);
   }
 
-  async getStatus(certSans?: string[]): Promise<TailscaleStatus> {
-    const effectiveSans = this.resolveEffectiveCertSans(certSans);
+  invalidateCache(): void {
+    this.cachedStatus = null;
+  }
+
+  private applyCertSans(status: TailscaleStatus, effectiveSans: string[]): TailscaleStatus {
+    return {
+      ...status,
+      certSans: effectiveSans,
+      certIncludesTailscale: certSansIncludeTailscale(
+        effectiveSans,
+        status.tailnetIp,
+        status.magicDnsName
+      ),
+    };
+  }
+
+  async getStatus(
+    certSansOrOptions?: string[] | TailscaleGetStatusOptions,
+    extraOptions?: { force?: boolean }
+  ): Promise<TailscaleStatus> {
+    let explicitSans: string[] | undefined;
+    let force = Boolean(extraOptions?.force);
+    if (Array.isArray(certSansOrOptions)) {
+      explicitSans = certSansOrOptions;
+    } else if (certSansOrOptions && typeof certSansOrOptions === 'object') {
+      explicitSans = certSansOrOptions.certSans;
+      if (certSansOrOptions.force) force = true;
+    }
+
+    const effectiveSans = this.resolveEffectiveCertSans(explicitSans);
 
     if (!this.isLinuxRuntime()) {
       return {
@@ -304,6 +341,32 @@ export class TailscaleService {
       };
     }
 
+    const now = Date.now();
+    if (
+      !force &&
+      this.cachedStatus &&
+      now - this.cachedStatus.fetchedAtMs < TAILSCALE_STATUS_TTL_MS
+    ) {
+      return this.applyCertSans(this.cachedStatus.status, effectiveSans);
+    }
+
+    if (!force && this.inflightStatus) {
+      const shared = await this.inflightStatus;
+      return this.applyCertSans(shared, effectiveSans);
+    }
+
+    const run = this.fetchLinuxStatus(effectiveSans).then((status) => {
+      this.cachedStatus = { status, fetchedAtMs: Date.now() };
+      return status;
+    });
+    this.inflightStatus = run.finally(() => {
+      if (this.inflightStatus === run) this.inflightStatus = null;
+    });
+    const fresh = await run;
+    return this.applyCertSans(fresh, effectiveSans);
+  }
+
+  private async fetchLinuxStatus(effectiveSans: string[]): Promise<TailscaleStatus> {
     const tailscaleBin = this.resolveTailscaleBin();
     const kidAirgapVerified = await this.verifyKidAirgap();
 
@@ -411,9 +474,10 @@ export class TailscaleService {
   }
 
   async bringUp(options?: { authKey?: string; certSans?: string[] }): Promise<TailscaleStatus> {
+    this.invalidateCache();
     if (!this.isLinuxRuntime()) {
       this.lastError = 'Tailscale control requires Linux with tailscaled installed';
-      const status = await this.getStatus(options?.certSans);
+      const status = await this.getStatus(options?.certSans, { force: true });
       this.broadcastShellEvent?.({ type: 'TAILSCALE_UPDATED', tailscale: status });
       return status;
     }
@@ -421,7 +485,7 @@ export class TailscaleService {
     const tailscaleBin = this.resolveTailscaleBin();
     if (!tailscaleBin) {
       this.lastError = 'tailscale binary is not installed on this appliance';
-      const status = await this.getStatus(options?.certSans);
+      const status = await this.getStatus(options?.certSans, { force: true });
       this.broadcastShellEvent?.({ type: 'TAILSCALE_UPDATED', tailscale: status });
       return status;
     }
@@ -434,7 +498,7 @@ export class TailscaleService {
       const startRes = await this.execRunner('systemctl', ['start', 'tailscaled'], 8_000);
       if (startRes.exitCode !== 0) {
         this.lastError = startRes.stderr.trim() || 'Failed to start tailscaled service';
-        const status = await this.getStatus(options?.certSans);
+        const status = await this.getStatus(options?.certSans, { force: true });
         this.broadcastShellEvent?.({ type: 'TAILSCALE_UPDATED', tailscale: status });
         return status;
       }
@@ -472,7 +536,8 @@ export class TailscaleService {
       }
     }
 
-    const status = await this.getStatus(options?.certSans);
+    this.invalidateCache();
+    const status = await this.getStatus(options?.certSans, { force: true });
     if (!status.connected && !status.loginUrl && this.lastLoginUrl) {
       status.loginUrl = this.lastLoginUrl;
     }
@@ -481,8 +546,9 @@ export class TailscaleService {
   }
 
   async bringDown(certSans?: string[]): Promise<TailscaleStatus> {
+    this.invalidateCache();
     if (!this.isLinuxRuntime()) {
-      const status = await this.getStatus(certSans);
+      const status = await this.getStatus(certSans, { force: true });
       this.broadcastShellEvent?.({ type: 'TAILSCALE_UPDATED', tailscale: status });
       return status;
     }
@@ -498,7 +564,8 @@ export class TailscaleService {
       }
     }
 
-    const status = await this.getStatus(certSans);
+    this.invalidateCache();
+    const status = await this.getStatus(certSans, { force: true });
     this.broadcastShellEvent?.({ type: 'TAILSCALE_UPDATED', tailscale: status });
     return status;
   }
