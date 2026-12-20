@@ -59,6 +59,8 @@ export const ChildProfileSchema = z.object({
   appsRestricted: z.boolean(),
   allowedAppSlugs: z.array(z.string()),
   sortOrder: z.number().int(),
+  grokbotAgentId: z.string().nullable().optional(),
+  grokbotDisplayName: z.string().nullable().optional(),
 });
 export type ChildProfile = z.infer<typeof ChildProfileSchema>;
 

@@ -952,7 +952,7 @@
 }
 
 /* ============================================================================
- * Thermal Control Panel (Mac & Tailscale)
+ * Thermal Control Panel (Device & Tailscale)
  * ============================================================================ */
 
 .gw-thermal-metrics {
@@ -1117,6 +1117,449 @@
 }
 
 /* ============================================================================
+ * Grok Bot Companion Manager (gbot) — First-Class Roster, CRUD, Skills & Test
+ * Zero backdrop-filter, full Light/Dark tokens, zero 390px horizontal overflow
+ * ============================================================================ */
+
+.pill-blue {
+  background: var(--gw-blue-soft);
+  border-color: var(--gw-blue-border);
+  color: var(--gw-blue);
+}
+
+.pill-purple {
+  background: var(--gw-purple-soft);
+  border-color: var(--gw-purple-border);
+  color: var(--gw-purple);
+}
+
+.gbot-panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gbot-hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  align-items: start;
+}
+
+.gbot-hero-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gbot-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gbot-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gbot-hero-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gbot-hero-name {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--gw-ink);
+  overflow-wrap: anywhere;
+}
+
+.gbot-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gbot-id-line {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gbot-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.gbot-avatar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  background: var(--gw-surface-elevated);
+  border: 1px solid var(--gw-border);
+  flex-shrink: 0;
+}
+
+.gbot-color-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  border: 1px solid var(--gw-border-strong);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.gbot-test-box {
+  gap: 10px;
+}
+
+.gbot-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gbot-prompt-chip,
+.gbot-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.gbot-prompt-chip:hover,
+.gbot-preset-chip:hover {
+  background: var(--gw-surface-hover);
+  border-color: var(--gw-border-strong);
+  color: var(--gw-ink);
+}
+
+.gbot-test-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gbot-test-input-row .field-input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.gbot-test-reply {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--gw-surface);
+  border: 1px solid var(--gw-blue-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gbot-test-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gbot-test-reply-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--gw-ink);
+}
+
+.gbot-test-reply-body {
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--gw-ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.gbot-alert-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.gbot-create-drawer {
+  gap: 12px;
+  border-color: var(--gw-emerald-border);
+}
+
+.gbot-preset-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gbot-preview-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--gw-surface);
+  border: 1px solid var(--gw-border);
+}
+
+.gbot-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.gbot-swatch-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gw-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.1s ease;
+}
+
+.gbot-swatch-btn:hover {
+  transform: scale(1.08);
+}
+
+.gbot-swatch-btn.selected {
+  box-shadow: 0 0 0 2px var(--gw-surface), 0 0 0 4px var(--gw-ink);
+}
+
+.gbot-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gbot-search-wrap {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.gbot-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--gw-ink-dim);
+  pointer-events: none;
+}
+
+.gbot-search-input {
+  padding-left: 31px;
+  min-height: 36px;
+}
+
+.gbot-filter-group {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.gbot-filter-pill {
+  min-height: 32px;
+}
+
+.gbot-roster-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gbot-bot-card {
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border);
+  border-radius: 14px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gbot-bot-card.is-assigned {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+}
+
+.gbot-bot-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+}
+
+.gbot-bot-card-head {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gbot-bot-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.gbot-bot-name {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--gw-ink);
+  overflow-wrap: anywhere;
+}
+
+.gbot-bot-title {
+  font-size: 0.77rem;
+  color: var(--gw-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.gbot-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.gbot-bot-desc {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--gw-ink-secondary);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.gbot-bot-card.is-editing .gbot-bot-desc {
+  -webkit-line-clamp: unset;
+}
+
+.gbot-bot-id {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.gbot-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.gbot-touch-btn {
+  min-height: 36px;
+}
+
+.gbot-selected-pill {
+  min-height: 36px;
+  padding: 6px 11px;
+}
+
+.gbot-delete-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gbot-edit-drawer {
+  margin-top: 4px;
+  gap: 10px;
+  background: var(--gw-surface);
+  border-color: var(--gw-border-strong);
+}
+
+.gbot-edit-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.gbot-skills-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gbot-skill-card {
+  gap: 6px;
+}
+
+.gbot-skill-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.gbot-skill-desc {
+  margin: 0;
+  font-size: 0.77rem;
+  line-height: 1.42;
+  color: var(--gw-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================================
  * Responsive Desktop Enhancements (>= 768px)
  * ============================================================================ */
 
@@ -1150,6 +1593,28 @@
 
   .gw-hub-kbd-hint {
     display: inline-flex;
+  }
+
+  .gbot-skills-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .gbot-hero-grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+
+  .gbot-roster-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gbot-bot-card.is-editing {
+    grid-column: 1 / -1;
+  }
+
+  .gbot-skills-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 

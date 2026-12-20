@@ -1,19 +1,25 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type {
-  ActivePlaySession,
-  AppManifest,
-  CoinLedgerEntry,
-  DeviceControlsState,
-  GamePackageSpec,
-  GrokbotCloudHardening,
-  GrokbotConfig,
-  GrokbotMessage,
-  MailContact,
-  PiggyBankStatus,
-  QuarantinedMailItem,
-  ShellWsEvent,
-  SystemPolicies,
+import {
+  GrokbotAvatarColorSchema,
+  GrokbotAvatarShapeSchema,
+  type ActivePlaySession,
+  type AppManifest,
+  type CoinLedgerEntry,
+  type DeviceControlsState,
+  type GamePackageSpec,
+  type GrokbotBotCreateInput,
+  type GrokbotChildAssignment,
+  type GrokbotCloudHardening,
+  type GrokbotConfig,
+  type GrokbotMessage,
+  type GrokbotRemoteAgent,
+  type GrokbotSkill,
+  type MailContact,
+  type PiggyBankStatus,
+  type QuarantinedMailItem,
+  type ShellWsEvent,
+  type SystemPolicies,
 } from '@xploreos/shared';
 import type { EarnedPlayEngine } from '../services/economy.js';
 
@@ -163,6 +169,32 @@ export interface XploreOsStateBridge {
     cloudHardeningChecklist?: Partial<GrokbotCloudHardening>;
   }) => Promise<GrokbotConfig>;
   getGrokbotTranscript: (limit?: number) => GrokbotMessage[];
+  listGrokbotAgents?: (profileId?: string) => Promise<{
+    mode: 'live' | 'mock';
+    agents: GrokbotRemoteAgent[];
+    allowedAgentId: string;
+    activeCompanion: GrokbotChildAssignment;
+    cliAvailable: boolean;
+    cliVersion: string | null;
+  }>;
+  assignGrokbotBot?: (input: {
+    profileId?: string;
+    agentId?: string;
+    displayName?: string;
+    setAsDefault?: boolean;
+    clearCustom?: boolean;
+  }) => Promise<{
+    config: GrokbotConfig;
+    activeCompanion: GrokbotChildAssignment;
+  }>;
+  createGrokbotBot?: (input: GrokbotBotCreateInput) => Promise<{
+    mode: 'live' | 'mock';
+    bot: GrokbotRemoteAgent;
+    agents: GrokbotRemoteAgent[];
+    config: GrokbotConfig;
+    activeCompanion?: GrokbotChildAssignment;
+  }>;
+  listGrokbotSkills?: () => Promise<{ mode: 'live' | 'mock'; skills: GrokbotSkill[] }>;
   getDeviceControls: () => DeviceControlsState;
   setDeviceControls: (input: {
     volumePercent?: number;
@@ -850,6 +882,140 @@ export function createXploreOsMcpServer(
         return { content: [{ type: 'text', text: JSON.stringify({ ok: true, ...res }, null, 2) }] };
       }
       return { content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'Unsupported override action' }) }] };
+    }
+  );
+
+  // 18. list_grokbot_agents
+  mcp.tool(
+    'list_grokbot_agents',
+    'List available Grok Bot AI companions (and optionally shared skills) along with the household default and active companion for a child profile',
+    {
+      profileId: z.string().optional(),
+      includeSkills: z.boolean().optional(),
+    },
+    async ({ profileId, includeSkills }) => {
+      if (!bridge.listGrokbotAgents) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Grok Bot companion listing is not configured on this device.' }],
+        };
+      }
+      try {
+        const result = await bridge.listGrokbotAgents(profileId);
+        let skills: GrokbotSkill[] | undefined;
+        if (includeSkills && bridge.listGrokbotSkills) {
+          const skillRes = await bridge.listGrokbotSkills().catch(() => null);
+          if (skillRes) skills = skillRes.skills;
+        }
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(
+                { ok: true, ...result, ...(skills !== undefined ? { skills } : {}) },
+                null,
+                2
+              ),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: err instanceof Error ? err.message : 'Failed to list Grok Bot companions',
+            },
+          ],
+        };
+      }
+    }
+  );
+
+  // 19. select_grokbot_companion
+  mcp.tool(
+    'select_grokbot_companion',
+    'Pin a Grok Bot AI companion as the household default, assign a specific companion to a child profile, or clear a child custom override',
+    {
+      agentId: z.string().max(128).optional(),
+      profileId: z.string().optional(),
+      displayName: z.string().min(1).max(48).optional(),
+      setAsDefault: z.boolean().optional(),
+      clearCustom: z.boolean().optional(),
+    },
+    async (input) => {
+      if (!bridge.assignGrokbotBot) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Grok Bot companion assignment is not configured on this device.' }],
+        };
+      }
+      try {
+        const result = await bridge.assignGrokbotBot(input);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ ok: true, ...result }, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: err instanceof Error ? err.message : 'Failed to assign Grok Bot companion',
+            },
+          ],
+        };
+      }
+    }
+  );
+
+  // 20. create_grokbot_bot
+  mcp.tool(
+    'create_grokbot_bot',
+    'Create a new Grok Bot AI companion with custom name, title, instructions (description), avatar shape and color, and optionally assign it immediately',
+    {
+      name: z.string().min(1).max(64),
+      title: z.string().max(80).optional(),
+      description: z.string().max(2000).optional(),
+      avatarShape: GrokbotAvatarShapeSchema.optional(),
+      avatarColor: GrokbotAvatarColorSchema.optional(),
+      assignToProfileId: z.string().optional(),
+      setAsDefault: z.boolean().optional(),
+    },
+    async (input) => {
+      if (!bridge.createGrokbotBot) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Grok Bot companion creation is not configured on this device.' }],
+        };
+      }
+      try {
+        const result = await bridge.createGrokbotBot(input);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ ok: true, ...result }, null, 2),
+            },
+          ],
+        };
+      } catch (err) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: err instanceof Error ? err.message : 'Failed to create Grok Bot companion',
+            },
+          ],
+        };
+      }
     }
   );
 

@@ -1712,6 +1712,15 @@ export const App: React.FC = () => {
               if (msg.guideId) {
                 setGuideOverride(msg.guideId);
               }
+              if (msg.grokbotAgentId !== undefined || msg.grokbotDisplayName !== undefined) {
+                setGrokbotRefreshNonce((n) => n + 1);
+                if (typeof msg.grokbotDisplayName === 'string' && msg.grokbotDisplayName.trim()) {
+                  setGrokbotDisplayName(msg.grokbotDisplayName);
+                  grokbotDisplayNameRef.current = msg.grokbotDisplayName;
+                } else {
+                  void syncBootstrap();
+                }
+              }
             }
             break;
           }

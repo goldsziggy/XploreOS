@@ -5,18 +5,25 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
-import type {
-  AgeTheme,
-  GrokbotAttachment,
-  GrokbotBootstrapSummary,
-  GrokbotCloudHardening,
-  GrokbotConfig,
-  GrokbotKidState,
-  GrokbotMessage,
-  GrokbotRemoteAgent,
-  GrokbotStarterPrompt,
-  ShellWsEvent,
-  SystemPolicies,
+import {
+  GrokbotBotCreateInputSchema,
+  GrokbotBotUpdateInputSchema,
+  type AgeTheme,
+  type GrokbotAttachment,
+  type GrokbotBootstrapSummary,
+  type GrokbotBotCreateInput,
+  type GrokbotBotUpdateInput,
+  type GrokbotChildAssignment,
+  type GrokbotCloudHardening,
+  type GrokbotConfig,
+  type GrokbotKidState,
+  type GrokbotMessage,
+  type GrokbotRemoteAgent,
+  type GrokbotSkill,
+  type GrokbotStarterPrompt,
+  type GrokbotTestPromptResult,
+  type ShellWsEvent,
+  type SystemPolicies,
 } from '@xploreos/shared';
 import * as schema from '../db/schema.js';
 import { scrubUrlsAndDomains, stripHtmlToPlainText } from './mail-cdr.js';
@@ -136,30 +143,90 @@ const DEFAULT_WELCOME_SUGGESTIONS = [
   'Give me a fun math puzzle!',
 ];
 
-const MOCK_PARENT_AGENTS: GrokbotRemoteAgent[] = [
-  {
-    agentId: 'bot-sparky-tutor',
-    name: 'Sparky the Explorer Bot',
-    description:
-      'Kid-safe age 6–7 explorer tutor for space, dinosaurs, math puzzles, and story ideas. Vault, connectors, and local-exec disabled.',
-    avatarUrl: '/assets/avatar-grokbot-pal.jpg',
-    status: 'ready',
-  },
-  {
-    agentId: 'bot-work-inbox',
-    name: 'Parent Work & Email Bot',
-    description:
-      'Connected to work Gmail, Calendar, and Slack channels. Keep hidden & blocked from child.',
-    status: 'ready',
-  },
-  {
-    agentId: 'bot-finance-vault',
-    name: 'Household Budget & Bills Bot',
-    description:
-      'Connected to 1Password vault and household bill payments. Keep hidden & blocked from child.',
-    status: 'ready',
-  },
-];
+function createDefaultMockAgents(): GrokbotRemoteAgent[] {
+  return [
+    {
+      agentId: 'bot-sparky-tutor',
+      name: 'Sparky the Explorer Bot',
+      title: 'Explorer Tutor',
+      description:
+        'Kid-safe age 6–7 explorer tutor for space, dinosaurs, math puzzles, and story ideas. Vault, connectors, and local-exec disabled.',
+      kind: 'bot',
+      avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+      avatarColor: 'blue',
+      avatarShape: 'gem',
+      notifyOnAgentUpdates: true,
+      hiddenFromSidebar: false,
+      status: 'ready',
+      source: 'mock',
+    },
+    {
+      agentId: 'bot-hoot-stories',
+      name: 'Professor Hoot Story Buddy',
+      title: 'Story & Reading Coach',
+      description:
+        'Warm creative writing and reading buddy for imaginative quests, rhymes, and vocabulary adventures.',
+      kind: 'bot',
+      avatarColor: 'violet',
+      avatarShape: 'cloud',
+      notifyOnAgentUpdates: true,
+      hiddenFromSidebar: false,
+      status: 'ready',
+      source: 'mock',
+    },
+    {
+      agentId: 'bot-work-inbox',
+      name: 'Parent Work & Email Bot',
+      title: 'Work Assistant',
+      description:
+        'Connected to work Gmail, Calendar, and Slack channels. Keep hidden & blocked from child.',
+      kind: 'bot',
+      avatarColor: 'gray',
+      avatarShape: 'shield',
+      notifyOnAgentUpdates: false,
+      hiddenFromSidebar: true,
+      status: 'ready',
+      source: 'mock',
+    },
+    {
+      agentId: 'bot-finance-vault',
+      name: 'Household Budget & Bills Bot',
+      title: 'Household Finance',
+      description:
+        'Connected to 1Password vault and household bill payments. Keep hidden & blocked from child.',
+      kind: 'bot',
+      avatarColor: 'black',
+      avatarShape: 'hex',
+      notifyOnAgentUpdates: false,
+      hiddenFromSidebar: true,
+      status: 'ready',
+      source: 'mock',
+    },
+  ];
+}
+
+function createDefaultMockSkills(): GrokbotSkill[] {
+  return [
+    {
+      id: 'kid-safe-tutor',
+      name: 'kid-safe-tutor',
+      source: 'workflow',
+      description: 'Guides kid-friendly Socratic explanations for math, space, and science quests.',
+    },
+    {
+      id: 'reading-level-coach',
+      name: 'reading-level-coach',
+      source: 'workflow',
+      description: 'Calibrates story prompts, vocabulary, and sentence length to each child age tier.',
+    },
+    {
+      id: 'daily-briefing',
+      name: 'daily-briefing',
+      source: 'automation',
+      description: 'Household schedule and daily summary automation skill.',
+    },
+  ];
+}
 
 export interface GrokbotBridgeDeps {
   db: BetterSQLite3Database<typeof schema>;
@@ -172,6 +239,8 @@ export interface GrokbotBridgeDeps {
   readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
   cliAdapter?: GrokBotCliAdapter;
   getChildFirstName?: (profileId: string) => string | undefined;
+  getChildAssignment?: (profileId: string) => { agentId?: string | null; displayName?: string | null } | null;
+  setChildAssignment?: (profileId: string, agentId: string | null, displayName: string | null) => void;
 }
 
 export type GrokbotEngine = GrokbotConfig['engine'];
@@ -558,6 +627,14 @@ export class GrokbotBridgeService {
   private readonly broadcastShellEvent: (event: ShellWsEvent) => void;
   private readonly readKidArtFile?: (artName: string) => Promise<{ buffer: Buffer; contentType: string }>;
   private readonly getChildFirstName?: (profileId: string) => string | undefined;
+  private readonly getChildAssignment?: (
+    profileId: string
+  ) => { agentId?: string | null; displayName?: string | null } | null;
+  private readonly setChildAssignment?: (
+    profileId: string,
+    agentId: string | null,
+    displayName: string | null
+  ) => void;
   private readonly cliAdapter: GrokBotCliAdapter;
 
   private isThinking = false;
@@ -569,6 +646,27 @@ export class GrokbotBridgeService {
   private readonly profileThreadCursors = new Map<string, string>();
   private cliProbe: GrokBotCliProbeResult | null = null;
   private envXdgConfigHome: string | undefined;
+  private mockAgents: GrokbotRemoteAgent[] = createDefaultMockAgents();
+  private mockSkills: GrokbotSkill[] = createDefaultMockSkills();
+  private readonly knownAgentNames = new Map<string, string>(
+    createDefaultMockAgents().map((a) => [a.agentId, a.name])
+  );
+
+  private rememberAgentNames(agents: GrokbotRemoteAgent[]): void {
+    for (const agent of agents) {
+      if (agent.agentId?.trim() && agent.name?.trim()) {
+        this.knownAgentNames.set(agent.agentId.trim(), agent.name.trim());
+      }
+    }
+  }
+
+  private resolveKnownAgentName(agentId: string): string | undefined {
+    const clean = agentId.trim();
+    if (!clean) return undefined;
+    const mockHit = this.mockAgents.find((a) => a.agentId === clean);
+    if (mockHit?.name?.trim()) return mockHit.name.trim();
+    return this.knownAgentNames.get(clean);
+  }
 
   setActiveProfile(profileId: string, ageTheme?: AgeTheme): void {
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(profileId)) return;
@@ -618,11 +716,37 @@ export class GrokbotBridgeService {
     this.broadcastShellEvent = deps.broadcastShellEvent;
     this.readKidArtFile = deps.readKidArtFile;
     this.getChildFirstName = deps.getChildFirstName;
+    this.getChildAssignment = deps.getChildAssignment;
+    this.setChildAssignment = deps.setChildAssignment;
     this.cliAdapter =
       deps.cliAdapter ??
       new GrokBotCliAdapter({
         getCredentials: () => this.buildCliCredentials(),
       });
+  }
+
+  resolveEffectiveCompanion(profileId = this.activeProfileId): GrokbotChildAssignment {
+    const cfg = this.requireConfigRow();
+    const custom = this.getChildAssignment?.(profileId);
+    const customAgentId = typeof custom?.agentId === 'string' ? custom.agentId.trim() : '';
+    const customDisplayName =
+      typeof custom?.displayName === 'string' ? custom.displayName.trim() : '';
+
+    if (customAgentId) {
+      return {
+        profileId,
+        agentId: customAgentId,
+        displayName: customDisplayName || this.resolveKnownAgentName(customAgentId) || cfg.displayName,
+        isCustom: true,
+      };
+    }
+
+    return {
+      profileId,
+      agentId: cfg.allowedAgentId,
+      displayName: cfg.displayName,
+      isCustom: false,
+    };
   }
 
   private buildCliCredentials(): GrokBotCliCredentials {
@@ -764,6 +888,7 @@ export class GrokbotBridgeService {
 
     try {
       await fs.mkdir(parentDir, { recursive: true });
+      const bundle = parseHardeningBundle(row.cloudHardeningJson);
       const lines = [
         '# Managed by xploreos-agent (root-only credentials for single-bot Grok Bot bridge)',
         `GROKBOT_MODE=${row.mode}`,
@@ -773,6 +898,8 @@ export class GrokbotBridgeService {
         `GROKBOT_AVATAR_URL=${row.avatarUrl}`,
         `GROKBOT_ACCESS_TOKEN=${row.accessToken}`,
         `GROKBOT_REFRESH_TOKEN=${row.refreshToken}`,
+        ...(bundle.gatewayUrl ? [`GROK_BOT_GATEWAY_URL=${bundle.gatewayUrl}`] : []),
+        ...(bundle.gatewayToken ? [`GROK_BOT_GATEWAY_TOKEN=${bundle.gatewayToken}`] : []),
         '',
       ];
       await fs.writeFile(this.envFilePath, lines.join('\n'), { encoding: 'utf8', mode: 0o600 });
@@ -823,8 +950,8 @@ export class GrokbotBridgeService {
       .get();
     if (Number(countRow?.count ?? 0) > 0) return;
 
-    const cfg = this.requireConfigRow();
-    const buddyName = cfg.displayName.trim() || DEFAULT_DISPLAY_NAME;
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
+    const buddyName = companion.displayName.trim() || DEFAULT_DISPLAY_NAME;
     this.db
       .insert(schema.grokbotMessages)
       .values({
@@ -847,6 +974,7 @@ export class GrokbotBridgeService {
     const bundle = parseHardeningBundle(row.cloudHardeningJson);
     const cliAvailable = this.cliProbe ? this.cliProbe.available : this.cliAdapter.isAvailable();
     const cliVersion = this.cliProbe?.version ?? null;
+    const gatewayUrl = bundle.gatewayUrl || process.env.GROK_BOT_GATEWAY_URL?.trim() || null;
     const hasGatewayCreds = Boolean(
       (bundle.gatewayUrl && bundle.gatewayToken) ||
         (process.env.GROK_BOT_GATEWAY_URL?.trim() && process.env.GROK_BOT_GATEWAY_TOKEN?.trim())
@@ -889,6 +1017,8 @@ export class GrokbotBridgeService {
       maxMessagesPerHour: row.maxMessagesPerHour,
       earnCoinsPerQuest: row.earnCoinsPerQuest,
       hasCredentials,
+      hasGatewayConfig: hasGatewayCreds,
+      gatewayUrl,
       connectionStatus,
       lastError: row.lastError ?? null,
       redactPii: bundle.redactPii,
@@ -901,9 +1031,10 @@ export class GrokbotBridgeService {
 
   getBootstrapSummary(): GrokbotBootstrapSummary {
     const cfg = this.getPublicConfig();
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
     return {
       enabled: cfg.enabled,
-      displayName: cfg.displayName,
+      displayName: companion.displayName,
       avatarUrl: cfg.avatarUrl,
       mode: cfg.mode,
     };
@@ -1019,6 +1150,10 @@ export class GrokbotBridgeService {
       .where(eq(schema.grokbotConfig.id, 'default'))
       .run();
 
+    if (nextAllowedAgentId !== current.allowedAgentId) {
+      this.profileThreadCursors.clear();
+    }
+
     // Instant Kill-Switch: when Parent triggers "Pause AI", halt active inference immediately!
     if (input.enabled === false) {
       this.cliAdapter.killActiveProcess();
@@ -1086,6 +1221,7 @@ export class GrokbotBridgeService {
 
   getKidState(): GrokbotKidState {
     const cfg = this.getPublicConfig();
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
     const messages = this.getMessages(60);
     const latestBot = [...messages].reverse().find((m) => m.role === 'bot');
     const suggestedReplies =
@@ -1096,7 +1232,7 @@ export class GrokbotBridgeService {
     return {
       enabled: cfg.enabled,
       mode: cfg.mode,
-      displayName: cfg.displayName,
+      displayName: companion.displayName,
       avatarUrl: cfg.avatarUrl,
       economyTier: cfg.economyTier,
       remainingThisHour: this.getRemainingThisHour(),
@@ -1112,6 +1248,7 @@ export class GrokbotBridgeService {
   getOverviewSummary(profileId = this.activeProfileId) {
     return {
       config: this.getPublicConfig(),
+      activeCompanion: this.resolveEffectiveCompanion(profileId),
       messageCount: this.getMessageCount(profileId),
       recentMessages: this.getMessages(20, profileId),
     };
@@ -1236,17 +1373,30 @@ export class GrokbotBridgeService {
   }
 
   // =========================================================================
-  // PARENT-ONLY Operation: List All Account Bots (Strictly :8443 / MCP)
+  // PARENT-ONLY Operations: Bot Inventory, CRUD, Assignment, Skills & Testing
   // =========================================================================
 
-  async listParentAgents(): Promise<{ mode: 'live' | 'mock'; agents: GrokbotRemoteAgent[]; allowedAgentId: string }> {
+  async listParentAgents(profileId = this.activeProfileId): Promise<{
+    mode: 'live' | 'mock';
+    agents: GrokbotRemoteAgent[];
+    allowedAgentId: string;
+    activeCompanion: GrokbotChildAssignment;
+    cliAvailable: boolean;
+    cliVersion: string | null;
+  }> {
     const row = this.requireConfigRow();
+    const cliAvailable = this.cliProbe ? this.cliProbe.available : this.cliAdapter.isAvailable();
+    const cliVersion = this.cliProbe?.version ?? null;
+    const activeCompanion = this.resolveEffectiveCompanion(profileId);
 
     if (row.mode === 'mock') {
       return {
         mode: 'mock',
-        agents: MOCK_PARENT_AGENTS,
+        agents: this.mockAgents.map((a) => ({ ...a })),
         allowedAgentId: row.allowedAgentId,
+        activeCompanion,
+        cliAvailable,
+        cliVersion,
       };
     }
 
@@ -1256,11 +1406,15 @@ export class GrokbotBridgeService {
     if (preferCli) {
       try {
         const agents = await this.cliAdapter.listBots(this.buildCliCredentials());
+        this.rememberAgentNames(agents);
         this.recordLastError(null);
         return {
           mode: 'live',
           agents,
           allowedAgentId: row.allowedAgentId,
+          activeCompanion,
+          cliAvailable,
+          cliVersion,
         };
       } catch (cliErr) {
         const hasRpcTokens = Boolean(row.accessToken.trim() || row.refreshToken.trim());
@@ -1282,21 +1436,372 @@ export class GrokbotBridgeService {
       const agentId = String(raw.agentId ?? raw.agent_id ?? raw.id ?? raw.legacyAgentId ?? raw.legacy_agent_id ?? '').trim();
       if (!agentId) continue;
       const name = String(raw.name ?? raw.title ?? agentId).trim();
+      const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim() : undefined;
       const description = String(raw.description ?? raw.publicDescription ?? raw.public_description ?? raw.subtitle ?? '').trim();
       const avatarUrl = typeof raw.avatarUrl === 'string' && raw.avatarUrl.trim() ? raw.avatarUrl.trim() : undefined;
       agents.push({
         agentId,
         name,
+        ...(title ? { title } : {}),
         description,
         ...(avatarUrl ? { avatarUrl } : {}),
         status: 'ready',
+        source: 'live',
       });
     }
 
+    this.rememberAgentNames(agents);
     return {
       mode: 'live',
       agents,
       allowedAgentId: row.allowedAgentId,
+      activeCompanion,
+      cliAvailable,
+      cliVersion,
+    };
+  }
+
+  async getRemoteBot(ref: string): Promise<{ mode: 'live' | 'mock'; bot: GrokbotRemoteAgent }> {
+    const cleanRef = String(ref ?? '').trim();
+    if (!cleanRef || cleanRef.startsWith('-')) {
+      throw new Error('Valid bot reference is required');
+    }
+    const row = this.requireConfigRow();
+    if (row.mode === 'mock') {
+      const found = this.mockAgents.find(
+        (a) => a.agentId === cleanRef || a.name.toLowerCase() === cleanRef.toLowerCase()
+      );
+      if (!found) {
+        throw new Error(`Bot "${cleanRef}" not found`);
+      }
+      return { mode: 'mock', bot: { ...found } };
+    }
+
+    const bot = await this.cliAdapter.getBot(cleanRef, this.buildCliCredentials());
+    this.recordLastError(null);
+    return { mode: 'live', bot };
+  }
+
+  async createRemoteBot(input: GrokbotBotCreateInput): Promise<{
+    mode: 'live' | 'mock';
+    bot: GrokbotRemoteAgent;
+    agents: GrokbotRemoteAgent[];
+    config: GrokbotConfig;
+    activeCompanion?: GrokbotChildAssignment;
+  }> {
+    const parsedRes = GrokbotBotCreateInputSchema.safeParse(input);
+    if (!parsedRes.success) {
+      const issue = parsedRes.error.issues[0];
+      throw new Error(issue ? `${issue.path.join('.') || 'input'}: ${issue.message}` : 'Invalid bot payload');
+    }
+    const parsed = parsedRes.data;
+    const row = this.requireConfigRow();
+
+    let bot: GrokbotRemoteAgent;
+    let agents: GrokbotRemoteAgent[];
+
+    if (row.mode === 'mock') {
+      const slug = parsed.name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 28);
+      const agentId = `bot-${slug || 'companion'}-${crypto.randomBytes(3).toString('hex')}`;
+      bot = {
+        agentId,
+        name: parsed.name.trim(),
+        ...(parsed.title?.trim() ? { title: parsed.title.trim() } : {}),
+        description: parsed.description?.trim() ?? '',
+        kind: 'bot',
+        avatarShape: parsed.avatarShape ?? 'gem',
+        avatarColor: parsed.avatarColor ?? 'blue',
+        notifyOnAgentUpdates: true,
+        hiddenFromSidebar: false,
+        status: 'ready',
+        source: 'mock',
+      };
+      this.mockAgents.push(bot);
+      agents = this.mockAgents.map((a) => ({ ...a }));
+    } else {
+      bot = await this.cliAdapter.createBot(parsed, this.buildCliCredentials());
+      this.recordLastError(null);
+      agents = await this.cliAdapter.listBots(this.buildCliCredentials()).catch(() => [bot]);
+    }
+
+    this.rememberAgentNames([bot, ...agents]);
+    let activeCompanion: GrokbotChildAssignment | undefined;
+    if (parsed.assignToProfileId || parsed.setAsDefault) {
+      const assigned = await this.assignBotToChild({
+        profileId: parsed.assignToProfileId,
+        agentId: bot.agentId,
+        displayName: bot.name,
+        setAsDefault: Boolean(parsed.setAsDefault),
+      });
+      activeCompanion = assigned.activeCompanion;
+    } else {
+      this.rememberAgentNames([bot, ...agents]);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+    }
+
+    return {
+      mode: row.mode,
+      bot,
+      agents,
+      config: this.getPublicConfig(),
+      ...(activeCompanion ? { activeCompanion } : {}),
+    };
+  }
+
+  async updateRemoteBot(
+    ref: string,
+    input: GrokbotBotUpdateInput
+  ): Promise<{
+    mode: 'live' | 'mock';
+    bot: GrokbotRemoteAgent;
+    agents: GrokbotRemoteAgent[];
+    config: GrokbotConfig;
+  }> {
+    const cleanRef = String(ref ?? '').trim();
+    if (!cleanRef || cleanRef.startsWith('-')) {
+      throw new Error('Valid bot reference is required');
+    }
+    const parsedRes = GrokbotBotUpdateInputSchema.safeParse(input);
+    if (!parsedRes.success) {
+      const issue = parsedRes.error.issues[0];
+      throw new Error(issue ? `${issue.path.join('.') || 'input'}: ${issue.message}` : 'Invalid bot update payload');
+    }
+    const parsed = parsedRes.data;
+    const row = this.requireConfigRow();
+
+    let bot: GrokbotRemoteAgent;
+    let agents: GrokbotRemoteAgent[];
+
+    if (row.mode === 'mock') {
+      const idx = this.mockAgents.findIndex(
+        (a) => a.agentId === cleanRef || a.name.toLowerCase() === cleanRef.toLowerCase()
+      );
+      if (idx === -1) {
+        throw new Error(`Bot "${cleanRef}" not found`);
+      }
+      const existing = this.mockAgents[idx];
+      const updated: GrokbotRemoteAgent = {
+        ...existing,
+        ...(parsed.name !== undefined ? { name: parsed.name.trim() } : {}),
+        ...(parsed.title !== undefined ? { title: parsed.title.trim() } : {}),
+        ...(parsed.description !== undefined ? { description: parsed.description.trim() } : {}),
+        ...(parsed.avatarShape !== undefined ? { avatarShape: parsed.avatarShape } : {}),
+        ...(parsed.avatarColor !== undefined ? { avatarColor: parsed.avatarColor } : {}),
+        ...(typeof parsed.notifyOnAgentUpdates === 'boolean'
+          ? { notifyOnAgentUpdates: parsed.notifyOnAgentUpdates }
+          : {}),
+        ...(typeof parsed.hiddenFromSidebar === 'boolean'
+          ? { hiddenFromSidebar: parsed.hiddenFromSidebar }
+          : {}),
+      };
+      this.mockAgents[idx] = updated;
+      bot = { ...updated };
+      agents = this.mockAgents.map((a) => ({ ...a }));
+    } else {
+      bot = await this.cliAdapter.updateBot(cleanRef, parsed, this.buildCliCredentials());
+      this.recordLastError(null);
+      agents = await this.cliAdapter.listBots(this.buildCliCredentials()).catch(() => [bot]);
+    }
+
+    this.rememberAgentNames([bot, ...agents]);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+    return {
+      mode: row.mode,
+      bot,
+      agents,
+      config: this.getPublicConfig(),
+    };
+  }
+
+  async deleteRemoteBot(ref: string): Promise<{
+    mode: 'live' | 'mock';
+    deletedRef: string;
+    agents: GrokbotRemoteAgent[];
+    config: GrokbotConfig;
+  }> {
+    const cleanRef = String(ref ?? '').trim();
+    if (!cleanRef || cleanRef.startsWith('-')) {
+      throw new Error('Valid bot reference is required');
+    }
+    const row = this.requireConfigRow();
+    if (cleanRef === row.allowedAgentId) {
+      throw new Error(
+        `Cannot delete "${cleanRef}" while it is pinned as the household default AI companion. Select another default bot first.`
+      );
+    }
+
+    if (row.mode === 'mock') {
+      const target = this.mockAgents.find(
+        (a) => a.agentId === cleanRef || a.name.toLowerCase() === cleanRef.toLowerCase()
+      );
+      if (!target) {
+        throw new Error(`Bot "${cleanRef}" not found`);
+      }
+      if (target.agentId === row.allowedAgentId) {
+        throw new Error(
+          `Cannot delete "${target.name}" (${target.agentId}) while it is pinned as the household default AI companion. Select another default bot first.`
+        );
+      }
+      this.mockAgents = this.mockAgents.filter((a) => a.agentId !== target.agentId);
+      this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+      return {
+        mode: 'mock',
+        deletedRef: target.agentId,
+        agents: this.mockAgents.map((a) => ({ ...a })),
+        config: this.getPublicConfig(),
+      };
+    }
+
+    const deleted = await this.cliAdapter.deleteBot(cleanRef, this.buildCliCredentials());
+    this.recordLastError(null);
+    const agents = await this.cliAdapter.listBots(this.buildCliCredentials()).catch(() => []);
+    this.rememberAgentNames(agents);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+    return {
+      mode: 'live',
+      deletedRef: deleted.agentId || cleanRef,
+      agents,
+      config: this.getPublicConfig(),
+    };
+  }
+
+  async assignBotToChild(input: {
+    profileId?: string;
+    agentId?: string;
+    displayName?: string;
+    setAsDefault?: boolean;
+    clearCustom?: boolean;
+  }): Promise<{
+    config: GrokbotConfig;
+    activeCompanion: GrokbotChildAssignment;
+  }> {
+    const profileId = input.profileId?.trim() || undefined;
+    const targetProfileId = profileId || this.activeProfileId;
+    const cleanAgentId = typeof input.agentId === 'string' ? input.agentId.trim().slice(0, 128) : '';
+    const cleanDisplayName =
+      typeof input.displayName === 'string' && input.displayName.trim().length > 0
+        ? sanitizeGrokbotText(input.displayName, 48) || undefined
+        : undefined;
+
+    if (input.clearCustom && profileId) {
+      this.setChildAssignment?.(profileId, null, null);
+    } else {
+      if (!cleanAgentId) {
+        throw new Error('agentId is required to assign an AI companion');
+      }
+      const resolvedDisplayName = cleanDisplayName || this.resolveKnownAgentName(cleanAgentId);
+      if (input.setAsDefault || !profileId) {
+        await this.updateConfig({
+          allowedAgentId: cleanAgentId,
+          ...(resolvedDisplayName ? { displayName: resolvedDisplayName } : {}),
+        });
+        this.profileThreadCursors.clear();
+      }
+      if (profileId && !input.clearCustom) {
+        this.setChildAssignment?.(profileId, cleanAgentId, resolvedDisplayName ?? null);
+      }
+    }
+
+    this.profileThreadCursors.delete(targetProfileId);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking });
+    return {
+      config: this.getPublicConfig(),
+      activeCompanion: this.resolveEffectiveCompanion(targetProfileId),
+    };
+  }
+
+  async listRemoteSkills(): Promise<{ mode: 'live' | 'mock'; skills: GrokbotSkill[] }> {
+    const row = this.requireConfigRow();
+    if (row.mode === 'mock') {
+      return {
+        mode: 'mock',
+        skills: this.mockSkills.map((s) => ({ ...s })),
+      };
+    }
+
+    const skills = await this.cliAdapter.listSkills(this.buildCliCredentials());
+    this.recordLastError(null);
+    return { mode: 'live', skills };
+  }
+
+  async sendParentTestPrompt(input: {
+    agentId?: string;
+    prompt: string;
+    profileId?: string;
+  }): Promise<GrokbotTestPromptResult> {
+    const prompt = String(input.prompt ?? '').trim();
+    if (!prompt) {
+      throw new Error('Test prompt cannot be empty');
+    }
+
+    const startedAt = Date.now();
+    const cfg = this.requireConfigRow();
+    const guardrails = parseHardeningBundle(cfg.cloudHardeningJson);
+    const targetProfileId = input.profileId?.trim() || this.activeProfileId;
+    const companion = this.resolveEffectiveCompanion(targetProfileId);
+    const targetAgentId = input.agentId?.trim() || companion.agentId.trim();
+    if (!targetAgentId) {
+      throw new Error('Select a bot before running a test prompt');
+    }
+
+    let botName =
+      targetAgentId === companion.agentId ? companion.displayName : targetAgentId;
+    let rawReply = '';
+
+    if (cfg.mode === 'mock') {
+      const mockBot = this.mockAgents.find(
+        (a) => a.agentId === targetAgentId || a.name.toLowerCase() === targetAgentId.toLowerCase()
+      );
+      if (mockBot) {
+        botName = mockBot.name;
+      }
+      const baseReply = this.generateMockReply(botName, prompt, '').text;
+      const instructionsNote = mockBot?.description?.trim()
+        ? ` (Instructions: ${mockBot.description.trim().slice(0, 140)})`
+        : '';
+      rawReply = `[${botName}] ${baseReply}${instructionsNote}`;
+    } else {
+      const outboundPrompt = this.prepareOutboundPrompt(prompt, guardrails, '', targetProfileId);
+      const preferCli = guardrails.engine !== 'connect-rpc' && this.cliAdapter.isAvailable();
+
+      if (preferCli) {
+        const res = await this.cliAdapter.sendAndPoll({
+          target: targetAgentId,
+          prompt: outboundPrompt,
+          creds: this.buildCliCredentials(),
+        });
+        rawReply = res.text;
+      } else if (cfg.accessToken.trim() || cfg.refreshToken.trim()) {
+        const res = await this.runConnectRpcTurn(
+          cfg,
+          targetAgentId,
+          outboundPrompt,
+          () => {},
+          AbortSignal.timeout(25_000)
+        );
+        rawReply = res.text;
+      } else {
+        throw new Error('No live Grok Bot CLI or credentials available on this device');
+      }
+    }
+
+    const reply =
+      sanitizeInboundBotText(rawReply, guardrails, botName) ||
+      `${botName} is ready to explore!`;
+
+    return {
+      ok: true,
+      mode: cfg.mode,
+      agentId: targetAgentId,
+      botName,
+      prompt,
+      reply,
+      durationMs: Math.max(0, Date.now() - startedAt),
     };
   }
 
@@ -1331,20 +1836,21 @@ export class GrokbotBridgeService {
 
   async resolveAndSanitizeRemoteAttachments(
     paths: string[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    agentIdOverride?: string
   ): Promise<GrokbotAttachment[]> {
     const cleanPaths = paths.filter((p) => typeof p === 'string' && p.trim().length > 0).slice(0, 4);
     if (cleanPaths.length === 0) return [];
 
-    // Hard single-bot pinning: ALWAYS use server-side allowedAgentId
-    const cfg = this.requireConfigRow();
-    const allowedAgentId = cfg.allowedAgentId;
-    if (!allowedAgentId) return [];
+    // Hard single-bot pinning: ALWAYS resolve server-side companion agentId
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
+    const pinnedAgentId = agentIdOverride?.trim() || companion.agentId.trim();
+    if (!pinnedAgentId) return [];
 
     try {
       const resp = await this.callConnectRpc<{ reads?: Array<Record<string, unknown>> }>(
         'ResolveGrokBotAttachmentReads',
-        { agentId: allowedAgentId, paths: cleanPaths },
+        { agentId: pinnedAgentId, paths: cleanPaths },
         signal
       );
 
@@ -1388,12 +1894,14 @@ export class GrokbotBridgeService {
 
   async sendKidMessage(input: GrokbotSendInput): Promise<GrokbotSendResult> {
     const cfg = this.requireConfigRow();
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
+    const buddyName = companion.displayName.trim() || DEFAULT_DISPLAY_NAME;
 
     if (!cfg.enabled) {
-      throw new Error(`${cfg.displayName} is taking a nap right now! Ask a Parent to wake them up.`);
+      throw new Error(`${buddyName} is taking a nap right now! Ask a Parent to wake them up.`);
     }
     if (isBedtimeLockedNow(this.getPolicies())) {
-      throw new Error(`${cfg.displayName} is sleeping for bedtime! See you tomorrow morning!`);
+      throw new Error(`${buddyName} is sleeping for bedtime! See you tomorrow morning!`);
     }
     if (this.getRemainingThisHour() <= 0) {
       throw new Error(
@@ -1470,7 +1978,7 @@ export class GrokbotBridgeService {
 
     const emitStreamDelta = (delta: string, fullTextSoFar: string) => {
       emittedAnyStreamChunk = true;
-      const safeFull = sanitizeInboundBotText(fullTextSoFar, guardrails, cfg.displayName);
+      const safeFull = sanitizeInboundBotText(fullTextSoFar, guardrails, buddyName);
       const safeDelta = guardrails.blockExternalLinks ? sanitizeGrokbotText(delta, 1000) : delta;
       this.broadcastShellEvent({
         type: 'GROKBOT_STREAM_CHUNK',
@@ -1485,6 +1993,7 @@ export class GrokbotBridgeService {
       if (cfg.mode === 'live') {
         const liveResult = await this.runLiveTurn(
           cfg,
+          companion,
           guardrails,
           rawText || kidTextSanitized,
           attachedArtLabel,
@@ -1498,7 +2007,7 @@ export class GrokbotBridgeService {
         status = liveResult.interrupted ? 'interrupted' : 'complete';
       } else {
         const mockResult = await this.runMockTurn(
-          cfg.displayName,
+          buddyName,
           rawText || kidTextSanitized,
           attachedArtLabel,
           emitStreamDelta,
@@ -1517,7 +2026,7 @@ export class GrokbotBridgeService {
         status = 'error';
         const reason = err instanceof Error ? err.message : 'Connection hiccup';
         this.recordLastError(reason);
-        rawBotText = `Oops! ${cfg.displayName} had a little radio static trying to reach basecamp. Try asking again in a moment!`;
+        rawBotText = `Oops! ${buddyName} had a little radio static trying to reach basecamp. Try asking again in a moment!`;
         rawSuggestions = ['Try again!', 'Tell me a story!', 'Give me a math riddle!'];
       }
     } finally {
@@ -1529,7 +2038,7 @@ export class GrokbotBridgeService {
 
     // Full CDR sanitization & moderation on EVERY bot reply & suggested reply!
     const textSanitized =
-      sanitizeInboundBotText(rawBotText, guardrails, cfg.displayName) ||
+      sanitizeInboundBotText(rawBotText, guardrails, buddyName) ||
       `Hi Explorer! Let's keep exploring together!`;
     const suggestedReplies = sanitizeSuggestedReplies(
       rawSuggestions.length > 0 ? rawSuggestions : DEFAULT_WELCOME_SUGGESTIONS
@@ -1570,14 +2079,14 @@ export class GrokbotBridgeService {
           balance = this.addLedgerEntry(
             delta,
             'GROKBOT_CURIOSITY_BONUS',
-            `Curious explorer question with ${cfg.displayName}`,
+            `Curious explorer question with ${buddyName}`,
             'grokbot-pal'
           );
           this.broadcastShellEvent({
             type: 'COINS_UPDATED',
             balance,
             delta,
-            note: `Curiosity Bonus with ${cfg.displayName}!`,
+            note: `Curiosity Bonus with ${buddyName}!`,
           });
         }
       }
@@ -1631,9 +2140,10 @@ export class GrokbotBridgeService {
     this.isThinking = false;
 
     const cfg = this.requireConfigRow();
-    if (cfg.mode === 'live' && cfg.allowedAgentId && (cfg.accessToken || cfg.refreshToken)) {
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
+    if (cfg.mode === 'live' && companion.agentId && (cfg.accessToken || cfg.refreshToken)) {
       await this.callConnectRpc('InterruptGrokBotAgentRun', {
-        agentId: cfg.allowedAgentId,
+        agentId: companion.agentId,
         reason: 'kid_stop_button',
       }).catch(() => {});
     }
@@ -1644,7 +2154,10 @@ export class GrokbotBridgeService {
 
   async refreshTranscript(): Promise<GrokbotMessage[]> {
     const cfg = this.requireConfigRow();
-    if (cfg.mode !== 'live' || !cfg.allowedAgentId) {
+    const companion = this.resolveEffectiveCompanion(this.activeProfileId);
+    const pinnedAgentId = companion.agentId.trim();
+    const buddyName = companion.displayName.trim() || DEFAULT_DISPLAY_NAME;
+    if (cfg.mode !== 'live' || !pinnedAgentId) {
       return this.getMessages(60);
     }
 
@@ -1662,7 +2175,7 @@ export class GrokbotBridgeService {
     if (bundle.engine !== 'connect-rpc' && this.cliAdapter.isAvailable()) {
       try {
         const cursor = this.getThreadCursor(this.activeProfileId);
-        const thread = await this.cliAdapter.fetchThread(cfg.allowedAgentId, {
+        const thread = await this.cliAdapter.fetchThread(pinnedAgentId, {
           after: cursor,
           limit: 30,
           creds: this.buildCliCredentials(),
@@ -1674,11 +2187,11 @@ export class GrokbotBridgeService {
           if ((entry.role !== 'kid' && entry.role !== 'bot') || !entry.text.trim()) continue;
           const remoteId = entry.id || crypto.randomUUID();
           if (existingRemoteIds.has(remoteId)) continue;
-          const sanitized = sanitizeInboundBotText(entry.text, bundle, cfg.displayName);
+          const sanitized = sanitizeInboundBotText(entry.text, bundle, buddyName);
           if (!sanitized) continue;
           const attachments =
             entry.attachmentPaths.length > 0
-              ? await this.resolveAndSanitizeRemoteAttachments(entry.attachmentPaths)
+              ? await this.resolveAndSanitizeRemoteAttachments(entry.attachmentPaths, undefined, pinnedAgentId)
               : [];
           this.db
             .insert(schema.grokbotMessages)
@@ -1710,7 +2223,7 @@ export class GrokbotBridgeService {
     const resp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
       'ListGrokBotTranscriptEntries',
       {
-        agentId: cfg.allowedAgentId,
+        agentId: pinnedAgentId,
         limit: 30,
         sessionId: '',
       }
@@ -1720,11 +2233,11 @@ export class GrokbotBridgeService {
       const decoded = decodeTranscriptBody(rawEntry);
       if (!decoded.role || !decoded.text.trim()) continue;
       if (existingRemoteIds.has(decoded.entryId)) continue;
-      const sanitized = sanitizeInboundBotText(decoded.text, bundle, cfg.displayName);
+      const sanitized = sanitizeInboundBotText(decoded.text, bundle, buddyName);
       if (!sanitized) continue;
       const attachments =
         decoded.attachmentPaths.length > 0
-          ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths)
+          ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, undefined, pinnedAgentId)
           : [];
       this.db
         .insert(schema.grokbotMessages)
@@ -1780,14 +2293,15 @@ export class GrokbotBridgeService {
   private prepareOutboundPrompt(
     userText: string,
     guardrails: PersistedHardeningBundle,
-    attachedArtLabel: string
+    attachedArtLabel: string,
+    profileId = this.activeProfileId
   ): string {
     const scrubbed = guardrails.redactPii ? redactOutboundPii(userText).redacted : userText;
     if (guardrails.ageFilterEnabled || guardrails.kidSafePrompt) {
-      const firstName = this.getChildFirstName?.(this.activeProfileId);
+      const firstName = this.getChildFirstName?.(profileId);
       return buildKidSafePromptEnvelope(
         scrubbed,
-        this.getActiveAgeTheme(this.activeProfileId),
+        this.getActiveAgeTheme(profileId),
         firstName,
         attachedArtLabel || undefined
       );
@@ -1797,6 +2311,7 @@ export class GrokbotBridgeService {
 
   private async runLiveTurn(
     cfg: typeof schema.grokbotConfig.$inferSelect,
+    companion: GrokbotChildAssignment,
     guardrails: PersistedHardeningBundle,
     userText: string,
     attachedArtLabel: string,
@@ -1809,12 +2324,13 @@ export class GrokbotBridgeService {
     attachments: GrokbotAttachment[];
     interrupted: boolean;
   }> {
-    const allowedAgentId = cfg.allowedAgentId.trim();
-    if (!allowedAgentId) {
+    const pinnedAgentId = companion.agentId.trim();
+    const buddyName = companion.displayName.trim() || DEFAULT_DISPLAY_NAME;
+    if (!pinnedAgentId) {
       throw new Error('No child buddy agent has been pinned by a Parent yet');
     }
 
-    const promptText = this.prepareOutboundPrompt(userText, guardrails, attachedArtLabel);
+    const promptText = this.prepareOutboundPrompt(userText, guardrails, attachedArtLabel, companion.profileId);
     const preferredEngine = guardrails.engine === 'connect-rpc' ? 'connect-rpc' : 'grok-bot-cli';
     let lastFallbackReason: string | null = null;
 
@@ -1822,16 +2338,16 @@ export class GrokbotBridgeService {
     if (preferredEngine === 'grok-bot-cli' && this.cliAdapter.isAvailable()) {
       try {
         const res = await this.cliAdapter.sendAndPoll({
-          target: allowedAgentId,
+          target: pinnedAgentId,
           prompt: promptText,
-          cursor: this.getThreadCursor(this.activeProfileId),
+          cursor: this.getThreadCursor(companion.profileId),
           onChunk,
           signal,
           creds: this.buildCliCredentials(),
         });
 
         if (res.cursor) {
-          this.setThreadCursor(this.activeProfileId, res.cursor);
+          this.setThreadCursor(companion.profileId, res.cursor);
         }
         if (res.interrupted || signal.aborted) {
           return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
@@ -1840,7 +2356,7 @@ export class GrokbotBridgeService {
         this.recordLastError(null);
         const attachments =
           res.attachmentPaths.length > 0
-            ? await this.resolveAndSanitizeRemoteAttachments(res.attachmentPaths, signal)
+            ? await this.resolveAndSanitizeRemoteAttachments(res.attachmentPaths, signal, pinnedAgentId)
             : [];
         const suggestions =
           cfg.accessToken.trim() || cfg.refreshToken.trim()
@@ -1864,7 +2380,7 @@ export class GrokbotBridgeService {
     // 2. Fallback engine: direct Connect-RPC when OAuth tokens are present
     if (cfg.accessToken.trim() || cfg.refreshToken.trim()) {
       try {
-        return await this.runConnectRpcTurn(cfg, promptText, onChunk, signal);
+        return await this.runConnectRpcTurn(cfg, pinnedAgentId, promptText, onChunk, signal);
       } catch (err) {
         if (signal.aborted) {
           return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
@@ -1880,7 +2396,7 @@ export class GrokbotBridgeService {
       this.recordLastError('Offline fallback (Grok Bot credentials or CLI unavailable)');
     }
     const mockRes = await this.runMockTurn(
-      cfg.displayName,
+      buddyName,
       userText,
       attachedArtLabel,
       onChunk,
@@ -1893,7 +2409,8 @@ export class GrokbotBridgeService {
   }
 
   private async runConnectRpcTurn(
-    cfg: typeof schema.grokbotConfig.$inferSelect,
+    _cfg: typeof schema.grokbotConfig.$inferSelect,
+    targetAgentId: string,
     promptText: string,
     onChunk: (delta: string, fullText: string) => void,
     signal: AbortSignal
@@ -1903,12 +2420,12 @@ export class GrokbotBridgeService {
     attachments: GrokbotAttachment[];
     interrupted: boolean;
   }> {
-    const allowedAgentId = cfg.allowedAgentId.trim();
+    const pinnedAgentId = targetAgentId.trim();
 
     // Snapshot latest remote entry IDs before sending so we detect the new bot reply cleanly
     const beforeResp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
       'ListGrokBotTranscriptEntries',
-      { agentId: allowedAgentId, limit: 20, sessionId: '' },
+      { agentId: pinnedAgentId, limit: 20, sessionId: '' },
       signal
     ).catch(() => ({ entries: [] }));
 
@@ -1919,7 +2436,7 @@ export class GrokbotBridgeService {
     await this.callConnectRpc(
       'SendGrokBotUserMessage',
       {
-        agentId: allowedAgentId,
+        agentId: pinnedAgentId,
         messageId: crypto.randomUUID(),
         text: promptText,
         sentAtMs: String(Date.now()),
@@ -1941,7 +2458,7 @@ export class GrokbotBridgeService {
 
       const poll = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
         'ListGrokBotTranscriptEntries',
-        { agentId: allowedAgentId, limit: 20, sessionId: '' },
+        { agentId: pinnedAgentId, limit: 20, sessionId: '' },
         signal
       );
 
@@ -1951,7 +2468,7 @@ export class GrokbotBridgeService {
           onChunk(decoded.text, decoded.text);
           const attachments =
             decoded.attachmentPaths.length > 0
-              ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, signal)
+              ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, signal, pinnedAgentId)
               : [];
           const suggestions = await this.fetchSuggestedRepliesLive(decoded.text, signal);
           return {

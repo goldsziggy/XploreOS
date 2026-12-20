@@ -26,6 +26,8 @@ import {
   type DictationHotkey,
   type DictationMode,
   type EconomyTier,
+  type GrokbotBotCreateInput,
+  type GrokbotBotUpdateInput,
   type MailAttachment,
   type MailContact,
   type PiggyBankStatus,
@@ -91,6 +93,7 @@ import {
   readActiveChild,
   rememberActiveChild,
   setAllowedApps,
+  setChildGrokbotAssignment,
   updateChild,
 } from './services/profiles.js';
 import { ScreenTimeStore } from './services/screen-time.js';
@@ -1385,6 +1388,29 @@ const bridge: XploreOsStateBridge = {
     return grokbotBridge.getMessages(limit);
   },
 
+  async listGrokbotAgents(profileId?: string) {
+    const focusId = profileId && isChildId(sqlite, profileId) ? profileId : sessionChildId;
+    return grokbotBridge.listParentAgents(focusId);
+  },
+
+  async assignGrokbotBot(input) {
+    if (input.profileId && !isChildId(sqlite, input.profileId)) {
+      throw new Error('Child profile not found');
+    }
+    return grokbotBridge.assignBotToChild(input);
+  },
+
+  async createGrokbotBot(input) {
+    if (input.assignToProfileId && !isChildId(sqlite, input.assignToProfileId)) {
+      throw new Error('Child profile not found');
+    }
+    return grokbotBridge.createRemoteBot(input);
+  },
+
+  async listGrokbotSkills() {
+    return grokbotBridge.listRemoteSkills();
+  },
+
   getDeviceControls(): DeviceControlsState {
     return systemControls.getState();
   },
@@ -1598,6 +1624,31 @@ const grokbotBridge = new GrokbotBridgeService({
     bridge.addLedgerEntry(delta, reasonType, note, appSlug),
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
   readKidArtFile: (artName) => deskFs.readFile('My Art', artName, undefined, sessionChildId),
+  getChildFirstName: (profileId) => getChild(sqlite, profileId)?.displayName,
+  getChildAssignment: (profileId) => {
+    const child = getChild(sqlite, profileId);
+    if (!child) return null;
+    return {
+      agentId: child.grokbotAgentId ?? null,
+      displayName: child.grokbotDisplayName ?? null,
+    };
+  },
+  setChildAssignment: (profileId, agentId, displayName) => {
+    const res = setChildGrokbotAssignment(sqlite, profileId, agentId, displayName);
+    if (res.ok) {
+      bridge.broadcastShellEvent({
+        type: 'PROFILE_UPDATED',
+        profileId: res.child.id,
+        theme: res.child.theme,
+        visualTheme: res.child.visualTheme,
+        macKeyboardMode: res.child.macKeyboardMode,
+        displayName: res.child.displayName,
+        avatarUrl: res.child.avatarUrl,
+        grokbotAgentId: res.child.grokbotAgentId ?? null,
+        grokbotDisplayName: res.child.grokbotDisplayName ?? null,
+      });
+    }
+  },
 });
 await grokbotBridge.init();
 bindGrokbotProfile = (profileId: string) => {
@@ -2339,6 +2390,8 @@ kidServer.patch<{
     visualTheme?: string;
     macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
+    grokbotAgentId?: string | null;
+    grokbotDisplayName?: string | null;
   };
 }>('/api/kid/parent/children/:id', async (req, reply) => {
   if (!requireParent(req, reply)) return;
@@ -2357,6 +2410,8 @@ kidServer.patch<{
     macKeyboardMode: updated.child.macKeyboardMode,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
+    grokbotAgentId: updated.child.grokbotAgentId ?? null,
+    grokbotDisplayName: updated.child.grokbotDisplayName ?? null,
   });
   return { ok: true, child: updated.child };
 });
@@ -3585,6 +3640,257 @@ kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/test-cli'
   return { ok: true, probe, session, ...session };
 });
 
+kidServer.get('/api/kid/parent/grokbot/config', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  return { ok: true, config: grokbotBridge.getPublicConfig() };
+});
+
+kidServer.put<{ Body?: GrokbotConfigUpdateInput & { token?: string } }>(
+  '/api/kid/parent/grokbot/config',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      const { token: _token, ...patch } = req.body ?? {};
+      const config = await grokbotBridge.updateConfig(patch);
+      return { ok: true, config };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update AI Buddy config',
+      });
+    }
+  }
+);
+
+kidServer.get<{ Querystring: { profileId?: string } }>(
+  '/api/kid/parent/grokbot/agents',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const focusId =
+      req.query?.profileId && isChildId(sqlite, req.query.profileId)
+        ? req.query.profileId
+        : sessionChildId;
+    try {
+      const result = await grokbotBridge.listParentAgents(focusId);
+      return { ok: true, ...result };
+    } catch (err) {
+      const cfg = grokbotBridge.getPublicConfig();
+      const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+      return reply.code(needsAuth ? 200 : 400).send({
+        ok: false,
+        needsAuth,
+        mode: cfg.mode,
+        allowedAgentId: cfg.allowedAgentId,
+        activeCompanion: grokbotBridge.resolveEffectiveCompanion(focusId),
+        cliAvailable: cfg.cliAvailable,
+        cliVersion: cfg.cliVersion,
+        agents: [],
+        error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot companions',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body?: { token?: string; profileId?: string } }>(
+  '/api/kid/parent/grokbot/agents',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    try {
+      const result = await grokbotBridge.listParentAgents(focusId);
+      return { ok: true, ...result };
+    } catch (err) {
+      const cfg = grokbotBridge.getPublicConfig();
+      const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+      return reply.code(needsAuth ? 200 : 400).send({
+        ok: false,
+        needsAuth,
+        mode: cfg.mode,
+        allowedAgentId: cfg.allowedAgentId,
+        activeCompanion: grokbotBridge.resolveEffectiveCompanion(focusId),
+        cliAvailable: cfg.cliAvailable,
+        cliVersion: cfg.cliVersion,
+        agents: [],
+        error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot companions',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body?: GrokbotBotCreateInput & { token?: string } }>(
+  '/api/kid/parent/grokbot/bots',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      const { token: _token, ...payload } = (req.body ?? {}) as GrokbotBotCreateInput & {
+        token?: string;
+      };
+      if (payload.assignToProfileId && !isChildId(sqlite, payload.assignToProfileId)) {
+        return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+      }
+      const result = await grokbotBridge.createRemoteBot(payload);
+      recordSystemLog('grokbot', 'info', `Parent Mode created AI companion "${result.bot.name}" (${result.bot.agentId})`);
+      return { ok: true, ...result };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to create AI companion',
+      });
+    }
+  }
+);
+
+kidServer.patch<{
+  Params: { ref: string };
+  Body?: GrokbotBotUpdateInput & { token?: string };
+}>('/api/kid/parent/grokbot/bots/:ref', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const { token: _token, ...payload } = (req.body ?? {}) as GrokbotBotUpdateInput & {
+      token?: string;
+    };
+    const result = await grokbotBridge.updateRemoteBot(decodeURIComponent(req.params.ref), payload);
+    recordSystemLog('grokbot', 'info', `Parent Mode updated AI companion "${result.bot.name}" (${result.bot.agentId})`);
+    return { ok: true, ...result };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update AI companion',
+    });
+  }
+});
+
+kidServer.delete<{ Params: { ref: string }; Body?: { token?: string } }>(
+  '/api/kid/parent/grokbot/bots/:ref',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      const result = await grokbotBridge.deleteRemoteBot(decodeURIComponent(req.params.ref));
+      recordSystemLog('grokbot', 'info', `Parent Mode deleted AI companion "${result.deletedRef}"`);
+      return { ok: true, ...result };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to delete AI companion',
+      });
+    }
+  }
+);
+
+kidServer.post<{
+  Body?: {
+    token?: string;
+    profileId?: string;
+    agentId?: string;
+    displayName?: string;
+    setAsDefault?: boolean;
+    clearCustom?: boolean;
+  };
+}>('/api/kid/parent/grokbot/assign', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const { token: _token, ...payload } = req.body ?? {};
+    if (payload.profileId && !isChildId(sqlite, payload.profileId)) {
+      return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+    }
+    const result = await grokbotBridge.assignBotToChild(payload);
+    const child = payload.profileId ? getChild(sqlite, payload.profileId) : undefined;
+    recordSystemLog(
+      'grokbot',
+      'info',
+      `Parent Mode assigned AI companion ${result.activeCompanion.agentId} for ${result.activeCompanion.profileId}`
+    );
+    return { ok: true, ...result, ...(child ? { child } : {}) };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to assign AI companion',
+    });
+  }
+});
+
+kidServer.get('/api/kid/parent/grokbot/skills', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const result = await grokbotBridge.listRemoteSkills();
+    return { ok: true, ...result };
+  } catch (err) {
+    const cfg = grokbotBridge.getPublicConfig();
+    const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+    return reply.code(needsAuth ? 200 : 400).send({
+      ok: false,
+      needsAuth,
+      mode: cfg.mode,
+      skills: [],
+      error: err instanceof Error ? err.message : 'Failed to list Grok Bot skills',
+    });
+  }
+});
+
+kidServer.post<{
+  Body?: { token?: string; agentId?: string; prompt?: string; profileId?: string };
+}>('/api/kid/parent/grokbot/test-send', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    const result = await grokbotBridge.sendParentTestPrompt({
+      agentId: req.body?.agentId,
+      prompt: String(req.body?.prompt ?? ''),
+      profileId: focusId,
+    });
+    return result;
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run companion test prompt',
+    });
+  }
+});
+
+kidServer.get<{ Querystring: { limit?: string; profileId?: string } }>(
+  '/api/kid/parent/grokbot/transcript',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const limit = req.query?.limit ? Number(req.query.limit) : 100;
+    const focusId =
+      req.query?.profileId && isChildId(sqlite, req.query.profileId)
+        ? req.query.profileId
+        : sessionChildId;
+    const messages = grokbotBridge.getMessages(Number.isFinite(limit) ? limit : 100, focusId);
+    return {
+      ok: true,
+      messages,
+      messageCount: grokbotBridge.getMessageCount(focusId),
+    };
+  }
+);
+
+kidServer.delete<{ Querystring: { profileId?: string }; Body?: { token?: string } }>(
+  '/api/kid/parent/grokbot/transcript',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const focusId =
+      req.query?.profileId && isChildId(sqlite, req.query.profileId)
+        ? req.query.profileId
+        : sessionChildId;
+    const prev = sessionChildId;
+    if (focusId !== prev) grokbotBridge.setActiveProfile(focusId);
+    const res = grokbotBridge.clearTranscript();
+    if (focusId !== prev) bindGrokbotProfile(prev);
+    return {
+      ok: true,
+      deleted: res.deletedCount,
+      messages: res.messages,
+    };
+  }
+);
+
 kidServer.post<{ Body?: { token?: string; profile?: string } }>(
   '/api/kid/parent/device/thermal-profile',
   async (req, reply) => {
@@ -4176,6 +4482,8 @@ adminServer.patch<{
     visualTheme?: string;
     macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
+    grokbotAgentId?: string | null;
+    grokbotDisplayName?: string | null;
   };
 }>('/api/admin/children/:id', async (req, reply) => {
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
@@ -4196,6 +4504,8 @@ adminServer.patch<{
     macKeyboardMode: updated.child.macKeyboardMode,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
+    grokbotAgentId: updated.child.grokbotAgentId ?? null,
+    grokbotDisplayName: updated.child.grokbotDisplayName ?? null,
   });
   return { ok: true, child: updated.child };
 });
@@ -4314,21 +4624,194 @@ adminServer.put<{ Body: GrokbotConfigUpdateInput }>('/api/admin/grokbot/config',
   }
 });
 
-adminServer.post('/api/admin/grokbot/agents', async (_req, reply) => {
+adminServer.get<{ Querystring: { profileId?: string } }>(
+  '/api/admin/grokbot/agents',
+  async (req, reply) => {
+    const focusId =
+      req.query?.profileId && isChildId(sqlite, req.query.profileId)
+        ? req.query.profileId
+        : sessionChildId;
+    try {
+      const result = await grokbotBridge.listParentAgents(focusId);
+      return { ok: true, ...result };
+    } catch (err) {
+      const cfg = grokbotBridge.getPublicConfig();
+      const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+      return reply.code(needsAuth ? 200 : 400).send({
+        ok: false,
+        needsAuth,
+        mode: cfg.mode,
+        allowedAgentId: cfg.allowedAgentId,
+        activeCompanion: grokbotBridge.resolveEffectiveCompanion(focusId),
+        cliAvailable: cfg.cliAvailable,
+        cliVersion: cfg.cliVersion,
+        agents: [],
+        error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot agents',
+      });
+    }
+  }
+);
+
+adminServer.post<{ Body?: { profileId?: string } }>(
+  '/api/admin/grokbot/agents',
+  async (req, reply) => {
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    try {
+      const result = await grokbotBridge.listParentAgents(focusId);
+      return { ok: true, ...result };
+    } catch (err) {
+      const cfg = grokbotBridge.getPublicConfig();
+      const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+      return reply.code(needsAuth ? 200 : 400).send({
+        ok: false,
+        needsAuth,
+        mode: cfg.mode,
+        allowedAgentId: cfg.allowedAgentId,
+        activeCompanion: grokbotBridge.resolveEffectiveCompanion(focusId),
+        cliAvailable: cfg.cliAvailable,
+        cliVersion: cfg.cliVersion,
+        agents: [],
+        error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot agents',
+      });
+    }
+  }
+);
+
+adminServer.get<{ Params: { ref: string } }>('/api/admin/grokbot/bots/:ref', async (req, reply) => {
   try {
-    const result = await grokbotBridge.listParentAgents();
+    const result = await grokbotBridge.getRemoteBot(decodeURIComponent(req.params.ref));
     return { ok: true, ...result };
   } catch (err) {
-    const cfg = grokbotBridge.getPublicConfig();
+    const msg = err instanceof Error ? err.message : 'Failed to fetch AI companion';
+    const status = /not found|no bot/i.test(msg) ? 404 : 400;
+    return reply.code(status).send({ ok: false, error: msg });
+  }
+});
+
+adminServer.post<{ Body?: GrokbotBotCreateInput }>('/api/admin/grokbot/bots', async (req, reply) => {
+  try {
+    const payload = (req.body ?? {}) as GrokbotBotCreateInput;
+    if (payload.assignToProfileId && !isChildId(sqlite, payload.assignToProfileId)) {
+      return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+    }
+    const result = await grokbotBridge.createRemoteBot(payload);
+    recordSystemLog('grokbot', 'info', `Created AI companion "${result.bot.name}" (${result.bot.agentId})`);
+    return { ok: true, ...result };
+  } catch (err) {
     return reply.code(400).send({
       ok: false,
-      mode: cfg.mode,
-      allowedAgentId: cfg.allowedAgentId,
-      agents: [],
-      error: err instanceof Error ? err.message : 'Failed to list parent Grok Bot agents',
+      error: err instanceof Error ? err.message : 'Failed to create AI companion',
     });
   }
 });
+
+adminServer.patch<{ Params: { ref: string }; Body?: GrokbotBotUpdateInput }>(
+  '/api/admin/grokbot/bots/:ref',
+  async (req, reply) => {
+    try {
+      const result = await grokbotBridge.updateRemoteBot(
+        decodeURIComponent(req.params.ref),
+        (req.body ?? {}) as GrokbotBotUpdateInput
+      );
+      recordSystemLog('grokbot', 'info', `Updated AI companion "${result.bot.name}" (${result.bot.agentId})`);
+      return { ok: true, ...result };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update AI companion',
+      });
+    }
+  }
+);
+
+adminServer.delete<{ Params: { ref: string } }>(
+  '/api/admin/grokbot/bots/:ref',
+  async (req, reply) => {
+    try {
+      const result = await grokbotBridge.deleteRemoteBot(decodeURIComponent(req.params.ref));
+      recordSystemLog('grokbot', 'info', `Deleted AI companion "${result.deletedRef}"`);
+      return { ok: true, ...result };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to delete AI companion',
+      });
+    }
+  }
+);
+
+adminServer.post<{
+  Body?: {
+    profileId?: string;
+    agentId?: string;
+    displayName?: string;
+    setAsDefault?: boolean;
+    clearCustom?: boolean;
+  };
+}>('/api/admin/grokbot/assign', async (req, reply) => {
+  try {
+    const payload = req.body ?? {};
+    if (payload.profileId && !isChildId(sqlite, payload.profileId)) {
+      return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+    }
+    const result = await grokbotBridge.assignBotToChild(payload);
+    const child = payload.profileId ? getChild(sqlite, payload.profileId) : undefined;
+    recordSystemLog(
+      'grokbot',
+      'info',
+      `Assigned AI companion ${result.activeCompanion.agentId} for ${result.activeCompanion.profileId}`
+    );
+    return { ok: true, ...result, ...(child ? { child } : {}) };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to assign AI companion',
+    });
+  }
+});
+
+adminServer.get('/api/admin/grokbot/skills', async (_req, reply) => {
+  try {
+    const result = await grokbotBridge.listRemoteSkills();
+    return { ok: true, ...result };
+  } catch (err) {
+    const cfg = grokbotBridge.getPublicConfig();
+    const needsAuth = cfg.mode === 'live' && !cfg.hasCredentials;
+    return reply.code(needsAuth ? 200 : 400).send({
+      ok: false,
+      needsAuth,
+      mode: cfg.mode,
+      skills: [],
+      error: err instanceof Error ? err.message : 'Failed to list Grok Bot skills',
+    });
+  }
+});
+
+adminServer.post<{ Body?: { agentId?: string; prompt?: string; profileId?: string } }>(
+  '/api/admin/grokbot/test-send',
+  async (req, reply) => {
+    try {
+      const focusId =
+        req.body?.profileId && isChildId(sqlite, req.body.profileId)
+          ? req.body.profileId
+          : sessionChildId;
+      const result = await grokbotBridge.sendParentTestPrompt({
+        agentId: req.body?.agentId,
+        prompt: String(req.body?.prompt ?? ''),
+        profileId: focusId,
+      });
+      return result;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to run companion test prompt',
+      });
+    }
+  }
+);
 
 adminServer.get<{ Querystring: { limit?: string; profileId?: string } }>('/api/admin/grokbot/transcript', async (req) => {
   const limit = req.query?.limit ? Number(req.query.limit) : 100;

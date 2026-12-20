@@ -40,6 +40,8 @@ interface ProfileRow {
   daily_limit_minutes: number;
   apps_restricted: number;
   sort_order: number;
+  grokbot_agent_id?: string | null;
+  grokbot_display_name?: string | null;
 }
 
 function addColumn(sqlite: SqlDb, table: string, column: string, ddl: string): void {
@@ -62,6 +64,8 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
       daily_limit_minutes INTEGER NOT NULL DEFAULT 90,
       apps_restricted INTEGER NOT NULL DEFAULT 0,
       sort_order INTEGER NOT NULL DEFAULT 0,
+      grokbot_agent_id TEXT,
+      grokbot_display_name TEXT,
       created_at INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS profile_app_allows (
@@ -87,6 +91,18 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
     'profiles',
     'mac_keyboard_mode',
     'ALTER TABLE profiles ADD COLUMN mac_keyboard_mode INTEGER NOT NULL DEFAULT 1;'
+  );
+  addColumn(
+    sqlite,
+    'profiles',
+    'grokbot_agent_id',
+    'ALTER TABLE profiles ADD COLUMN grokbot_agent_id TEXT;'
+  );
+  addColumn(
+    sqlite,
+    'profiles',
+    'grokbot_display_name',
+    'ALTER TABLE profiles ADD COLUMN grokbot_display_name TEXT;'
   );
   addColumn(
     sqlite,
@@ -193,6 +209,8 @@ function rowToChild(sqlite: SqlDb, row: ProfileRow): ChildProfile {
     appsRestricted: row.apps_restricted === 1,
     allowedAppSlugs: allows.map((item) => item.app_slug),
     sortOrder: row.sort_order,
+    grokbotAgentId: row.grokbot_agent_id ?? null,
+    grokbotDisplayName: row.grokbot_display_name ?? null,
   };
 }
 
@@ -319,6 +337,8 @@ export function updateChild(
     visualTheme?: unknown;
     macKeyboardMode?: unknown;
     dailyLimitMinutes?: unknown;
+    grokbotAgentId?: unknown;
+    grokbotDisplayName?: unknown;
   }
 ): { ok: true; child: ChildProfile } | { ok: false; error: string } {
   const existing = getChild(sqlite, id);
@@ -351,13 +371,76 @@ export function updateChild(
         ? canonicalAvatarUrl(patch.avatarUrl)
         : null;
   if (!avatar) return { ok: false, error: 'Pick a picture from the XploreOS set' };
+  if (
+    patch.grokbotAgentId !== undefined &&
+    patch.grokbotAgentId !== null &&
+    typeof patch.grokbotAgentId !== 'string'
+  ) {
+    return { ok: false, error: 'grokbotAgentId must be a string or null' };
+  }
+  if (
+    patch.grokbotDisplayName !== undefined &&
+    patch.grokbotDisplayName !== null &&
+    typeof patch.grokbotDisplayName !== 'string'
+  ) {
+    return { ok: false, error: 'grokbotDisplayName must be a string or null' };
+  }
+  const grokbotAgentId =
+    patch.grokbotAgentId === undefined
+      ? (existing.grokbotAgentId ?? null)
+      : typeof patch.grokbotAgentId === 'string' && patch.grokbotAgentId.trim().length > 0
+        ? patch.grokbotAgentId.trim().slice(0, 128)
+        : null;
+  const grokbotDisplayName =
+    patch.grokbotDisplayName === undefined
+      ? (existing.grokbotDisplayName ?? null)
+      : typeof patch.grokbotDisplayName === 'string' && patch.grokbotDisplayName.trim().length > 0
+        ? patch.grokbotDisplayName.trim().slice(0, 48)
+        : null;
   sqlite
     .prepare(
       `UPDATE profiles
-       SET display_name = ?, avatar_url = ?, theme = ?, visual_theme = ?, mac_keyboard_mode = ?, daily_limit_minutes = ?
+       SET display_name = ?, avatar_url = ?, theme = ?, visual_theme = ?, mac_keyboard_mode = ?, daily_limit_minutes = ?,
+           grokbot_agent_id = ?, grokbot_display_name = ?
        WHERE id = ? AND kind = 'child'`
     )
-    .run(displayName, avatar, theme, visualTheme, macKeyboardMode ? 1 : 0, daily, id);
+    .run(
+      displayName,
+      avatar,
+      theme,
+      visualTheme,
+      macKeyboardMode ? 1 : 0,
+      daily,
+      grokbotAgentId,
+      grokbotDisplayName,
+      id
+    );
+  const child = getChild(sqlite, id);
+  if (!child) return { ok: false, error: 'Child profile not found' };
+  return { ok: true, child };
+}
+
+export function setChildGrokbotAssignment(
+  sqlite: SqlDb,
+  id: string,
+  agentId: string | null,
+  displayName: string | null
+): { ok: true; child: ChildProfile } | { ok: false; error: string } {
+  const existing = getChild(sqlite, id);
+  if (!existing) return { ok: false, error: 'Child profile not found' };
+  const cleanAgentId =
+    typeof agentId === 'string' && agentId.trim().length > 0 ? agentId.trim().slice(0, 128) : null;
+  const cleanDisplayName =
+    typeof displayName === 'string' && displayName.trim().length > 0
+      ? displayName.trim().slice(0, 48)
+      : null;
+  sqlite
+    .prepare(
+      `UPDATE profiles
+       SET grokbot_agent_id = ?, grokbot_display_name = ?
+       WHERE id = ? AND kind = 'child'`
+    )
+    .run(cleanAgentId, cleanDisplayName, id);
   const child = getChild(sqlite, id);
   if (!child) return { ok: false, error: 'Child profile not found' };
   return { ok: true, child };

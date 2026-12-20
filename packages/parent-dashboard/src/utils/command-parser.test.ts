@@ -149,5 +149,8 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
 
     const suggestions = getJumpSuggestions('tailscale');
     assert.ok(suggestions.some((s) => s.tileId === 'mac-tailscale'));
+
+    const gbotSuggestions = getJumpSuggestions('gbot');
+    assert.ok(gbotSuggestions.some((s) => s.tileId === 'ask-sparky' && s.tab === 'bots'));
   });
 });

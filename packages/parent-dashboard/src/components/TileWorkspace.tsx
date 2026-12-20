@@ -21,7 +21,6 @@ import {
   Pin,
   Plus,
   RefreshCw,
-  Sparkles,
   Sun,
   UserPlus,
 } from 'lucide-react';
@@ -42,6 +41,7 @@ import { CertTrustHelp } from './CertTrustHelp';
 import { ChildThemeCard } from './ChildThemeCard';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
+import { GrokbotBotsPanel } from './GrokbotBotsPanel';
 import { GrokbotCard } from './GrokbotCard';
 import { HomeschoolPanels } from './HomeschoolPanels';
 import { MailQuarantineCard } from './MailQuarantineCard';
@@ -80,29 +80,6 @@ interface TileWorkspaceProps {
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
 }
-
-const STARTER_PROMPT_INSPECT = [
-  {
-    emoji: '🦕',
-    title: 'Dinosaur Fact Explorer',
-    prompt: 'Tell me 3 fun facts about Triceratops and ask me a riddle!',
-  },
-  {
-    emoji: '🚀',
-    title: 'Space Mission Math',
-    prompt: 'Give me a 2-step rocket fuel math puzzle for my grade.',
-  },
-  {
-    emoji: '📖',
-    title: 'Story Starter Helper',
-    prompt: 'Help me brainstorm 3 silly characters for a Story Writer adventure.',
-  },
-  {
-    emoji: '🔬',
-    title: 'Backyard Science',
-    prompt: 'Why do rainbows appear after rain? Explain like I am a junior scientist.',
-  },
-];
 
 const GamepadsMiniPanel: React.FC<{ connected: boolean; onToast: ToastSender }> = ({
   connected,
@@ -418,14 +395,6 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
   const screenTime = activeChild?.screenTime;
   const adminPort = overview.deviceStatus.adminPort ?? 8443;
 
-  const recentFollowups = Array.from(
-    new Set(
-      overview.grokbot.recentMessages
-        .flatMap((m) => m.suggestedReplies ?? [])
-        .filter(Boolean)
-    )
-  ).slice(0, 8);
-
   return (
     <section
       className="gw-workspace"
@@ -635,6 +604,19 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {/* 4. ASK SPARKY */}
+        {tileId === 'ask-sparky' && activeTab === 'bots' && (
+          <GrokbotBotsPanel
+            grokbot={overview.grokbot}
+            grokbotSession={overview.grokbotSession}
+            activeChild={activeChild}
+            selectedChildId={selectedChildId}
+            connected={connected}
+            onOpenTab={onSelectTab}
+            onRefresh={onRefresh}
+            onToast={onToast}
+          />
+        )}
+
         {tileId === 'ask-sparky' && activeTab === 'grokbot-auth' && (
           <GrokbotSessionPanel
             session={overview.grokbotSession}
@@ -667,65 +649,10 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
             section="guardrails"
             activeChild={activeChild}
             lastUpdated={lastUpdated}
+            onManageBots={() => onSelectTab('bots')}
             onRefresh={onRefresh}
             onToast={onToast}
           />
-        )}
-
-        {tileId === 'ask-sparky' && activeTab === 'prompts' && (
-          <section className="panel-card" aria-label="Sparky Starter Prompts">
-            <div className="panel-head">
-              <div className="panel-title-group">
-                <Sparkles size={17} className="panel-icon" />
-                <div>
-                  <h2 className="panel-title">Starter Prompts &amp; Quick Inspect</h2>
-                  <p className="panel-subtitle">
-                    Kid-safe prompt cards shown inside Ask {overview.grokbot.config.displayName}
-                  </p>
-                </div>
-              </div>
-              <div className="panel-head-actions">
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  onClick={() => onSelectTab('transcript')}
-                >
-                  Open Transcript
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-xs"
-                  onClick={() => onSelectTab('guardrails')}
-                >
-                  Guardrails
-                </button>
-              </div>
-            </div>
-
-            <div className="field-grid">
-              {STARTER_PROMPT_INSPECT.map((item) => (
-                <div key={item.title} className="sub-panel">
-                  <div className="row-primary-text">
-                    {item.emoji} {item.title}
-                  </div>
-                  <div className="row-secondary-text">{item.prompt}</div>
-                </div>
-              ))}
-            </div>
-
-            {recentFollowups.length > 0 && (
-              <div className="sub-panel">
-                <div className="inset-metric-label">RECENT FOLLOW-UP CHIPS</div>
-                <div className="sparky-followup-row" style={{ marginTop: 4 }}>
-                  {recentFollowups.map((chip) => (
-                    <span key={chip} className="sparky-followup-chip">
-                      {chip}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
         )}
 
         {/* 5. GAMES */}
@@ -891,7 +818,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
           </>
         )}
 
-        {/* 8. MAC & TAILSCALE */}
+        {/* 8. DEVICE & TAILSCALE */}
         {tileId === 'mac-tailscale' && activeTab === 'hardware' && (
           <>
             <ThermalControlPanel

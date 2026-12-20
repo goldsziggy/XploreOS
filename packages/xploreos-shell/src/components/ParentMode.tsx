@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AGE_THEMES,
+  GBOT_AVATAR_COLORS,
+  GBOT_AVATAR_SHAPES,
   PROFILE_AVATARS,
   THEME_TOKENS,
   VISUAL_THEMES,
@@ -11,7 +13,15 @@ import {
   type AgeTheme,
   type DeviceControlsState,
   type GatewayTileId,
+  type GrokbotAvatarColor,
+  type GrokbotAvatarShape,
+  type GrokbotChildAssignment,
+  type GrokbotConfig,
+  type GrokbotMessage,
+  type GrokbotRemoteAgent,
   type GrokbotSessionStatus,
+  type GrokbotSkill,
+  type GrokbotTestPromptResult,
   type SystemTelemetry,
   type ThermalProfile,
   type ThermalTelemetry,
@@ -22,6 +32,7 @@ import {
   ArrowLeft,
   BatteryCharging,
   BookOpenCheck,
+  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -35,10 +46,14 @@ import {
   Lock,
   Mail,
   Palette,
+  Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
   RotateCcw,
+  Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
@@ -49,15 +64,23 @@ import {
   UserPlus,
   Wifi,
   WifiOff,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
 import type { ParentOverview } from '../utils/api';
 import {
+  assignParentGrokbotBot,
+  clearParentGrokbotTranscript,
   clearParentLocks,
   connectWifiNetwork,
+  createParentGrokbotBot,
+  deleteParentGrokbotBot,
   fetchDeviceControls,
+  fetchParentGrokbotAgents,
+  fetchParentGrokbotSkills,
   fetchParentGrokbotStatus,
+  fetchParentGrokbotTranscript,
   fetchParentOverview,
   fetchSystemTelemetry,
   parentJson,
@@ -69,7 +92,10 @@ import {
   startParentGrokbotAuth,
   stopParentGrokbotAuth,
   testParentGrokbotCli,
+  testParentGrokbotPrompt,
   toggleWifiRadio,
+  updateParentGrokbotBot,
+  updateParentGrokbotConfig,
 } from '../utils/api';
 import { HomeschoolParent } from './HomeschoolParent';
 import { LearningDesk } from './LearningDesk';
@@ -97,6 +123,93 @@ const THERMAL_PROFILES: ReadonlyArray<{
   { id: 'balanced', label: 'Balanced', floor: '60°C floor', detail: 'Everyday device acoustic & thermal balance.' },
   { id: 'cool', label: 'Max Cool', floor: '52°C floor', detail: 'Early ramp-up for active games & warm rooms.' },
 ];
+
+const GBOT_COLOR_HEX: Record<GrokbotAvatarColor, string> = {
+  black: '#1F2937',
+  brown: '#92400E',
+  red: '#EF4444',
+  orange: '#F97316',
+  yellow: '#EAB308',
+  green: '#10B981',
+  cyan: '#06B6D4',
+  blue: '#3B82F6',
+  violet: '#8B5CF6',
+  magenta: '#EC4899',
+  gray: '#6B7280',
+};
+
+function gbotColorHex(color?: string): string {
+  if (color && color in GBOT_COLOR_HEX) {
+    return GBOT_COLOR_HEX[color as GrokbotAvatarColor];
+  }
+  return '#38BDF8';
+}
+
+function isGbotColor(value?: string): value is GrokbotAvatarColor {
+  return Boolean(value && (GBOT_AVATAR_COLORS as readonly string[]).includes(value));
+}
+
+function isGbotShape(value?: string): value is GrokbotAvatarShape {
+  return Boolean(value && (GBOT_AVATAR_SHAPES as readonly string[]).includes(value));
+}
+
+const KID_SAFE_BOT_PRESETS: ReadonlyArray<{
+  id: string;
+  label: string;
+  name: string;
+  title: string;
+  description: string;
+  avatarShape: GrokbotAvatarShape;
+  avatarColor: GrokbotAvatarColor;
+}> = [
+  {
+    id: 'space-science',
+    label: 'Space & Science Tutor',
+    name: 'Astro',
+    title: 'Space & Science Tutor',
+    description:
+      'You are Astro, a warm, kid-safe science and space tutor for young explorers. Explain planets, rockets, weather, and simple experiments with vivid, age-appropriate sentences and encouraging follow-up questions. Never share external links or ask for personal details.',
+    avatarShape: 'gem',
+    avatarColor: 'cyan',
+  },
+  {
+    id: 'story-reading',
+    label: 'Story & Reading Buddy',
+    name: 'Pip',
+    title: 'Story & Reading Buddy',
+    description:
+      'You are Pip, a gentle reading and creative storytelling buddy for kids. Help brainstorm kind characters, build fun adventure stories one paragraph at a time, and celebrate new vocabulary. Keep every story imaginative, uplifting, and free of scary themes.',
+    avatarShape: 'cloud',
+    avatarColor: 'violet',
+  },
+  {
+    id: 'math-puzzle',
+    label: 'Math Puzzle Coach',
+    name: 'Numberbot',
+    title: 'Math Puzzle Coach',
+    description:
+      'You are Numberbot, a patient and upbeat math puzzle coach for elementary explorers. Practice addition, subtraction, multiplication, fractions, and logic riddles using playful everyday stories and step-by-step hints instead of spoiling the answer right away.',
+    avatarShape: 'hex',
+    avatarColor: 'orange',
+  },
+  {
+    id: 'nature-animal',
+    label: 'Nature & Animal Guide',
+    name: 'Fern',
+    title: 'Nature & Animal Guide',
+    description:
+      'You are Fern, a cheerful wildlife and nature guide for kids. Share memorable facts about forests, oceans, dinosaurs, weather, and backyard creatures in friendly language, and suggest fun drawing or observation ideas.',
+    avatarShape: 'leaf',
+    avatarColor: 'green',
+  },
+];
+
+function skillSourceTone(source?: string): StatusTone {
+  const s = (source ?? '').toLowerCase();
+  if (s === 'workflow' || s === 'automation') return 'ok';
+  if (s === 'managed' || s === 'plugin') return 'warn';
+  return 'neutral';
+}
 
 function ageTierShortLabel(theme?: AgeTheme): string {
   if (theme === 'little') return 'Age 4–6';
@@ -412,11 +525,45 @@ export const ParentMode: React.FC<{
   // Mail quarantine sibling assignment
   const [mailChild, setMailChild] = useState<Record<string, string>>({});
 
-  // Grokbot session state (Option B local_display + polling)
+  // Grokbot session & gbot companion console state
   const [grokbotSession, setGrokbotSession] = useState<GrokbotSessionStatus | null>(null);
+  const [grokbotConfigOverride, setGrokbotConfigOverride] = useState<GrokbotConfig | null>(null);
   const [grokbotBusy, setGrokbotBusy] = useState<string | null>(null);
   const [confirmResetGrokbot, setConfirmResetGrokbot] = useState(false);
   const prevGrokbotConnectedRef = useRef<boolean>(false);
+
+  // gbot agents, skills, transcript & quick test state
+  const [grokbotAgents, setGrokbotAgents] = useState<GrokbotRemoteAgent[]>([]);
+  const [grokbotAgentsMode, setGrokbotAgentsMode] = useState<'live' | 'mock' | null>(null);
+  const [grokbotAgentsLoading, setGrokbotAgentsLoading] = useState(false);
+  const [grokbotActiveCompanion, setGrokbotActiveCompanion] = useState<GrokbotChildAssignment | null>(null);
+  const [grokbotAllowedAgentId, setGrokbotAllowedAgentId] = useState<string | null>(null);
+  const [grokbotCliVersion, setGrokbotCliVersion] = useState<string | null>(null);
+  const [grokbotSkills, setGrokbotSkills] = useState<GrokbotSkill[]>([]);
+  const [grokbotSkillsMode, setGrokbotSkillsMode] = useState<'live' | 'mock' | null>(null);
+  const [grokbotSkillsLoading, setGrokbotSkillsLoading] = useState(false);
+  const [grokbotTranscript, setGrokbotTranscript] = useState<GrokbotMessage[] | null>(null);
+  const [grokbotTranscriptCount, setGrokbotTranscriptCount] = useState<number | null>(null);
+  const [confirmClearTranscript, setConfirmClearTranscript] = useState(false);
+  const grokbotLoadSeqRef = useRef(0);
+
+  // Bot roster search, inline delete confirm & create/edit form state
+  const [botSearch, setBotSearch] = useState('');
+  const [confirmDeleteBotRef, setConfirmDeleteBotRef] = useState<string | null>(null);
+  const [botFormMode, setBotFormMode] = useState<'closed' | 'create' | 'edit'>('closed');
+  const [editingBotRef, setEditingBotRef] = useState<string | null>(null);
+  const [botNameDraft, setBotNameDraft] = useState('');
+  const [botTitleDraft, setBotTitleDraft] = useState('');
+  const [botDescDraft, setBotDescDraft] = useState('');
+  const [botShapeDraft, setBotShapeDraft] = useState<GrokbotAvatarShape>('gem');
+  const [botColorDraft, setBotColorDraft] = useState<GrokbotAvatarColor>('cyan');
+  const [botAssignOnCreate, setBotAssignOnCreate] = useState(true);
+  const [botDefaultOnCreate, setBotDefaultOnCreate] = useState(false);
+
+  // Quick test prompt (gbot send) state
+  const [testPromptText, setTestPromptText] = useState('');
+  const [testTargetAgentId, setTestTargetAgentId] = useState('');
+  const [testResult, setTestResult] = useState<GrokbotTestPromptResult | null>(null);
 
   // Thermal & Telemetry fallback state
   const [thermalOverride, setThermalOverride] = useState<ThermalTelemetry | null>(null);
@@ -447,12 +594,53 @@ export const ParentMode: React.FC<{
     if (!next) return;
     setOverview(next);
     if (next.grokbotSession) setGrokbotSession(next.grokbotSession);
+    if (next.grokbot?.config) setGrokbotConfigOverride(next.grokbot.config);
+    if (next.grokbot?.activeCompanion) setGrokbotActiveCompanion(next.grokbot.activeCompanion);
     if (next.thermal) setThermalOverride(next.thermal);
     setSelectedId((prev) => {
       if (prev && next.children.some((c) => c.id === prev)) return prev;
       return next.children[0]?.id ?? '';
     });
   }, [token]);
+
+  const loadGrokbotCatalog = useCallback(
+    async (profileId?: string) => {
+      const seq = ++grokbotLoadSeqRef.current;
+      setGrokbotAgentsLoading(true);
+      setGrokbotSkillsLoading(true);
+      try {
+        const [agentsRes, skillsRes, transcriptRes] = await Promise.all([
+          fetchParentGrokbotAgents(token, profileId),
+          fetchParentGrokbotSkills(token),
+          fetchParentGrokbotTranscript(token, profileId, 40),
+        ]);
+        if (seq !== grokbotLoadSeqRef.current) return;
+        if (agentsRes.ok) {
+          setGrokbotAgents(agentsRes.agents);
+          setGrokbotAgentsMode(agentsRes.mode ?? null);
+          if (agentsRes.allowedAgentId) setGrokbotAllowedAgentId(agentsRes.allowedAgentId);
+          if (agentsRes.activeCompanion) setGrokbotActiveCompanion(agentsRes.activeCompanion);
+          if (agentsRes.cliVersion !== undefined) {
+            setGrokbotCliVersion(agentsRes.cliVersion);
+          }
+        }
+        if (skillsRes.ok) {
+          setGrokbotSkills(skillsRes.skills);
+          setGrokbotSkillsMode(skillsRes.mode ?? null);
+        }
+        if (transcriptRes.ok) {
+          setGrokbotTranscript(transcriptRes.messages);
+          setGrokbotTranscriptCount(transcriptRes.messageCount);
+        }
+      } finally {
+        if (seq === grokbotLoadSeqRef.current) {
+          setGrokbotAgentsLoading(false);
+          setGrokbotSkillsLoading(false);
+        }
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
     void reload();
@@ -511,6 +699,7 @@ export const ParentMode: React.FC<{
   }, [child?.id, child?.dailyLimitMinutes]);
 
   const effectiveGrokbotSession = grokbotSession ?? overview?.grokbotSession ?? null;
+  const grokbotConfig = grokbotConfigOverride ?? overview?.grokbot?.config ?? null;
   const effectiveTelemetry = overview?.systemTelemetry ?? telemetryFallback;
   const effectiveControls = overview?.deviceControls ?? controlsFallback;
   const effectiveThermal: ThermalTelemetry = thermalOverride ??
@@ -527,6 +716,15 @@ export const ParentMode: React.FC<{
 
   const primaryFanRpm = effectiveThermal.fanRpms[0] ?? effectiveTelemetry?.fanRpm ?? null;
   const liveCpuTempC = effectiveThermal.cpuTempC ?? effectiveTelemetry?.cpuTempC ?? null;
+
+  // Auto-load gbot agents, skills & child transcript whenever entering Ask Sparky or switching selected child
+  useEffect(() => {
+    if (activeTile !== 'ask-sparky') return;
+    setTestTargetAgentId('');
+    setConfirmClearTranscript(false);
+    setConfirmDeleteBotRef(null);
+    void loadGrokbotCatalog(child?.id);
+  }, [activeTile, child?.id, loadGrokbotCatalog]);
 
   // Poll Grokbot session status every 3s while activeAuthMode === 'local_display'
   useEffect(() => {
@@ -547,6 +745,7 @@ export const ParentMode: React.FC<{
         setStatusNote('Grokbot CLI Connected! Returning to quiet background mode.');
         setError(null);
         void reload();
+        void loadGrokbotCatalog(child?.id);
         onChanged();
       }
     };
@@ -555,9 +754,9 @@ export const ParentMode: React.FC<{
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [effectiveGrokbotSession?.activeAuthMode, token, reload, onChanged]);
+  }, [effectiveGrokbotSession?.activeAuthMode, token, reload, loadGrokbotCatalog, child?.id, onChanged]);
 
-  // Gently refresh live thermal/telemetry every 5s while viewing Mac, Fan & Wi-Fi workspace
+  // Gently refresh live thermal/telemetry every 5s while viewing Device, Fan & Wi-Fi workspace
   useEffect(() => {
     if (activeTile !== 'mac-tailscale') return;
     const id = window.setInterval(() => {
@@ -579,6 +778,9 @@ export const ParentMode: React.FC<{
     setActiveTile(tile);
     setPivotTab(defaultPivot);
     setConfirmResetGrokbot(false);
+    setConfirmClearTranscript(false);
+    setConfirmDeleteBotRef(null);
+    setBotFormMode('closed');
     if (tile === 'ask-sparky') {
       void fetchParentGrokbotStatus(token).then((res) => {
         if (res.ok && res.session) setGrokbotSession(res.session);
@@ -643,6 +845,273 @@ export const ParentMode: React.FC<{
       }
       if (res.session) setGrokbotSession(res.session);
       setStatusNote(successMsg);
+      await reload();
+      if (actionKey === 'test' || actionKey === 'restart' || actionKey === 'reset') {
+        void loadGrokbotCatalog(child?.id);
+      }
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleUpdateGrokbotConfig = async (
+    actionKey: string,
+    partial: Record<string, unknown>,
+    successMsg: string
+  ) => {
+    setGrokbotBusy(actionKey);
+    setError(null);
+    try {
+      const res = await updateParentGrokbotConfig(token, partial);
+      if (!res.ok) {
+        setError(res.error ?? 'Could not update Grokbot settings.');
+        return;
+      }
+      if (res.config) setGrokbotConfigOverride(res.config);
+      setStatusNote(successMsg);
+      await reload();
+      if ('mode' in partial || 'engine' in partial) {
+        void loadGrokbotCatalog(child?.id);
+      }
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleAssignBotToChild = async (agent: GrokbotRemoteAgent) => {
+    if (!child) return;
+    setGrokbotBusy(`assign:${agent.agentId}`);
+    setError(null);
+    try {
+      const res = await assignParentGrokbotBot(token, {
+        profileId: child.id,
+        agentId: agent.agentId,
+        displayName: agent.name,
+      });
+      if (!res.ok) {
+        setError(res.error ?? `Could not assign ${agent.name} to ${child.displayName}.`);
+        return;
+      }
+      if (res.config) setGrokbotConfigOverride(res.config);
+      if (res.activeCompanion) setGrokbotActiveCompanion(res.activeCompanion);
+      setStatusNote(`${child.displayName} will now talk with ${agent.name}.`);
+      await reload();
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleSetDefaultBot = async (agent: GrokbotRemoteAgent) => {
+    setGrokbotBusy(`default:${agent.agentId}`);
+    setError(null);
+    try {
+      const res = await assignParentGrokbotBot(token, {
+        profileId: child?.id,
+        agentId: agent.agentId,
+        displayName: agent.name,
+        setAsDefault: true,
+      });
+      if (!res.ok) {
+        setError(res.error ?? `Could not set ${agent.name} as household default.`);
+        return;
+      }
+      if (res.config) setGrokbotConfigOverride(res.config);
+      if (res.activeCompanion) setGrokbotActiveCompanion(res.activeCompanion);
+      setGrokbotAllowedAgentId(agent.agentId);
+      setStatusNote(`Household default companion set to ${agent.name}.`);
+      await reload();
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleResetChildBot = async () => {
+    if (!child) return;
+    setGrokbotBusy('reset-child-bot');
+    setError(null);
+    try {
+      const res = await assignParentGrokbotBot(token, {
+        profileId: child.id,
+        agentId: defaultAgentId,
+        clearCustom: true,
+      });
+      if (!res.ok) {
+        setError(res.error ?? `Could not reset ${child.displayName} to household default.`);
+        return;
+      }
+      if (res.config) setGrokbotConfigOverride(res.config);
+      if (res.activeCompanion) setGrokbotActiveCompanion(res.activeCompanion);
+      setStatusNote(`${child.displayName} now uses the household default companion.`);
+      await reload();
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const openCreateBotForm = () => {
+    if (botFormMode === 'create') {
+      setBotFormMode('closed');
+      return;
+    }
+    setEditingBotRef(null);
+    setBotNameDraft('');
+    setBotTitleDraft('');
+    setBotDescDraft('');
+    setBotShapeDraft('gem');
+    setBotColorDraft('cyan');
+    setBotAssignOnCreate(Boolean(child));
+    setBotDefaultOnCreate(false);
+    setBotFormMode('create');
+  };
+
+  const openEditBotForm = (agent: GrokbotRemoteAgent) => {
+    setEditingBotRef(agent.agentId);
+    setBotNameDraft(agent.name);
+    setBotTitleDraft(agent.title ?? '');
+    setBotDescDraft(agent.description ?? '');
+    setBotShapeDraft(isGbotShape(agent.avatarShape) ? agent.avatarShape : 'blob');
+    setBotColorDraft(isGbotColor(agent.avatarColor) ? agent.avatarColor : 'cyan');
+    setBotAssignOnCreate(false);
+    setBotDefaultOnCreate(false);
+    setBotFormMode('edit');
+  };
+
+  const applyBotPreset = (preset: (typeof KID_SAFE_BOT_PRESETS)[number]) => {
+    setBotNameDraft(preset.name);
+    setBotTitleDraft(preset.title);
+    setBotDescDraft(preset.description);
+    setBotShapeDraft(preset.avatarShape);
+    setBotColorDraft(preset.avatarColor);
+  };
+
+  const handleSubmitBotForm = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleanName = botNameDraft.trim();
+    if (!cleanName) {
+      setError('Enter a name for the bot.');
+      return;
+    }
+    setGrokbotBusy('save-bot');
+    setError(null);
+    try {
+      if (botFormMode === 'edit' && editingBotRef) {
+        const res = await updateParentGrokbotBot(token, editingBotRef, {
+          name: cleanName,
+          title: botTitleDraft.trim() || undefined,
+          description: botDescDraft.trim() || undefined,
+          avatarShape: botShapeDraft,
+          avatarColor: botColorDraft,
+        });
+        if (!res.ok) {
+          setError(res.error ?? `Could not update ${cleanName}.`);
+          return;
+        }
+        if (res.agents) setGrokbotAgents(res.agents);
+        if (res.config) setGrokbotConfigOverride(res.config);
+        setBotFormMode('closed');
+        setEditingBotRef(null);
+        setStatusNote(`Updated bot "${res.bot?.name ?? cleanName}".`);
+        await reload();
+        void loadGrokbotCatalog(child?.id);
+        onChanged();
+      } else {
+        const res = await createParentGrokbotBot(token, {
+          name: cleanName,
+          title: botTitleDraft.trim() || undefined,
+          description: botDescDraft.trim() || undefined,
+          avatarShape: botShapeDraft,
+          avatarColor: botColorDraft,
+          assignToProfileId: botAssignOnCreate && child ? child.id : undefined,
+          setAsDefault: botDefaultOnCreate || undefined,
+        });
+        if (!res.ok) {
+          setError(res.error ?? `Could not create ${cleanName}.`);
+          return;
+        }
+        if (res.agents) setGrokbotAgents(res.agents);
+        if (res.config) setGrokbotConfigOverride(res.config);
+        if (res.activeCompanion) setGrokbotActiveCompanion(res.activeCompanion);
+        setBotFormMode('closed');
+        setStatusNote(
+          `Created "${res.bot?.name ?? cleanName}"${botAssignOnCreate && child ? ` and assigned to ${child.displayName}` : ''}.`
+        );
+        await reload();
+        if (!res.agents) void loadGrokbotCatalog(child?.id);
+        onChanged();
+      }
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleDeleteBot = async (agent: GrokbotRemoteAgent) => {
+    setGrokbotBusy(`delete:${agent.agentId}`);
+    setError(null);
+    try {
+      const res = await deleteParentGrokbotBot(token, agent.agentId);
+      if (!res.ok) {
+        setError(res.error ?? `Could not delete ${agent.name}.`);
+        return;
+      }
+      setConfirmDeleteBotRef(null);
+      if (editingBotRef === agent.agentId) {
+        setBotFormMode('closed');
+        setEditingBotRef(null);
+      }
+      if (res.agents) setGrokbotAgents(res.agents);
+      if (res.config) setGrokbotConfigOverride(res.config);
+      setStatusNote(`Deleted bot "${agent.name}".`);
+      await reload();
+      void loadGrokbotCatalog(child?.id);
+      onChanged();
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleRunTestPrompt = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const cleanPrompt = testPromptText.trim();
+    if (!cleanPrompt) return;
+    setGrokbotBusy('test-send');
+    setError(null);
+    try {
+      const targetId = testTargetAgentId || activeChildCompanionId;
+      const res = await testParentGrokbotPrompt(token, {
+        agentId: targetId,
+        prompt: cleanPrompt,
+        profileId: child?.id,
+      });
+      if (!res.ok || !res.result) {
+        setError(res.error ?? 'Test prompt failed.');
+        return;
+      }
+      setTestResult(res.result);
+    } finally {
+      setGrokbotBusy(null);
+    }
+  };
+
+  const handleClearTranscript = async () => {
+    setGrokbotBusy('clear-transcript');
+    setError(null);
+    try {
+      const res = await clearParentGrokbotTranscript(token, child?.id);
+      if (!res.ok) {
+        setError(res.error ?? 'Could not clear transcript.');
+        return;
+      }
+      setConfirmClearTranscript(false);
+      setGrokbotTranscript(res.messages ?? []);
+      setGrokbotTranscriptCount((res.messages ?? []).length);
+      setStatusNote(
+        child ? `Cleared conversation transcript for ${child.displayName}.` : 'Cleared conversation transcript.'
+      );
       await reload();
       onChanged();
     } finally {
@@ -781,24 +1250,92 @@ export const ParentMode: React.FC<{
     return { text: `${child?.dailyLimitMinutes ?? 90}m limit`, tone: 'neutral' };
   })();
 
+  // Derive active child companion + transcript + filtered gbot roster
+  const defaultAgentId = grokbotAllowedAgentId ?? grokbotConfig?.allowedAgentId ?? 'sparky-kid-safe';
+
+  const activeChildCompanionId = (() => {
+    if (
+      grokbotActiveCompanion &&
+      (!child?.id || grokbotActiveCompanion.profileId === child.id) &&
+      grokbotActiveCompanion.agentId
+    ) {
+      return grokbotActiveCompanion.agentId;
+    }
+    if (child?.grokbotAgentId?.trim()) return child.grokbotAgentId.trim();
+    if (
+      overview?.grokbot?.activeCompanion &&
+      (!child?.id || overview.grokbot.activeCompanion.profileId === child.id)
+    ) {
+      return overview.grokbot.activeCompanion.agentId;
+    }
+    return defaultAgentId;
+  })();
+
+  const activeChildCompanionName = (() => {
+    if (
+      grokbotActiveCompanion &&
+      (!child?.id || grokbotActiveCompanion.profileId === child.id) &&
+      grokbotActiveCompanion.displayName
+    ) {
+      return grokbotActiveCompanion.displayName;
+    }
+    if (child?.grokbotDisplayName?.trim()) return child.grokbotDisplayName.trim();
+    const matchedAgent = grokbotAgents.find((a) => a.agentId === activeChildCompanionId);
+    if (matchedAgent?.name) return matchedAgent.name;
+    if (
+      overview?.grokbot?.activeCompanion &&
+      (!child?.id || overview.grokbot.activeCompanion.profileId === child.id)
+    ) {
+      return overview.grokbot.activeCompanion.displayName;
+    }
+    return grokbotConfig?.displayName ?? 'Sparky';
+  })();
+
+  const activeChildIsCustomCompanion = (() => {
+    if (grokbotActiveCompanion && (!child?.id || grokbotActiveCompanion.profileId === child.id)) {
+      return grokbotActiveCompanion.isCustom;
+    }
+    return Boolean(child?.grokbotAgentId?.trim());
+  })();
+
+  const activeCompanionAgent = grokbotAgents.find((a) => a.agentId === activeChildCompanionId) ?? null;
+
+  const effectiveCliVersion = grokbotCliVersion ?? grokbotConfig?.cliVersion ?? null;
+  const effectiveGbotMode = grokbotAgentsMode ?? grokbotConfig?.mode ?? 'mock';
+
+  const effectiveTranscriptMessages = grokbotTranscript ?? overview?.grokbot?.recentMessages ?? [];
+  const effectiveTranscriptCount = grokbotTranscriptCount ?? overview?.grokbot?.messageCount ?? effectiveTranscriptMessages.length;
+
+  const filteredGrokbotAgents = (() => {
+    const q = botSearch.trim().toLowerCase();
+    if (!q) return grokbotAgents;
+    return grokbotAgents.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        (a.title ?? '').toLowerCase().includes(q) ||
+        (a.description ?? '').toLowerCase().includes(q) ||
+        a.agentId.toLowerCase().includes(q)
+    );
+  })();
+
   const sparkyStatus: { text: string; tone: StatusTone } = (() => {
-    if (overview?.grokbot?.config && !overview.grokbot.config.enabled) {
-      return { text: 'Paused', tone: 'alert' };
+    if (grokbotConfig && !grokbotConfig.enabled) {
+      return { text: `${activeChildCompanionName} · Paused`, tone: 'alert' };
     }
     if (effectiveGrokbotSession?.activeAuthMode === 'local_display') {
       return { text: 'Signing In…', tone: 'warn' };
     }
-    if (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') {
-      return { text: 'CLI Connected', tone: 'ok' };
+    if (
+      (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') ||
+      grokbotConfig?.connectionStatus === 'connected'
+    ) {
+      return { text: `${activeChildCompanionName} · Active`, tone: 'ok' };
     }
-    if (effectiveGrokbotSession) {
-      if (effectiveGrokbotSession.authState === 'checking') {
-        return { text: 'Checking…', tone: 'neutral' };
-      }
-      return { text: 'Sign-In Needed', tone: 'warn' };
+    if (grokbotConfig?.mode === 'mock') {
+      return { text: `${activeChildCompanionName} · Active`, tone: 'ok' };
     }
-    if (overview?.grokbot?.config?.connectionStatus === 'connected') {
-      return { text: 'CLI Connected', tone: 'ok' };
+    if (effectiveGrokbotSession?.authState === 'checking') {
+      return { text: 'Checking…', tone: 'neutral' };
     }
     return { text: 'Sign-In Needed', tone: 'warn' };
   })();
@@ -859,8 +1396,8 @@ export const ParentMode: React.FC<{
     },
     {
       id: 'ask-sparky',
-      title: 'Ask Sparky & Grokbot Login',
-      subtitle: 'On-device sign-in, CLI proxy & session health',
+      title: 'Ask Sparky & Grokbot',
+      subtitle: 'Assign gbot bots per child, create tutors, login & guardrails',
       badgeText: sparkyStatus.text,
       tone: sparkyStatus.tone,
       accentBg: 'rgba(129, 140, 248, 0.18)',
@@ -1365,7 +1902,7 @@ export const ParentMode: React.FC<{
                   <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{activeTileMeta?.title}</h2>
                   <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                     {activeTileMeta?.subtitle}
-                    {child && activeTile !== 'mac-tailscale' && activeTile !== 'ask-sparky'
+                    {child && activeTile !== 'mac-tailscale'
                       ? ` · Editing ${child.displayName}`
                       : ''}
                   </div>
@@ -1741,19 +2278,22 @@ export const ParentMode: React.FC<{
             ) : null}
 
             {/* --------------------------------------------------------
-                WORKSPACE 4: ASK SPARKY & GROKBOT LOGIN (Option B)
+                WORKSPACE 4: ASK SPARKY & GROKBOT (gbot Companion Console)
                -------------------------------------------------------- */}
             {activeTile === 'ask-sparky' ? (
               <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="pm-pivot-bar" role="tablist" aria-label="Ask Sparky views">
                   {[
-                    { id: 'default', label: 'Grokbot Account & On-Device Login' },
-                    { id: 'activity', label: `Recent Sparky Activity (${overview?.grokbot?.messageCount ?? 0})` },
+                    { id: 'default', label: 'Bots & gbot', testId: 'pm-grokbot-bots-tab' },
+                    { id: 'login', label: 'Grokbot Login & CLI', testId: 'pm-grokbot-login-tab' },
+                    { id: 'guardrails', label: 'Guardrails & Skills', testId: 'pm-grokbot-guardrails-tab' },
+                    { id: 'activity', label: `Transcript (${effectiveTranscriptCount})`, testId: 'pm-grokbot-activity-tab' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
                       role="tab"
+                      data-testid={tab.testId}
                       aria-selected={pivotTab === tab.id}
                       className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
                       onClick={() => setPivotTab(tab.id)}
@@ -1763,51 +2303,781 @@ export const ParentMode: React.FC<{
                   ))}
                 </div>
 
-                {pivotTab === 'activity' ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div className="pm-subcard">
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                        <strong>{overview?.grokbot?.config.displayName ?? 'Sparky'} Status</strong>
-                        <span
-                          style={{
-                            ...tonePillStyle(overview?.grokbot?.config.enabled === false ? 'alert' : 'ok'),
-                            padding: '3px 10px',
-                            borderRadius: 999,
-                            fontSize: 12,
-                            fontWeight: 700,
-                          }}
-                        >
-                          {overview?.grokbot?.config.enabled === false
-                            ? 'Paused'
-                            : overview?.grokbot?.config.mode === 'live'
-                              ? 'Live Engine'
-                              : 'Preview / Mock'}
-                        </span>
+                {/* ======================================================
+                    TAB 1 (DEFAULT): BOTS & GBOT COMPANION MANAGER
+                   ====================================================== */}
+                {pivotTab === 'default' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {/* Active Companion Card for Selected Child */}
+                    <div className="pm-subcard" style={{ gap: 12 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                          <span
+                            aria-hidden="true"
+                            style={{
+                              width: 40,
+                              height: 40,
+                              borderRadius: 12,
+                              background: gbotColorHex(activeCompanionAgent?.avatarColor),
+                              border: '2px solid var(--xplore-border-strong, rgba(255, 255, 255, 0.22))',
+                              color: '#FFFFFF',
+                              display: 'grid',
+                              placeItems: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Bot size={20} />
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', fontWeight: 600 }}>
+                              Active Companion for {child?.displayName ?? 'Explorer'}
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+                              <strong style={{ fontSize: 17 }}>{activeChildCompanionName}</strong>
+                              <code
+                                className="pm-mono"
+                                style={{
+                                  fontSize: 11.5,
+                                  padding: '2px 7px',
+                                  borderRadius: 6,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+                                  color: 'var(--xplore-text-secondary, #D1D5DB)',
+                                }}
+                              >
+                                {activeChildCompanionId}
+                              </code>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              ...tonePillStyle(activeChildIsCustomCompanion ? 'ok' : 'neutral'),
+                              padding: '3px 10px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {activeChildIsCustomCompanion && child
+                              ? `Custom for ${child.displayName}`
+                              : 'Household Default'}
+                          </span>
+                          <span
+                            className="pm-mono"
+                            style={{
+                              ...tonePillStyle(effectiveGbotMode === 'live' ? 'ok' : 'warn'),
+                              padding: '3px 10px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {effectiveGbotMode === 'live' ? 'Live gbot' : 'Mock Mode'}
+                            {effectiveCliVersion ? ` · ${effectiveCliVersion}` : ''}
+                          </span>
+                          {grokbotConfig?.enabled === false ? (
+                            <span
+                              style={{
+                                ...tonePillStyle('alert'),
+                                padding: '3px 10px',
+                                borderRadius: 999,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              AI Paused
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                        Total sanitized messages logged: {overview?.grokbot?.messageCount ?? 0}
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          flexWrap: 'wrap',
+                          paddingTop: 10,
+                          borderTop: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                        }}
+                      >
+                        <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          {activeCompanionAgent?.title
+                            ? activeCompanionAgent.title
+                            : 'Only the assigned bot is visible to this child on their desktop.'}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {activeChildIsCustomCompanion && child ? (
+                            <button
+                              type="button"
+                              disabled={grokbotBusy !== null}
+                              className="xploreos-pill-btn"
+                              onClick={() => void handleResetChildBot()}
+                            >
+                              <RotateCcw size={13} />
+                              {grokbotBusy === 'reset-child-bot' ? 'Resetting…' : 'Reset to Default'}
+                            </button>
+                          ) : null}
+
+                          <button
+                            type="button"
+                            disabled={grokbotBusy !== null}
+                            className={`xploreos-pill-btn ${grokbotConfig?.enabled === false ? 'xploreos-pill-green' : 'xploreos-pill-amber'}`}
+                            onClick={() => {
+                              const nextEnabled = grokbotConfig?.enabled === false;
+                              void handleUpdateGrokbotConfig(
+                                'toggle-enabled',
+                                { enabled: nextEnabled },
+                                nextEnabled ? 'AI Companion resumed for explorers.' : 'AI Companion paused.'
+                              );
+                            }}
+                          >
+                            {grokbotConfig?.enabled === false ? <Play size={13} /> : <Pause size={13} />}
+                            {grokbotBusy === 'toggle-enabled'
+                              ? 'Saving…'
+                              : grokbotConfig?.enabled === false
+                                ? 'Resume AI'
+                                : 'Pause AI'}
+                          </button>
+                        </div>
                       </div>
                     </div>
 
-                    {(overview?.grokbot?.recentMessages ?? []).length === 0 ? (
-                      <div className="pm-subcard" style={{ color: 'var(--xplore-text-muted, #9CA3AF)', fontSize: 13 }}>
-                        No recent Sparky conversations recorded yet.
-                      </div>
-                    ) : (
-                      (overview?.grokbot?.recentMessages ?? []).slice(-10).map((msg) => (
-                        <div key={msg.id} className="pm-subcard" style={{ gap: 4 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                            <strong style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
-                              {msg.role === 'kid' ? child?.displayName ?? 'Explorer' : overview?.grokbot?.config.displayName ?? 'Sparky'}
-                            </strong>
-                            <span>{formatShortTime(msg.createdAt)}</span>
-                          </div>
-                          <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap' }}>{msg.textSanitized}</div>
+                    {/* Quick Test Prompt (gbot send) */}
+                    <form
+                      data-testid="pm-grokbot-test-form"
+                      className="pm-subcard"
+                      style={{ gap: 10 }}
+                      onSubmit={(event) => void handleRunTestPrompt(event)}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <Terminal size={15} color="var(--xplore-accent-cyan, #38BDF8)" />
+                          <strong style={{ fontSize: 14 }}>Quick Test Prompt (gbot send)</strong>
                         </div>
-                      ))
-                    )}
+                        <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          Parent sandbox — does not add to {child?.displayName ?? 'child'}&apos;s chat log
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {grokbotAgents.length > 0 ? (
+                          <select
+                            aria-label="Bot to test"
+                            className="pm-input"
+                            value={testTargetAgentId || activeChildCompanionId}
+                            onChange={(event) => setTestTargetAgentId(event.target.value)}
+                            style={{ minWidth: 168, padding: '8px 10px' }}
+                          >
+                            {grokbotAgents.map((agent) => (
+                              <option key={agent.agentId} value={agent.agentId}>
+                                {agent.name}
+                                {agent.agentId === activeChildCompanionId ? ' (Active)' : ''}
+                              </option>
+                            ))}
+                          </select>
+                        ) : null}
+
+                        <input
+                          type="text"
+                          className="pm-input"
+                          value={testPromptText}
+                          onChange={(event) => setTestPromptText(event.target.value)}
+                          placeholder={`Ask ${activeChildCompanionName} a sample kid question (e.g., Why is the sky blue?)`}
+                          aria-label="Test prompt"
+                          style={{ flex: 1, minWidth: 220 }}
+                        />
+
+                        <button
+                          type="submit"
+                          disabled={grokbotBusy !== null || !testPromptText.trim()}
+                          className="xploreos-pill-btn xploreos-pill-blue"
+                          style={{ padding: '8px 14px' }}
+                        >
+                          <Send size={13} />
+                          {grokbotBusy === 'test-send' ? 'Testing…' : 'Test Bot'}
+                        </button>
+                      </div>
+
+                      {testResult ? (
+                        <div
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 11,
+                            background: 'var(--xplore-surface-input, #171E2B)',
+                            border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 13 }}>{testResult.botName}</strong>
+                              <span
+                                className="pm-mono"
+                                style={{
+                                  ...tonePillStyle(testResult.mode === 'live' ? 'ok' : 'neutral'),
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {testResult.mode} · {testResult.durationMs}ms
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              aria-label="Dismiss test reply"
+                              onClick={() => setTestResult(null)}
+                              style={{
+                                border: 'none',
+                                background: 'transparent',
+                                color: 'var(--xplore-text-muted, #9CA3AF)',
+                                cursor: 'pointer',
+                                padding: 2,
+                              }}
+                            >
+                              <X size={14} />
+                            </button>
+                          </div>
+                          <div style={{ fontSize: 13.5, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{testResult.reply}</div>
+                        </div>
+                      ) : null}
+                    </form>
+
+                    {/* Create / Edit Bot Form (gbot bots create / gbot bots update) */}
+                    {botFormMode !== 'closed' ? (
+                      <form
+                        className="pm-subcard"
+                        style={{
+                          gap: 12,
+                          borderColor: 'var(--xplore-accent-cyan, #38BDF8)',
+                        }}
+                        onSubmit={(event) => void handleSubmitBotForm(event)}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 15 }}>
+                            {botFormMode === 'edit'
+                              ? `Edit Bot Instructions (${botNameDraft || editingBotRef})`
+                              : 'Create Kid-Safe Bot (gbot bots create)'}
+                          </strong>
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => {
+                              setBotFormMode('closed');
+                              setEditingBotRef(null);
+                            }}
+                          >
+                            <X size={13} />
+                            Cancel
+                          </button>
+                        </div>
+
+                        {/* 1-Click Kid-Safe Preset Templates */}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            1-Click Kid-Safe Presets
+                          </span>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {KID_SAFE_BOT_PRESETS.map((preset) => (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                className="xploreos-pill-btn"
+                                style={{ padding: '5px 10px', fontSize: 12 }}
+                                onClick={() => applyBotPreset(preset)}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  style={{
+                                    width: 8,
+                                    height: 8,
+                                    borderRadius: '50%',
+                                    background: gbotColorHex(preset.avatarColor),
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                {preset.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="pm-bento-2">
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, fontWeight: 600 }}>
+                            <span>Bot Name</span>
+                            <input
+                              type="text"
+                              required
+                              maxLength={64}
+                              className="pm-input"
+                              value={botNameDraft}
+                              onChange={(event) => setBotNameDraft(event.target.value)}
+                              placeholder="e.g., Astro"
+                            />
+                          </label>
+
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, fontWeight: 600 }}>
+                            <span>Title / Role</span>
+                            <input
+                              type="text"
+                              maxLength={80}
+                              className="pm-input"
+                              value={botTitleDraft}
+                              onChange={(event) => setBotTitleDraft(event.target.value)}
+                              placeholder="e.g., Space & Science Tutor"
+                            />
+                          </label>
+                        </div>
+
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, fontWeight: 600 }}>
+                          <span>Instructions (--description)</span>
+                          <textarea
+                            rows={4}
+                            maxLength={2000}
+                            className="pm-input"
+                            value={botDescDraft}
+                            onChange={(event) => setBotDescDraft(event.target.value)}
+                            placeholder="Describe the bot's personality, teaching style, and kid-safety boundaries..."
+                            style={{ resize: 'vertical', lineHeight: 1.45 }}
+                          />
+                        </label>
+
+                        <div className="pm-bento-2">
+                          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5, fontWeight: 600 }}>
+                            <span>Avatar Shape</span>
+                            <select
+                              className="pm-input"
+                              value={botShapeDraft}
+                              onChange={(event) => {
+                                const val = event.target.value;
+                                if (isGbotShape(val)) setBotShapeDraft(val);
+                              }}
+                            >
+                              {GBOT_AVATAR_SHAPES.map((shape) => (
+                                <option key={shape} value={shape}>
+                                  {shape}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <span style={{ fontSize: 12.5, fontWeight: 600 }}>Avatar Color ({botColorDraft})</span>
+                            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
+                              {GBOT_AVATAR_COLORS.map((color) => {
+                                const selected = botColorDraft === color;
+                                return (
+                                  <button
+                                    key={color}
+                                    type="button"
+                                    aria-label={`Color ${color}`}
+                                    aria-pressed={selected}
+                                    title={color}
+                                    onClick={() => setBotColorDraft(color)}
+                                    style={{
+                                      width: 24,
+                                      height: 24,
+                                      borderRadius: '50%',
+                                      background: GBOT_COLOR_HEX[color],
+                                      border: selected
+                                        ? '2.5px solid var(--xplore-text-primary, #F3F4F6)'
+                                        : '1.5px solid var(--xplore-border-strong, rgba(255, 255, 255, 0.26))',
+                                      boxShadow: selected ? '0 0 0 2px var(--xplore-accent-cyan, #38BDF8)' : 'none',
+                                      cursor: 'pointer',
+                                      padding: 0,
+                                    }}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {botFormMode === 'create' ? (
+                          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', paddingTop: 4 }}>
+                            {child ? (
+                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, cursor: 'pointer' }}>
+                                <input
+                                  type="checkbox"
+                                  checked={botAssignOnCreate}
+                                  onChange={(event) => setBotAssignOnCreate(event.target.checked)}
+                                  style={{ width: 16, height: 16, accentColor: 'var(--xplore-accent-cyan, #38BDF8)' }}
+                                />
+                                <span>Assign immediately to {child.displayName}</span>
+                              </label>
+                            ) : null}
+
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={botDefaultOnCreate}
+                                onChange={(event) => setBotDefaultOnCreate(event.target.checked)}
+                                style={{ width: 16, height: 16, accentColor: 'var(--xplore-accent-cyan, #38BDF8)' }}
+                              />
+                              <span>Set as household default</span>
+                            </label>
+                          </div>
+                        ) : null}
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', paddingTop: 4 }}>
+                          <button
+                            type="submit"
+                            disabled={grokbotBusy !== null || !botNameDraft.trim()}
+                            className="xploreos-pill-btn xploreos-pill-green"
+                            style={{ padding: '8px 16px' }}
+                          >
+                            <Check size={14} />
+                            {grokbotBusy === 'save-bot'
+                              ? 'Saving…'
+                              : botFormMode === 'edit'
+                                ? 'Save Bot Changes'
+                                : 'Create Kid-Safe Bot'}
+                          </button>
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn"
+                            onClick={() => {
+                              setBotFormMode('closed');
+                              setEditingBotRef(null);
+                            }}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : null}
+
+                    {/* Available Bots Roster (gbot bots list) */}
+                    <div data-testid="pm-grokbot-roster" className="pm-subcard" style={{ gap: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <strong style={{ fontSize: 15 }}>Available Bots (gbot bots list)</strong>
+                          <span
+                            className="pm-tabular"
+                            style={{
+                              ...tonePillStyle('neutral'),
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {filteredGrokbotAgents.length}
+                            {botSearch.trim() ? `/${grokbotAgents.length}` : ''}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                            <Search
+                              size={13}
+                              style={{
+                                position: 'absolute',
+                                left: 10,
+                                color: 'var(--xplore-text-muted, #9CA3AF)',
+                                pointerEvents: 'none',
+                              }}
+                            />
+                            <input
+                              type="search"
+                              className="pm-input"
+                              value={botSearch}
+                              onChange={(event) => setBotSearch(event.target.value)}
+                              placeholder="Search bots…"
+                              aria-label="Search bots"
+                              style={{ padding: '6px 10px 6px 28px', fontSize: 12.5, width: 175 }}
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={grokbotAgentsLoading}
+                            className="xploreos-pill-btn"
+                            style={{ padding: '6px 11px', fontSize: 12.5 }}
+                            onClick={() => {
+                              void reload();
+                              void loadGrokbotCatalog(child?.id);
+                            }}
+                          >
+                            <RefreshCw size={13} />
+                            {grokbotAgentsLoading ? 'Loading…' : 'Refresh'}
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="pm-grokbot-create-btn"
+                            className={`xploreos-pill-btn ${botFormMode === 'create' ? 'xploreos-pill-amber' : 'xploreos-pill-blue'}`}
+                            style={{ padding: '6px 12px', fontSize: 12.5 }}
+                            onClick={openCreateBotForm}
+                          >
+                            <Plus size={14} />
+                            {botFormMode === 'create' ? 'Close Form' : 'Create Kid-Safe Bot'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {grokbotAgentsLoading && grokbotAgents.length === 0 ? (
+                        <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)', padding: '8px 0' }}>
+                          Loading available bots from gbot…
+                        </div>
+                      ) : filteredGrokbotAgents.length === 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+                          <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            {grokbotAgents.length === 0
+                              ? 'No live bots synced yet. Sign into Grokbot, enter a Gateway URL + Token, or switch to Local Mock Mode to preview bots offline.'
+                              : `No bots match “${botSearch.trim()}”.`}
+                          </div>
+                          {grokbotAgents.length === 0 ? (
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="xploreos-pill-btn xploreos-pill-blue"
+                                style={{ padding: '6px 12px', fontSize: 12.5 }}
+                                onClick={() => setPivotTab('login')}
+                              >
+                                Open Grokbot Login
+                              </button>
+                              {(grokbotConfigOverride ?? overview?.grokbot?.config)?.mode === 'live' ? (
+                                <button
+                                  type="button"
+                                  disabled={grokbotBusy !== null}
+                                  className="xploreos-pill-btn"
+                                  style={{ padding: '6px 12px', fontSize: 12.5 }}
+                                  onClick={() =>
+                                    void handleUpdateGrokbotConfig(
+                                      'mode-mock',
+                                      { mode: 'mock', engine: 'mock' },
+                                      'Switched to Local Mock Roster.'
+                                    )
+                                  }
+                                >
+                                  Use Local Mock Roster
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          {filteredGrokbotAgents.map((agent) => {
+                            const isAssignedToChild = agent.agentId === activeChildCompanionId;
+                            const isHouseholdDefault = agent.agentId === defaultAgentId;
+                            const isConfirmingDelete = confirmDeleteBotRef === agent.agentId;
+                            return (
+                              <div
+                                key={agent.agentId}
+                                style={{
+                                  padding: '12px 14px',
+                                  borderRadius: 12,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  border: isAssignedToChild
+                                    ? '1.5px solid rgba(16, 185, 129, 0.55)'
+                                    : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11))',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                                    <span
+                                      aria-hidden="true"
+                                      style={{
+                                        width: 14,
+                                        height: 14,
+                                        borderRadius: '50%',
+                                        background: gbotColorHex(agent.avatarColor),
+                                        border: '1.5px solid var(--xplore-border-strong, rgba(255, 255, 255, 0.28))',
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                    <div style={{ minWidth: 0 }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                                        <strong style={{ fontSize: 14.5 }}>{agent.name}</strong>
+                                        {agent.title ? (
+                                          <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                            · {agent.title}
+                                          </span>
+                                        ) : null}
+                                        {agent.avatarShape ? (
+                                          <span
+                                            className="pm-mono"
+                                            style={{
+                                              fontSize: 11,
+                                              padding: '1px 7px',
+                                              borderRadius: 999,
+                                              background: 'var(--xplore-surface-tile, #1D2534)',
+                                              border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                              color: 'var(--xplore-text-muted, #9CA3AF)',
+                                            }}
+                                          >
+                                            {agent.avatarShape}
+                                          </span>
+                                        ) : null}
+                                      </div>
+                                      <div className="pm-mono" style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 1 }}>
+                                        {agent.agentId}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <span
+                                      style={{
+                                        ...tonePillStyle(isAssignedToChild ? 'ok' : 'neutral'),
+                                        padding: '3px 9px',
+                                        borderRadius: 999,
+                                        fontSize: 11.5,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {isAssignedToChild
+                                        ? `Assigned to ${child?.displayName ?? 'Explorer'}`
+                                        : 'Hidden from child'}
+                                    </span>
+                                    {isHouseholdDefault ? (
+                                      <span
+                                        style={{
+                                          ...tonePillStyle('neutral'),
+                                          padding: '3px 9px',
+                                          borderRadius: 999,
+                                          fontSize: 11,
+                                          fontWeight: 700,
+                                        }}
+                                      >
+                                        Default
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                </div>
+
+                                <div
+                                  style={{
+                                    fontSize: 12.5,
+                                    color: 'var(--xplore-text-secondary, #D1D5DB)',
+                                    lineHeight: 1.45,
+                                    display: '-webkit-box',
+                                    WebkitLineClamp: 2,
+                                    WebkitBoxOrient: 'vertical',
+                                    overflow: 'hidden',
+                                  }}
+                                >
+                                  {agent.description?.trim() || 'No custom instructions set yet.'}
+                                </div>
+
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', paddingTop: 2 }}>
+                                  {child ? (
+                                    <button
+                                      type="button"
+                                      disabled={grokbotBusy !== null || isAssignedToChild}
+                                      className={`xploreos-pill-btn ${isAssignedToChild ? 'xploreos-pill-green' : 'xploreos-pill-blue'}`}
+                                      style={{ padding: '5px 11px', fontSize: 12 }}
+                                      onClick={() => void handleAssignBotToChild(agent)}
+                                    >
+                                      <Check size={13} />
+                                      {grokbotBusy === `assign:${agent.agentId}`
+                                        ? 'Assigning…'
+                                        : isAssignedToChild
+                                          ? `Active for ${child.displayName}`
+                                          : `Select for ${child.displayName}`}
+                                    </button>
+                                  ) : null}
+
+                                  <button
+                                    type="button"
+                                    disabled={grokbotBusy !== null || isHouseholdDefault}
+                                    className="xploreos-pill-btn"
+                                    style={{ padding: '5px 10px', fontSize: 12 }}
+                                    onClick={() => void handleSetDefaultBot(agent)}
+                                  >
+                                    {grokbotBusy === `default:${agent.agentId}`
+                                      ? 'Saving…'
+                                      : isHouseholdDefault
+                                        ? 'Household Default'
+                                        : 'Set Default'}
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={grokbotBusy !== null}
+                                    className="xploreos-pill-btn"
+                                    style={{ padding: '5px 10px', fontSize: 12 }}
+                                    onClick={() => openEditBotForm(agent)}
+                                  >
+                                    <Pencil size={12} />
+                                    Edit
+                                  </button>
+
+                                  {isConfirmingDelete ? (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                                      <button
+                                        type="button"
+                                        disabled={grokbotBusy !== null}
+                                        className="xploreos-pill-btn xploreos-pill-danger"
+                                        style={{ padding: '5px 10px', fontSize: 12 }}
+                                        onClick={() => void handleDeleteBot(agent)}
+                                      >
+                                        <Trash2 size={12} />
+                                        {grokbotBusy === `delete:${agent.agentId}` ? 'Deleting…' : 'Confirm Delete'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="xploreos-pill-btn"
+                                        style={{ padding: '5px 9px', fontSize: 12 }}
+                                        onClick={() => setConfirmDeleteBotRef(null)}
+                                      >
+                                        Cancel
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={grokbotBusy !== null || isHouseholdDefault}
+                                      title={
+                                        isHouseholdDefault
+                                          ? 'Choose another default bot before deleting this one.'
+                                          : `Delete ${agent.name}`
+                                      }
+                                      className="xploreos-pill-btn xploreos-pill-danger"
+                                      style={{ padding: '5px 10px', fontSize: 12 }}
+                                      onClick={() => setConfirmDeleteBotRef(agent.agentId)}
+                                    >
+                                      <Trash2 size={12} />
+                                      Delete
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                ) : (
+                ) : null}
+
+                {/* ======================================================
+                    TAB 2: GROKBOT LOGIN & CLI (Option B + Bridge Mode)
+                   ====================================================== */}
+                {pivotTab === 'login' ? (
                   <>
                     {/* 3 Live Status Cards */}
                     <div className="pm-bento-3">
@@ -1916,6 +3186,55 @@ export const ParentMode: React.FC<{
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                           Checked {formatShortTime(effectiveGrokbotSession?.lastCheckedAt)}
+                          {effectiveCliVersion ? ` · ${effectiveCliVersion}` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bridge Mode Switch (Local Mock vs Live grok-bot-cli) */}
+                    <div className="pm-subcard" style={{ gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontSize: 14.5, fontWeight: 700 }}>Bridge Mode</div>
+                          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                            Switch between the offline Local Mock companion and the live <code className="pm-mono">grok-bot-cli</code> bridge on this device.
+                            {grokbotConfig?.gatewayUrl ? ` Gateway: ${grokbotConfig.gatewayUrl}` : ''}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            disabled={grokbotBusy !== null}
+                            aria-pressed={grokbotConfig?.mode !== 'live'}
+                            className={`xploreos-pill-btn ${grokbotConfig?.mode !== 'live' ? 'xploreos-pill-blue' : ''}`}
+                            onClick={() =>
+                              void handleUpdateGrokbotConfig(
+                                'mode-mock',
+                                { mode: 'mock', engine: 'mock' },
+                                'Switched Grokbot bridge to Local Mock mode.'
+                              )
+                            }
+                          >
+                            {grokbotBusy === 'mode-mock' ? 'Switching…' : 'Local Mock'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={grokbotBusy !== null}
+                            aria-pressed={grokbotConfig?.mode === 'live'}
+                            className={`xploreos-pill-btn ${grokbotConfig?.mode === 'live' ? 'xploreos-pill-green' : ''}`}
+                            onClick={() =>
+                              void handleUpdateGrokbotConfig(
+                                'mode-live',
+                                { mode: 'live', engine: 'grok-bot-cli' },
+                                'Switched Grokbot bridge to Live grok-bot-cli mode.'
+                              )
+                            }
+                          >
+                            <Terminal size={13} />
+                            {grokbotBusy === 'mode-live' ? 'Switching…' : 'Live grok-bot-cli'}
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -2091,7 +3410,362 @@ export const ParentMode: React.FC<{
                       </div>
                     </div>
                   </>
-                )}
+                ) : null}
+
+                {/* ======================================================
+                    TAB 3: GUARDRAILS & SKILLS
+                   ====================================================== */}
+                {pivotTab === 'guardrails' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div className="pm-bento-2">
+                      {/* Kid Safety Guardrails */}
+                      <div className="pm-subcard" style={{ gap: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <ShieldCheck size={16} color="var(--xplore-semantic-ok, #10B981)" />
+                          <strong style={{ fontSize: 14.5 }}>Kid Safety Guardrails</strong>
+                        </div>
+
+                        {(
+                          [
+                            {
+                              key: 'redactPii',
+                              label: 'Redact PII',
+                              detail: 'Strips emails, phone numbers & addresses before leaving this device.',
+                              value: grokbotConfig?.redactPii ?? true,
+                            },
+                            {
+                              key: 'blockExternalLinks',
+                              label: 'Block External Links',
+                              detail: 'Replaces web URLs with safe parent-hidden pills.',
+                              value: grokbotConfig?.blockExternalLinks ?? true,
+                            },
+                            {
+                              key: 'ageFilterEnabled',
+                              label: 'Age Filter',
+                              detail: 'Enforces elementary reading level and friendly tone.',
+                              value: grokbotConfig?.ageFilterEnabled ?? true,
+                            },
+                            {
+                              key: 'autoModerate',
+                              label: 'Auto-Moderate',
+                              detail: 'Screens prompts and replies against kid-safety rules.',
+                              value: grokbotConfig?.autoModerate ?? true,
+                            },
+                          ] as const
+                        ).map((guard) => (
+                          <div
+                            key={guard.key}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              background: 'var(--xplore-surface-input, #171E2B)',
+                              border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                            }}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{guard.label}</div>
+                              <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                {guard.detail}
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={grokbotBusy !== null}
+                              aria-pressed={guard.value}
+                              className={`xploreos-pill-btn ${guard.value ? 'xploreos-pill-green' : ''}`}
+                              style={{ padding: '5px 12px', fontSize: 12, flexShrink: 0 }}
+                              onClick={() =>
+                                void handleUpdateGrokbotConfig(
+                                  `guard:${guard.key}`,
+                                  { [guard.key]: !guard.value },
+                                  `${guard.label} turned ${!guard.value ? 'ON' : 'OFF'}.`
+                                )
+                              }
+                            >
+                              {guard.value ? 'ON' : 'OFF'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Rate Limits & Curiosity Coins */}
+                      <div className="pm-subcard" style={{ gap: 14 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                          <Coins size={16} color="#F59E0B" />
+                          <strong style={{ fontSize: 14.5 }}>Hourly Limits &amp; Curiosity Coins</strong>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: 13, fontWeight: 600 }}>Max Messages / Hour</span>
+                            <strong className="pm-tabular" style={{ fontSize: 14, color: 'var(--xplore-accent-cyan, #38BDF8)' }}>
+                              {grokbotConfig?.maxMessagesPerHour ?? 20}/hr
+                            </strong>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {[10, 15, 20, 30, 50].map((val) => {
+                              const active = (grokbotConfig?.maxMessagesPerHour ?? 20) === val;
+                              return (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  disabled={grokbotBusy !== null}
+                                  aria-pressed={active}
+                                  className={`xploreos-pill-btn pm-tabular ${active ? 'xploreos-pill-blue' : ''}`}
+                                  style={{ padding: '5px 11px', fontSize: 12.5 }}
+                                  onClick={() =>
+                                    void handleUpdateGrokbotConfig(
+                                      `rate:${val}`,
+                                      { maxMessagesPerHour: val },
+                                      `Set hourly AI limit to ${val} messages/hr.`
+                                    )
+                                  }
+                                >
+                                  {val}/hr
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <span style={{ fontSize: 13, fontWeight: 600 }}>Curiosity Coins / Quest</span>
+                            <strong className="pm-tabular" style={{ fontSize: 14, color: '#F59E0B' }}>
+                              +{grokbotConfig?.earnCoinsPerQuest ?? 5} coins
+                            </strong>
+                          </div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {[0, 3, 5, 10].map((val) => {
+                              const active = (grokbotConfig?.earnCoinsPerQuest ?? 5) === val;
+                              return (
+                                <button
+                                  key={val}
+                                  type="button"
+                                  disabled={grokbotBusy !== null}
+                                  aria-pressed={active}
+                                  className={`xploreos-pill-btn pm-tabular ${active ? 'xploreos-pill-amber' : ''}`}
+                                  style={{ padding: '5px 11px', fontSize: 12.5 }}
+                                  onClick={() =>
+                                    void handleUpdateGrokbotConfig(
+                                      `coins:${val}`,
+                                      { earnCoinsPerQuest: val },
+                                      val === 0
+                                        ? 'Disabled Curiosity Coin bonuses for AI chats.'
+                                        : `Curiosity Coin bonus set to +${val} coins.`
+                                    )
+                                  }
+                                >
+                                  {val === 0 ? 'Off (0)' : `+${val} Coins`}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 'auto' }}>
+                          All child messages pass through the local air-gap sanitizer before reaching <code className="pm-mono">gbot</code>.
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Shared Skill Library (gbot skills list) */}
+                    <div className="pm-subcard" style={{ gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Wrench size={15} color="var(--xplore-accent-cyan, #38BDF8)" />
+                          <strong style={{ fontSize: 14.5 }}>Shared Skill Library (gbot skills list)</strong>
+                          <span
+                            className="pm-tabular"
+                            style={{
+                              ...tonePillStyle('neutral'),
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                            }}
+                          >
+                            {grokbotSkills.length}
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {grokbotSkillsMode ? (
+                            <span
+                              className="pm-mono"
+                              style={{
+                                ...tonePillStyle(grokbotSkillsMode === 'live' ? 'ok' : 'neutral'),
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                fontSize: 11,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {grokbotSkillsMode}
+                            </span>
+                          ) : null}
+                          <button
+                            type="button"
+                            disabled={grokbotSkillsLoading}
+                            className="xploreos-pill-btn"
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => void loadGrokbotCatalog(child?.id)}
+                          >
+                            <RefreshCw size={12} />
+                            {grokbotSkillsLoading ? 'Refreshing…' : 'Refresh'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {grokbotSkillsLoading && grokbotSkills.length === 0 ? (
+                        <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          Loading shared skills from gbot…
+                        </div>
+                      ) : grokbotSkills.length === 0 ? (
+                        <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          No shared skills reported by <code className="pm-mono">gbot skills list</code>.
+                        </div>
+                      ) : (
+                        <div className="pm-bento-2">
+                          {grokbotSkills.map((skill) => (
+                            <div
+                              key={skill.id}
+                              style={{
+                                padding: '10px 12px',
+                                borderRadius: 11,
+                                background: 'var(--xplore-surface-input, #171E2B)',
+                                border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 5,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <strong style={{ fontSize: 13.5 }}>{skill.name}</strong>
+                                <span
+                                  style={{
+                                    ...tonePillStyle(skillSourceTone(skill.source)),
+                                    padding: '2px 8px',
+                                    borderRadius: 999,
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    textTransform: 'lowercase',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {skill.source}
+                                </span>
+                              </div>
+                              {skill.description ? (
+                                <div style={{ fontSize: 12, color: 'var(--xplore-text-secondary, #D1D5DB)', lineHeight: 1.4 }}>
+                                  {skill.description}
+                                </div>
+                              ) : null}
+                              <div className="pm-mono" style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                {skill.id}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* ======================================================
+                    TAB 4: TRANSCRIPT
+                   ====================================================== */}
+                {pivotTab === 'activity' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div className="pm-subcard">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong>
+                              {child ? `${child.displayName} & ${activeChildCompanionName}` : `${activeChildCompanionName} Transcript`}
+                            </strong>
+                            <span
+                              style={{
+                                ...tonePillStyle(grokbotConfig?.enabled === false ? 'alert' : 'ok'),
+                                padding: '2px 9px',
+                                borderRadius: 999,
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                              }}
+                            >
+                              {grokbotConfig?.enabled === false
+                                ? 'Paused'
+                                : grokbotConfig?.mode === 'live'
+                                  ? 'Live Engine'
+                                  : 'Preview / Mock'}
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 3 }}>
+                            Sanitized conversation turns logged: {effectiveTranscriptCount}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {confirmClearTranscript ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={grokbotBusy !== null}
+                                className="xploreos-pill-btn xploreos-pill-danger"
+                                style={{ padding: '6px 12px', fontSize: 12.5 }}
+                                onClick={() => void handleClearTranscript()}
+                              >
+                                <Trash2 size={13} />
+                                {grokbotBusy === 'clear-transcript' ? 'Clearing…' : 'Confirm Clear'}
+                              </button>
+                              <button
+                                type="button"
+                                className="xploreos-pill-btn"
+                                style={{ padding: '6px 10px', fontSize: 12.5 }}
+                                onClick={() => setConfirmClearTranscript(false)}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={grokbotBusy !== null || effectiveTranscriptMessages.length === 0}
+                              className="xploreos-pill-btn xploreos-pill-danger"
+                              style={{ padding: '6px 12px', fontSize: 12.5 }}
+                              onClick={() => setConfirmClearTranscript(true)}
+                            >
+                              <Trash2 size={13} />
+                              Clear Transcript
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {effectiveTranscriptMessages.length === 0 ? (
+                      <div className="pm-subcard" style={{ color: 'var(--xplore-text-muted, #9CA3AF)', fontSize: 13 }}>
+                        No recent conversations recorded for {child?.displayName ?? 'this explorer'} yet.
+                      </div>
+                    ) : (
+                      effectiveTranscriptMessages.slice(-20).map((msg) => (
+                        <div key={msg.id} className="pm-subcard" style={{ gap: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            <strong style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                              {msg.role === 'kid' ? child?.displayName ?? 'Explorer' : activeChildCompanionName}
+                            </strong>
+                            <span>{formatShortTime(msg.createdAt)}</span>
+                          </div>
+                          <div style={{ fontSize: 13.5, whiteSpace: 'pre-wrap' }}>{msg.textSanitized}</div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                ) : null}
               </div>
             ) : null}
 

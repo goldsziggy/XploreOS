@@ -548,6 +548,8 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     guideId: z.string().optional(),
     displayName: z.string().optional(),
     avatarUrl: z.string().optional(),
+    grokbotAgentId: z.string().nullable().optional(),
+    grokbotDisplayName: z.string().nullable().optional(),
   }),
   z.object({
     type: z.literal('CHECKLIST_UPDATED'),
@@ -584,6 +586,45 @@ export const GrokbotCloudHardeningSchema = z.object({
 });
 export type GrokbotCloudHardening = z.infer<typeof GrokbotCloudHardeningSchema>;
 
+export const GBOT_AVATAR_COLORS = [
+  'black',
+  'brown',
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'cyan',
+  'blue',
+  'violet',
+  'magenta',
+  'gray',
+] as const;
+export const GrokbotAvatarColorSchema = z.enum(GBOT_AVATAR_COLORS);
+export type GrokbotAvatarColor = z.infer<typeof GrokbotAvatarColorSchema>;
+
+export const GBOT_AVATAR_SHAPES = [
+  'blob',
+  'pebble',
+  'bean',
+  'egg',
+  'squircle',
+  'tablet',
+  'capsule',
+  'cylinder',
+  'hex',
+  'gem',
+  'crystal',
+  'wedge',
+  'shield',
+  'dome',
+  'arch',
+  'cloud',
+  'teardrop',
+  'leaf',
+] as const;
+export const GrokbotAvatarShapeSchema = z.enum(GBOT_AVATAR_SHAPES);
+export type GrokbotAvatarShape = z.infer<typeof GrokbotAvatarShapeSchema>;
+
 export const GrokbotConfigSchema = z.object({
   enabled: z.boolean(),
   mode: z.enum(['live', 'mock']),
@@ -597,6 +638,8 @@ export const GrokbotConfigSchema = z.object({
   maxMessagesPerHour: z.number().int().positive(),
   earnCoinsPerQuest: z.number().int().nonnegative(),
   hasCredentials: z.boolean(),
+  hasGatewayConfig: z.boolean().optional(),
+  gatewayUrl: z.string().nullable().optional(),
   connectionStatus: z.enum(['connected', 'mock', 'unconfigured', 'error']),
   lastError: z.string().nullable().optional(),
   redactPii: z.boolean().default(true),
@@ -610,11 +653,67 @@ export type GrokbotConfig = z.infer<typeof GrokbotConfigSchema>;
 export const GrokbotRemoteAgentSchema = z.object({
   agentId: z.string(),
   name: z.string(),
+  title: z.string().optional(),
   description: z.string().default(''),
+  kind: z.enum(['bot', 'group']).optional(),
   avatarUrl: z.string().optional(),
+  avatarShape: z.string().optional(),
+  avatarColor: z.string().optional(),
+  notifyOnAgentUpdates: z.boolean().optional(),
+  hiddenFromSidebar: z.boolean().optional(),
   status: z.string().optional(),
+  source: z.enum(['live', 'mock', 'files']).optional(),
 });
 export type GrokbotRemoteAgent = z.infer<typeof GrokbotRemoteAgentSchema>;
+
+export const GrokbotSkillSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  source: z.string(),
+  description: z.string().optional(),
+});
+export type GrokbotSkill = z.infer<typeof GrokbotSkillSchema>;
+
+export const GrokbotChildAssignmentSchema = z.object({
+  profileId: z.string(),
+  agentId: z.string(),
+  displayName: z.string(),
+  isCustom: z.boolean().default(false),
+});
+export type GrokbotChildAssignment = z.infer<typeof GrokbotChildAssignmentSchema>;
+
+export const GrokbotBotCreateInputSchema = z.object({
+  name: z.string().min(1).max(64),
+  title: z.string().max(80).optional(),
+  description: z.string().max(2000).optional(),
+  avatarShape: GrokbotAvatarShapeSchema.optional(),
+  avatarColor: GrokbotAvatarColorSchema.optional(),
+  assignToProfileId: z.string().optional(),
+  setAsDefault: z.boolean().optional(),
+});
+export type GrokbotBotCreateInput = z.infer<typeof GrokbotBotCreateInputSchema>;
+
+export const GrokbotBotUpdateInputSchema = z.object({
+  name: z.string().min(1).max(64).optional(),
+  title: z.string().max(80).optional(),
+  description: z.string().max(2000).optional(),
+  avatarShape: GrokbotAvatarShapeSchema.optional(),
+  avatarColor: GrokbotAvatarColorSchema.optional(),
+  notifyOnAgentUpdates: z.boolean().optional(),
+  hiddenFromSidebar: z.boolean().optional(),
+});
+export type GrokbotBotUpdateInput = z.infer<typeof GrokbotBotUpdateInputSchema>;
+
+export const GrokbotTestPromptResultSchema = z.object({
+  ok: z.boolean(),
+  mode: z.enum(['live', 'mock']),
+  agentId: z.string(),
+  botName: z.string(),
+  prompt: z.string(),
+  reply: z.string(),
+  durationMs: z.number().int().nonnegative(),
+});
+export type GrokbotTestPromptResult = z.infer<typeof GrokbotTestPromptResultSchema>;
 
 export const GrokbotMessageSchema = z.object({
   id: z.string(),

@@ -64,10 +64,10 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     accent: 'blue',
     shortcut: '4',
     pivots: [
-      { id: 'grokbot-auth', label: 'Grokbot App' },
+      { id: 'bots', label: 'Bots & gbot' },
+      { id: 'grokbot-auth', label: 'Grokbot Login' },
       { id: 'transcript', label: 'Transcript' },
       { id: 'guardrails', label: 'Guardrails' },
-      { id: 'prompts', label: 'Prompts' },
     ],
   },
   games: {
@@ -198,24 +198,32 @@ export function computeLiveTileSummaries(params: {
           (overview.grokbot.config.mode === 'live' || grokSession.appInstalled)
       : overview.grokbot.config.mode === 'live' && !overview.grokbot.config.hasCredentials
   );
-  let sparkyStatus = 'Active';
+  const companionName =
+    overview.grokbot.activeCompanion?.displayName?.trim() ||
+    activeChild?.grokbotDisplayName?.trim() ||
+    overview.grokbot.config.displayName?.trim() ||
+    'Sparky';
+  const shortCompanion =
+    companionName.length > 14 ? `${companionName.slice(0, 13)}…` : companionName;
+
+  let sparkyStatus = `${shortCompanion} · Active`;
   let sparkyTone: TilePillTone = 'ok';
   let sparkyAttention: 'warn' | 'danger' | undefined;
-  let sparkyDefaultTab = 'transcript';
+  let sparkyDefaultTab = 'bots';
   if (!sparkyEnabled) {
     sparkyStatus = 'Paused';
     sparkyTone = 'danger';
     sparkyAttention = 'danger';
-    sparkyDefaultTab = 'guardrails';
+    sparkyDefaultTab = 'bots';
   } else if (needsGrokSignIn) {
     sparkyStatus = 'Sign-In Needed';
     sparkyTone = 'warn';
     sparkyAttention = 'warn';
     sparkyDefaultTab = 'grokbot-auth';
-  } else if (grokSession?.authState === 'authenticated' && grokSession.cliHealthy) {
-    sparkyStatus = 'Active';
+  } else {
+    sparkyStatus = `${shortCompanion} · Active`;
     sparkyTone = 'ok';
-    sparkyDefaultTab = 'grokbot-auth';
+    sparkyDefaultTab = 'bots';
   }
 
   // 5. Games

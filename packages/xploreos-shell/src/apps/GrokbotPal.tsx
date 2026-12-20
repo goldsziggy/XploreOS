@@ -676,7 +676,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         overflow: 'hidden',
       }}
     >
-      {/* Centered Theme-Aware Sparky Emblem (Mocks 14, 18, 19, 20 — Zero Spinning Halo!) */}
+      {/* Centered Theme-Aware Companion Emblem (Mocks 14, 18, 19, 20 — Zero Spinning Halo!) */}
       <div
         data-testid="grokbot-mood-halo"
         style={{
@@ -692,6 +692,17 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         }}
       >
         <SparkyEmblemSvg size={64} visualTheme={visualTheme} />
+        <span
+          data-testid="grokbot-companion-name"
+          style={{
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: 'var(--xplore-text-secondary)',
+            letterSpacing: '0.02em',
+          }}
+        >
+          {displayName}
+        </span>
         {!loading && isOffline && (
           <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
         )}
@@ -715,6 +726,23 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       >
         {loading ? (
           <div style={{ margin: 'auto', color: 'var(--xplore-text-muted)', fontSize: 14 }}>Connecting to {displayName}...</div>
+        ) : qaBlocks.length === 0 ? (
+          <div
+            data-testid="grokbot-welcome-empty"
+            style={{
+              margin: 'auto',
+              textAlign: 'center',
+              maxWidth: 420,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+            }}
+          >
+            <strong style={{ fontSize: 18, color: 'var(--xplore-text-primary)' }}>Hi! I&apos;m {displayName}.</strong>
+            <span style={{ fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
+              Ask me a question below or hold Talk to get started!
+            </span>
+          </div>
         ) : (
           qaBlocks.map((block, blockIdx) => {
             const answer = block.answer;
@@ -1193,7 +1221,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 void handleSend();
               }
             }}
-            placeholder="Ask anything..."
+            placeholder={`Ask ${displayName} anything...`}
             className="xploreos-story-input"
             style={{
               flex: 1,
@@ -1276,7 +1304,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             <h3 style={{ margin: 0, fontSize: 18 }}>{displayName} is resting</h3>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
               {state.bedtimeLocked
-                ? 'Quiet bedtime hours are active. Ask Sparky will be ready again in the morning.'
+                ? `Quiet bedtime hours are active. ${displayName} will be ready again in the morning.`
                 : 'Paused by a Parent from the Parent Console.'}
             </p>
           </div>

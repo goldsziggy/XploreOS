@@ -3,16 +3,15 @@ import type {
   GrokbotCloudHardening,
   GrokbotConfig,
   GrokbotMessage,
-  GrokbotRemoteAgent,
 } from '@xploreos/shared';
 import {
   AlertTriangle,
   ArrowRight,
   Bot,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Coins,
+  Globe,
   KeyRound,
   Lock,
   MessageSquareText,
@@ -24,7 +23,6 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Star,
   Terminal,
   Trash2,
   Unlink,
@@ -32,7 +30,6 @@ import {
 } from 'lucide-react';
 import {
   clearGrokbotTranscript,
-  fetchParentGrokbotAgents,
   getGrokbotConfig,
   getGrokbotTranscript,
   updateGrokbotConfig,
@@ -49,6 +46,7 @@ interface GrokbotCardProps {
   activeChild?: DashboardChild;
   lastUpdated?: Date | null;
   onOpenFullConfig?: () => void;
+  onManageBots?: () => void;
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
 }
@@ -157,6 +155,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   activeChild,
   lastUpdated,
   onOpenFullConfig,
+  onManageBots,
   onRefresh,
   onToast,
 }) => {
@@ -169,13 +168,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const [showCredentials, setShowCredentials] = useState(false);
   const [accessTokenInput, setAccessTokenInput] = useState('');
   const [refreshTokenInput, setRefreshTokenInput] = useState('');
+  const [gatewayUrlInput, setGatewayUrlInput] = useState(grokbot.config.gatewayUrl ?? '');
+  const [gatewayTokenInput, setGatewayTokenInput] = useState('');
   const [credBusy, setCredBusy] = useState(false);
-
-  const [agents, setAgents] = useState<GrokbotRemoteAgent[]>([]);
-  const [agentsLoaded, setAgentsLoaded] = useState(false);
-  const [agentsBusy, setAgentsBusy] = useState(false);
-  const [pinBusyId, setPinBusyId] = useState<string | null>(null);
-  const autoFetchedAgentsRef = useRef(false);
 
   const [displayName, setDisplayName] = useState(grokbot.config.displayName);
   const [economyTier, setEconomyTier] = useState<'learn' | 'create'>(grokbot.config.economyTier);
@@ -195,8 +190,11 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const initialSyncDoneRef = useRef(false);
 
   useEffect(() => {
-    if (!toggleBusy && !modeBusy && !credBusy && !pinBusyId && !hardeningBusyKey && !guardrailBusy) {
+    if (!toggleBusy && !modeBusy && !credBusy && !hardeningBusyKey && !guardrailBusy) {
       setConfig(grokbot.config);
+      if (!showCredentials) {
+        setGatewayUrlInput(grokbot.config.gatewayUrl ?? '');
+      }
     }
     if (!settingsDirty) {
       setDisplayName(grokbot.config.displayName);
@@ -207,10 +205,10 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   }, [
     grokbot.config,
     settingsDirty,
+    showCredentials,
     toggleBusy,
     modeBusy,
     credBusy,
-    pinBusyId,
     hardeningBusyKey,
     guardrailBusy,
   ]);
@@ -268,33 +266,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     loadFullTranscript,
   ]);
 
-  const handleLoadAgents = useCallback(
-    async (silent = false) => {
-      setAgentsBusy(true);
-      try {
-        const res = await fetchParentGrokbotAgents();
-        setAgents(res.agents);
-        setAgentsLoaded(true);
-        if (res.error) {
-          onToast('error', res.error);
-        } else if (!silent) {
-          const hiddenCount = Math.max(0, res.agents.length - (config.allowedAgentId ? 1 : 0));
-          onToast(
-            'success',
-            `Loaded ${res.agents.length} bots — strictly 1 pinned, ${hiddenCount} hidden server-side.`
-          );
-        }
-      } catch (err) {
-        if (!silent) {
-          onToast('error', err instanceof Error ? err.message : 'Could not fetch parent Grok Bots');
-        }
-      } finally {
-        setAgentsBusy(false);
-      }
-    },
-    [config.allowedAgentId, onToast]
-  );
-
   useEffect(() => {
     if (!connected) return;
     if (!initialSyncDoneRef.current) {
@@ -303,6 +274,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         try {
           const freshConfig = await getGrokbotConfig();
           setConfig(freshConfig);
+          setGatewayUrlInput(freshConfig.gatewayUrl ?? '');
           if (!settingsDirty) {
             setDisplayName(freshConfig.displayName);
             setEconomyTier(freshConfig.economyTier);
@@ -315,23 +287,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       })();
       void loadFullTranscript(true);
     }
-    if (
-      mode === 'full' &&
-      !autoFetchedAgentsRef.current &&
-      (config.mode === 'mock' || config.hasCredentials)
-    ) {
-      autoFetchedAgentsRef.current = true;
-      void handleLoadAgents(true);
-    }
-  }, [
-    connected,
-    mode,
-    config.mode,
-    config.hasCredentials,
-    handleLoadAgents,
-    loadFullTranscript,
-    settingsDirty,
-  ]);
+  }, [connected, loadFullTranscript, settingsDirty]);
 
   const handleToggleEnabled = async () => {
     const nextEnabled = !config.enabled;
@@ -379,7 +335,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         engine: nextMode === 'live' ? 'grok-bot-cli' : 'mock',
       });
       setConfig(res.config);
-      if (nextMode === 'live' && !res.config.hasCredentials) {
+      if (nextMode === 'live' && !res.config.hasCredentials && !res.config.hasGatewayConfig) {
         setShowCredentials(true);
       }
       await onRefresh();
@@ -389,9 +345,6 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
           ? 'Switched to Live grok-bot-cli adapter (privileged agent network).'
           : 'Switched to Local Mock Mode (offline demo).'
       );
-      if (nextMode === 'mock' || res.config.hasCredentials) {
-        void handleLoadAgents(true);
-      }
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to switch mode');
     } finally {
@@ -403,8 +356,10 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     e.preventDefault();
     const access = accessTokenInput.trim();
     const refresh = refreshTokenInput.trim();
-    if (!access && !refresh) {
-      onToast('error', 'Enter an Access Token or Refresh Token to store.');
+    const gatewayUrl = gatewayUrlInput.trim();
+    const gatewayToken = gatewayTokenInput.trim();
+    if (!access && !refresh && !gatewayUrl && !gatewayToken) {
+      onToast('error', 'Enter a token or Gateway URL to store.');
       return;
     }
     setCredBusy(true);
@@ -412,12 +367,16 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       const res = await updateGrokbotConfig({
         ...(access ? { accessToken: access } : {}),
         ...(refresh ? { refreshToken: refresh } : {}),
+        ...(gatewayUrl ? { gatewayUrl } : {}),
+        ...(gatewayToken ? { gatewayToken } : {}),
       });
       setConfig(res.config);
       setAccessTokenInput('');
       setRefreshTokenInput('');
+      setGatewayTokenInput('');
+      setGatewayUrlInput(res.config.gatewayUrl ?? gatewayUrl);
       await onRefresh();
-      onToast('success', 'Credentials stored root-only (mode 0600, never echoed back).');
+      onToast('success', 'Credentials & Gateway config stored root-only (mode 0600).');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to save credentials');
     } finally {
@@ -432,29 +391,14 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setConfig(res.config);
       setAccessTokenInput('');
       setRefreshTokenInput('');
+      setGatewayUrlInput('');
+      setGatewayTokenInput('');
       await onRefresh();
-      onToast('info', 'Parent Grok Bot tokens removed from device.');
+      onToast('info', 'Parent Grok Bot tokens & gateway credentials removed from device.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to disconnect credentials');
     } finally {
       setCredBusy(false);
-    }
-  };
-
-  const handlePinAgent = async (agent: GrokbotRemoteAgent) => {
-    setPinBusyId(agent.agentId);
-    try {
-      const res = await updateGrokbotConfig({ allowedAgentId: agent.agentId });
-      setConfig(res.config);
-      await onRefresh();
-      onToast(
-        'success',
-        `Pinned "${agent.name}" — all other bots remain hidden & blocked server-side.`
-      );
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to pin Grok Bot');
-    } finally {
-      setPinBusyId(null);
     }
   };
 
@@ -529,8 +473,15 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const allHardened = checkedCount === HARDENING_ITEMS.length;
   const showLiveAmberWarning = config.mode === 'live' && !allHardened;
 
-  const pinnedAgent = agents.find((a) => a.agentId === config.allowedAgentId);
-  const blockedCount = agents.filter((a) => a.agentId !== config.allowedAgentId).length;
+  const activeCompanionName =
+    grokbot.activeCompanion?.displayName?.trim() ||
+    activeChild?.grokbotDisplayName?.trim() ||
+    config.displayName ||
+    'Sparky';
+  const activeCompanionId =
+    grokbot.activeCompanion?.agentId?.trim() ||
+    activeChild?.grokbotAgentId?.trim() ||
+    config.allowedAgentId;
   const ageLabel =
     activeChild?.theme === 'little'
       ? 'Age 4–6'
@@ -557,7 +508,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="sparky-title-row">
             <h2 className="sparky-title">
-              Ask {config.displayName || 'Sparky'} · Safety &amp; Live Transcript
+              Ask {activeCompanionName} · Safety &amp; Live Transcript
             </h2>
             <span
               className={`pill-badge ${config.enabled ? 'pill-emerald' : 'pill-amber'}`}
@@ -777,9 +728,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         <span className="pill-badge pill-slate">
           <Lock size={12} /> 1 Bot Exposed · All Others Hidden Server-Side
         </span>
-        {config.allowedAgentId && (
-          <span className="pill-badge pill-slate" title={`Pinned agentId: ${config.allowedAgentId}`}>
-            Pinned: <code style={{ marginLeft: 4 }}>{pinnedAgent?.name || config.allowedAgentId}</code>
+        {activeCompanionId && (
+          <span className="pill-badge pill-slate" title={`Active agentId: ${activeCompanionId}`}>
+            Active Bot: <code style={{ marginLeft: 4 }}>{activeCompanionName}</code>
           </span>
         )}
         <span className={`pill-badge ${config.cliAvailable ? 'pill-emerald' : 'pill-amber'}`}>
@@ -807,9 +758,16 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               <h3 className="sub-panel-title">
                 <KeyRound size={14} /> Bridge Engine &amp; Parent Credentials
               </h3>
-              <span className={`pill-badge ${config.hasCredentials ? 'pill-emerald' : 'pill-slate'}`}>
-                {config.hasCredentials ? 'Token Stored' : 'No Token Stored'}
-              </span>
+              <div className="panel-head-actions">
+                {config.hasGatewayConfig && (
+                  <span className="pill-badge pill-emerald" data-testid="grokbot-gateway-configured-badge">
+                    <Globe size={11} /> Gateway Configured
+                  </span>
+                )}
+                <span className={`pill-badge ${config.hasCredentials ? 'pill-emerald' : 'pill-slate'}`}>
+                  {config.hasCredentials ? 'Token Stored' : 'No Token Stored'}
+                </span>
+              </div>
             </div>
 
             <div className="segmented-tabs" role="tablist" aria-label="Grok Bot Bridge Mode">
@@ -846,7 +804,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                 Account Credentials
               </button>
 
-              {config.hasCredentials && (
+              {(config.hasCredentials || config.hasGatewayConfig) && (
                 <button
                   type="button"
                   className="btn btn-crimson-ghost btn-sm"
@@ -863,8 +821,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               <form onSubmit={handleSaveCredentials} className="stack-col" style={{ marginTop: 10 }}>
                 <div className="info-callout">
                   <Lock size={12} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                  Tokens are stored root-only in <code>/etc/xploreos/grokbot.env</code> (mode{' '}
-                  <code>0600</code>) and are never echoed back or readable by <code>kid</code>.
+                  Tokens and Gateway credentials are stored root-only in{' '}
+                  <code>/etc/xploreos/grokbot.env</code> (mode <code>0600</code>) and are never
+                  echoed back or readable by <code>kid</code>.
                 </div>
 
                 <label className="field-label">
@@ -893,6 +852,34 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                   />
                 </label>
 
+                <label className="field-label">
+                  Gateway URL (<code>GROK_BOT_GATEWAY_URL</code>, optional)
+                  <input
+                    type="url"
+                    className="field-input"
+                    autoComplete="off"
+                    value={gatewayUrlInput}
+                    onChange={(e) => setGatewayUrlInput(e.target.value)}
+                    placeholder={config.gatewayUrl || 'https://gateway.example.com'}
+                  />
+                </label>
+
+                <label className="field-label">
+                  Gateway Token (<code>GROK_BOT_GATEWAY_TOKEN</code>, optional)
+                  <input
+                    type="password"
+                    className="field-input"
+                    autoComplete="off"
+                    value={gatewayTokenInput}
+                    onChange={(e) => setGatewayTokenInput(e.target.value)}
+                    placeholder={
+                      config.hasGatewayConfig
+                        ? '•••••••••••••••• (gateway configured)'
+                        : 'Paste gateway bearer token'
+                    }
+                  />
+                </label>
+
                 <button type="submit" className="btn btn-emerald btn-sm btn-block" disabled={credBusy}>
                   <KeyRound size={13} />
                   {credBusy ? 'Saving Credentials...' : 'Save Root-Only Credentials'}
@@ -901,80 +888,30 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             )}
           </div>
 
-          {/* Single-Bot Picker */}
+          {/* Companion Selection Quick Link */}
           <div className="sub-panel">
             <div className="sub-panel-header">
               <h3 className="sub-panel-title">
-                <Bot size={14} /> Single-Bot Isolation Picker
+                <Bot size={14} /> Bot Roster &amp; Per-Child Selection
               </h3>
-              {agentsLoaded && agents.length > 0 && (
-                <span className="pill-badge pill-slate">1 Visible · {blockedCount} Blocked</span>
-              )}
+              <span className="pill-badge pill-slate">1 Visible · Others Blocked</span>
             </div>
-
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm btn-block"
-              style={{ marginBottom: 10 }}
-              disabled={agentsBusy}
-              onClick={() => void handleLoadAgents(false)}
-              data-testid="load-grokbot-agents-btn"
-            >
-              <RefreshCw size={13} className={agentsBusy ? 'spin' : ''} />
-              {agentsBusy ? 'Loading Bots...' : 'Load My Grok Bots'}
-            </button>
-
-            {agents.length === 0 ? (
-              <div className="empty-state">
-                Click <strong>Load My Grok Bots</strong> to inspect available bots on <code>:8443</code>{' '}
-                and pin strictly one companion for your child.
-              </div>
-            ) : (
-              <div className="compact-list" role="list">
-                {agents.map((agent) => {
-                  const isPinned = agent.agentId === config.allowedAgentId;
-                  return (
-                    <div
-                      key={agent.agentId}
-                      role="listitem"
-                      className={`agent-row ${isPinned ? 'pinned' : ''}`}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="agent-row-top">
-                          <span className="row-primary-text">{agent.name}</span>
-                          {isPinned ? (
-                            <span className="pill-badge pill-emerald">
-                              <CheckCircle2 size={11} /> Visible to Child
-                            </span>
-                          ) : (
-                            <span className="pill-badge pill-slate">
-                              <Lock size={11} /> Hidden Server-Side
-                            </span>
-                          )}
-                        </div>
-                        {agent.description && (
-                          <div className="row-secondary-text">{agent.description}</div>
-                        )}
-                        <div className="mono-muted">ID: {agent.agentId}</div>
-                      </div>
-
-                      {!isPinned ? (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-xs"
-                          disabled={pinBusyId !== null}
-                          onClick={() => void handlePinAgent(agent)}
-                        >
-                          <Star size={12} />
-                          {pinBusyId === agent.agentId ? 'Pinning...' : 'Pin'}
-                        </button>
-                      ) : (
-                        <span className="pill-badge pill-amber">Pinned</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+            <p className="row-secondary-text" style={{ margin: 0 }}>
+              Active companion for <strong>{activeChild?.displayName || 'Explorer'}</strong>:{' '}
+              <strong>{activeCompanionName}</strong> (<code>{activeCompanionId}</code>). Create
+              kid-safe bots, assign different companions per child, inspect shared skills, or run
+              private test prompts in <strong>Bots &amp; gbot</strong>.
+            </p>
+            {onManageBots && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm btn-block"
+                onClick={onManageBots}
+              >
+                <Bot size={13} />
+                Manage Bots in Bots &amp; gbot
+                <ArrowRight size={13} />
+              </button>
             )}
           </div>
 

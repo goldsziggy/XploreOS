@@ -126,11 +126,11 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   },
   {
     id: 'ask-sparky',
-    label: 'Ask Sparky AI',
-    subtitle: 'Transcript, guardrails & Grokbot app',
+    label: 'Ask Sparky & gbot Companions',
+    subtitle: 'Bot roster, per-child selection, skills, transcript & guardrails',
     tileId: 'ask-sparky',
-    tab: 'transcript',
-    keywords: ['sparky', 'ai', 'bot', 'transcript', 'guardrail', 'chat', 'prompt'],
+    tab: 'bots',
+    keywords: ['sparky', 'ai', 'bot', 'bots', 'gbot', 'companion', 'skills', 'transcript', 'guardrail', 'chat', 'prompt'],
   },
   {
     id: 'games',
@@ -219,7 +219,7 @@ export function parseGatewayCommand(
     return {
       kind: 'navigate',
       title: 'Open Grokbot App Sign-In',
-      subtitle: 'Jump to Ask Sparky → Grokbot App and open guided sign-in modal',
+      subtitle: 'Jump to Ask Sparky → Grokbot Login and open guided sign-in modal',
       tileId: 'ask-sparky',
       tab: 'grokbot-auth',
       openGrokbotAuth: true,

@@ -4,7 +4,15 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AgeTheme, GrokbotRemoteAgent } from '@xploreos/shared';
+import {
+  GBOT_AVATAR_COLORS,
+  GBOT_AVATAR_SHAPES,
+  type AgeTheme,
+  type GrokbotBotCreateInput,
+  type GrokbotBotUpdateInput,
+  type GrokbotRemoteAgent,
+  type GrokbotSkill,
+} from '@xploreos/shared';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,9 +36,15 @@ export interface GrokBotCliCredentials {
   xdgConfigHome?: string;
 }
 
+export interface GrokBotCliStoreOptions {
+  filesDir?: string;
+  timeoutMs?: number;
+}
+
 export interface GrokBotCliAdapterOptions {
   binPath?: string;
   nodePath?: string;
+  filesDir?: string;
   defaultTimeoutMs?: number;
   pollIntervalMs?: number;
   pollTimeoutMs?: number;
@@ -423,9 +437,159 @@ function redactSecretsFromText(text: string, creds: GrokBotCliCredentials): stri
   return out;
 }
 
+const VALID_AVATAR_COLORS = new Set<string>(GBOT_AVATAR_COLORS);
+const VALID_AVATAR_SHAPES = new Set<string>(GBOT_AVATAR_SHAPES);
+
+function validateBotRef(ref: string): string {
+  const cleanRef = String(ref ?? '').trim();
+  if (!cleanRef) {
+    throw new Error('Bot reference (id or name) is required');
+  }
+  if (cleanRef.startsWith('-')) {
+    throw new Error('Bot reference must not start with "-"');
+  }
+  return cleanRef;
+}
+
+function validateAvatarSelection(avatarColor?: string, avatarShape?: string): void {
+  if (avatarColor !== undefined && !VALID_AVATAR_COLORS.has(avatarColor)) {
+    throw new Error(
+      `Invalid avatarColor "${avatarColor}". Expected one of: ${GBOT_AVATAR_COLORS.join(', ')}`
+    );
+  }
+  if (avatarShape !== undefined && !VALID_AVATAR_SHAPES.has(avatarShape)) {
+    throw new Error(
+      `Invalid avatarShape "${avatarShape}". Expected one of: ${GBOT_AVATAR_SHAPES.join(', ')}`
+    );
+  }
+}
+
+/**
+ * Extracts a clean, secret-redacted error message from `gbot --json` output.
+ * Supports both structured `{ error: { code, message, issues?: [{ message }] } }`
+ * and string `{ error: "..." }` payloads, falling back to stderr and exit code.
+ */
+export function extractGbotError(
+  stdout: string,
+  stderr: string,
+  exitCode: number | null,
+  creds: GrokBotCliCredentials,
+  fallback: string
+): string {
+  const parsed =
+    (parseJsonFromStdout(stdout) as Record<string, unknown> | null) ??
+    (parseJsonFromStdout(stderr) as Record<string, unknown> | null);
+
+  let detail = '';
+  const rawError = parsed?.error;
+  if (typeof rawError === 'string' && rawError.trim()) {
+    detail = rawError.trim();
+  } else if (rawError && typeof rawError === 'object') {
+    const errObj = rawError as Record<string, unknown>;
+    const message = typeof errObj.message === 'string' ? errObj.message.trim() : '';
+    const code = typeof errObj.code === 'string' ? errObj.code.trim() : '';
+    const issues = Array.isArray(errObj.issues)
+      ? errObj.issues
+          .map((item) => {
+            if (!item || typeof item !== 'object') return '';
+            const rec = item as Record<string, unknown>;
+            const issueMsg = typeof rec.message === 'string' ? rec.message.trim() : '';
+            const target = typeof rec.target === 'string' ? rec.target.trim() : '';
+            if (target && issueMsg) return `${target}: ${issueMsg}`;
+            return issueMsg;
+          })
+          .filter(Boolean)
+      : [];
+
+    if (message && issues.length > 0) {
+      detail = `${message} (${issues.join('; ')})`;
+    } else if (message) {
+      detail = message;
+    } else if (issues.length > 0) {
+      detail = code ? `${code}: ${issues.join('; ')}` : issues.join('; ');
+    } else if (code) {
+      detail = code;
+    }
+  }
+
+  if (!detail) {
+    const cleanStderr = stderr.trim();
+    if (cleanStderr) {
+      detail = cleanStderr.slice(0, 320);
+    } else {
+      detail = `${fallback} (exit ${exitCode ?? 'signal'})`;
+    }
+  }
+
+  if (
+    /Could not find a Grok Bot agents directory|GROK_BOT_AGENTS_DIR|Server Components render/i.test(
+      detail
+    )
+  ) {
+    return 'No live Grok Bot session or credentials connected yet. Connect via Gateway URL + Token or Access Token, sign into the Grok Bot desktop app, or switch to Local Mock Mode to preview bots offline.';
+  }
+
+  return redactSecretsFromText(detail, creds);
+}
+
+/**
+ * Parses a canonical `gbot bots ... --json` record into XploreOS `GrokbotRemoteAgent`.
+ */
+export function parseBotRecord(
+  raw: unknown,
+  source: 'live' | 'mock' | 'files' = 'live'
+): GrokbotRemoteAgent | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const agentId = String(rec.id ?? rec.agentId ?? rec.agent_id ?? '').trim();
+  if (!agentId) return null;
+
+  const name = String(rec.name ?? rec.title ?? agentId).trim() || agentId;
+  const title = typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim() : undefined;
+  const description =
+    typeof rec.description === 'string'
+      ? rec.description.trim()
+      : typeof rec.publicDescription === 'string'
+        ? rec.publicDescription.trim()
+        : typeof rec.public_description === 'string'
+          ? rec.public_description.trim()
+          : '';
+  const kind = rec.kind === 'bot' || rec.kind === 'group' ? rec.kind : undefined;
+  const avatarUrl =
+    typeof rec.avatarUrl === 'string' && rec.avatarUrl.trim() ? rec.avatarUrl.trim() : undefined;
+  const avatarShape =
+    typeof rec.avatarShape === 'string' && rec.avatarShape.trim()
+      ? rec.avatarShape.trim()
+      : undefined;
+  const avatarColor =
+    typeof rec.avatarColor === 'string' && rec.avatarColor.trim()
+      ? rec.avatarColor.trim()
+      : undefined;
+  const notifyOnAgentUpdates =
+    typeof rec.notifyOnAgentUpdates === 'boolean' ? rec.notifyOnAgentUpdates : undefined;
+  const hiddenFromSidebar =
+    typeof rec.hiddenFromSidebar === 'boolean' ? rec.hiddenFromSidebar : undefined;
+
+  return {
+    agentId,
+    name,
+    ...(title !== undefined ? { title } : {}),
+    description,
+    ...(kind !== undefined ? { kind } : {}),
+    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
+    ...(avatarShape !== undefined ? { avatarShape } : {}),
+    ...(avatarColor !== undefined ? { avatarColor } : {}),
+    ...(notifyOnAgentUpdates !== undefined ? { notifyOnAgentUpdates } : {}),
+    ...(hiddenFromSidebar !== undefined ? { hiddenFromSidebar } : {}),
+    status: 'ready',
+    source,
+  };
+}
+
 export class GrokBotCliAdapter {
   private readonly customBinPath?: string;
   private readonly nodePath: string;
+  private readonly filesDir?: string;
   private readonly defaultTimeoutMs: number;
   private readonly pollIntervalMs: number;
   private readonly pollTimeoutMs: number;
@@ -437,10 +601,15 @@ export class GrokBotCliAdapter {
   constructor(options: GrokBotCliAdapterOptions = {}) {
     this.customBinPath = options.binPath;
     this.nodePath = options.nodePath ?? process.execPath;
+    this.filesDir = options.filesDir?.trim() || undefined;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_CMD_TIMEOUT_MS;
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.pollTimeoutMs = options.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
     this.getCredentials = options.getCredentials;
+  }
+
+  private resolveFilesDir(opts?: GrokBotCliStoreOptions): string | undefined {
+    return opts?.filesDir?.trim() || this.filesDir;
   }
 
   getBinPath(): string | null {
@@ -526,7 +695,6 @@ export class GrokBotCliAdapter {
       'TMPDIR',
       'TEMP',
       'TMP',
-      'NODE_ENV',
       'SSL_CERT_FILE',
       'NODE_EXTRA_CA_CERTS',
       'SYSTEMROOT',
@@ -544,6 +712,9 @@ export class GrokBotCliAdapter {
       if (val !== undefined) env[key] = val;
     }
 
+    // Never forward NODE_ENV=production to gbot.mjs — @agent-bundle/runtime uses React 19 RSC
+    // internally and masks real CLI error diagnostics behind generic production RSC messages.
+    delete env.NODE_ENV;
     // Explicitly disable local CLI history and prevent Codex thread envelope leakage
     env.GROK_BOT_HISTORY = '0';
     delete env.CODEX_THREAD_ID;
@@ -760,22 +931,27 @@ export class GrokBotCliAdapter {
 
   async listBots(
     creds?: GrokBotCliCredentials,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
   ): Promise<GrokbotRemoteAgent[]> {
     const resolvedCreds = this.resolveCredentials(creds);
-    const res = await this.runCommand(['bots', 'list', '--json'], {
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['bots', 'list'];
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json');
+
+    const res = await this.runCommand(args, {
       signal,
-      timeoutMs: 15_000,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
       creds: resolvedCreds,
     });
 
     if (res.exitCode !== 0) {
-      const parsedErr = parseJsonFromStdout(res.stdout) as Record<string, unknown> | null;
-      const detail =
-        (typeof parsedErr?.error === 'string' ? parsedErr.error : '') ||
-        res.stderr.trim() ||
-        `gbot bots list exited with code ${res.exitCode ?? 'signal'}`;
-      throw new Error(redactSecretsFromText(detail, resolvedCreds));
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot bots list failed')
+      );
     }
 
     const parsed = parseJsonFromStdout(res.stdout);
@@ -785,26 +961,251 @@ export class GrokBotCliAdapter {
         ? ((parsed as Record<string, unknown>).bots as unknown[])
         : [];
 
+    const source: 'live' | 'files' = filesDir ? 'files' : 'live';
     const agents: GrokbotRemoteAgent[] = [];
     for (const item of rows) {
-      if (!item || typeof item !== 'object') continue;
-      const rec = item as Record<string, unknown>;
-      const agentId = String(rec.id ?? rec.agentId ?? rec.agent_id ?? '').trim();
-      if (!agentId) continue;
-      const name = String(rec.name ?? rec.title ?? agentId).trim();
-      const description = String(rec.description ?? rec.title ?? '').trim();
-      const avatarUrl =
-        typeof rec.avatarUrl === 'string' && rec.avatarUrl.trim() ? rec.avatarUrl.trim() : undefined;
-      agents.push({
-        agentId,
-        name,
-        description,
-        ...(avatarUrl ? { avatarUrl } : {}),
-        status: 'ready',
-      });
+      const bot = parseBotRecord(item, source);
+      if (bot) agents.push(bot);
     }
 
     return agents;
+  }
+
+  async getBot(
+    ref: string,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotRemoteAgent> {
+    const cleanRef = validateBotRef(ref);
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['bots', 'get'];
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json', cleanRef);
+
+    const res = await this.runCommand(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot bots get failed')
+      );
+    }
+
+    const bot = parseBotRecord(parseJsonFromStdout(res.stdout), filesDir ? 'files' : 'live');
+    if (!bot) {
+      throw new Error(`Invalid bot record returned by gbot bots get for "${cleanRef}"`);
+    }
+    return bot;
+  }
+
+  async createBot(
+    input: GrokbotBotCreateInput,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotRemoteAgent> {
+    const name = String(input.name ?? '').trim();
+    if (!name) {
+      throw new Error('Bot name is required');
+    }
+    validateAvatarSelection(input.avatarColor, input.avatarShape);
+
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['bots', 'create', '--name', name];
+    if (input.title !== undefined && input.title.trim()) {
+      args.push('--title', input.title.trim());
+    }
+    if (input.description !== undefined && input.description.trim()) {
+      // Grok Bot `--description` maps to the bot's UI Instructions field
+      args.push('--description', input.description.trim());
+    }
+    if (input.avatarShape) {
+      args.push('--avatar-shape', input.avatarShape);
+    }
+    if (input.avatarColor) {
+      args.push('--avatar-color', input.avatarColor);
+    }
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json');
+
+    const res = await this.runCommand(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot bots create failed')
+      );
+    }
+
+    const bot = parseBotRecord(parseJsonFromStdout(res.stdout), filesDir ? 'files' : 'live');
+    if (!bot) {
+      throw new Error('Invalid bot record returned by gbot bots create');
+    }
+    return bot;
+  }
+
+  async updateBot(
+    ref: string,
+    input: GrokbotBotUpdateInput,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotRemoteAgent> {
+    const cleanRef = validateBotRef(ref);
+    validateAvatarSelection(input.avatarColor, input.avatarShape);
+
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['bots', 'update'];
+
+    if (input.name !== undefined) {
+      const cleanName = input.name.trim();
+      if (!cleanName) {
+        throw new Error('Bot name cannot be empty');
+      }
+      args.push('--name', cleanName);
+    }
+    if (input.title !== undefined) {
+      args.push('--title', input.title.trim());
+    }
+    if (input.description !== undefined) {
+      args.push('--description', input.description.trim());
+    }
+    if (input.avatarShape !== undefined) {
+      args.push('--avatar-shape', input.avatarShape);
+    }
+    if (input.avatarColor !== undefined) {
+      args.push('--avatar-color', input.avatarColor);
+    }
+    if (typeof input.notifyOnAgentUpdates === 'boolean') {
+      args.push('--notify', input.notifyOnAgentUpdates ? 'on' : 'off');
+    }
+    if (typeof input.hiddenFromSidebar === 'boolean') {
+      args.push('--hidden', input.hiddenFromSidebar ? 'on' : 'off');
+    }
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    // Always place positional <ref> after all option flags
+    args.push('--json', cleanRef);
+
+    const res = await this.runCommand(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot bots update failed')
+      );
+    }
+
+    const bot = parseBotRecord(parseJsonFromStdout(res.stdout), filesDir ? 'files' : 'live');
+    if (!bot) {
+      throw new Error(`Invalid bot record returned by gbot bots update for "${cleanRef}"`);
+    }
+    return bot;
+  }
+
+  async deleteBot(
+    ref: string,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotRemoteAgent> {
+    const cleanRef = validateBotRef(ref);
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['bots', 'delete'];
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json', cleanRef);
+
+    const res = await this.runCommand(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot bots delete failed')
+      );
+    }
+
+    const source: 'live' | 'files' = filesDir ? 'files' : 'live';
+    const bot = parseBotRecord(parseJsonFromStdout(res.stdout), source);
+    return (
+      bot ?? {
+        agentId: cleanRef,
+        name: cleanRef,
+        description: '',
+        status: 'deleted',
+        source,
+      }
+    );
+  }
+
+  async listSkills(
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal
+  ): Promise<GrokbotSkill[]> {
+    const resolvedCreds = this.resolveCredentials(creds);
+    const res = await this.runCommand(['skills', 'list', '--json'], {
+      signal,
+      timeoutMs: 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot skills list failed')
+      );
+    }
+
+    const parsed = parseJsonFromStdout(res.stdout);
+    const rows = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).skills)
+        ? ((parsed as Record<string, unknown>).skills as unknown[])
+        : [];
+
+    const skills: GrokbotSkill[] = [];
+    for (const item of rows) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      const id = String(rec.id ?? rec.name ?? '').trim();
+      if (!id) continue;
+      const name = String(rec.name ?? id).trim() || id;
+      const source = String(rec.source ?? 'shared').trim() || 'shared';
+      const description =
+        typeof rec.description === 'string' && rec.description.trim()
+          ? rec.description.trim()
+          : undefined;
+      skills.push({
+        id,
+        name,
+        source,
+        ...(description !== undefined ? { description } : {}),
+      });
+    }
+
+    return skills;
   }
 
   async fetchThread(
@@ -833,12 +1234,9 @@ export class GrokBotCliAdapter {
     });
 
     if (res.exitCode !== 0) {
-      const parsedErr = parseJsonFromStdout(res.stdout) as Record<string, unknown> | null;
-      const detail =
-        (typeof parsedErr?.error === 'string' ? parsedErr.error : '') ||
-        res.stderr.trim() ||
-        `gbot thread exited with code ${res.exitCode ?? 'signal'}`;
-      throw new Error(redactSecretsFromText(detail, resolvedCreds));
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot thread failed')
+      );
     }
 
     return normalizeThreadResponse(parseJsonFromStdout(res.stdout));
@@ -912,10 +1310,15 @@ export class GrokBotCliAdapter {
 
     const sendJson = parseJsonFromStdout(sendRes.stdout) as Record<string, unknown> | null;
     if (sendRes.exitCode !== 0 || (sendJson && Number(sendJson.exitCode ?? 0) !== 0)) {
-      const detail =
-        (typeof sendJson?.error === 'string' ? sendJson.error : '') ||
-        resErrorDetail(sendRes.stderr, sendRes.exitCode);
-      throw new Error(redactSecretsFromText(detail, resolvedCreds));
+      throw new Error(
+        extractGbotError(
+          sendRes.stdout,
+          sendRes.stderr,
+          sendRes.exitCode,
+          resolvedCreds,
+          'gbot send failed'
+        )
+      );
     }
 
     // Poll `gbot thread <target> --after <cursor> --no-history --json` and stream incremental chunks
@@ -1034,10 +1437,4 @@ export class GrokBotCliAdapter {
 
     throw new Error('Timed out waiting for Grok Bot CLI reply');
   }
-}
-
-function resErrorDetail(stderr: string, exitCode: number | null): string {
-  const trimmed = stderr.trim();
-  if (trimmed) return trimmed.slice(0, 240);
-  return `gbot send failed (exit ${exitCode ?? 'signal'})`;
 }
