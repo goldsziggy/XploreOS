@@ -3391,6 +3391,9 @@ kidServer.post<{ Body?: { id?: string; pid?: number; slug?: string } }>(
 );
 
 kidServer.post('/api/kid/windows/home', async () => {
+  if (grokbotSession.getActiveAuthMode() === 'local_display' || swayIpc.getCachedActiveWorkspace() === 9) {
+    await grokbotSession.stopAuth({ forceLocalCleanup: true });
+  }
   await swayIpc.returnHome();
   const windows = await swayIpc.listExternalWindows();
   bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace: 1 });

@@ -366,7 +366,7 @@ test('GrokbotSessionService handles local_display start/stop teardown on Workspa
     assert.equal(started.authStreamWsPath, null);
     assert.equal(started.authState, 'expired');
     assert.equal(svc.getVncTarget(), null);
-    assert.deepEqual(swayOps, ['focus:9', 'bar:false']);
+    assert.deepEqual(swayOps, ['focus:9', 'bar:true']);
 
     assert.equal(spawns.length, 1);
     assert.equal(spawns[0].cmd, '/usr/libexec/xploreos/launch-grokbot-client.sh');
@@ -378,7 +378,7 @@ test('GrokbotSessionService handles local_display start/stop teardown on Workspa
     assert.equal(stopped.activeAuthMode, 'none');
     assert.equal(stopped.authStreamWsPath, null);
     assert.equal(spawns[0].proc.killed, true);
-    assert.deepEqual(swayOps, ['focus:9', 'bar:false', 'home']);
+    assert.deepEqual(swayOps, ['focus:9', 'bar:true', 'home']);
     assert.ok(events.some((e) => e.type === 'GROKBOT_SESSION_UPDATED' && e.session.activeAuthMode === 'none'));
   } finally {
     svc.dispose();

@@ -76,7 +76,9 @@ for_window [app_id="^xploreos-webapp-"] fullscreen disable
 for_window [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] fullscreen disable
 
 # Workspace 9: PIN-gated Parent Local Grokbot Sign-In window (Option B)
-assign [app_id="^xploreos-grokbot-auth$"] workspace number 9
-for_window [app_id="^xploreos-grokbot-auth$"] fullscreen enable
+# Keep non-fullscreen so xploreos-native-bar stays visible with a clickable "Close Login & Return (F12)" button!
+assign [app_id="^(xploreos-grokbot-auth|chrome-cursor\.com__.*|chrome-accounts\.x\.ai__.*|chrome-grok\.com__.*)$"] workspace number 9
+for_window [app_id="^(xploreos-grokbot-auth|chrome-cursor\.com__.*|chrome-accounts\.x\.ai__.*|chrome-grok\.com__.*)$"] fullscreen disable
+for_window [workspace="9"] fullscreen disable
 
 exec /usr/libexec/xploreos/launch-shell.sh

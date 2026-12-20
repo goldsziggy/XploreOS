@@ -428,17 +428,30 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
     def status_border(semantic_color: str) -> str:
         return border_default if is_toybox else semantic_color
 
-    # 1. Clickable Home (F12) pill
-    blocks.append(
-        pill(
-            "home",
-            "\u25c0 Home (F12)",
-            color=str(p["text_home"]),
-            background=str(p["bg_home"]),
-            border=str(p["border_home"]),
-            border_width=bw,
+    # 1. Clickable Home (F12) / Close Parent Login pill
+    active_ws = bootstrap.get("activeWorkspace") if isinstance(bootstrap, dict) else 1
+    if active_ws == 9:
+        blocks.append(
+            pill(
+                "home",
+                "\u25c0 Close Login & Return (F12)",
+                color=str(p["text_on_ok_tint"]),
+                background=str(p["bg_ok_tint"]),
+                border=status_border(str(p["ok"])),
+                border_width=bw,
+            )
         )
-    )
+    else:
+        blocks.append(
+            pill(
+                "home",
+                "\u25c0 Home (F12)",
+                color=str(p["text_home"]),
+                background=str(p["bg_home"]),
+                border=str(p["border_home"]),
+                border_width=bw,
+            )
+        )
 
     # 2. Active external Wayland app title
     active_app = "Explorer App"

@@ -43,7 +43,7 @@ export interface SpawnedProcessLike {
 export type GrokbotSessionProcessSpawner = (
   cmd: string,
   args: string[],
-  options: { env?: NodeJS.ProcessEnv; stdio?: 'ignore' | ['ignore', 'pipe', 'pipe'] }
+  options: { env?: NodeJS.ProcessEnv; stdio?: 'ignore' | ['ignore', 'pipe', 'pipe']; detached?: boolean }
 ) => SpawnedProcessLike;
 
 export interface GrokbotBridgeAdapterLike {
@@ -162,11 +162,12 @@ function defaultExecRunner(
 function defaultProcessSpawner(
   cmd: string,
   args: string[],
-  options: { env?: NodeJS.ProcessEnv; stdio?: 'ignore' | ['ignore', 'pipe', 'pipe'] }
+  options: { env?: NodeJS.ProcessEnv; stdio?: 'ignore' | ['ignore', 'pipe', 'pipe']; detached?: boolean }
 ): SpawnedProcessLike {
   return spawn(cmd, args, {
     env: options.env ?? process.env,
     stdio: options.stdio ?? 'ignore',
+    detached: Boolean(options.detached),
     windowsHide: true,
   });
 }
@@ -644,6 +645,14 @@ export class GrokbotSessionService {
     if (!proc) return;
     if (proc.exitCode === null || proc.exitCode === undefined) {
       if (!proc.killed) {
+        if (this.platform !== 'win32' && typeof proc.pid === 'number' && proc.pid > 1) {
+          try {
+            process.kill(-proc.pid, 'SIGTERM');
+            return;
+          } catch {
+            // Fall through to direct child kill
+          }
+        }
         try {
           proc.kill('SIGTERM');
         } catch {
@@ -776,8 +785,9 @@ export class GrokbotSessionService {
       );
     } else {
       // Option B: Local Display Mode on dedicated Parent-locked Sway Workspace 9
+      // Keep the top native bar VISIBLE so the parent always has a clickable "Close Login & Return (F12)" button!
       await this.swayIpc?.focusWorkspace?.(9).catch(() => false);
-      await this.swayIpc?.setNativeBarVisible?.(false).catch(() => false);
+      await this.swayIpc?.setNativeBarVisible?.(true).catch(() => false);
 
       if (this.platform === 'linux') {
         const kidEnv = this.swayIpc?.resolveKidSessionEnv?.();
@@ -795,11 +805,15 @@ export class GrokbotSessionService {
           const child = this.spawnProcess(this.runnerScriptPath, ['--local-auth'], {
             env,
             stdio: 'ignore',
+            detached: true,
           });
           this.localAuthProcess = child;
           child.on?.('exit', () => {
             if (this.localAuthProcess === child) {
               this.localAuthProcess = null;
+              if (this.activeAuthMode === 'local_display') {
+                void this.stopAuth();
+              }
             }
           });
         }
@@ -819,6 +833,7 @@ export class GrokbotSessionService {
     silent?: boolean;
     keepError?: boolean;
     preserveStatus?: GrokbotSessionStatus;
+    forceLocalCleanup?: boolean;
   }): Promise<GrokbotSessionStatus> {
     this.clearAuthTimers();
     const prevMode = this.activeAuthMode;
@@ -832,9 +847,14 @@ export class GrokbotSessionService {
     this.localAuthProcess = null;
     this.terminateChild(localProc);
 
+    if (this.platform === 'linux' && (prevMode === 'local_display' || options?.forceLocalCleanup)) {
+      await this.execRunner('pkill', ['-TERM', '-f', 'xploreos-grokbot-auth'], { timeoutMs: 2_500 }).catch(() => null);
+      await this.execRunner('pkill', ['-TERM', '-f', `user-data-dir=${this.profileDir}/chromium`], { timeoutMs: 2_500 }).catch(() => null);
+    }
+
     await this.setAuthActiveMarker(false);
 
-    if (prevMode === 'local_display') {
+    if (prevMode === 'local_display' || options?.forceLocalCleanup) {
       await this.swayIpc?.returnHome?.().catch(() => false);
     }
 

@@ -1941,7 +1941,7 @@ export const ParentMode: React.FC<{
                             Grokbot Sign-In Workspace Open (Polling every 3s)
                           </div>
                           <div style={{ fontSize: 13, color: 'var(--xplore-text-secondary, #D1D5DB)' }}>
-                            Grokbot app is open on the secure Parent workspace — sign in with the built-in keyboard. It will return to quiet background mode automatically once CLI Connected turns green.
+                            Grokbot app is open on the secure Parent workspace — sign in with the built-in keyboard, then click <strong>◀ Close Login &amp; Return (F12)</strong> at the top of the screen or press <strong>F12</strong> anytime when finished.
                           </div>
                         </div>
                         <button
