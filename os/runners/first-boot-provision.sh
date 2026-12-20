@@ -53,15 +53,33 @@ EOF
   chmod 0644 "${WIN95_CONF}"
 fi
 
-# Provision chrooted Xplore Finder directories for UID kid (1000)
+# Ensure unprivileged 'kid' account exists (Fedora Atomic keeps video/input/render in /usr/lib/group,
+# so only attach groups present in /etc/group; logind uaccess grants DRM/input access automatically).
+if ! id -u kid >/dev/null 2>&1; then
+  EXTRA_GROUPS=""
+  for grp in video input render; do
+    if grep -q "^${grp}:" /etc/group 2>/dev/null; then
+      EXTRA_GROUPS="${EXTRA_GROUPS:+${EXTRA_GROUPS},}${grp}"
+    fi
+  done
+  if [[ -n "${EXTRA_GROUPS}" ]]; then
+    useradd -m -d "${KID_HOME}" -s /bin/bash -G "${EXTRA_GROUPS}" -c "XploreOS Explorer" kid || true
+  else
+    useradd -m -d "${KID_HOME}" -s /bin/bash -c "XploreOS Explorer" kid || true
+  fi
+  passwd -l kid >/dev/null 2>&1 || true
+fi
+
+# Provision chrooted Xplore Finder directories for kid
 if id -u kid >/dev/null 2>&1; then
   mkdir -p \
     "${KID_HOME}/Desk/My Stories" \
     "${KID_HOME}/Desk/My Art" \
     "${KID_HOME}/Desk/School" \
     "${KID_HOME}/Desk/Trash" \
-    "${KID_HOME}/.local/share/xploreos-saves"
-  chown -R kid:kid "${KID_HOME}/Desk" "${KID_HOME}/.local"
+    "${KID_HOME}/.local/share/xploreos-saves" \
+    "${KID_HOME}/.cache"
+  chown -R kid:kid "${KID_HOME}"
 fi
 
 # Ensure graphical.target stays default so greetd auto-starts XploreOS on boot

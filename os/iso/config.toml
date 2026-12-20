@@ -48,8 +48,11 @@ part / --fstype=ext4 --grow --label=xploreos-root
 # Lock direct root console login (administration happens via parentadmin / LAN / Tailscale)
 rootpw --lock
 
-# Air-gapped unprivileged child account (UID 1000, auto-logged into Sway via greetd)
-user --name=kid --uid=1000 --groups=video,input --gecos="XploreOS Explorer" --homedir=/var/home/kid --lock
+# Air-gapped unprivileged child account (auto-logged into Sway via greetd).
+# Note: Do NOT pass --groups=video,input here — on Fedora Atomic / bootc those groups live in
+# /usr/lib/group (not /etc/group), which causes Anaconda to skip creating 'kid'. seat/uaccess ACLs
+# grant DRM and input device access automatically, and first-boot-provision.sh ensures 'kid' exists.
+user --name=kid --uid=1000 --gecos="XploreOS Explorer" --homedir=/var/home/kid --lock
 
 # Parent administrator account (wheel sudo access; change password with `passwd` after first login)
 user --name=parentadmin --groups=wheel --gecos="XploreOS Parent Admin" --plaintext --password=xploreos-first-setup
@@ -59,14 +62,16 @@ reboot --eject
 %post --erroronfail
 set -euo pipefail
 
-# Provision chrooted Xplore Finder Desk directories for UID 1000 (kid)
+# Provision chrooted Xplore Finder Desk directories for kid (resolve actual UID in case Anaconda ordered users differently)
+KID_UID="$(id -u kid 2>/dev/null || echo 1000)"
+KID_GID="$(id -g kid 2>/dev/null || echo "${KID_UID}")"
 mkdir -p \
   "/var/home/kid/Desk/My Stories" \
   "/var/home/kid/Desk/My Art" \
   "/var/home/kid/Desk/School" \
   "/var/home/kid/Desk/Trash" \
   "/var/home/kid/.local/share/xploreos-saves"
-chown -R 1000:1000 /var/home/kid
+chown -R "${KID_UID}:${KID_GID}" /var/home/kid
 
 # Provision persistent XploreOS control plane, backups, apps, templates, and media directories
 mkdir -p \

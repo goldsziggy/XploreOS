@@ -412,9 +412,24 @@ export class SystemControlsService {
     }
   }
 
+  private resolveKidRuntimeDir(): string {
+    try {
+      const passwd = readFileSync('/etc/passwd', 'utf8');
+      for (const line of passwd.split(/\r?\n/)) {
+        const parts = line.split(':');
+        if (parts[0] === 'kid' && parts[2] && /^\d+$/.test(parts[2])) {
+          return `/run/user/${parts[2]}`;
+        }
+      }
+    } catch {
+      // Fallback to default UID 1000
+    }
+    return '/run/user/1000';
+  }
+
   private async runAudioExec(cmd: string, args: string[]): Promise<string> {
     const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-    const kidRuntimeDir = '/run/user/1000';
+    const kidRuntimeDir = this.resolveKidRuntimeDir();
     if (isRoot && cmd !== 'amixer' && existsSync(kidRuntimeDir) && findBinaryOnLinux('runuser')) {
       try {
         const { stdout } = await execFileAsync(

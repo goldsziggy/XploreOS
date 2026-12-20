@@ -63,8 +63,12 @@ jobs:
 
       - name: Build native Tauri v2 xploreos-shell binary
         run: |
-          cargo build --release --manifest-path packages/xploreos-shell/src-tauri/Cargo.toml
+          cargo build --release --features tauri/custom-protocol --manifest-path packages/xploreos-shell/src-tauri/Cargo.toml
           ls -lh packages/xploreos-shell/src-tauri/target/release/xploreos-shell
+          if grep -aq "http://localhost:5173" packages/xploreos-shell/src-tauri/target/release/xploreos-shell; then
+            echo "ERROR: xploreos-shell binary still references devUrl http://localhost:5173!" >&2
+            exit 1
+          fi
 
       - name: Compute lowercase GHCR image tags
         id: meta

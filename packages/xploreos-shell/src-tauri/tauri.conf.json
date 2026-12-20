@@ -16,7 +16,7 @@
         "title": "XploreOS",
         "fullscreen": true,
         "decorations": false,
-        "resizable": false
+        "resizable": true
       }
     ],
     "security": {

@@ -62,6 +62,7 @@ fn configure_linux_window(window: &tauri::WebviewWindow) {
         g_set_prgname(c"xploreos-shell".as_ptr());
     }
     let _ = window.set_decorations(false);
+    let _ = window.set_resizable(true);
     let _ = window.set_fullscreen(true);
 }
 
