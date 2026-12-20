@@ -31,7 +31,7 @@ RUN set -eu; \
     for optional_pkg in \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd mbpfan dosbox-x ffmpeg ffmpeg-free tailscale \
-      wtype tuxpaint whisper-cpp; do \
+      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
           || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 45 repos; skipping."; true; }; \
@@ -75,6 +75,10 @@ RUN set -eu; \
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf
 COPY os/etc/modprobe.d/hid_apple.conf /etc/modprobe.d/hid_apple.conf
 COPY os/etc/modprobe.d/xploreos-audio.conf /etc/modprobe.d/xploreos-audio.conf
+COPY os/etc/modules-load.d/xploreos-gamepads.conf /etc/modules-load.d/xploreos-gamepads.conf
+COPY os/etc/udev/rules.d/71-xploreos-gamepads.rules /etc/udev/rules.d/71-xploreos-gamepads.rules
+COPY os/etc/bluetooth/main.conf /etc/bluetooth/main.conf
+COPY os/etc/sysctl.d/90-xploreos-net.conf /etc/sysctl.d/90-xploreos-net.conf
 COPY os/etc/UPower/UPower.conf /etc/UPower/UPower.conf
 COPY os/etc/greetd/config.toml /etc/greetd/config.toml
 COPY os/etc/pam.d/greetd-greeter /etc/pam.d/greetd-greeter
@@ -111,7 +115,7 @@ RUN set -eu; \
       xploreos-prochot-guard.service \
       nftables.service \
       thermald.service; \
-    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service sshd.service; do \
+    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service bluetooth.service sshd.service; do \
       if systemctl list-unit-files "${optional_unit}" >/dev/null 2>&1; then \
         systemctl enable "${optional_unit}"; \
       fi; \

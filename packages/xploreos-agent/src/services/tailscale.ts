@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import path from 'node:path';
 import type { ShellWsEvent, TailscaleStatus } from '@xploreos/shared';
+import { canonicalizeIp } from './tls.js';
 
 export interface ExecCommandResult {
   exitCode: number | null;
@@ -30,6 +31,7 @@ export interface ParsedTailscaleStatusJson {
   backendState: string;
   connected: boolean;
   tailnetIp: string | null;
+  tailnetIpv6: string | null;
   magicDnsName: string | null;
   magicDnsUrl: string | null;
   loginUrl: string | null;
@@ -133,6 +135,12 @@ export function parseTailscaleStatusJson(
     rawIps.find((ip) => isIP(ip.trim()) === 4)?.trim() ??
     null;
 
+  // Prefer Tailscale IPv6 (fd7a:115c:a1e0::/48), then any IPv6
+  const tailnetIpv6 =
+    rawIps.find((ip) => ip.trim().toLowerCase().startsWith('fd7a:115c:a1e0:'))?.trim().toLowerCase() ??
+    rawIps.find((ip) => isIP(ip.trim()) === 6)?.trim().toLowerCase() ??
+    null;
+
   const rawDns = typeof selfObj.DNSName === 'string' ? selfObj.DNSName.trim() : '';
   const magicDnsName = rawDns ? rawDns.replace(/\.+$/, '') : null;
   const magicDnsUrl = magicDnsName ? `https://${magicDnsName}:${adminPort}` : null;
@@ -140,12 +148,13 @@ export function parseTailscaleStatusJson(
   const rawAuthUrl = typeof parsed.AuthURL === 'string' ? parsed.AuthURL.trim() : '';
   const loginUrl = rawAuthUrl ? extractTailscaleLoginUrl(rawAuthUrl) ?? rawAuthUrl : null;
 
-  const connected = backendState === 'Running' && Boolean(tailnetIp);
+  const connected = backendState === 'Running' && Boolean(tailnetIp || tailnetIpv6);
 
   return {
     backendState,
     connected,
     tailnetIp,
+    tailnetIpv6,
     magicDnsName,
     magicDnsUrl,
     loginUrl,
@@ -193,16 +202,16 @@ function normalizeSanToken(raw: string): string | null {
   const trimmed = raw.trim().replace(/\.+$/, '');
   if (!trimmed) return null;
   if (/^IP Address:/i.test(trimmed)) {
-    return `ip:${trimmed.slice('IP Address:'.length).trim().toLowerCase()}`;
+    return `ip:${canonicalizeIp(trimmed.slice('IP Address:'.length).trim())}`;
   }
   if (/^IP:/i.test(trimmed)) {
-    return `ip:${trimmed.slice('IP:'.length).trim().toLowerCase()}`;
+    return `ip:${canonicalizeIp(trimmed.slice('IP:'.length).trim())}`;
   }
   if (/^DNS:/i.test(trimmed)) {
     return `dns:${trimmed.slice('DNS:'.length).trim().replace(/\.+$/, '').toLowerCase()}`;
   }
   if (isIP(trimmed)) {
-    return `ip:${trimmed.toLowerCase()}`;
+    return `ip:${canonicalizeIp(trimmed)}`;
   }
   return `dns:${trimmed.toLowerCase()}`;
 }
@@ -210,11 +219,15 @@ function normalizeSanToken(raw: string): string | null {
 export function certSansIncludeTailscale(
   certSans: string[],
   tailnetIp: string | null,
-  magicDnsName: string | null
+  magicDnsName: string | null,
+  tailnetIpv6?: string | null
 ): boolean {
   const required: string[] = [];
   if (tailnetIp) {
     const tok = normalizeSanToken(tailnetIp);
+    if (tok) required.push(tok);
+  } else if (tailnetIpv6) {
+    const tok = normalizeSanToken(tailnetIpv6);
     if (tok) required.push(tok);
   }
   if (magicDnsName) {
@@ -304,7 +317,8 @@ export class TailscaleService {
       certIncludesTailscale: certSansIncludeTailscale(
         effectiveSans,
         status.tailnetIp,
-        status.magicDnsName
+        status.magicDnsName,
+        status.tailnetIpv6 ?? null
       ),
     };
   }
@@ -438,7 +452,8 @@ export class TailscaleService {
       const certIncludesTailscale = certSansIncludeTailscale(
         effectiveSans,
         parsed.tailnetIp,
-        parsed.magicDnsName
+        parsed.magicDnsName,
+        parsed.tailnetIpv6
       );
 
       return {
@@ -447,6 +462,7 @@ export class TailscaleService {
         backendState: parsed.backendState,
         connected: parsed.connected,
         tailnetIp: parsed.tailnetIp,
+        tailnetIpv6: parsed.tailnetIpv6,
         magicDnsName: parsed.magicDnsName,
         magicDnsUrl: parsed.magicDnsUrl,
         loginUrl: parsed.loginUrl ?? (parsed.connected ? null : this.lastLoginUrl),
@@ -506,10 +522,18 @@ export class TailscaleService {
 
     const authKey = options?.authKey?.trim();
     if (authKey) {
-      // Never log authKey; scrub from any stderr before storing
+      // Never log authKey; scrub from any stderr before storing.
+      // Explicitly disable shields-up and avoid advertising 192.168.x.x LAN subnet routes (prevents same-LAN hairpinning).
       const upRes = await this.execRunner(
         tailscaleBin,
-        ['up', `--authkey=${authKey}`, '--accept-routes=false', '--timeout=15s'],
+        [
+          'up',
+          `--authkey=${authKey}`,
+          '--accept-routes=false',
+          '--shields-up=false',
+          '--advertise-routes=',
+          '--timeout=15s',
+        ],
         18_000
       );
       if (upRes.exitCode !== 0) {
@@ -523,7 +547,13 @@ export class TailscaleService {
       // Interactive login: bound execution to 4s so we capture the login URL cleanly without hanging
       const upRes = await this.execRunner(
         tailscaleBin,
-        ['up', '--accept-routes=false', '--timeout=4s'],
+        [
+          'up',
+          '--accept-routes=false',
+          '--shields-up=false',
+          '--advertise-routes=',
+          '--timeout=4s',
+        ],
         5_000
       );
       const combined = `${upRes.stdout}\n${upRes.stderr}`;

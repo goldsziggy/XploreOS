@@ -34,6 +34,10 @@ try {
     "$stageDir\etc\nftables", `
     "$stageDir\etc\pam.d", `
     "$stageDir\etc\modprobe.d", `
+    "$stageDir\etc\modules-load.d", `
+    "$stageDir\etc\udev\rules.d", `
+    "$stageDir\etc\bluetooth", `
+    "$stageDir\etc\sysctl.d", `
     "$stageDir\etc\systemd\system", `
     "$stageDir\etc\chromium\policies\managed" | Out-Null
 
@@ -57,6 +61,10 @@ try {
   Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
   Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"
   Copy-Item -Force "os\etc\modprobe.d\xploreos-audio.conf" "$stageDir\etc\modprobe.d\xploreos-audio.conf"
+  Copy-Item -Force "os\etc\modules-load.d\xploreos-gamepads.conf" "$stageDir\etc\modules-load.d\xploreos-gamepads.conf"
+  Copy-Item -Force "os\etc\udev\rules.d\71-xploreos-gamepads.rules" "$stageDir\etc\udev\rules.d\71-xploreos-gamepads.rules"
+  Copy-Item -Force "os\etc\bluetooth\main.conf" "$stageDir\etc\bluetooth\main.conf"
+  Copy-Item -Force "os\etc\sysctl.d\90-xploreos-net.conf" "$stageDir\etc\sysctl.d\90-xploreos-net.conf"
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
 
   # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files
@@ -77,8 +85,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "tar failed" }
 
   Write-Host "[4/4] Uploading archive & installer to ${User}@${HostIp}:/tmp/"
-  scp -o BatchMode=yes $archivePath "${User}@${HostIp}:/tmp/xploreos-v03-live.tar.gz"
-  scp -o BatchMode=yes $installShLocal "${User}@${HostIp}:/tmp/install-live-mac.sh"
+  scp -o ConnectTimeout=8 -o BatchMode=yes $archivePath "${User}@${HostIp}:/tmp/xploreos-v03-live.tar.gz"
+  if ($LASTEXITCODE -ne 0) { throw "scp archive upload to ${HostIp} failed (exit $LASTEXITCODE)" }
+  scp -o ConnectTimeout=8 -o BatchMode=yes $installShLocal "${User}@${HostIp}:/tmp/install-live-mac.sh"
+  if ($LASTEXITCODE -ne 0) { throw "scp installer upload to ${HostIp} failed (exit $LASTEXITCODE)" }
   Write-Host "Uploaded! Run on Mac: sudo bash /tmp/install-live-mac.sh /tmp/xploreos-v03-live.tar.gz"
 } finally {
   Pop-Location

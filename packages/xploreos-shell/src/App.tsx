@@ -7,6 +7,8 @@ import type {
   DeskFolder,
   DeviceControlsState,
   DictationState,
+  GameProgressSummary,
+  GamepadsState,
   HardwareOsdKind,
   PickerProfile,
   ScreenTimeGrantKind,
@@ -28,6 +30,7 @@ import {
   AppWindow,
   Folder,
   FolderPlus,
+  Gamepad2,
   LayoutGrid,
   Lock,
   Mail,
@@ -56,6 +59,7 @@ import { DictationHud } from './components/DictationHud';
 import { TopBarClock } from './components/TopBarClock';
 import { ScreenTimePill } from './components/ScreenTimePill';
 import type { AppsFilter } from './components/AppsLauncher';
+import type { GameLaunchOptions } from './apps/GameOpenBox';
 import type { ActiveWritingPrompt, ExternalStoryDoc } from './apps/StoryWriter';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
@@ -65,6 +69,7 @@ import {
   FALLBACK_APPS,
   FALLBACK_DESK_FILES,
   FALLBACK_DEVICE_CONTROLS,
+  FALLBACK_GAMEPADS_STATE,
   agentFetch,
   createDeskFolder,
   extendChildTime,
@@ -99,11 +104,13 @@ import {
   updateProfilePreferences,
 } from './utils/api';
 import { installShellMacKeymap } from './utils/mac-keymap';
+import { installShellGamepadNav } from './utils/gamepad-nav';
 import { uiSfx } from './utils/sound-fx';
 
 type AppWindowId =
   | 'finder'
   | 'apps'
+  | 'games'
   | 'writer'
   | 'mail'
   | 'grokbot'
@@ -188,12 +195,16 @@ const lazyControlCenter = createPreloadableLazy(() =>
 const lazyAppsLauncher = createPreloadableLazy(() =>
   import('./components/AppsLauncher').then((m) => ({ default: m.AppsLauncher }))
 );
+const lazyGamesLibrary = createPreloadableLazy(() =>
+  import('./apps/GamesLibrary').then((m) => ({ default: m.GamesLibrary }))
+);
 
 export const preloadFinder = lazyFinder.preload;
 export const preloadWriter = lazyWriter.preload;
 export const preloadMail = lazyMail.preload;
 export const preloadGrokbot = lazyGrokbot.preload;
 export const preloadApps = lazyAppsLauncher.preload;
+export const preloadGames = lazyGamesLibrary.preload;
 export const preloadControlCenter = lazyControlCenter.preload;
 const preloadTelemetry = lazyTelemetry.preload;
 const preloadPersonalize = lazyPersonalize.preload;
@@ -208,6 +219,7 @@ const PersonalizePanel = lazyPersonalize.Component;
 const ParentMode = lazyParentMode.Component;
 const ControlCenter = lazyControlCenter.Component;
 const AppsLauncher = lazyAppsLauncher.Component;
+const GamesLibrary = lazyGamesLibrary.Component;
 
 const WindowLazyFallback: React.FC = () => (
   <div
@@ -424,6 +436,9 @@ export const App: React.FC = () => {
   // Apps Launcher, Games & Writer Title
   const [appsFilter, setAppsFilter] = useState<AppsFilter>('all');
   const [activeGame, setActiveGame] = useState<AppManifest | null>(null);
+  const [activeGameLaunchOpts, setActiveGameLaunchOpts] = useState<GameLaunchOptions>({});
+  const [gameProgress, setGameProgress] = useState<Record<string, GameProgressSummary>>({});
+  const [gamesWindowTitle, setGamesWindowTitle] = useState<string>('Games — Library');
   const [writerWindowTitle, setWriterWindowTitle] = useState<string>('The Secret Treehouse.txt');
   const [rattlingSlug, setRattlingSlug] = useState<string | null>(null);
   const [toastBanner, setToastBanner] = useState<string | null>(null);
@@ -474,7 +489,9 @@ export const App: React.FC = () => {
   deviceControlsRef.current = deviceControls;
   const [showControlCenter, setShowControlCenter] = useState<boolean>(false);
   const [controlCenterMounted, setControlCenterMounted] = useState<boolean>(false);
-  const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi'>('default');
+  const [controlCenterSection, setControlCenterSection] = useState<'default' | 'wifi' | 'controllers'>('default');
+  const [gamepadsState, setGamepadsState] = useState<GamepadsState>(FALLBACK_GAMEPADS_STATE);
+  const [browserGamepadNames, setBrowserGamepadNames] = useState<string[]>([]);
   const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
   const [nightWarmth, setNightWarmth] = useState<boolean>(false);
   const [hardwareOsd, setHardwareOsd] = useState<{ kind: HardwareOsdKind; controls: DeviceControlsState } | null>(null);
@@ -592,6 +609,7 @@ export const App: React.FC = () => {
     // 4. Primary text input of the frontmost open window
     const windowSelectors: Record<string, string> = {
       grokbot: '[data-testid="grokbot-input"]',
+      games: '[data-testid="games-search-input"]',
       writer: '[data-testid="story-writer-body"], [data-testid="story-writer"] textarea',
       mail: '[data-testid="mail-note-input"], [data-testid="clubhouse-mail"] textarea, [data-testid="clubhouse-mail"] input[type="text"]',
       finder: '[data-testid="xplore-finder"] input:not([disabled])',
@@ -743,7 +761,7 @@ export const App: React.FC = () => {
       currentTheme === 'little' &&
       typeof window !== 'undefined' &&
       window.innerWidth <= 1366 &&
-      (id === 'writer' || id === 'finder' || id === 'active-game')
+      (id === 'writer' || id === 'finder' || id === 'active-game' || id === 'games')
     ) {
       setTodayCollapsed(true);
     }
@@ -782,7 +800,7 @@ export const App: React.FC = () => {
       ageTheme === 'little' &&
       typeof window !== 'undefined' &&
       window.innerWidth <= 1366 &&
-      openWindows.some((w) => w === 'writer' || w === 'finder' || w === 'active-game')
+      openWindows.some((w) => w === 'writer' || w === 'finder' || w === 'active-game' || w === 'games')
     ) {
       setTodayCollapsed(true);
     }
@@ -809,6 +827,25 @@ export const App: React.FC = () => {
   const handleOpenTelemetry = useCallback(() => {
     openOrFocus('telemetry');
   }, [openOrFocus]);
+
+  const handleOpenGamesLibrary = useCallback(() => {
+    openOrFocus('games');
+  }, [openOrFocus]);
+
+  // Zero-idle-CPU W3C Gamepad API listener (USB & Bluetooth 8BitDo / Xbox / Switch / PS)
+  useEffect(() => {
+    return installShellGamepadNav({
+      onChange: (pads) => setBrowserGamepadNames(pads.map((p) => p.label)),
+      onConnectToast: (label) => {
+        uiSfx.coinMintFanfare();
+        showToast(`Controller connected: ${label}`, 3200);
+      },
+    });
+  }, [showToast]);
+
+  const handleGamesViewChange = useCallback((view: 'library' | 'open-box', title?: string) => {
+    setGamesWindowTitle(view === 'open-box' && title ? `Games — Open Box · ${title}` : 'Games — Library');
+  }, []);
 
   const handleCoinsSynced = useCallback((newBalance: number) => {
     recentLocalCoinSyncRef.current = { balance: newBalance, at: Date.now() };
@@ -937,6 +974,12 @@ export const App: React.FC = () => {
     if (!data) return;
     setCoins(data.balance);
     if (Array.isArray(data.apps)) setApps(data.apps);
+    if (data.gameProgress && typeof data.gameProgress === 'object') {
+      setGameProgress(data.gameProgress);
+    }
+    if (data.gamepads) {
+      setGamepadsState(data.gamepads);
+    }
     if (data.policies) {
       if (typeof data.policies.freeExploreMode === 'boolean') {
         setFreeExploreMode(data.policies.freeExploreMode);
@@ -1385,7 +1428,7 @@ export const App: React.FC = () => {
     [openShellApp]
   );
 
-  const openControlCenter = useCallback((section: 'default' | 'wifi' = 'default') => {
+  const openControlCenter = useCallback((section: 'default' | 'wifi' | 'controllers' = 'default') => {
     setShowSpotlight(false);
     setShowSystemMenu(false);
     setControlCenterMounted(true);
@@ -1393,6 +1436,10 @@ export const App: React.FC = () => {
     setControlCenterNonce((n) => n + 1);
     setShowControlCenter(true);
   }, []);
+
+  const handleOpenControllers = useCallback(() => {
+    openControlCenter('controllers');
+  }, [openControlCenter]);
 
   const toggleControlCenter = useCallback(() => {
     setShowSystemMenu(false);
@@ -1671,6 +1718,10 @@ export const App: React.FC = () => {
             }
             break;
           }
+          case 'GAMEPADS_UPDATED': {
+            setGamepadsState(msg.gamepads);
+            break;
+          }
         }
       };
     };
@@ -1740,7 +1791,7 @@ export const App: React.FC = () => {
   }, [activeGame, showToast]);
 
   const launchApp = useCallback(
-    async (app: AppManifest) => {
+    async (app: AppManifest, opts?: GameLaunchOptions) => {
       if (app.slug === 'grokbot-pal') {
         uiSfx.clickThunk();
         openOrFocus('grokbot');
@@ -1825,6 +1876,7 @@ export const App: React.FC = () => {
         }
       }
 
+      setActiveGameLaunchOpts(opts ?? {});
       setActiveGame(app);
       openOrFocus('active-game');
     },
@@ -2080,6 +2132,7 @@ export const App: React.FC = () => {
     const labelFor = (id: AppWindowId): string => {
       if (id === 'finder') return `Finder`;
       if (id === 'apps') return 'Apps';
+      if (id === 'games') return 'Games';
       if (id === 'writer') return 'Story Writer';
       if (id === 'mail') return 'Clubhouse Mail';
       if (id === 'grokbot') return `Ask ${grokbotDisplayName}`;
@@ -2130,7 +2183,7 @@ export const App: React.FC = () => {
         { label: 'Xplore HD', kind: 'hd' as const, action: () => openFinderAt('Desktop'), slug: SHELL_APP_SLUGS.finder },
         { label: 'My Stories', kind: 'stories' as const, action: () => openFinderAt('My Stories'), slug: SHELL_APP_SLUGS.finder },
         { label: 'My Art', kind: 'art' as const, action: () => openFinderAt('My Art'), slug: SHELL_APP_SLUGS.paint },
-        { label: 'Games', kind: 'games' as const, action: () => openOrFocus('apps') },
+        { label: 'Games', kind: 'games' as const, action: () => openOrFocus('games') },
       ].filter((item) => !item.slug || shellAllowed(item.slug)),
     [openFinderAt, openOrFocus, shellAllowed]
   );
@@ -2516,10 +2569,21 @@ export const App: React.FC = () => {
       label: 'Apps',
       testId: 'dock-icon-launchpad',
       icon: <LayoutGrid size={22} strokeWidth={1.75} />,
-      running: openWindows.includes('apps') || openWindows.includes('active-game'),
+      running: openWindows.includes('apps'),
       minimized: openWindows.includes('apps') && minimizedWindows.includes('apps'),
       onPreload: preloadApps,
       onClick: () => handleDockToggle('apps'),
+      allowed: true,
+    },
+    {
+      id: 'games',
+      label: 'Games',
+      testId: 'dock-icon-games',
+      icon: <Gamepad2 size={22} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#38BDF8' : 'currentColor'} />,
+      running: openWindows.includes('games') || openWindows.includes('active-game'),
+      minimized: openWindows.includes('games') && minimizedWindows.includes('games'),
+      onPreload: preloadGames,
+      onClick: () => handleDockToggle('games'),
       allowed: true,
     },
     {
@@ -2573,7 +2637,9 @@ export const App: React.FC = () => {
   const activeMenuTitle =
     focusedWindow === 'apps'
       ? 'Apps'
-      : focusedWindow === 'active-game' && activeGame
+      : focusedWindow === 'games'
+        ? 'Games'
+        : focusedWindow === 'active-game' && activeGame
         ? activeGame.title
         : focusedWindow === 'grokbot'
           ? `Ask ${grokbotDisplayName}`
@@ -2715,8 +2781,12 @@ export const App: React.FC = () => {
   const activeGameEntryUrl = (() => {
     const raw = activeGame ? resolveAppEntryUrl(activeGame) : null;
     if (!raw) return null;
+    const params = new URLSearchParams();
+    params.set('theme', ageTheme);
+    if (activeGameLaunchOpts.tier) params.set('tier', activeGameLaunchOpts.tier);
+    if (activeGameLaunchOpts.slotId) params.set('slot', activeGameLaunchOpts.slotId);
     const join = raw.includes('?') ? '&' : '?';
-    return `${raw}${join}theme=${ageTheme}`;
+    return `${raw}${join}${params.toString()}`;
   })();
 
   const remainingMin = screenTime?.remainingMinutes ?? 38;
@@ -2750,6 +2820,7 @@ export const App: React.FC = () => {
     return { left: l, top: safeMenuH + topOffset, width: w, height: h };
   };
   const appsSpawn = spawnCentered(820, 610, 10);
+  const gamesSpawn = spawnCentered(960, 650, 8);
   const grokbotSpawn = spawnCentered(680, 490, 20);
   const writerSpawn = {
     left: safeLeftMin,
@@ -3098,10 +3169,13 @@ export const App: React.FC = () => {
             controls={deviceControls}
             warmLightEnabled={nightWarmth}
             macKeyboardMode={macKeyboardMode}
+            gamepads={gamepadsState}
+            browserGamepadNames={browserGamepadNames}
             initialSection={controlCenterSection}
             openNonce={controlCenterNonce}
             triggerContainerRef={quickSettingsTriggerRef}
             onControlsChange={setDeviceControls}
+            onGamepadsChange={setGamepadsState}
             onToggleWarmLight={handleToggleNightWarmth}
             onToggleMacKeyboardMode={handleToggleMacKeyboardMode}
             onClose={handleCloseControlCenter}
@@ -3206,12 +3280,12 @@ export const App: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
         onMouseOver={(e) => {
           const icon = (e.target as HTMLElement).closest<HTMLElement>('[data-desktop-icon]')?.dataset.desktopIcon;
-          if (icon === 'Games') preloadApps();
+          if (icon === 'Games') preloadGames();
           else if (icon) preloadFinder();
         }}
         onFocus={(e) => {
           const icon = (e.target as HTMLElement).dataset.desktopIcon;
-          if (icon === 'Games') preloadApps();
+          if (icon === 'Games') preloadGames();
           else if (icon) preloadFinder();
         }}
         style={{
@@ -3296,6 +3370,49 @@ export const App: React.FC = () => {
               rattlingSlug={rattlingSlug}
               onFilterChange={setAppsFilter}
               onLaunch={launchApp}
+              onOpenGamesLibrary={handleOpenGamesLibrary}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+
+      {/* Unified Plex-Style Games Library & 3D Open Box Inspector */}
+      {openWindows.includes('games') && (
+        <MacWindow
+          windowId="games"
+          title={gamesWindowTitle}
+          focused={focusedWindow === 'games'}
+          minimized={minimizedWindows.includes('games')}
+          zIndex={zIndexFor('games')}
+          left={gamesSpawn.left}
+          top={gamesSpawn.top}
+          width={gamesSpawn.width}
+          height={gamesSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
+          noPadding
+          onFocus={() => focusWindow('games')}
+          onClose={() => closeWindow('games')}
+          onMinimize={() => minimizeWindow('games')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <GamesLibrary
+              apps={visibleCatalogApps}
+              visualTheme={visualTheme}
+              gameProgress={gameProgress}
+              unlockedSlugs={unlockedSlugs}
+              freeExploreMode={freeExploreMode}
+              coins={coins}
+              rattlingSlug={rattlingSlug}
+              dictation={dictation}
+              gamepads={gamepadsState}
+              browserGamepadNames={browserGamepadNames}
+              focused={focusedWindow === 'games' && !showSpotlight}
+              onOpenControllers={handleOpenControllers}
+              onDictationTranscript={deliverDictatedTranscript}
+              onLaunch={launchApp}
+              onViewChange={handleGamesViewChange}
             />
           </Suspense>
         </MacWindow>

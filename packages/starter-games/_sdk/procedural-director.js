@@ -169,8 +169,14 @@ export class DifficultyDirector {
 
   async hydrate(ctx, primarySubject = 'math') {
     const fallbackTier = defaultTierForGrade(ctx?.gradeBySubject, primarySubject);
+    let urlTier = null;
+    if (typeof window !== 'undefined' && window.location?.search) {
+      const qs = new URLSearchParams(window.location.search);
+      const qTier = qs.get('tier');
+      if (TIERS.includes(qTier)) urlTier = qTier;
+    }
     if (!this.sdk || typeof this.sdk.load !== 'function') {
-      this.tier = fallbackTier;
+      this.tier = urlTier ?? fallbackTier;
       return this;
     }
     try {
@@ -180,16 +186,17 @@ export class DifficultyDirector {
       }
       const savedProfile = await this.sdk.load('director-state');
       if (savedProfile && typeof savedProfile === 'object') {
-        if (TIERS.includes(savedProfile.tier)) this.tier = savedProfile.tier;
+        if (urlTier) this.tier = urlTier;
+        else if (TIERS.includes(savedProfile.tier)) this.tier = savedProfile.tier;
         else this.tier = fallbackTier;
         if (Number.isFinite(savedProfile.mastery)) {
           this.mastery = Math.max(0, Math.min(1, savedProfile.mastery));
         }
       } else {
-        this.tier = fallbackTier;
+        this.tier = urlTier ?? fallbackTier;
       }
     } catch {
-      this.tier = fallbackTier;
+      this.tier = urlTier ?? fallbackTier;
     }
     this._emit();
     return this;

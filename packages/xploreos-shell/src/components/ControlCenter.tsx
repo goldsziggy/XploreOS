@@ -1,10 +1,34 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { DeviceControlsState, WifiNetwork } from '@xploreos/shared';
-import { Command, Keyboard, Lock, Moon, RefreshCw, SlidersHorizontal, Sun, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import type { DeviceControlsState, GamepadsState, WifiNetwork } from '@xploreos/shared';
+import {
+  Bluetooth,
+  BluetoothOff,
+  Command,
+  Gamepad2,
+  Keyboard,
+  Lock,
+  Moon,
+  RefreshCw,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  Usb,
+  Volume2,
+  VolumeX,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import {
   connectWifiNetwork,
+  disconnectBluetoothGamepad,
+  FALLBACK_GAMEPADS_STATE,
   FALLBACK_WIFI_NETWORKS,
+  fetchGamepads,
+  forgetBluetoothGamepad,
+  pairBluetoothGamepad,
+  scanBluetoothGamepads,
   scanWifiNetworks,
+  setBluetoothPower,
   toggleWifiRadio,
   updateBrightnessControl,
   updateVolumeControl,
@@ -17,10 +41,13 @@ export interface ControlCenterProps {
   controls: DeviceControlsState;
   warmLightEnabled: boolean;
   macKeyboardMode: boolean;
-  initialSection?: 'default' | 'wifi';
+  gamepads?: GamepadsState;
+  browserGamepadNames?: string[];
+  initialSection?: 'default' | 'wifi' | 'controllers';
   openNonce?: number;
   triggerContainerRef?: React.RefObject<HTMLElement | null>;
   onControlsChange: (next: DeviceControlsState) => void;
+  onGamepadsChange?: (next: GamepadsState) => void;
   onToggleWarmLight: () => void;
   onToggleMacKeyboardMode: () => void;
   onClose: () => void;
@@ -54,10 +81,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   controls,
   warmLightEnabled,
   macKeyboardMode,
+  gamepads: externalGamepads,
+  browserGamepadNames = [],
   initialSection = 'default',
   openNonce = 0,
   triggerContainerRef,
   onControlsChange,
+  onGamepadsChange,
   onToggleWarmLight,
   onToggleMacKeyboardMode,
   onClose,
@@ -65,6 +95,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 }) => {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const wifiSectionRef = useRef<HTMLDivElement | null>(null);
+  const controllersSectionRef = useRef<HTMLDivElement | null>(null);
   const pinInputRef = useRef<HTMLInputElement | null>(null);
   const controlsRef = useRef<DeviceControlsState>(controls);
   controlsRef.current = controls;
@@ -90,6 +121,22 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   const [connectingSsid, setConnectingSsid] = useState<string | null>(null);
   const [wifiFeedback, setWifiFeedback] = useState<{ tone: 'info' | 'ok' | 'err'; text: string } | null>(null);
 
+  // USB & Bluetooth Gamepads (8BitDo / Xbox / Switch / PS / Generic HID)
+  const [localGamepads, setLocalGamepads] = useState<GamepadsState>(externalGamepads ?? FALLBACK_GAMEPADS_STATE);
+  const [showControllersPanel, setShowControllersPanel] = useState(false);
+  const [btBusy, setBtBusy] = useState(false);
+  const [pairingMac, setPairingMac] = useState<string | null>(null);
+  const [gamepadFeedback, setGamepadFeedback] = useState<{ tone: 'info' | 'ok' | 'err'; text: string } | null>(null);
+  const gpState = externalGamepads ?? localGamepads;
+
+  const updateGpState = useCallback(
+    (next: GamepadsState) => {
+      setLocalGamepads(next);
+      onGamepadsChange?.(next);
+    },
+    [onGamepadsChange]
+  );
+
   useEffect(() => {
     return () => {
       if (volumeDebounceRef.current !== null) window.clearTimeout(volumeDebounceRef.current);
@@ -109,17 +156,104 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       setSelectedSsid(null);
       setWifiPassword('');
       setWifiFeedback(null);
+      setShowControllersPanel(false);
+      setGamepadFeedback(null);
       return;
     }
 
-    if (initialSection === 'wifi') {
+    // Refresh connected USB & Bluetooth controllers whenever Control Center opens
+    void fetchGamepads(false).then((res) => {
+      if (res.ok && res.gamepads) updateGpState(res.gamepads);
+    });
+
+    if (initialSection === 'controllers') {
+      setShowControllersPanel(true);
+      window.requestAnimationFrame(() => {
+        controllersSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    } else if (initialSection === 'wifi') {
       setShowPinPrompt(true);
       window.requestAnimationFrame(() => {
         wifiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         pinInputRef.current?.focus();
       });
     }
-  }, [open, initialSection, openNonce]);
+  }, [open, initialSection, openNonce, updateGpState]);
+
+  // While scanning for Bluetooth controllers, poll fresh discovered devices cleanly every 2.5s
+  useEffect(() => {
+    if (!open || !showControllersPanel || !gpState.scanning) return;
+    const id = window.setInterval(() => {
+      void fetchGamepads(true).then((res) => {
+        if (res.ok && res.gamepads) updateGpState(res.gamepads);
+      });
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [gpState.scanning, open, showControllersPanel, updateGpState]);
+
+  const handleToggleBluetooth = useCallback(async () => {
+    uiSfx.clickThunk();
+    setBtBusy(true);
+    const res = await setBluetoothPower(!gpState.bluetoothPowered);
+    setBtBusy(false);
+    if (res.ok && res.gamepads) {
+      updateGpState(res.gamepads);
+    }
+  }, [gpState.bluetoothPowered, updateGpState]);
+
+  const handleToggleGamepadScan = useCallback(async () => {
+    uiSfx.clickThunk();
+    setBtBusy(true);
+    const action = gpState.scanning ? 'stop' : 'start';
+    setGamepadFeedback(
+      action === 'start'
+        ? { tone: 'info', text: 'Scanning for 8BitDo & Bluetooth gamepads (18s)...' }
+        : null
+    );
+    const res = await scanBluetoothGamepads(action);
+    setBtBusy(false);
+    if (res.ok && res.gamepads) {
+      updateGpState(res.gamepads);
+    }
+  }, [gpState.scanning, updateGpState]);
+
+  const handlePairGamepad = useCallback(
+    async (mac: string, name: string) => {
+      uiSfx.clickThunk();
+      setPairingMac(mac);
+      setGamepadFeedback({ tone: 'info', text: `Pairing ${name}...` });
+      const res = await pairBluetoothGamepad(mac);
+      setPairingMac(null);
+      if (res.gamepads) updateGpState(res.gamepads);
+      if (res.ok) {
+        uiSfx.coinMintFanfare();
+        setGamepadFeedback({ tone: 'ok', text: `Connected ${name}!` });
+        onNotify?.(`Controller paired: ${name}`);
+      } else {
+        uiSfx.lockedRattle();
+        setGamepadFeedback({ tone: 'err', text: res.error ?? `Could not pair ${name}. Hold Pair button and retry.` });
+      }
+    },
+    [onNotify, updateGpState]
+  );
+
+  const handleDisconnectGamepad = useCallback(
+    async (mac: string) => {
+      uiSfx.clickThunk();
+      const res = await disconnectBluetoothGamepad(mac);
+      if (res.ok && res.gamepads) updateGpState(res.gamepads);
+    },
+    [updateGpState]
+  );
+
+  const handleForgetGamepad = useCallback(
+    async (mac: string) => {
+      uiSfx.clickThunk();
+      const res = await forgetBluetoothGamepad(mac);
+      if (res.ok && res.gamepads) updateGpState(res.gamepads);
+    },
+    [updateGpState]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -593,6 +727,219 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             style={macKeyboardMode ? { background: 'var(--xplore-accent-cyan)' } : undefined}
           />
         </button>
+      </div>
+
+      {/* USB & Bluetooth Gamepads (8BitDo, Switch, Xbox, PS, Generic HID) */}
+      <div ref={controllersSectionRef} data-testid="cc-controllers-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <button
+          type="button"
+          data-testid="cc-controllers-toggle-btn"
+          className="xploreos-cc-wifi-btn"
+          onClick={() => {
+            uiSfx.clickThunk();
+            setShowControllersPanel((prev) => {
+              const next = !prev;
+              if (next) {
+                void fetchGamepads(true).then((res) => {
+                  if (res.ok && res.gamepads) updateGpState(res.gamepads);
+                });
+              }
+              return next;
+            });
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+            <Gamepad2
+              size={16}
+              color={
+                gpState.connectedCount > 0 || browserGamepadNames.length > 0
+                  ? 'var(--xplore-semantic-ok)'
+                  : 'var(--xplore-text-muted)'
+              }
+            />
+            <span
+              style={{
+                fontSize: 13,
+                fontWeight: 600,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Controllers ·{' '}
+              <span style={{ color: 'var(--xplore-text-muted)', fontWeight: 500 }}>
+                {gpState.connectedCount > 0
+                  ? `${gpState.connectedCount} Connected`
+                  : browserGamepadNames.length > 0
+                    ? `${browserGamepadNames.length} Ready`
+                    : gpState.bluetoothPowered
+                      ? 'USB & Bluetooth Ready'
+                      : 'Bluetooth Off'}
+              </span>
+            </span>
+          </div>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color:
+                gpState.connectedCount > 0 || browserGamepadNames.length > 0
+                  ? 'var(--xplore-semantic-ok)'
+                  : 'var(--xplore-accent-cyan)',
+            }}
+          >
+            {showControllersPanel ? '▲' : 'Pair 8BitDo'}
+          </span>
+        </button>
+
+        {showControllersPanel && (
+          <div data-testid="cc-controllers-panel" className="xploreos-cc-tile" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                data-testid="cc-bt-power-btn"
+                disabled={btBusy}
+                className={`xploreos-pill-btn ${gpState.bluetoothPowered ? 'xploreos-pill-green' : 'xploreos-pill-amber'}`}
+                onClick={() => void handleToggleBluetooth()}
+              >
+                {gpState.bluetoothPowered ? <Bluetooth size={12} /> : <BluetoothOff size={12} />}
+                {gpState.bluetoothPowered ? 'BT On' : 'BT Off'}
+              </button>
+              <button
+                type="button"
+                data-testid="cc-bt-scan-btn"
+                disabled={btBusy}
+                className={`xploreos-pill-btn ${gpState.scanning ? 'xploreos-pill-amber' : ''}`}
+                style={{ marginLeft: 'auto' }}
+                onClick={() => void handleToggleGamepadScan()}
+              >
+                <RefreshCw size={12} />
+                {gpState.scanning ? 'Stop Scan' : 'Pair 8BitDo / BT'}
+              </button>
+            </div>
+
+            <div style={{ fontSize: 11, color: 'var(--xplore-text-muted)', lineHeight: 1.35 }}>
+              Plug in USB anytime, or hold <strong>Pair</strong> on your 8BitDo (X-Input or Switch mode) until LEDs blink, then click <strong>Pair 8BitDo / BT</strong>.
+            </div>
+
+            {gamepadFeedback && (
+              <div
+                data-testid="cc-gamepad-feedback"
+                style={{
+                  fontSize: 11.5,
+                  color:
+                    gamepadFeedback.tone === 'ok'
+                      ? 'var(--xplore-semantic-ok)'
+                      : gamepadFeedback.tone === 'err'
+                        ? 'var(--xplore-semantic-stop)'
+                        : 'var(--xplore-semantic-warn)',
+                }}
+              >
+                {gamepadFeedback.text}
+              </div>
+            )}
+
+            {/* Connected & Paired Controllers */}
+            {gpState.controllers.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                {gpState.controllers.map((pad) => (
+                  <div
+                    key={pad.id}
+                    data-testid={`cc-gamepad-${pad.id}`}
+                    className={`xploreos-wifi-row ${pad.connected ? 'connected' : ''}`}
+                    style={{ cursor: 'default', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                      {pad.connection === 'usb' ? (
+                        <Usb size={13} color="var(--xplore-semantic-ok)" />
+                      ) : (
+                        <Bluetooth size={13} color={pad.connected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)'} />
+                      )}
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {pad.name}
+                        </div>
+                        <div style={{ fontSize: 10, color: 'var(--xplore-text-muted)' }}>
+                          {pad.connection === 'usb' ? 'USB Plugged In' : pad.connected ? 'Bluetooth Connected' : 'Paired'}
+                          {pad.batteryPercent !== null ? ` · ${pad.batteryPercent}%` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    {pad.connection === 'bluetooth' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {pad.connected ? (
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn"
+                            style={{ fontSize: 10.5, padding: '2px 7px' }}
+                            onClick={() => void handleDisconnectGamepad(pad.id)}
+                          >
+                            Disconnect
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="xploreos-pill-btn xploreos-pill-green"
+                            style={{ fontSize: 10.5, padding: '2px 7px' }}
+                            disabled={pairingMac === pad.id}
+                            onClick={() => void handlePairGamepad(pad.id, pad.name)}
+                          >
+                            {pairingMac === pad.id ? '...' : 'Connect'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Forget ${pad.name}`}
+                          className="xploreos-pill-btn"
+                          style={{ padding: '3px 5px' }}
+                          onClick={() => void handleForgetGamepad(pad.id)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Newly Discovered Bluetooth Gamepads */}
+            {gpState.discovered.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--xplore-text-muted)', textTransform: 'uppercase' }}>
+                  Nearby Gamepads
+                </div>
+                {gpState.discovered.map((pad) => (
+                  <div
+                    key={pad.id}
+                    data-testid={`cc-gamepad-discovered-${pad.id}`}
+                    className="xploreos-wifi-row"
+                    style={{ cursor: 'default', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 12, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {pad.name}
+                      </div>
+                      <div style={{ fontSize: 10, color: 'var(--xplore-text-muted)' }}>
+                        {pad.vendor || 'Bluetooth'} · {pad.id}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`cc-gamepad-pair-${pad.id}`}
+                      disabled={pairingMac === pad.id}
+                      className="xploreos-pill-btn xploreos-pill-green"
+                      style={{ fontSize: 11, padding: '3px 9px' }}
+                      onClick={() => void handlePairGamepad(pad.id, pad.name)}
+                    >
+                      {pairingMac === pad.id ? 'Pairing...' : 'Pair'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Wi-Fi Status Footer Row + PIN-Gated SSID Setup */}

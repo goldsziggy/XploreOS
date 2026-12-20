@@ -698,6 +698,105 @@ export function installSdk() {
     });
   }
 
+  // Zero-idle-CPU Universal Gamepad -> Keyboard Bridge for USB & Bluetooth (8BitDo / Xbox / Switch / PS)
+  // Only runs rAF while >= 1 controller is connected, mapping D-Pad/Stick/A/B/Start seamlessly for all 12 games.
+  function installGameGamepadBridge() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+    let rafId = null;
+    const heldKeys = new Set();
+    const prevBtns = new Map();
+    const DEADZONE = 0.48;
+
+    const setKeyHeld = (key, code, down) => {
+      const was = heldKeys.has(key);
+      if (down && !was) {
+        heldKeys.add(key);
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+      } else if (!down && was) {
+        heldKeys.delete(key);
+        window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
+      }
+    };
+
+    const pulseKey = (key, code) => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { key, code, bubbles: true, cancelable: true }));
+    };
+
+    const tick = () => {
+      const pads = navigator.getGamepads();
+      let any = false;
+      let up = false;
+      let down = false;
+      let left = false;
+      let right = false;
+
+      for (let i = 0; i < pads.length; i += 1) {
+        const p = pads[i];
+        if (!p || !p.connected) {
+          prevBtns.delete(i);
+          continue;
+        }
+        any = true;
+        const btns = p.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.5)));
+        const prev = prevBtns.get(i) || [];
+        prevBtns.set(i, btns);
+
+        const axX = p.axes[0] || 0;
+        const axY = p.axes[1] || 0;
+        if (btns[12] || axY < -DEADZONE) up = true;
+        if (btns[13] || axY > DEADZONE) down = true;
+        if (btns[14] || axX < -DEADZONE) left = true;
+        if (btns[15] || axX > DEADZONE) right = true;
+
+        if (btns[0] && !prev[0]) {
+          pulseKey(' ', 'Space');
+          pulseKey('Enter', 'Enter');
+        }
+        if (btns[1] && !prev[1]) pulseKey('Backspace', 'Backspace');
+        if (btns[9] && !prev[9]) pulseKey('Enter', 'Enter');
+      }
+
+      setKeyHeld('ArrowUp', 'ArrowUp', up);
+      setKeyHeld('ArrowDown', 'ArrowDown', down);
+      setKeyHeld('ArrowLeft', 'ArrowLeft', left);
+      setKeyHeld('ArrowRight', 'ArrowRight', right);
+
+      if (any) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = null;
+      }
+    };
+
+    const sync = () => {
+      const pads = navigator.getGamepads();
+      let connected = false;
+      for (let i = 0; i < pads.length; i += 1) {
+        if (pads[i] && pads[i].connected) {
+          connected = true;
+          break;
+        }
+      }
+      if (connected && rafId === null) rafId = window.requestAnimationFrame(tick);
+    };
+
+    window.addEventListener('gamepadconnected', sync);
+    window.addEventListener('gamepaddisconnected', sync);
+    sync();
+  }
+
+  installGameGamepadBridge();
+
+  function getConnectedGamepads() {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return [];
+    return Array.from(navigator.getGamepads())
+      .filter((p) => Boolean(p && p.connected))
+      .map((p) => ({ index: p.index, id: p.id, mapping: p.mapping }));
+  }
+
   const api = {
     ready,
     report,
@@ -721,6 +820,7 @@ export function installSdk() {
     onThemeChange,
     onMacKeymapChange,
     isMacKeyboardMode,
+    getConnectedGamepads,
     gameSlug,
   };
   if (typeof window !== 'undefined') {

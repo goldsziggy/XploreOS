@@ -10,9 +10,11 @@ import {
   Link2,
   Lock,
   Network,
+  QrCode,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Wifi,
 } from 'lucide-react';
 import {
   DEFAULT_TAILSCALE_STATUS,
@@ -21,11 +23,14 @@ import {
   tailscaleDown,
   tailscaleUp,
 } from '../api';
+import { encodeQrMatrix } from '../utils/qr-svg';
 import type { ToastSender } from './PiggyBankCard';
 
 interface TailscaleCardProps {
   tailscale?: TailscaleStatus;
   tls?: DeviceTlsInfo;
+  lanIp?: string | null;
+  adminPort?: number;
   connected: boolean;
   onRefresh: () => Promise<void>;
   onToast: ToastSender;
@@ -34,6 +39,8 @@ interface TailscaleCardProps {
 export const TailscaleCard: React.FC<TailscaleCardProps> = ({
   tailscale,
   tls,
+  lanIp,
+  adminPort = 8443,
   connected,
   onRefresh,
   onToast,
@@ -45,6 +52,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
   const [authBusy, setAuthBusy] = useState(false);
   const [certBusy, setCertBusy] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [qrUrl, setQrUrl] = useState<{ label: string; url: string } | null>(null);
 
   useEffect(() => {
     if (tailscale) {
@@ -194,7 +202,17 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
 
   const magicUrl =
     status.magicDnsUrl ||
-    (status.magicDnsName ? `https://${status.magicDnsName}:8443` : null);
+    (status.magicDnsName ? `https://${status.magicDnsName}:${adminPort}` : null);
+  const lanUrl = lanIp && lanIp !== '127.0.0.1' ? `https://${lanIp}:${adminPort}` : null;
+  const mdnsUrl = `https://xploreos.local:${adminPort}`;
+  const tailscaleIpUrl = status.tailnetIp ? `https://${status.tailnetIp}:${adminPort}` : null;
+
+  const connectionLinks = [
+    { id: 'lan', label: 'Home LAN IP', url: lanUrl, hint: 'Fastest on home Wi-Fi' },
+    { id: 'mdns', label: 'mDNS Local', url: mdnsUrl, hint: 'Works via IPv4 & IPv6 mDNS' },
+    { id: 'tailscale-ip', label: 'Tailscale IP', url: tailscaleIpUrl, hint: status.tailnetIpv6 ? `IPv6: ${status.tailnetIpv6}` : 'Direct Tailnet IPv4' },
+    { id: 'magicdns', label: 'MagicDNS', url: magicUrl, hint: 'Works anywhere via Tailscale' },
+  ];
 
   const mergedSans = Array.from(
     new Set([...(status.certSans ?? []), ...(tls?.sans ?? [])].filter(Boolean))
@@ -279,6 +297,131 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
           <span>{status.lastError}</span>
         </div>
       )}
+
+      {/* Direct Parent Console Links (Home Wi-Fi + Tailscale Simultaneous Access) */}
+      <div className="sub-panel" data-testid="parent-connection-helper">
+        <div className="sub-panel-header">
+          <h3 className="sub-panel-title">
+            <Wifi size={14} /> Parent Console Reachability Links
+          </h3>
+          <span className="muted-text" style={{ fontSize: '0.73rem' }}>
+            Dual-Stack IPv4 + IPv6 (<code>:{adminPort}</code>)
+          </span>
+        </div>
+
+        <div className="tailscale-endpoints-grid">
+          {connectionLinks.map((item) => (
+            <div className="inset-metric-box" key={item.id} data-testid={`connect-link-${item.id}`}>
+              <div className="inset-metric-label">{item.label.toUpperCase()}</div>
+              <div className="inset-metric-row">
+                {item.url ? (
+                  <>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="telemetry-link mono-value"
+                      style={{ fontSize: '0.76rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    >
+                      {item.url}
+                      <ExternalLink size={11} />
+                    </a>
+                    <button
+                      type="button"
+                      className="icon-action-btn"
+                      onClick={() => void copyValue(item.label, item.url!)}
+                      title={`Copy ${item.label}`}
+                    >
+                      {copiedField === item.label ? <Check size={13} /> : <Copy size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-action-btn"
+                      onClick={() =>
+                        setQrUrl((prev) =>
+                          prev?.url === item.url ? null : { label: item.label, url: item.url! }
+                        )
+                      }
+                      title={`Show QR code for ${item.label}`}
+                    >
+                      <QrCode size={13} />
+                    </button>
+                  </>
+                ) : (
+                  <span className="muted-text" style={{ fontSize: '0.76rem' }}>
+                    {item.id.startsWith('tailscale') || item.id === 'magicdns'
+                      ? 'Connect Tailscale to enable'
+                      : 'Unavailable'}
+                  </span>
+                )}
+              </div>
+              <div className="muted-text" style={{ fontSize: '0.7rem', marginTop: 3 }}>
+                {item.hint}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {qrUrl && (() => {
+          const matrix = encodeQrMatrix(qrUrl.url);
+          const pad = 3;
+          const total = matrix.length + pad * 2;
+          return (
+            <div
+              data-testid="parent-connect-qr"
+              style={{
+                marginTop: 10,
+                padding: 12,
+                borderRadius: 10,
+                background: 'rgba(15, 23, 42, 0.55)',
+                border: '1px solid rgba(255,255,255,0.12)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 14,
+              }}
+            >
+              <svg
+                width="104"
+                height="104"
+                viewBox={`0 0 ${total} ${total}`}
+                role="img"
+                aria-label={`QR code for ${qrUrl.label}`}
+                style={{ background: '#ffffff', borderRadius: 6, flexShrink: 0 }}
+              >
+                <rect width={total} height={total} fill="#ffffff" />
+                {matrix.map((row, r) =>
+                  row.map((on, c) =>
+                    on ? <rect key={`${r}-${c}`} x={c + pad} y={r + pad} width={1} height={1} fill="#0f172a" /> : null
+                  )
+                )}
+              </svg>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: 4 }}>
+                  Scan with Phone Camera — {qrUrl.label}
+                </div>
+                <code className="mono-value" style={{ fontSize: '0.74rem', wordBreak: 'break-all' }}>
+                  {qrUrl.url}
+                </code>
+                <div style={{ marginTop: 8 }}>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setQrUrl(null)}>
+                    Close QR
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        <div className="alert-banner alert-amber" style={{ marginTop: 10 }} data-testid="tailscale-exit-node-note">
+          <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+          <span style={{ fontSize: '0.78rem' }}>
+            <strong>On Home Wi-Fi + Tailscale Exit Node?</strong> Enable{' '}
+            <em>&ldquo;Allow Local Network Access&rdquo;</em> in your phone or laptop&apos;s Tailscale app so{' '}
+            <code>{lanUrl ?? 'https://192.168.1.156:8443'}</code> and <code>xploreos.local</code> stay reachable
+            alongside Tailscale.
+          </span>
+        </div>
+      </div>
 
       {/* Live Tailnet Endpoints */}
       <div className="tailscale-endpoints-grid">

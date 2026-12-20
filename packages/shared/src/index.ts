@@ -7,6 +7,98 @@ export type EconomyTier = z.infer<typeof EconomyTierSchema>;
 export const RunnerTypeSchema = z.enum(['webapp', 'retro', 'flatpak', 'builtin']);
 export type RunnerType = z.infer<typeof RunnerTypeSchema>;
 
+export const GameMediaTypeSchema = z.enum([
+  'snes-cart',
+  'nes-cart',
+  'gba-cart',
+  'n64-cart',
+  'genesis-cart',
+  'cd-jewel',
+  'xplore-module',
+]);
+export type GameMediaType = z.infer<typeof GameMediaTypeSchema>;
+
+export const GameControlMappingSchema = z.object({
+  keys: z.string().min(1),
+  gamepad: z.string().optional(),
+  action: z.string().min(1),
+});
+export type GameControlMapping = z.infer<typeof GameControlMappingSchema>;
+
+export const GameManualPageSchema = z.object({
+  title: z.string().min(1),
+  subtitle: z.string().optional(),
+  body: z.string().min(1),
+  bullets: z.array(z.string()).default([]),
+  callout: z.string().optional(),
+});
+export type GameManualPage = z.infer<typeof GameManualPageSchema>;
+
+export const GamePackageSpecSchema = z.object({
+  mediaType: GameMediaTypeSchema,
+  frontCoverUrl: z.string(),
+  backScreenshots: z.array(z.string()).default([]),
+  releaseYear: z.number().int().min(1975).max(2099),
+  genre: z.string().min(1),
+  platformLabel: z.string().min(1),
+  cachedOffline: z.boolean().default(true),
+  tagline: z.string().optional(),
+  featureBullets: z.array(z.string()).default([]),
+  accentColor: z.string().optional(),
+  boxCode: z.string().optional(),
+  controlsMap: z.array(GameControlMappingSchema).default([]),
+  manualPages: z.array(GameManualPageSchema).default([]),
+});
+export type GamePackageSpec = z.infer<typeof GamePackageSpecSchema>;
+
+export const GameSaveSlotSchema = z.object({
+  slotId: z.string().min(1),
+  label: z.string().min(1),
+  updatedAt: z.string(),
+  playMinutes: z.number().int().nonnegative().default(0),
+  summary: z.string().default(''),
+  thumbnailUrl: z.string().nullable().default(null),
+  tier: z.enum(['core', 'medium', 'hard']).optional(),
+});
+export type GameSaveSlot = z.infer<typeof GameSaveSlotSchema>;
+
+export const GameProgressSummarySchema = z.object({
+  roundsCompleted: z.number().int().nonnegative().default(0),
+  accuracyPercent: z.number().int().min(0).max(100).default(0),
+  progressPercent: z.number().int().min(0).max(100).default(0),
+  bestTier: z.enum(['core', 'medium', 'hard']).optional(),
+  lastPlayedAt: z.string().nullable().default(null),
+});
+export type GameProgressSummary = z.infer<typeof GameProgressSummarySchema>;
+
+export const GamepadConnectionSchema = z.enum(['usb', 'bluetooth']);
+export type GamepadConnection = z.infer<typeof GamepadConnectionSchema>;
+
+export const GamepadDeviceSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  connection: GamepadConnectionSchema,
+  connected: z.boolean(),
+  paired: z.boolean().default(false),
+  trusted: z.boolean().default(false),
+  batteryPercent: z.number().int().min(0).max(100).nullable().default(null),
+  vendor: z.string().optional(),
+  modeHint: z.string().optional(),
+});
+export type GamepadDevice = z.infer<typeof GamepadDeviceSchema>;
+
+export const GamepadsStateSchema = z.object({
+  bluetoothAvailable: z.boolean(),
+  bluetoothPowered: z.boolean(),
+  scanning: z.boolean(),
+  connectedCount: z.number().int().nonnegative(),
+  controllers: z.array(GamepadDeviceSchema),
+  discovered: z.array(GamepadDeviceSchema),
+  lastError: z.string().nullable().default(null),
+  mode: z.enum(['linux', 'mock']),
+});
+export type GamepadsState = z.infer<typeof GamepadsStateSchema>;
+
 export const AppManifestSchema = z.object({
   slug: z.string().regex(/^[a-z0-9-]+$/),
   title: z.string().min(1),
@@ -33,7 +125,7 @@ export const AppManifestSchema = z.object({
     .optional(),
   retro: z
     .object({
-      engine: z.enum(['dosbox-x-win95', 'wine98', 'scummvm']),
+      engine: z.enum(['dosbox-x-win95', 'wine98', 'scummvm', 'snes', 'nes', 'gba', 'n64', 'genesis', 'psx']),
       mediaPath: z.string(),
       launchExe: z.string().optional(),
     })
@@ -44,6 +136,7 @@ export const AppManifestSchema = z.object({
       args: z.array(z.string()).default([]),
     })
     .optional(),
+  packageSpec: GamePackageSpecSchema.optional(),
 });
 export type AppManifest = z.infer<typeof AppManifestSchema>;
 
@@ -195,6 +288,7 @@ export const TailscaleStatusSchema = z.object({
   backendState: z.string(),
   connected: z.boolean(),
   tailnetIp: z.string().nullable(),
+  tailnetIpv6: z.string().nullable().optional(),
   magicDnsName: z.string().nullable(),
   magicDnsUrl: z.string().nullable(),
   loginUrl: z.string().nullable(),
@@ -419,6 +513,10 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('CHECKLIST_UPDATED'),
     profileId: z.string().optional(),
   }),
+  z.object({
+    type: z.literal('GAMEPADS_UPDATED'),
+    gamepads: GamepadsStateSchema,
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -535,6 +633,8 @@ export const KidBootstrapResponseSchema = z.object({
   dictation: DictationStateSchema.optional(),
   telemetry: SystemTelemetrySchema.optional(),
   macKeyboardMode: z.boolean().optional(),
+  gameProgress: z.record(z.string(), GameProgressSummarySchema).optional(),
+  gamepads: GamepadsStateSchema.optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 

@@ -95,6 +95,56 @@ if [[ -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" ]]; then
   cp -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" /etc/modprobe.d/xploreos-audio.conf
   chmod 0644 /etc/modprobe.d/xploreos-audio.conf
 fi
+# Install USB + Bluetooth (8BitDo) gamepad udev rules, kernel module autoload & BlueZ config
+if [[ -f "${INSTALL_ROOT}/etc/udev/rules.d/71-xploreos-gamepads.rules" ]]; then
+  mkdir -p /etc/udev/rules.d
+  cp -f "${INSTALL_ROOT}/etc/udev/rules.d/71-xploreos-gamepads.rules" /etc/udev/rules.d/71-xploreos-gamepads.rules
+  chmod 0644 /etc/udev/rules.d/71-xploreos-gamepads.rules
+fi
+if [[ -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-gamepads.conf" ]]; then
+  mkdir -p /etc/modules-load.d
+  cp -f "${INSTALL_ROOT}/etc/modules-load.d/xploreos-gamepads.conf" /etc/modules-load.d/xploreos-gamepads.conf
+  chmod 0644 /etc/modules-load.d/xploreos-gamepads.conf
+fi
+if [[ -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" ]]; then
+  mkdir -p /etc/bluetooth
+  cp -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" /etc/bluetooth/main.conf
+  chmod 0644 /etc/bluetooth/main.conf
+fi
+# Grant kid account input-group permissions for USB/Bluetooth gamepads & hidraw (Fedora Atomic /etc/group sync)
+if id kid >/dev/null 2>&1 && getent group input >/dev/null 2>&1; then
+  if ! grep -q '^input:' /etc/group 2>/dev/null; then
+    getent group input >> /etc/group 2>/dev/null || true
+  fi
+  usermod -aG input kid 2>/dev/null || true
+fi
+for gmod in uinput uhid joydev xpad hid_nintendo hid_playstation hid_sony btusb; do
+  modprobe "${gmod}" 2>/dev/null || true
+done
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm control --reload-rules 2>/dev/null || true
+  udevadm trigger --subsystem-match=input --subsystem-match=hidraw 2>/dev/null || true
+fi
+if command -v rfkill >/dev/null 2>&1; then
+  rfkill unblock bluetooth 2>/dev/null || true
+fi
+if systemctl list-unit-files bluetooth.service >/dev/null 2>&1; then
+  systemctl enable --now bluetooth.service 2>/dev/null || true
+  systemctl restart bluetooth.service 2>/dev/null || true
+fi
+# Install loose rp_filter sysctl & firewalld rules for simultaneous Home Wi-Fi + Tailscale :8443 access
+if [[ -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-net.conf" ]]; then
+  mkdir -p /etc/sysctl.d
+  cp -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-net.conf" /etc/sysctl.d/90-xploreos-net.conf
+  chmod 0644 /etc/sysctl.d/90-xploreos-net.conf
+  sysctl -p /etc/sysctl.d/90-xploreos-net.conf 2>/dev/null || true
+fi
+if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
+  firewall-cmd --permanent --zone=trusted --add-interface=tailscale0 >/dev/null 2>&1 || true
+  firewall-cmd --permanent --add-port=8443/tcp >/dev/null 2>&1 || true
+  firewall-cmd --permanent --add-port=41641/udp >/dev/null 2>&1 || true
+  firewall-cmd --reload >/dev/null 2>&1 || true
+fi
 # Disable CS4208 idle codec power-save live to eliminate mic wakeup DC pops on 2015 MacBook Pro
 if [[ -w /sys/module/snd_hda_intel/parameters/power_save ]]; then
   echo 0 > /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || true

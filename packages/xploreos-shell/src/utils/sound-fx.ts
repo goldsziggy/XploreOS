@@ -10,7 +10,24 @@ export type SfxCue =
   | 'lock-rattle'
   | 'theme-switch';
 
+export type PackagingSfxCue =
+  | 'box-flap-open'
+  | 'jewel-case-open'
+  | 'manual-page-turn'
+  | 'cart-insert-clunk';
+
 export type AvionicsSfxCue = SfxCue;
+
+export const PACKAGING_SFX_CUES: ReadonlyArray<PackagingSfxCue> = [
+  'box-flap-open',
+  'jewel-case-open',
+  'manual-page-turn',
+  'cart-insert-clunk',
+];
+
+export function packagingSfxUrlFor(cue: PackagingSfxCue): string {
+  return `/assets/sfx/packaging/${cue}.ogg`;
+}
 
 export const THEME_SFX_CUES: ReadonlyArray<SfxCue> = [
   'hover-tick',
@@ -37,6 +54,8 @@ class MultiThemeSoundEngine {
   private activeTheme: VisualTheme = DEFAULT_VISUAL_THEME;
   private banks = new Map<VisualTheme, Map<SfxCue, AudioBuffer | null>>();
   private loadingThemes = new Set<VisualTheme>();
+  private packagingBank = new Map<PackagingSfxCue, AudioBuffer | null>();
+  private loadingPackaging = false;
   private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
   private lastHoverAt = 0;
 
@@ -61,6 +80,13 @@ class MultiThemeSoundEngine {
     const c = this.ensure(false);
     if (!c) return;
     void this.fetchAndDecodeBank(c, target);
+  }
+
+  preloadPackaging(): void {
+    if (this.loadingPackaging || this.packagingBank.size >= PACKAGING_SFX_CUES.length) return;
+    const c = this.ensure(false);
+    if (!c) return;
+    void this.fetchAndDecodePackaging(c);
   }
 
   setAudioState(state: { muted?: boolean; volumePercent?: number }): void {
@@ -150,6 +176,62 @@ class MultiThemeSoundEngine {
       })
     );
     this.loadingThemes.delete(theme);
+  }
+
+  private async fetchAndDecodePackaging(c: AudioContext): Promise<void> {
+    if (typeof fetch === 'undefined' || this.loadingPackaging) return;
+    this.loadingPackaging = true;
+    await Promise.all(
+      PACKAGING_SFX_CUES.map(async (cue) => {
+        if (this.packagingBank.has(cue)) return;
+        try {
+          const res = await fetch(packagingSfxUrlFor(cue), { method: 'GET' });
+          if (!res.ok) {
+            this.packagingBank.set(cue, null);
+            return;
+          }
+          const ct = res.headers.get('content-type') ?? '';
+          if (ct.includes('text/html')) {
+            this.packagingBank.set(cue, null);
+            return;
+          }
+          const arr = await res.arrayBuffer();
+          const decoded = await c.decodeAudioData(arr.slice(0));
+          this.packagingBank.set(cue, decoded);
+        } catch {
+          this.packagingBank.set(cue, null);
+        }
+      })
+    );
+    this.loadingPackaging = false;
+  }
+
+  private playPackagingBuffer(cue: PackagingSfxCue, relativeGain = 0.56): boolean {
+    const scale = this.gainScale();
+    if (scale <= 0) return true;
+    const buf = this.packagingBank.get(cue);
+    if (!buf) {
+      if (!this.loadingPackaging && !this.packagingBank.has(cue)) {
+        const c = this.ensure(false);
+        if (c) void this.fetchAndDecodePackaging(c);
+      }
+      return false;
+    }
+    const c = this.ensure(true);
+    if (!c) return false;
+    try {
+      const src = c.createBufferSource();
+      const gain = c.createGain();
+      src.buffer = buf;
+      gain.gain.setValueAtTime(Math.min(1, relativeGain * scale), c.currentTime);
+      src.connect(gain);
+      gain.connect(c.destination);
+      src.start();
+      this.scheduleIdleSuspend();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private playBuffer(
@@ -380,6 +462,29 @@ class MultiThemeSoundEngine {
         this.tone(440, 440, 0.18, 'sine', 0.075, 0.07);
         this.tone(659.25, 659.25, 0.24, 'sine', 0.07, 0.14);
     }
+  }
+
+  boxFlapOpen(): void {
+    if (this.playPackagingBuffer('box-flap-open', 0.6)) return;
+    this.tone(210, 320, 0.075, 'triangle', 0.055);
+    this.tone(360, 260, 0.06, 'sine', 0.04, 0.06);
+  }
+
+  jewelCaseOpen(): void {
+    if (this.playPackagingBuffer('jewel-case-open', 0.58)) return;
+    this.tone(880, 1320, 0.032, 'triangle', 0.05);
+    this.tone(540, 420, 0.065, 'sine', 0.04, 0.035);
+  }
+
+  manualPageTurn(): void {
+    if (this.playPackagingBuffer('manual-page-turn', 0.55)) return;
+    this.tone(310, 520, 0.055, 'sine', 0.035);
+  }
+
+  cartInsertClunk(): void {
+    if (this.playPackagingBuffer('cart-insert-clunk', 0.66)) return;
+    this.tone(175, 92, 0.09, 'triangle', 0.09);
+    this.tone(420, 260, 0.045, 'square', 0.045, 0.06);
   }
 }
 

@@ -1,0 +1,32 @@
+# XploreOS Gamepad Permissions — USB & Bluetooth (8BitDo, Switch, Xbox/XInput, PlayStation, Generic HID)
+# Grants unprivileged kid session (input group + uaccess) full read/write access to evdev, joydev & hidraw
+# so Wayland Chromium (navigator.getGamepads), gamescope, RetroArch, and Flatpak apps work out of the box.
+
+# 8BitDo controllers over USB (XInput, DInput, Switch, macOS & firmware update modes — VID 2dc8)
+KERNEL=="hidraw*", ATTRS{idVendor}=="2dc8", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="2dc8", MODE="0660", GROUP="input", TAG+="uaccess", ATTR{power/control}="on"
+
+# 8BitDo controllers over Bluetooth HID (BUS_BLUETOOTH = 0005, VID 2DC8)
+KERNEL=="hidraw*", KERNELS=="*2DC8:*", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Microsoft Xbox / 8BitDo in X-Input mode (USB & Bluetooth)
+KERNEL=="hidraw*", ATTRS{idVendor}=="045e", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*045E:*", MODE="0660", GROUP="input", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="045e", ATTR{idProduct}=="028e|02d1|02dd|02e0|02e3|02ea|02fd|0b00|0b0a|0b12|0b13", MODE="0660", GROUP="input", TAG+="uaccess", ATTR{power/control}="on"
+
+# Nintendo Switch Pro / Joy-Con / 8BitDo in S-Mode (USB & Bluetooth)
+KERNEL=="hidraw*", ATTRS{idVendor}=="057e", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*057E:*", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Sony DualShock 4 / DualSense / 8BitDo in A-Mode (macOS/PS)
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*054C:*", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# Logitech, HORI, PowerA, Valve, GuliKit, GameSir USB & BT gamepads
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d|0f0d|20d6|28de|3537", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="hidraw*", KERNELS=="*046D:*|*0F0D:*|*20D6:*|*28DE:*|*3537:*", MODE="0660", GROUP="input", TAG+="uaccess"
+
+# All Linux input joystick/gamepad event and js nodes (USB + Bluetooth)
+SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="js[0-9]*", SUBSYSTEM=="input", MODE="0660", GROUP="input", TAG+="uaccess"
+KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input", TAG+="uaccess"

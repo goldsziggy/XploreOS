@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { X509Certificate, randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -9,7 +10,59 @@ import type { DeviceTlsInfo } from '@xploreos/shared';
 
 const execFileAsync = promisify(execFile);
 
-const BASE_SANS = ['DNS:xploreos.local', 'DNS:localhost', 'IP:127.0.0.1'] as const;
+export const BASE_SANS = [
+  'DNS:localhost',
+  'DNS:xploreos',
+  'DNS:xploreos.local',
+  'IP:127.0.0.1',
+  'IP:::1',
+] as const;
+
+export interface LocalNetworkSanIps {
+  lanIps: string[];
+  tailscaleIpv4: string | null;
+  tailscaleIpv6: string | null;
+  allIps: string[];
+}
+
+export function collectLocalNetworkSanIps(): LocalNetworkSanIps {
+  const lanIps: string[] = [];
+  let tailscaleIpv4: string | null = null;
+  let tailscaleIpv6: string | null = null;
+  const seen = new Set<string>();
+
+  const nets = os.networkInterfaces();
+  for (const [ifaceName, addrs] of Object.entries(nets)) {
+    if (!addrs) continue;
+    const isTailscaleIface = /^tailscale\d*$/i.test(ifaceName);
+    for (const info of addrs) {
+      if (!info || info.internal) continue;
+      const addr = info.address.split('%')[0]?.trim() ?? '';
+      if (!addr) continue;
+      const lower = addr.toLowerCase();
+      // Skip link-local addresses (APIPA 169.254.x.x and IPv6 fe80::)
+      if (lower.startsWith('169.254.') || lower.startsWith('fe80:')) continue;
+
+      const isTsV4 = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}$/.test(addr);
+      const isTsV6 = lower.startsWith('fd7a:115c:a1e0:');
+
+      if (isTailscaleIface || isTsV4 || isTsV6) {
+        if (isIP(addr) === 4 && !tailscaleIpv4) tailscaleIpv4 = addr;
+        else if (isIP(addr) === 6 && !tailscaleIpv6) tailscaleIpv6 = lower;
+      } else if (isIP(addr)) {
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          lanIps.push(isIP(addr) === 6 ? lower : addr);
+        }
+      }
+    }
+  }
+
+  const allIps = [...lanIps];
+  if (tailscaleIpv4 && !seen.has(tailscaleIpv4)) allIps.push(tailscaleIpv4);
+  if (tailscaleIpv6 && !seen.has(tailscaleIpv6)) allIps.push(tailscaleIpv6);
+  return { lanIps, tailscaleIpv4, tailscaleIpv6, allIps };
+}
 
 export interface TlsMaterial {
   key: Buffer;
@@ -21,7 +74,9 @@ export interface TlsMaterial {
 
 export interface RegenerateTlsOptions {
   lanIp?: string | null;
+  lanIps?: string[];
   tailscaleIp?: string | null;
+  tailscaleIpv6?: string | null;
   tailscaleDns?: string | null;
   extraSans?: string[];
 }
@@ -45,6 +100,54 @@ function resolveOpensslBinary(): string {
   }
 
   return 'openssl';
+}
+
+export function canonicalizeIp(rawIp: string): string {
+  const trimmed = rawIp.trim().split('%')[0] ?? '';
+  const family = isIP(trimmed);
+  if (family === 4) return trimmed;
+  if (family !== 6) return trimmed.toLowerCase();
+
+  // Expand IPv6 into 8 16-bit numeric groups (handles :: shorthand and OpenSSL zero-expanded output)
+  const lower = trimmed.toLowerCase();
+  const parts = lower.split('::');
+  if (parts.length > 2) return lower;
+  const left = parts[0] ? parts[0].split(':').filter(Boolean) : [];
+  const right = parts[1] ? parts[1].split(':').filter(Boolean) : [];
+  const missing = parts.length === 2 ? 8 - (left.length + right.length) : 0;
+  if (missing < 0 || left.length + right.length + missing !== 8) return lower;
+  const groups = [
+    ...left.map((g) => parseInt(g, 16)),
+    ...Array<number>(missing).fill(0),
+    ...right.map((g) => parseInt(g, 16)),
+  ];
+  if (groups.some((n) => !Number.isFinite(n) || n < 0 || n > 0xffff)) return lower;
+
+  // Compress longest run of >= 2 zero groups per RFC 5952
+  let bestStart = -1;
+  let bestLen = 0;
+  let curStart = -1;
+  let curLen = 0;
+  for (let i = 0; i < 8; i += 1) {
+    if (groups[i] === 0) {
+      if (curStart === -1) curStart = i;
+      curLen += 1;
+      if (curLen > bestLen) {
+        bestStart = curStart;
+        bestLen = curLen;
+      }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+  const hex = groups.map((g) => g.toString(16));
+  if (bestLen >= 2) {
+    const before = hex.slice(0, bestStart).join(':');
+    const after = hex.slice(bestStart + bestLen).join(':');
+    return `${before}::${after}`;
+  }
+  return hex.join(':');
 }
 
 function normalizeSanEntry(raw: string): string | null {
@@ -74,14 +177,14 @@ function normalizeSanEntry(raw: string): string | null {
   if (!value) return null;
   if (prefix === 'IP') {
     if (!isIP(value)) return null;
-    return `IP:${value}`;
+    return `IP:${canonicalizeIp(value)}`;
   }
   // Strict hostname characters so openssl -addext cannot be injected
   if (!/^[a-zA-Z0-9*.-]{1,253}$/.test(value)) return null;
   return `DNS:${value.toLowerCase()}`;
 }
 
-function buildSanList(options?: RegenerateTlsOptions): string[] {
+export function buildSanList(options?: RegenerateTlsOptions): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
 
@@ -97,7 +200,9 @@ function buildSanList(options?: RegenerateTlsOptions): string[] {
 
   for (const base of BASE_SANS) push(base);
   push(options?.lanIp);
+  for (const ip of options?.lanIps ?? []) push(ip);
   push(options?.tailscaleIp);
+  push(options?.tailscaleIpv6);
   push(options?.tailscaleDns);
   for (const extra of options?.extraSans ?? []) push(extra);
 

@@ -1,6 +1,6 @@
 import React from 'react';
 import type { AppManifest } from '@xploreos/shared';
-import { Lock, Sparkles } from 'lucide-react';
+import { Lock, PackageOpen, Sparkles } from 'lucide-react';
 import { resolveLoopbackUrl } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -14,6 +14,7 @@ export interface AppsLauncherProps {
   rattlingSlug: string | null;
   onFilterChange: (filter: AppsFilter) => void;
   onLaunch: (app: AppManifest) => void;
+  onOpenGamesLibrary?: () => void;
 }
 
 const FILTER_TABS: Array<{ id: AppsFilter; label: string }> = [
@@ -31,6 +32,7 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
   rattlingSlug,
   onFilterChange,
   onLaunch,
+  onOpenGamesLibrary,
 }) => {
   const filteredApps = apps.filter((app) => filter === 'all' || app.economyTier === filter);
 
@@ -93,6 +95,34 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
             );
           })}
         </div>
+
+        {onOpenGamesLibrary && (
+          <button
+            type="button"
+            data-testid="apps-open-games-library-btn"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              onOpenGamesLibrary();
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6px 13px',
+              borderRadius: 999,
+              fontSize: 12.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: 'var(--xplore-surface-tile)',
+              border: '1px solid var(--xplore-border-strong)',
+              color: 'var(--xplore-text-primary)',
+            }}
+          >
+            <PackageOpen size={13} />
+            3D Games Library
+          </button>
+        )}
 
         {freeExploreMode && (
           <span

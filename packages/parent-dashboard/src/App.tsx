@@ -863,6 +863,8 @@ export default function App() {
             <TailscaleCard
               tailscale={overview.tailscale}
               tls={overview.tls ?? signInTls}
+              lanIp={overview.deviceControls?.lanIp ?? overview.systemTelemetry?.lanIp ?? null}
+              adminPort={adminPort}
               connected={connected}
               onRefresh={refreshCurrent}
               onToast={pushToast}

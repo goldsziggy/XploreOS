@@ -5,6 +5,7 @@ import type {
   AppManifest,
   CoinLedgerEntry,
   DeviceControlsState,
+  GamePackageSpec,
   GrokbotCloudHardening,
   GrokbotConfig,
   GrokbotMessage,
@@ -79,12 +80,14 @@ export interface XploreOsStateBridge {
     dailyEarnCap?: number;
     unlockCostCoins?: number;
     sessionBlockMinutes?: number;
+    packageSpec?: Partial<GamePackageSpec>;
+    platform?: string;
   }) => Promise<{ app: AppManifest; policyPath?: string }>;
   registerRetroGame: (input: {
     slug: string;
     title: string;
     subtitle?: string;
-    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm';
+    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm' | 'snes' | 'nes' | 'gba' | 'n64' | 'genesis' | 'psx';
     mediaPath: string;
     launchExe?: string;
     economyTier: 'learn' | 'create' | 'play';
@@ -92,6 +95,8 @@ export interface XploreOsStateBridge {
     earnCoinsPer15Min?: number;
     unlockCostCoins?: number;
     sessionBlockMinutes?: number;
+    packageSpec?: Partial<GamePackageSpec>;
+    platform?: string;
   }) => AppManifest;
   setAppVisibility: (slug: string, visible: boolean) => Promise<AppManifest | null>;
   configureAppEconomy: (input: {

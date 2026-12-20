@@ -102,9 +102,24 @@ import {
   readCookie,
   verifySessionToken,
 } from './services/admin-auth.js';
-import { describeCertificate, loadOrCreateSessionSecret, loadOrCreateTls, regenerateTls } from './services/tls.js';
+import {
+  buildSanList,
+  certMatchesSans,
+  collectLocalNetworkSanIps,
+  describeCertificate,
+  loadOrCreateSessionSecret,
+  loadOrCreateTls,
+  regenerateTls,
+} from './services/tls.js';
 import { resolveInboundChild } from './services/mail-routing.js';
 import { childMayUseApp } from './services/app-gate.js';
+import {
+  attachPackageSpec,
+  computeGameProgress,
+  GameSaveSlotStore,
+  synthesizeGamePackage,
+} from './services/game-packaging.js';
+import { GamepadService } from './services/gamepads.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -420,6 +435,10 @@ const swayIpc = new SwayIpcService();
 const telemetryService = new SystemTelemetryService();
 
 const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT, PROFILES_ROOT);
+const gameSaveSlots = new GameSaveSlotStore(PROFILES_ROOT, DESK_ROOT);
+const gamepadService = new GamepadService((state) => {
+  bridge.broadcastShellEvent({ type: 'GAMEPADS_UPDATED', gamepads: state });
+});
 await migrateLegacyDeskIntoProfile(DESK_ROOT, readActiveChild(sqlite));
 let deviceTls: DeviceTlsInfo = {
   fingerprintSha256: '',
@@ -791,7 +810,7 @@ const bridge: XploreOsStateBridge = {
   },
 
   listApps(): AppManifest[] {
-    return db.select().from(schema.apps).all().map(parseAppRow);
+    return db.select().from(schema.apps).all().map((row) => attachPackageSpec(parseAppRow(row)));
   },
 
   async upsertWebApp(input) {
@@ -800,7 +819,7 @@ const bridge: XploreOsStateBridge = {
       (input.entryUrl.startsWith('http://127.0.0.1') || input.entryUrl.startsWith('/apps/') || input.entryUrl.startsWith('/games/')
         ? 'local-bundle'
         : 'remote-allowlist');
-    const manifest: AppManifest = {
+    const baseManifest: AppManifest = {
       slug: input.slug,
       title: input.title,
       subtitle: input.subtitle ?? (mode === 'remote-allowlist' ? 'Allowlisted Web App' : 'Sideloaded HTML5 App'),
@@ -818,6 +837,13 @@ const bridge: XploreOsStateBridge = {
         entryUrl: input.entryUrl,
         allowedDomains: input.allowedDomains ?? [],
       },
+    };
+    const manifest: AppManifest = {
+      ...baseManifest,
+      packageSpec: synthesizeGamePackage(baseManifest, {
+        ...(input.packageSpec ?? {}),
+        ...(input.platform ? { platform: input.platform } : {}),
+      }),
     };
 
     db.insert(schema.apps)
@@ -859,7 +885,7 @@ const bridge: XploreOsStateBridge = {
   },
 
   registerRetroGame(input) {
-    const manifest: AppManifest = {
+    const baseManifest: AppManifest = {
       slug: input.slug,
       title: input.title,
       subtitle: input.subtitle ?? `Classic ${input.engine} Edition`,
@@ -877,6 +903,13 @@ const bridge: XploreOsStateBridge = {
         mediaPath: input.mediaPath,
         ...(input.launchExe ? { launchExe: input.launchExe } : {}),
       },
+    };
+    const manifest: AppManifest = {
+      ...baseManifest,
+      packageSpec: synthesizeGamePackage(baseManifest, {
+        ...(input.packageSpec ?? {}),
+        ...(input.platform ? { platform: input.platform } : {}),
+      }),
     };
 
     db.insert(schema.apps)
@@ -2012,6 +2045,10 @@ kidServer.get('/api/kid/bootstrap', async () => {
   const apps = bridge.listApps().filter((app) => app.visible && appAllowed(sqlite, sessionChildId, app.slug));
   const policies = bridge.getPolicies();
   const screenTimeStatus = kidScreenTime();
+  const gameProgress: Record<string, ReturnType<typeof computeGameProgress>> = {};
+  for (const app of apps) {
+    gameProgress[app.slug] = computeGameProgress(sqlite, sessionChildId, app.slug);
+  }
   return {
     balance: piggyBank.balance,
     piggyBank,
@@ -2037,8 +2074,130 @@ kidServer.get('/api/kid/bootstrap', async () => {
     externalWindows: swayIpc.getCachedWindows(),
     activeWorkspace: swayIpc.getCachedActiveWorkspace(),
     dictation: dictationService?.getState(),
+    gameProgress,
+    gamepads: gamepadService.getCachedState(),
   };
 });
+
+kidServer.get('/api/kid/gamepads', async (req) => {
+  const q = (req.query ?? {}) as { force?: string };
+  const gamepads = await gamepadService.refresh(q.force === '1' || q.force === 'true');
+  return { ok: true, gamepads };
+});
+
+kidServer.post<{ Body?: { powered?: boolean } }>('/api/kid/gamepads/bluetooth', async (req) => {
+  const gamepads = await gamepadService.setBluetoothPower(Boolean(req.body?.powered));
+  return { ok: true, gamepads };
+});
+
+kidServer.post<{ Body?: { action?: 'start' | 'stop'; durationSec?: number } }>(
+  '/api/kid/gamepads/scan',
+  async (req) => {
+    const gamepads =
+      req.body?.action === 'stop'
+        ? await gamepadService.stopScan()
+        : await gamepadService.startScan(req.body?.durationSec ?? 18);
+    return { ok: true, gamepads };
+  }
+);
+
+kidServer.post<{ Body?: { mac?: string } }>('/api/kid/gamepads/pair', async (req, reply) => {
+  const mac = String(req.body?.mac ?? '').trim();
+  const res = await gamepadService.pairAndConnect(mac);
+  if (!res.ok) return reply.code(400).send({ ok: false, error: res.error ?? 'Pairing failed', gamepads: res.state });
+  return { ok: true, gamepads: res.state };
+});
+
+kidServer.post<{ Body?: { mac?: string } }>('/api/kid/gamepads/disconnect', async (req) => {
+  const gamepads = await gamepadService.disconnect(String(req.body?.mac ?? ''));
+  return { ok: true, gamepads };
+});
+
+kidServer.post<{ Body?: { mac?: string } }>('/api/kid/gamepads/forget', async (req) => {
+  const gamepads = await gamepadService.forget(String(req.body?.mac ?? ''));
+  return { ok: true, gamepads };
+});
+
+kidServer.get<{ Params: { slug: string } }>('/api/kid/games/:slug/package', async (req, reply) => {
+  const slug = String(req.params.slug ?? '').trim();
+  const app = bridge.listApps().find((a) => a.slug === slug);
+  if (!app) {
+    return reply.code(404).send({ ok: false, error: 'Game not found' });
+  }
+  const packageSpec = app.packageSpec ?? synthesizeGamePackage(app);
+  let slots: Awaited<ReturnType<GameSaveSlotStore['listSlots']>> = [];
+  try {
+    slots = await gameSaveSlots.listSlots(sessionChildId, slug);
+  } catch {
+    slots = [];
+  }
+  const progress = computeGameProgress(sqlite, sessionChildId, slug);
+  return { ok: true, app, packageSpec, slots, progress };
+});
+
+kidServer.get<{ Params: { slug: string } }>('/api/kid/games/:slug/slots', async (req, reply) => {
+  try {
+    const slots = await gameSaveSlots.listSlots(sessionChildId, req.params.slug);
+    return { ok: true, slots };
+  } catch (err) {
+    return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Invalid slug' });
+  }
+});
+
+kidServer.post<{
+  Params: { slug: string };
+  Body?: {
+    slotId?: string;
+    label?: string;
+    summary?: string;
+    playMinutes?: number;
+    tier?: 'core' | 'medium' | 'hard';
+    thumbnailBase64?: string;
+  };
+}>('/api/kid/games/:slug/slots', async (req, reply) => {
+  try {
+    const slot = await gameSaveSlots.upsertSlot(sessionChildId, req.params.slug, req.body ?? {});
+    const slots = await gameSaveSlots.listSlots(sessionChildId, req.params.slug);
+    return { ok: true, slot, slots };
+  } catch (err) {
+    return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Failed to save slot' });
+  }
+});
+
+kidServer.delete<{ Params: { slug: string; slotId: string } }>(
+  '/api/kid/games/:slug/slots/:slotId',
+  async (req, reply) => {
+    try {
+      const deleted = await gameSaveSlots.deleteSlot(sessionChildId, req.params.slug, req.params.slotId);
+      const slots = await gameSaveSlots.listSlots(sessionChildId, req.params.slug);
+      return { ok: true, deleted, slots };
+    } catch (err) {
+      return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Failed to delete slot' });
+    }
+  }
+);
+
+kidServer.get<{ Params: { slug: string; slotId: string } }>(
+  '/api/kid/games/:slug/slots/:slotId/thumb',
+  async (req, reply) => {
+    try {
+      const thumbPath = await gameSaveSlots.resolveThumbnailPath(
+        sessionChildId,
+        req.params.slug,
+        req.params.slotId
+      );
+      if (!thumbPath) {
+        return reply.code(404).send({ ok: false, error: 'Thumbnail not found' });
+      }
+      const data = await fs.readFile(thumbPath);
+      reply.header('Content-Type', 'image/webp');
+      reply.header('Cache-Control', 'no-cache');
+      return reply.send(data);
+    } catch {
+      return reply.code(400).send({ ok: false, error: 'Invalid slot thumbnail request' });
+    }
+  }
+);
 
 function readParentToken(req: FastifyRequest): string {
   const header = req.headers['x-parent-token'];
@@ -3406,10 +3565,12 @@ kidServer.setNotFoundHandler(async (req, reply) => {
 // ===========================================================================
 const TLS_DIR = process.env.XPLOREOS_TLS_DIR ?? path.resolve(path.dirname(path.resolve(DB_PATH)), 'xploreos-tls');
 const initialLanIp = systemControls.getLanIp();
-let tlsMaterial = await loadOrCreateTls(
-  TLS_DIR,
-  initialLanIp && initialLanIp !== '127.0.0.1' ? [`IP:${initialLanIp}`] : []
-);
+const initialNetIps = collectLocalNetworkSanIps();
+let adminBindHost = '::';
+let tlsMaterial = await loadOrCreateTls(TLS_DIR, [
+  ...(initialLanIp && initialLanIp !== '127.0.0.1' ? [`IP:${initialLanIp}`] : []),
+  ...initialNetIps.allIps.map((ip) => `IP:${ip}`),
+]);
 deviceTls = describeCertificate(tlsMaterial.cert);
 const adminSessionSecret = await loadOrCreateSessionSecret(path.join(TLS_DIR, 'session.secret'));
 const configuredCorsOrigins = [
@@ -3605,6 +3766,15 @@ adminServer.get('/api/admin/auth/status', async () => {
     tls: deviceTls,
   };
 });
+
+adminServer.get('/api/admin/health', async () => ({
+  ok: true,
+  status: 'ok',
+  dualStack: adminBindHost === '::',
+  bindHost: adminBindHost,
+  adminPort: ADMIN_PORT,
+  certSans: deviceTls.sans ?? [],
+}));
 
 adminServer.get('/api/admin/tls/cert.pem', async (_req, reply) => {
   reply.header('Content-Type', 'application/x-pem-file');
@@ -4159,13 +4329,16 @@ adminServer.put<{ Body?: { hotkey?: DictationHotkey; mode?: DictationMode } }>(
   }
 );
 
-async function regenerateTlsWithNetworkSans() {
-  tailscaleService.invalidateCache();
-  const ts = await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true });
+async function regenerateTlsWithNetworkSans(existingTs?: Awaited<ReturnType<typeof tailscaleService.getStatus>>) {
+  if (!existingTs) tailscaleService.invalidateCache();
+  const ts = existingTs ?? (await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true }));
   const lanIp = systemControls.getLanIp();
+  const netIps = collectLocalNetworkSanIps();
   const nextTls = await regenerateTls(TLS_DIR, {
     lanIp: lanIp && lanIp !== '127.0.0.1' ? lanIp : null,
-    tailscaleIp: ts.tailnetIp,
+    lanIps: netIps.lanIps,
+    tailscaleIp: ts.tailnetIp ?? netIps.tailscaleIpv4,
+    tailscaleIpv6: ts.tailnetIpv6 ?? netIps.tailscaleIpv6,
     tailscaleDns: ts.magicDnsName,
   });
   tlsMaterial = nextTls;
@@ -4183,9 +4356,42 @@ async function regenerateTlsWithNetworkSans() {
   return { tls: deviceTls, tailscale: updatedTailscale };
 }
 
+let tlsAutoRefreshInFlight: Promise<void> | null = null;
+async function ensureTlsSansCurrent(tsHint?: Awaited<ReturnType<typeof tailscaleService.getStatus>>): Promise<void> {
+  if (tlsAutoRefreshInFlight) return tlsAutoRefreshInFlight;
+  const run = (async () => {
+    const ts = tsHint ?? (await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true }).catch(() => null));
+    const lanIp = systemControls.getLanIp();
+    const netIps = collectLocalNetworkSanIps();
+    const desiredSans = buildSanList({
+      lanIp: lanIp && lanIp !== '127.0.0.1' ? lanIp : null,
+      lanIps: netIps.lanIps,
+      tailscaleIp: ts?.tailnetIp ?? netIps.tailscaleIpv4,
+      tailscaleIpv6: ts?.tailnetIpv6 ?? netIps.tailscaleIpv6,
+      tailscaleDns: ts?.magicDnsName ?? null,
+    });
+    if (!certMatchesSans(tlsMaterial.cert, desiredSans)) {
+      await regenerateTlsWithNetworkSans(ts ?? undefined);
+    }
+  })()
+    .catch((err) => {
+      recordSystemLog('tls', 'warn', `TLS SAN auto-refresh skipped: ${err instanceof Error ? err.message : String(err)}`);
+    })
+    .finally(() => {
+      tlsAutoRefreshInFlight = null;
+    });
+  tlsAutoRefreshInFlight = run;
+  return run;
+}
+
 adminServer.get<{ Querystring: { force?: string } }>('/api/admin/tailscale/status', async (req) => {
   const force = req.query?.force === '1' || req.query?.force === 'true';
-  return tailscaleService.getStatus(deviceTls.sans ?? [], { force });
+  let status = await tailscaleService.getStatus(deviceTls.sans ?? [], { force });
+  if (status.connected && !status.certIncludesTailscale) {
+    await ensureTlsSansCurrent(status);
+    status = await tailscaleService.getStatus(deviceTls.sans ?? [], { force: true });
+  }
+  return status;
 });
 
 adminServer.post<{ Body?: { authKey?: string } }>('/api/admin/tailscale/up', async (req) => {
@@ -4380,6 +4586,8 @@ adminServer.post<{
     iconUrl?: string;
     earnCoinsPer15Min?: number;
     unlockCostCoins?: number;
+    platform?: string;
+    packageSpec?: Partial<import('@xploreos/shared').GamePackageSpec>;
   };
 }>('/api/admin/apps/webapp', async (req, reply) => {
   const slug = String(req.body?.slug ?? '')
@@ -4405,6 +4613,8 @@ adminServer.post<{
     iconUrl: req.body?.iconUrl,
     earnCoinsPer15Min: req.body?.earnCoinsPer15Min,
     unlockCostCoins: req.body?.unlockCostCoins,
+    platform: req.body?.platform,
+    packageSpec: req.body?.packageSpec,
   });
 
   bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: result.app.slug });
@@ -4416,13 +4626,15 @@ adminServer.post<{
     slug: string;
     title: string;
     subtitle?: string;
-    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm';
+    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm' | 'snes' | 'nes' | 'gba' | 'n64' | 'genesis' | 'psx';
     mediaPath: string;
     launchExe?: string;
     economyTier?: EconomyTier;
     iconUrl?: string;
     earnCoinsPer15Min?: number;
     unlockCostCoins?: number;
+    platform?: string;
+    packageSpec?: Partial<import('@xploreos/shared').GamePackageSpec>;
   };
 }>('/api/admin/apps/retro', async (req, reply) => {
   const slug = String(req.body?.slug ?? '')
@@ -4433,7 +4645,8 @@ adminServer.post<{
   const title = String(req.body?.title ?? '').trim();
   const mediaPath = String(req.body?.mediaPath ?? '').trim();
   const engine = req.body?.engine;
-  if (!slug || !title || !mediaPath || !['dosbox-x-win95', 'wine98', 'scummvm'].includes(engine)) {
+  const validEngines = ['dosbox-x-win95', 'wine98', 'scummvm', 'snes', 'nes', 'gba', 'n64', 'genesis', 'psx'];
+  if (!slug || !title || !mediaPath || !validEngines.includes(engine)) {
     return reply
       .code(400)
       .send({ ok: false, error: 'slug, title, mediaPath, and valid engine are required' });
@@ -4450,9 +4663,48 @@ adminServer.post<{
     iconUrl: req.body?.iconUrl,
     earnCoinsPer15Min: req.body?.earnCoinsPer15Min,
     unlockCostCoins: req.body?.unlockCostCoins,
+    platform: req.body?.platform,
+    packageSpec: req.body?.packageSpec,
   });
   bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: app.slug });
   return { ok: true, app };
+});
+
+adminServer.get('/api/admin/gamepads', async () => {
+  const gamepads = await gamepadService.refresh(true);
+  return { ok: true, gamepads };
+});
+
+adminServer.post<{ Body?: { powered?: boolean } }>('/api/admin/gamepads/bluetooth', async (req) => {
+  const gamepads = await gamepadService.setBluetoothPower(Boolean(req.body?.powered));
+  return { ok: true, gamepads };
+});
+
+adminServer.post<{ Body?: { action?: 'start' | 'stop'; durationSec?: number } }>(
+  '/api/admin/gamepads/scan',
+  async (req) => {
+    const gamepads =
+      req.body?.action === 'stop'
+        ? await gamepadService.stopScan()
+        : await gamepadService.startScan(req.body?.durationSec ?? 18);
+    return { ok: true, gamepads };
+  }
+);
+
+adminServer.post<{ Body?: { mac?: string } }>('/api/admin/gamepads/pair', async (req, reply) => {
+  const res = await gamepadService.pairAndConnect(String(req.body?.mac ?? ''));
+  if (!res.ok) return reply.code(400).send({ ok: false, error: res.error ?? 'Pairing failed', gamepads: res.state });
+  return { ok: true, gamepads: res.state };
+});
+
+adminServer.post<{ Body?: { mac?: string } }>('/api/admin/gamepads/disconnect', async (req) => {
+  const gamepads = await gamepadService.disconnect(String(req.body?.mac ?? ''));
+  return { ok: true, gamepads };
+});
+
+adminServer.post<{ Body?: { mac?: string } }>('/api/admin/gamepads/forget', async (req) => {
+  const gamepads = await gamepadService.forget(String(req.body?.mac ?? ''));
+  return { ok: true, gamepads };
 });
 
 adminServer.patch<{
@@ -4728,13 +4980,30 @@ adminServer.setNotFoundHandler(async (req, reply) => {
 // Start Servers & Graceful Shutdown
 // ===========================================================================
 await kidServer.listen({ host: '127.0.0.1', port: KID_PORT });
-await adminServer.listen({ host: '0.0.0.0', port: ADMIN_PORT });
+try {
+  // Bind dual-stack IPv6+IPv4 (:: with ipv6Only: false) so mDNS IPv6, LAN IPv4,
+  // Tailscale 100.x.y.z, and Tailscale fd7a:115c:a1e0:: all reach :8443 cleanly.
+  await adminServer.listen({
+    host: '::',
+    port: ADMIN_PORT,
+    ipv6Only: false,
+  } as { host: string; port: number; ipv6Only: boolean });
+  adminBindHost = '::';
+} catch {
+  adminBindHost = '0.0.0.0';
+  await adminServer.listen({ host: '0.0.0.0', port: ADMIN_PORT });
+}
+
+// Auto-refresh TLS SANs with active LAN IPv4/IPv6 + Tailscale IPv4/IPv6 + MagicDNS (live SecureContext hot-reload)
+void ensureTlsSansCurrent();
 
 // Pre-warm live hardware telemetry cache so About This Mac opens instantaneously
 void collectSystemTelemetry().catch(() => {});
 
 console.log(`[xploreos-agent] Kid loopback API listening on http://127.0.0.1:${KID_PORT}`);
-console.log(`[xploreos-agent] Parent Control Plane & MCP listening on https://0.0.0.0:${ADMIN_PORT}`);
+console.log(
+  `[xploreos-agent] Parent Control Plane & MCP listening on https://${adminBindHost === '::' ? '[::]' : adminBindHost}:${ADMIN_PORT}`
+);
 if (tlsMaterial.created) {
   console.log(`[xploreos-agent] Created TLS certificate at ${tlsMaterial.certPath}`);
 }
