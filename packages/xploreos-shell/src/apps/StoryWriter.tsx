@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { THEME_TOKENS, type AgeTheme, type DeskFileEntry } from '@xploreos/shared';
-import { FilePlus2, Image as ImageIcon, Send, Square, Volume2, X } from 'lucide-react';
+import {
+  DEFAULT_VISUAL_THEME,
+  THEME_TOKENS,
+  type AgeTheme,
+  type DeskFileEntry,
+  type VisualTheme,
+} from '@xploreos/shared';
+import { AlignLeft, FilePlus2, Grid3x3, Image as ImageIcon, Send, Square, Volume2, X } from 'lucide-react';
 import {
   fetchDeskFiles,
   resolveLoopbackUrl,
@@ -48,6 +54,7 @@ function splitSentences(text: string): string[] {
 
 export const StoryWriter: React.FC<{
   theme?: AgeTheme;
+  visualTheme?: VisualTheme;
   initialTitle?: string;
   initialBody?: string;
   focused?: boolean;
@@ -59,6 +66,7 @@ export const StoryWriter: React.FC<{
   onNotify?: (msg: string) => void;
 }> = React.memo(({
   theme = 'explorers',
+  visualTheme = DEFAULT_VISUAL_THEME,
   initialTitle = 'THE SECRET TREEHOUSE',
   initialBody =
     'My dad and I are building a secret treehouse in the big oak tree at the edge of the forest. We hauled up three thick wood boards, a bucket of nails, and a rope ladder.\n\nWe made a lookout window facing the stream where birds drink.\n\nSoon we will add a flag and a secret code so only friends can come inside.',
@@ -90,6 +98,7 @@ export const StoryWriter: React.FC<{
   const [speakingSentenceIdx, setSpeakingSentenceIdx] = useState<number | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'bonus' | 'saved'; text: string } | null>(null);
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
+  const [paperMode, setPaperMode] = useState<'lined' | 'grid'>('lined');
 
   useEffect(() => {
     setFontSize(paperFloor);
@@ -221,37 +230,213 @@ export const StoryWriter: React.FC<{
   };
 
   const lineHeight = Math.round(fontSize * 1.72);
+  const isToybox = visualTheme === 'toybox';
+  const isFieldcraft = visualTheme === 'fieldcraft';
+  const isMaker = visualTheme === 'maker';
+  const isObsidian = visualTheme === 'obsidian';
+
+  const toolbarStyle: React.CSSProperties = isToybox
+    ? {
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '8px 10px',
+        background: '#FFFBEB',
+        borderBottom: '2px solid #1E293B',
+        color: '#0F172A',
+        flexWrap: 'wrap',
+      }
+    : isFieldcraft
+      ? {
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '8px 10px',
+          background: '#1C2A24',
+          borderBottom: '1px solid rgba(244, 241, 234, 0.14)',
+          color: '#F4F1EA',
+          flexWrap: 'wrap',
+        }
+      : isMaker
+        ? {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 10px',
+            background: '#E5E8EE',
+            borderBottom: '1px solid #C4C9D2',
+            color: '#181B20',
+            flexWrap: 'wrap',
+          }
+        : {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 10px',
+            background: 'var(--xplore-surface-titlebar)',
+            borderBottom: '1px solid var(--xplore-border-hairline)',
+            color: 'var(--xplore-titlebar-text)',
+            flexWrap: 'wrap',
+          };
+
+  const keycapThemeStyle = (active = false): React.CSSProperties | undefined => {
+    if (isToybox) {
+      return {
+        background: active ? '#FEF08A' : '#FFFFFF',
+        color: '#0F172A',
+        border: '2px solid #1E293B',
+        boxShadow: '2px 2px 0 #1E293B',
+        borderRadius: 10,
+      };
+    }
+    if (isFieldcraft) {
+      return {
+        background: active ? 'rgba(200, 125, 32, 0.3)' : '#273930',
+        color: active ? '#FEF3C7' : '#F4F1EA',
+        border: `1px solid ${active ? '#C87D20' : 'rgba(244, 241, 234, 0.22)'}`,
+        boxShadow: '0 1px 0 rgba(0, 0, 0, 0.45)',
+      };
+    }
+    if (isMaker) {
+      return {
+        background: active ? '#FFF1EB' : '#FFFFFF',
+        color: active ? '#C2410C' : '#181B20',
+        border: `1px solid ${active ? '#FF5A1F' : '#C4C9D2'}`,
+        boxShadow: `0 2px 0 ${active ? '#EA580C' : '#C4C9D2'}`,
+        borderRadius: 8,
+      };
+    }
+    return undefined;
+  };
+
+  const shortcutHintColor = isToybox
+    ? '#475569'
+    : isFieldcraft
+      ? '#B7C2B9'
+      : isMaker
+        ? '#5B6270'
+        : 'var(--xplore-text-muted)';
+
+  const turnInBtnStyle: React.CSSProperties = isToybox
+    ? {
+        padding: '5px 11px',
+        fontSize: 12.5,
+        background: '#86EFAC',
+        color: '#0F172A',
+        border: '2px solid #1E293B',
+        boxShadow: '2px 2px 0 #1E293B',
+        borderRadius: 10,
+      }
+    : isFieldcraft
+      ? {
+          padding: '5px 11px',
+          fontSize: 12.5,
+          background: '#2D7A53',
+          color: '#FBF9F3',
+          border: '1px solid #4A9E72',
+        }
+      : isMaker
+        ? {
+            padding: '5px 11px',
+            fontSize: 12.5,
+            background: '#10B981',
+            color: '#FFFFFF',
+            border: '1px solid #047857',
+            boxShadow: '0 2px 0 #047857',
+          }
+        : { padding: '5px 11px', fontSize: 12.5 };
+
+  const paperStyle: React.CSSProperties = (() => {
+    const base: React.CSSProperties = {
+      flex: 1,
+      minHeight: 0,
+      overflowY: 'auto',
+      padding: isToybox ? '22px 26px 28px 50px' : '22px 26px 28px',
+      color: isFieldcraft ? '#1C2420' : isMaker ? '#181B20' : isToybox ? '#0F172A' : '#18181B',
+      outline: isDragOver ? '3px dashed var(--xplore-semantic-ok)' : 'none',
+      outlineOffset: -6,
+    };
+
+    if (isToybox) {
+      return {
+        ...base,
+        backgroundColor: '#FFFDF7',
+        backgroundImage: [
+          'linear-gradient(to right, transparent 0px, transparent 37px, rgba(244, 63, 94, 0.44) 37px, rgba(244, 63, 94, 0.44) 39px, transparent 39px)',
+          `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(56, 189, 248, 0.36) ${lineHeight - 1}px, rgba(56, 189, 248, 0.36) ${lineHeight}px)`,
+        ].join(', '),
+        backgroundPosition: '0 0, 0 22px',
+      };
+    }
+
+    if (isFieldcraft) {
+      return {
+        ...base,
+        backgroundColor: '#FBF9F3',
+        backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(130, 122, 104, 0.24) ${lineHeight - 1}px, rgba(130, 122, 104, 0.24) ${lineHeight}px)`,
+        backgroundPosition: '0 22px',
+      };
+    }
+
+    if (isMaker) {
+      if (paperMode === 'grid') {
+        return {
+          ...base,
+          backgroundColor: '#FFFFFF',
+          backgroundImage: 'radial-gradient(circle, rgba(24, 27, 32, 0.24) 1px, transparent 1.25px)',
+          backgroundSize: '16px 16px',
+          backgroundPosition: '8px 8px',
+        };
+      }
+      return {
+        ...base,
+        backgroundColor: '#FFFFFF',
+        backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(100, 116, 139, 0.22) ${lineHeight - 1}px, rgba(100, 116, 139, 0.22) ${lineHeight}px)`,
+        backgroundPosition: '0 22px',
+      };
+    }
+
+    return {
+      ...base,
+      backgroundColor: '#FAF7F0',
+      backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight}px)`,
+      backgroundPosition: '0 22px',
+    };
+  })();
+
+  const spokenHighlightBg = isToybox
+    ? 'rgba(254, 240, 138, 0.78)'
+    : isFieldcraft
+      ? 'rgba(200, 125, 32, 0.22)'
+      : isMaker
+        ? 'rgba(255, 90, 31, 0.18)'
+        : 'rgba(245, 158, 11, 0.28)';
+
+  const spokenSpeakerColor = isFieldcraft ? '#B45309' : isMaker ? '#FF5A1F' : isToybox ? '#EA580C' : '#D97706';
 
   return (
     <div
       data-testid="story-writer"
+      data-visual-theme={visualTheme}
       style={{
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
         position: 'relative',
-        background: 'rgba(18, 22, 30, 0.72)',
+        background: 'var(--xplore-surface-window)',
+        color: 'var(--xplore-text-primary)',
       }}
     >
-      {/* Dark-Glass Matte Keycap Toolbar (Mock 16) */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '8px 10px',
-          background: 'rgba(22, 28, 39, 0.88)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-          flexWrap: 'wrap',
-        }}
-      >
+      {/* Theme-Matched Keycap Toolbar (Mocks 16, 18, 19, 20) */}
+      <div style={toolbarStyle}>
         <button
           type="button"
           data-testid="writer-save-btn"
           className={`xploreos-keycap ${activeKeyFlash === 'save' ? 'key-depressed' : ''}`}
+          style={keycapThemeStyle(false)}
           onClick={triggerSave}
         >
-          <span style={{ color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘S</span>
+          <span style={{ color: shortcutHintColor, fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘S</span>
           <span>Save</span>
         </button>
 
@@ -259,10 +444,11 @@ export const StoryWriter: React.FC<{
           type="button"
           data-testid="writer-undo-btn"
           className={`xploreos-keycap ${activeKeyFlash === 'undo' ? 'key-depressed' : ''}`}
+          style={keycapThemeStyle(false)}
           onClick={handleUndo}
           disabled={undoStack.length === 0}
         >
-          <span style={{ color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘Z</span>
+          <span style={{ color: shortcutHintColor, fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘Z</span>
           <span>Undo</span>
         </button>
 
@@ -270,6 +456,7 @@ export const StoryWriter: React.FC<{
           type="button"
           data-testid="writer-read-aloud-btn"
           className={`xploreos-keycap ${speakingSentenceIdx !== null ? 'active' : ''}`}
+          style={keycapThemeStyle(speakingSentenceIdx !== null)}
           onClick={triggerReadAloud}
         >
           {speakingSentenceIdx !== null ? <Square size={13} /> : <Volume2 size={14} />}
@@ -279,6 +466,7 @@ export const StoryWriter: React.FC<{
         <button
           type="button"
           className="xploreos-keycap"
+          style={keycapThemeStyle(false)}
           onClick={() => {
             uiSfx.clickThunk();
             setFontSize((s) => {
@@ -291,6 +479,24 @@ export const StoryWriter: React.FC<{
         >
           A+
         </button>
+
+        {isMaker && (
+          <button
+            type="button"
+            data-testid="writer-paper-grid-toggle"
+            className={`xploreos-keycap ${paperMode === 'grid' ? 'active' : ''}`}
+            aria-pressed={paperMode === 'grid'}
+            style={keycapThemeStyle(paperMode === 'grid')}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setPaperMode((m) => (m === 'lined' ? 'grid' : 'lined'));
+            }}
+            title="Switch between lined paper and 16px dot-grid drafting sheet"
+          >
+            {paperMode === 'grid' ? <Grid3x3 size={14} /> : <AlignLeft size={14} />}
+            <span>{paperMode === 'grid' ? 'Dot Grid' : 'Lined'}</span>
+          </button>
+        )}
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 4 }}>
           {INK_SWATCHES.map((ink) => (
@@ -307,7 +513,10 @@ export const StoryWriter: React.FC<{
                 height: 16,
                 borderRadius: '50%',
                 background: ink.color,
-                border: inkColor === ink.color ? '2px solid #F59E0B' : '1.5px solid rgba(255,255,255,0.45)',
+                border:
+                  inkColor === ink.color
+                    ? `2px solid ${isMaker ? '#FF5A1F' : isFieldcraft ? '#C87D20' : '#F59E0B'}`
+                    : `1.5px solid ${isToybox || isMaker ? 'rgba(15, 23, 42, 0.3)' : 'rgba(255, 255, 255, 0.45)'}`,
                 cursor: 'pointer',
               }}
             />
@@ -318,6 +527,7 @@ export const StoryWriter: React.FC<{
           <button
             type="button"
             className="xploreos-keycap"
+            style={keycapThemeStyle(showArtDrawer)}
             onClick={() => {
               uiSfx.clickThunk();
               setShowArtDrawer((s) => !s);
@@ -328,7 +538,13 @@ export const StoryWriter: React.FC<{
             <span>Art</span>
           </button>
 
-          <button type="button" className="xploreos-keycap" onClick={handleNewDraft} title="New Story">
+          <button
+            type="button"
+            className="xploreos-keycap"
+            style={keycapThemeStyle(false)}
+            onClick={handleNewDraft}
+            title="New Story"
+          >
             <FilePlus2 size={14} />
           </button>
 
@@ -336,7 +552,7 @@ export const StoryWriter: React.FC<{
             type="button"
             data-testid="writer-turn-in-btn"
             className="xploreos-pill-btn xploreos-pill-green"
-            style={{ padding: '5px 11px', fontSize: 12.5 }}
+            style={turnInBtnStyle}
             onClick={() => {
               uiSfx.clickThunk();
               const cleanTitle = title.trim() || 'MY_STORY';
@@ -365,9 +581,9 @@ export const StoryWriter: React.FC<{
           data-testid="writing-prompt-banner"
           style={{
             padding: '8px 14px',
-            background: 'rgba(245, 158, 11, 0.14)',
-            borderBottom: '1px solid rgba(245, 158, 11, 0.35)',
-            color: '#FDE68A',
+            background: 'var(--xplore-surface-tile)',
+            borderBottom: '1px solid var(--xplore-semantic-warn)',
+            color: 'var(--xplore-text-primary)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -376,7 +592,10 @@ export const StoryWriter: React.FC<{
           }}
         >
           <span>
-            <strong>Story Quest (+{activePrompt.rewardCoins} Coins):</strong> {activePrompt.title} — {activePrompt.prompt}
+            <strong style={{ color: 'var(--xplore-semantic-warn)' }}>
+              Story Quest (+{activePrompt.rewardCoins} Coins):
+            </strong>{' '}
+            {activePrompt.title} — {activePrompt.prompt}
           </span>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
             <button
@@ -406,9 +625,9 @@ export const StoryWriter: React.FC<{
           data-testid="writer-save-feedback"
           style={{
             padding: '6px 14px',
-            background: saveFeedback.kind === 'bonus' ? 'rgba(16, 185, 129, 0.16)' : 'rgba(56, 189, 248, 0.12)',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
-            color: saveFeedback.kind === 'bonus' ? '#6EE7B7' : '#BAE6FD',
+            background: 'var(--xplore-surface-tile)',
+            borderBottom: '1px solid var(--xplore-border-hairline)',
+            color: saveFeedback.kind === 'bonus' ? 'var(--xplore-semantic-ok)' : 'var(--xplore-accent-cyan)',
             fontSize: 12.5,
             fontWeight: 600,
             display: 'flex',
@@ -427,10 +646,11 @@ export const StoryWriter: React.FC<{
         </div>
       )}
 
-      {/* Main Split: Warm Daylight Ivory Lined Paper (#FAF7F0) + Optional Art Drawer (Mock 16) */}
+      {/* Main Split: Theme-Matched Paper Sheet + Optional Art Drawer */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <div
           className="xploreos-ivory-paper"
+          data-paper-mode={isMaker ? paperMode : 'lined'}
           onDragOver={(e) => {
             e.preventDefault();
             setIsDragOver(true);
@@ -446,18 +666,7 @@ export const StoryWriter: React.FC<{
               setDroppedImages((prev) => [...prev, { src: resolveLoopbackUrl(artUrl), name: artName }]);
             }
           }}
-          style={{
-            flex: 1,
-            minHeight: 0,
-            overflowY: 'auto',
-            backgroundColor: '#FAF7F0',
-            backgroundImage: `repeating-linear-gradient(to bottom, transparent 0px, transparent ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight - 1}px, rgba(168, 152, 124, 0.24) ${lineHeight}px)`,
-            backgroundPosition: '0 22px',
-            padding: '22px 26px 28px',
-            color: '#18181B',
-            outline: isDragOver ? '3px dashed #10B981' : 'none',
-            outlineOffset: -6,
-          }}
+          style={paperStyle}
         >
           {/* Story Title */}
           <input
@@ -475,14 +684,14 @@ export const StoryWriter: React.FC<{
               fontSize: Math.min(28, fontSize + 4),
               fontWeight: 800,
               letterSpacing: '0.02em',
-              color: '#1E293B',
+              color: isFieldcraft ? '#1C2420' : isMaker ? '#181B20' : '#1E293B',
               outline: 'none',
               marginBottom: 14,
               fontFamily: 'inherit',
             }}
           />
 
-          {/* Flow container so dragged .PNG illustrations sit cleanly on the right like Mock 16 */}
+          {/* Flow container so dragged .PNG illustrations sit cleanly on the right like Mocks 16 & 19 */}
           <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: '1 1 260px', minWidth: 0 }}>
               {speakingSentenceIdx !== null ? (
@@ -494,7 +703,7 @@ export const StoryWriter: React.FC<{
                         key={idx}
                         data-highlighted={active ? 'true' : 'false'}
                         style={{
-                          background: active ? 'rgba(245, 158, 11, 0.28)' : 'transparent',
+                          background: active ? spokenHighlightBg : 'transparent',
                           borderRadius: 6,
                           padding: active ? '2px 5px' : 0,
                           marginRight: 4,
@@ -504,7 +713,7 @@ export const StoryWriter: React.FC<{
                         {active && (
                           <Volume2
                             size={15}
-                            color="#D97706"
+                            color={spokenSpeakerColor}
                             style={{ display: 'inline', verticalAlign: 'middle', marginLeft: 5 }}
                           />
                         )}
@@ -546,10 +755,10 @@ export const StoryWriter: React.FC<{
                       margin: 0,
                       position: 'relative',
                       background: '#FFFFFF',
-                      border: '1px solid rgba(24, 24, 27, 0.14)',
+                      border: isToybox ? '2px solid #1E293B' : '1px solid rgba(24, 24, 27, 0.14)',
                       borderRadius: 12,
                       padding: 6,
-                      boxShadow: '0 6px 16px rgba(24, 24, 27, 0.08)',
+                      boxShadow: isToybox ? '3px 3px 0 #1E293B' : '0 6px 16px rgba(24, 24, 27, 0.08)',
                     }}
                   >
                     <img
@@ -601,14 +810,15 @@ export const StoryWriter: React.FC<{
           </div>
         </div>
 
-        {/* Collapsible Dark-Glass My Art Drawer */}
+        {/* Collapsible Theme-Matched My Art Drawer */}
         {showArtDrawer && (
           <aside
             style={{
               width: 158,
               flexShrink: 0,
-              background: 'rgba(20, 25, 34, 0.92)',
-              borderLeft: '1px solid rgba(255,255,255,0.1)',
+              background: 'var(--xplore-surface-elevated)',
+              borderLeft: '1px solid var(--xplore-border-hairline)',
+              color: 'var(--xplore-text-primary)',
               padding: 10,
               overflowY: 'auto',
               display: 'flex',
@@ -616,11 +826,11 @@ export const StoryWriter: React.FC<{
               gap: 8,
             }}
           >
-            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: '#9CA3AF', textTransform: 'uppercase' }}>
+            <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--xplore-text-muted)', textTransform: 'uppercase' }}>
               My Art
             </div>
             {artGallery.length === 0 ? (
-              <div style={{ fontSize: 12, color: '#9CA3AF' }}>Drag .png files from Finder onto your story!</div>
+              <div style={{ fontSize: 12, color: 'var(--xplore-text-muted)' }}>Drag .png files from Finder onto your story!</div>
             ) : (
               artGallery.map((art) => {
                 const src = resolveLoopbackUrl(art.previewImageUrl);
@@ -652,14 +862,14 @@ export const StoryWriter: React.FC<{
         )}
       </div>
 
-      {/* Dark-Glass Save Sheet */}
+      {/* Theme-Tokenized Save Sheet */}
       {showSaveSheet && (
         <div
           data-testid="writer-save-sheet"
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(8, 11, 16, 0.58)',
+            background: isObsidian ? 'rgba(8, 11, 16, 0.58)' : 'rgba(15, 23, 42, 0.36)',
             backdropFilter: 'blur(4px)',
             display: 'flex',
             justifyContent: 'center',
@@ -673,10 +883,11 @@ export const StoryWriter: React.FC<{
             style={{
               width: 380,
               background: 'var(--xplore-surface-elevated)',
+              color: 'var(--xplore-text-primary)',
               borderColor: 'var(--xplore-border-strong)',
               padding: 18,
               gap: 12,
-              boxShadow: '0 24px 54px rgba(0, 0, 0, 0.62)',
+              boxShadow: isToybox ? '4px 4px 0 #1E293B' : '0 24px 54px rgba(0, 0, 0, 0.38)',
             }}
           >
             <div style={{ fontWeight: 600, fontSize: 15 }}>Save Story</div>
@@ -693,15 +904,15 @@ export const StoryWriter: React.FC<{
               style={{
                 padding: '9px 12px',
                 borderRadius: 9,
-                border: '1px solid rgba(255,255,255,0.18)',
-                background: 'rgba(14, 17, 23, 0.85)',
+                border: '1px solid var(--xplore-border-strong)',
+                background: 'var(--xplore-surface-input)',
                 fontSize: 14,
-                color: '#F3F4F6',
+                color: 'var(--xplore-text-primary)',
                 outline: 'none',
               }}
             />
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 12.5, color: '#9CA3AF' }}>Folder:</span>
+              <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted)' }}>Folder:</span>
               {(['My Stories', 'School'] as const).map((f) => (
                 <button
                   key={f}

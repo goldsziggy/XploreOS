@@ -1,50 +1,58 @@
 import React, { useState } from 'react';
-import { AGE_THEMES, GUIDE_IDS, THEME_TOKENS, type AgeTheme, type GuideId } from '@xploreos/shared';
+import {
+  AGE_THEMES,
+  GUIDE_IDS,
+  THEME_TOKENS,
+  VISUAL_THEMES,
+  VISUAL_THEME_META,
+  type AgeTheme,
+  type GuideId,
+  type VisualTheme,
+} from '@xploreos/shared';
 import { Check } from 'lucide-react';
 import { updateProfilePreferences } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
-export type WallpaperId = 'aurora' | 'midnight' | 'horizon' | 'nebula';
+export type WallpaperId = string;
 
-const WALLPAPERS: Array<{ id: WallpaperId; label: string; preview: string }> = [
-  {
-    id: 'aurora',
-    label: 'Obsidian Aurora',
-    preview:
-      'radial-gradient(circle at 65% 35%, rgba(196,128,62,0.42), transparent 62%), radial-gradient(circle at 30% 65%, rgba(44,108,138,0.45), transparent 65%), #0E1117',
-  },
-  {
-    id: 'midnight',
-    label: 'Deep Midnight',
-    preview:
-      'radial-gradient(circle at 55% 32%, rgba(56,114,176,0.45), transparent 66%), #0E1117',
-  },
-  {
-    id: 'horizon',
-    label: 'Warm Horizon',
-    preview:
-      'radial-gradient(circle at 50% 78%, rgba(217,119,6,0.42), transparent 65%), radial-gradient(circle at 38% 24%, rgba(30,64,100,0.42), transparent 65%), #0E1117',
-  },
-  {
-    id: 'nebula',
-    label: 'Emerald Slate',
-    preview:
-      'radial-gradient(circle at 64% 40%, rgba(16,185,129,0.34), transparent 65%), radial-gradient(circle at 30% 52%, rgba(56,189,248,0.36), transparent 65%), #0E1117',
-  },
-];
-
-export const PersonalizePanel: React.FC<{
-  wallpaper: WallpaperId;
+export interface PersonalizePanelProps {
+  visualTheme: VisualTheme;
+  wallpaper: string;
   guideId: string;
   theme: AgeTheme;
-  onChangeWallpaper: (wp: WallpaperId) => void;
+  onChangeVisualTheme: (vt: VisualTheme) => void;
+  onChangeWallpaper: (wp: string) => void;
   onChangeGuide: (guideId: GuideId) => void;
   onChangeTheme: (theme: AgeTheme) => void;
   onNotify?: (msg: string) => void;
-}> = ({ wallpaper, guideId, theme, onChangeWallpaper, onChangeGuide, onChangeTheme, onNotify }) => {
+}
+
+export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
+  visualTheme,
+  wallpaper,
+  guideId,
+  theme,
+  onChangeVisualTheme,
+  onChangeWallpaper,
+  onChangeGuide,
+  onChangeTheme,
+  onNotify,
+}) => {
   const [saving, setSaving] = useState(false);
 
-  const savePref = async (patch: { wallpaper?: WallpaperId; guideId?: GuideId; theme?: AgeTheme }, label: string) => {
+  const activeMeta = VISUAL_THEME_META[visualTheme] ?? VISUAL_THEME_META.obsidian;
+
+  const handleSelectVisualTheme = async (vt: VisualTheme) => {
+    const meta = VISUAL_THEME_META[vt];
+    const defaultWp = meta.defaultWallpaper;
+    onChangeVisualTheme(vt);
+    setSaving(true);
+    await updateProfilePreferences({ visualTheme: vt, wallpaper: defaultWp });
+    setSaving(false);
+    onNotify?.(`Switched theme to ${meta.label}`);
+  };
+
+  const savePref = async (patch: { wallpaper?: string; guideId?: GuideId; theme?: AgeTheme }, label: string) => {
     uiSfx.clickThunk();
     if (patch.wallpaper) onChangeWallpaper(patch.wallpaper);
     if (patch.guideId) onChangeGuide(patch.guideId);
@@ -57,27 +65,198 @@ export const PersonalizePanel: React.FC<{
 
   return (
     <div data-testid="personalize-window" style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: 4 }}>
-      {/* Static Obsidian Atmospheric Wallpapers */}
+      {/* Visual & Sound Theme 4-Card Switcher */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: 13, fontWeight: 600, color: '#F3F4F6' }}>Backdrop Atmosphere</span>
-          {saving && <span style={{ fontSize: 11.5, color: '#9CA3AF' }}>Saving...</span>}
+          <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--xplore-text-primary)' }}>
+            Visual &amp; Sound Theme
+          </span>
+          {saving && <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>Saving...</span>}
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
-          {WALLPAPERS.map((wp) => {
+          {VISUAL_THEMES.map((vt) => {
+            const meta = VISUAL_THEME_META[vt];
+            const p = meta.previewPalette;
+            const active = visualTheme === vt;
+            const isToyboxCard = vt === 'toybox';
+            return (
+              <button
+                key={vt}
+                type="button"
+                data-testid={`personalize-visual-${vt}`}
+                aria-pressed={active}
+                onClick={() => void handleSelectVisualTheme(vt)}
+                style={{
+                  border: `2px solid ${active ? 'var(--xplore-accent)' : 'var(--xplore-border-hairline)'}`,
+                  borderRadius: 13,
+                  padding: 7,
+                  background: active ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+                  color: 'var(--xplore-text-primary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                  textAlign: 'left',
+                  transition: 'border-color 120ms ease, background 120ms ease, transform 90ms ease',
+                }}
+              >
+                {/* Crisp Mini Desktop Preview Swatch */}
+                <div
+                  style={{
+                    width: '100%',
+                    height: 68,
+                    borderRadius: 8,
+                    background: meta.wallpapers[0]?.preview ?? p.canvas,
+                    border: `1px solid ${p.border}`,
+                    position: 'relative',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  {/* Mini Menubar */}
+                  <div
+                    style={{
+                      height: 11,
+                      background: p.chrome,
+                      borderBottom: isToyboxCard ? '1px solid #1E293B' : `1px solid ${p.border}`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0 4px',
+                    }}
+                  >
+                    <span style={{ width: 16, height: 3, borderRadius: 2, background: p.chromeText, opacity: 0.78 }} />
+                    <span style={{ display: 'inline-flex', gap: 2.5, alignItems: 'center' }}>
+                      <span style={{ width: 7, height: 4, borderRadius: 2, background: p.accentSecondary }} />
+                      <span style={{ width: 9, height: 4, borderRadius: 2, background: p.accent }} />
+                    </span>
+                  </div>
+
+                  {/* Mini Window with Titlebar & Accent Dot */}
+                  <div
+                    style={{
+                      width: '74%',
+                      height: 36,
+                      margin: '0 auto',
+                      borderRadius: 5,
+                      background: p.window,
+                      border: isToyboxCard ? '1.5px solid #1E293B' : `1px solid ${p.border}`,
+                      boxShadow: isToyboxCard ? '0 2px 0 #1E293B' : '0 3px 8px rgba(0, 0, 0, 0.22)',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: 9,
+                        background: p.titlebar,
+                        borderBottom: isToyboxCard ? '1px solid #1E293B' : `1px solid ${p.border}`,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 2.5,
+                        padding: '0 4px',
+                      }}
+                    >
+                      <span style={{ width: 3.5, height: 3.5, borderRadius: '50%', background: '#FF5F56' }} />
+                      <span style={{ width: 3.5, height: 3.5, borderRadius: '50%', background: '#FACC15' }} />
+                      <span style={{ width: 3.5, height: 3.5, borderRadius: '50%', background: '#22C55E' }} />
+                    </div>
+                    <div
+                      style={{
+                        flex: 1,
+                        padding: '4px 5px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 4,
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: 1 }}>
+                        <span style={{ width: '82%', height: 3, borderRadius: 2, background: p.ink, opacity: 0.72 }} />
+                        <span style={{ width: '56%', height: 2.5, borderRadius: 2, background: p.inkMuted, opacity: 0.65 }} />
+                      </div>
+                      <span
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: '50%',
+                          background: p.accent,
+                          border: isToyboxCard ? '1px solid #1E293B' : 'none',
+                          flexShrink: 0,
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mini Dock */}
+                  <div
+                    style={{
+                      width: '54%',
+                      height: 7,
+                      margin: '0 auto 3px',
+                      borderRadius: 4,
+                      background: p.chrome,
+                      border: isToyboxCard ? '1px solid #1E293B' : `1px solid ${p.border}`,
+                    }}
+                  />
+
+                  {active && (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: 13,
+                        right: 4,
+                        width: 17,
+                        height: 17,
+                        borderRadius: '50%',
+                        background: 'var(--xplore-semantic-ok)',
+                        color: '#ffffff',
+                        display: 'grid',
+                        placeItems: 'center',
+                        boxShadow: '0 1px 4px rgba(0,0,0,0.3)',
+                      }}
+                    >
+                      <Check size={10} strokeWidth={3} />
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ padding: '0 2px' }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.25 }}>{meta.label}</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--xplore-text-muted)', lineHeight: 1.3 }}>
+                    {meta.tagline}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Active Theme Backdrop Wallpaper Variants */}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>
+          Backdrop Atmosphere · {activeMeta.label}
+        </span>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+          {activeMeta.wallpapers.map((wp) => {
             const active = wallpaper === wp.id;
             return (
               <button
                 key={wp.id}
                 type="button"
                 data-testid={`personalize-wp-${wp.id}`}
+                aria-pressed={active}
                 onClick={() => void savePref({ wallpaper: wp.id }, wp.label)}
                 style={{
-                  border: `1.5px solid ${active ? '#10B981' : 'rgba(255,255,255,0.12)'}`,
+                  border: `1.5px solid ${active ? 'var(--xplore-semantic-ok)' : 'var(--xplore-border-hairline)'}`,
                   borderRadius: 12,
                   padding: 6,
-                  background: 'rgba(20, 25, 34, 0.72)',
-                  color: '#F3F4F6',
+                  background: active ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+                  color: 'var(--xplore-text-primary)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -88,9 +267,10 @@ export const PersonalizePanel: React.FC<{
                 <div
                   style={{
                     width: '100%',
-                    height: 52,
+                    height: 46,
                     borderRadius: 8,
                     background: wp.preview,
+                    border: '1px solid var(--xplore-border-hairline)',
                     position: 'relative',
                   }}
                 >
@@ -100,20 +280,20 @@ export const PersonalizePanel: React.FC<{
                         position: 'absolute',
                         top: 5,
                         right: 5,
-                        width: 18,
-                        height: 18,
+                        width: 17,
+                        height: 17,
                         borderRadius: '50%',
-                        background: '#10B981',
-                        color: '#06281C',
+                        background: 'var(--xplore-semantic-ok)',
+                        color: '#ffffff',
                         display: 'grid',
                         placeItems: 'center',
                       }}
                     >
-                      <Check size={11} strokeWidth={3} />
+                      <Check size={10} strokeWidth={3} />
                     </span>
                   )}
                 </div>
-                <span style={{ fontSize: 12, fontWeight: 500 }}>{wp.label}</span>
+                <span style={{ fontSize: 11.5, fontWeight: 600, textAlign: 'center' }}>{wp.label}</span>
               </button>
             );
           })}
@@ -122,7 +302,9 @@ export const PersonalizePanel: React.FC<{
 
       {/* Guide Portrait Selection */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: '#F3F4F6' }}>Today Guide Companion</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>
+          Today Guide Companion
+        </span>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 10 }}>
           {GUIDE_IDS.map((id) => {
             const active = guideId === id;
@@ -132,13 +314,14 @@ export const PersonalizePanel: React.FC<{
                 key={id}
                 type="button"
                 data-testid={`personalize-guide-${id}`}
+                aria-pressed={active}
                 onClick={() => void savePref({ guideId: id }, `${name} guide`)}
                 style={{
-                  border: `1.5px solid ${active ? '#F59E0B' : 'rgba(255,255,255,0.12)'}`,
+                  border: `1.5px solid ${active ? 'var(--xplore-semantic-warn)' : 'var(--xplore-border-hairline)'}`,
                   borderRadius: 12,
                   padding: 8,
-                  background: active ? 'rgba(245, 158, 11, 0.14)' : 'rgba(20, 25, 34, 0.72)',
-                  color: '#F3F4F6',
+                  background: active ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+                  color: 'var(--xplore-text-primary)',
                   cursor: 'pointer',
                   display: 'flex',
                   flexDirection: 'column',
@@ -149,7 +332,7 @@ export const PersonalizePanel: React.FC<{
                 <img
                   src={`/games/guides/${id}/portrait.jpg`}
                   alt={name}
-                  style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover' }}
+                  style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover' }}
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).src = '/assets/avatar-fox.png';
                   }}
@@ -163,7 +346,9 @@ export const PersonalizePanel: React.FC<{
 
       {/* Ergonomics & Text Comfort Tier */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: '#F3F4F6' }}>Text Size &amp; Workspace Comfort</span>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>
+          Text Size &amp; Workspace Comfort
+        </span>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
           {AGE_THEMES.map((t) => {
             const tok = THEME_TOKENS[t];
@@ -173,13 +358,14 @@ export const PersonalizePanel: React.FC<{
                 key={t}
                 type="button"
                 data-testid={`personalize-theme-${t}`}
+                aria-pressed={active}
                 onClick={() => void savePref({ theme: t }, `${tok.label} layout`)}
                 style={{
-                  border: `1.5px solid ${active ? '#38BDF8' : 'rgba(255,255,255,0.12)'}`,
+                  border: `1.5px solid ${active ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-hairline)'}`,
                   borderRadius: 12,
                   padding: '10px 12px',
-                  background: active ? 'rgba(56, 189, 248, 0.14)' : 'rgba(20, 25, 34, 0.72)',
-                  color: '#F3F4F6',
+                  background: active ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+                  color: 'var(--xplore-text-primary)',
                   textAlign: 'left',
                   cursor: 'pointer',
                   display: 'flex',
@@ -188,7 +374,7 @@ export const PersonalizePanel: React.FC<{
                 }}
               >
                 <div style={{ fontSize: 13.5, fontWeight: 600 }}>{tok.label}</div>
-                <div style={{ fontSize: 11.5, color: '#9CA3AF' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>
                   Ages {tok.ages} · {tok.minLabelPx}px+ labels
                 </div>
               </button>

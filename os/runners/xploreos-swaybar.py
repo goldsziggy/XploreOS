@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-XploreOS Native Swaybar Status Generator (SpaceX / xAI Obsidian Telemetry Bar)
+XploreOS Native Swaybar Status Generator (4-Theme Telemetry Bar)
 
 Implements the Swaybar / i3bar JSON protocol v1 with click_events enabled.
 Displayed on Workspace 2+ while native Wayland/Flatpak/retro apps run so
 Home (F12), Today progress, Coins, Time Left, active Dictation HUD, Battery,
-and Clock stay persistently visible and clickable.
+and Clock stay persistently visible and clickable across all 4 visual themes
+(Obsidian, Toybox Pop, Fieldcraft Atlas, and Maker Bench).
 """
 
 import http.client
@@ -24,7 +25,7 @@ FAST_POLL_SEC = 1.5
 SLOW_POLL_SEC = 4.5
 HTTP_TIMEOUT_SEC = 1.0
 
-# SpaceX / xAI v0.3 Palette Tokens
+# Default Obsidian Palette Tokens (preserved for backwards compatibility)
 BG_SURFACE = "#141922"
 BG_ELEVATED = "#1C2330"
 BG_CYAN_TINT = "#0E2A38"
@@ -39,6 +40,142 @@ SEMANTIC_OK = "#10B981"
 SEMANTIC_WARN = "#F59E0B"
 SEMANTIC_CYAN = "#38BDF8"
 SEMANTIC_STOP = "#EF4444"
+
+# 4-Theme Native Swaybar Palettes (Obsidian, Toybox Pop, Fieldcraft Atlas, Maker Bench)
+THEME_PALETTES: dict[str, dict[str, object]] = {
+    "obsidian": {
+        "bg_surface": "#141922",
+        "bg_elevated": "#1C2330",
+        "bg_home": "#1C2330",
+        "text_home": "#F3F4F6",
+        "border_home": "#3B475C",
+        "bg_today": "#141922",
+        "text_today": "#F3F4F6",
+        "bg_today_done": "#0D2920",
+        "text_today_done": "#10B981",
+        "border_today_done": "#10B981",
+        "bg_coins": "#141922",
+        "text_coins": "#10B981",
+        "border_coins": "#2A3342",
+        "bg_time": "#141922",
+        "text_time": "#F3F4F6",
+        "border_default": "#2A3342",
+        "border_width": 1,
+        "text_primary": "#F3F4F6",
+        "text_muted": "#9CA3AF",
+        "ok": "#10B981",
+        "warn": "#F59E0B",
+        "cyan": "#38BDF8",
+        "stop": "#EF4444",
+        "bg_ok_tint": "#0D2920",
+        "bg_warn_tint": "#2D210B",
+        "bg_cyan_tint": "#0E2A38",
+        "bg_stop_tint": "#331217",
+        "text_on_ok_tint": "#10B981",
+        "text_on_warn_tint": "#F59E0B",
+        "text_on_cyan_tint": "#38BDF8",
+        "text_on_stop_tint": "#EF4444",
+    },
+    "toybox": {
+        "bg_surface": "#FFFFFF",
+        "bg_elevated": "#FEF08A",
+        "bg_home": "#FEF08A",
+        "text_home": "#0F172A",
+        "border_home": "#1E293B",
+        "bg_today": "#86EFAC",
+        "text_today": "#0F172A",
+        "bg_today_done": "#4ADE80",
+        "text_today_done": "#0F172A",
+        "border_today_done": "#1E293B",
+        "bg_coins": "#FDE047",
+        "text_coins": "#0F172A",
+        "border_coins": "#1E293B",
+        "bg_time": "#7DD3FC",
+        "text_time": "#0F172A",
+        "border_default": "#1E293B",
+        "border_width": 2,
+        "text_primary": "#0F172A",
+        "text_muted": "#475569",
+        "ok": "#15803D",
+        "warn": "#C2410C",
+        "cyan": "#0369A1",
+        "stop": "#BE123C",
+        "bg_ok_tint": "#86EFAC",
+        "bg_warn_tint": "#FED7AA",
+        "bg_cyan_tint": "#7DD3FC",
+        "bg_stop_tint": "#FECDD3",
+        "text_on_ok_tint": "#0F172A",
+        "text_on_warn_tint": "#0F172A",
+        "text_on_cyan_tint": "#0F172A",
+        "text_on_stop_tint": "#9F1239",
+    },
+    "fieldcraft": {
+        "bg_surface": "#1C2A24",
+        "bg_elevated": "#263830",
+        "bg_home": "#263830",
+        "text_home": "#F4F1EA",
+        "border_home": "#3B5247",
+        "bg_today": "#1C2A24",
+        "text_today": "#F4F1EA",
+        "bg_today_done": "#2D7A53",
+        "text_today_done": "#F4F1EA",
+        "border_today_done": "#86EFAC",
+        "bg_coins": "#263830",
+        "text_coins": "#E5A94C",
+        "border_coins": "#3B5247",
+        "bg_time": "#1C2A24",
+        "text_time": "#F4F1EA",
+        "border_default": "#32473D",
+        "border_width": 1,
+        "text_primary": "#F4F1EA",
+        "text_muted": "#B7C2B9",
+        "ok": "#86EFAC",
+        "warn": "#E5A94C",
+        "cyan": "#7DD3C0",
+        "stop": "#F87171",
+        "bg_ok_tint": "#2D7A53",
+        "bg_warn_tint": "#3D2F16",
+        "bg_cyan_tint": "#1E3D35",
+        "bg_stop_tint": "#401C1B",
+        "text_on_ok_tint": "#F4F1EA",
+        "text_on_warn_tint": "#E5A94C",
+        "text_on_cyan_tint": "#F4F1EA",
+        "text_on_stop_tint": "#FCA5A5",
+    },
+    "maker": {
+        "bg_surface": "#202328",
+        "bg_elevated": "#2A2F37",
+        "bg_home": "#2A2F37",
+        "text_home": "#F3F4F6",
+        "border_home": "#434A56",
+        "bg_today": "#202328",
+        "text_today": "#F3F4F6",
+        "bg_today_done": "#112D24",
+        "text_today_done": "#10B981",
+        "border_today_done": "#10B981",
+        "bg_coins": "#FF5A1F",
+        "text_coins": "#FFFFFF",
+        "border_coins": "#FF5A1F",
+        "bg_time": "#202328",
+        "text_time": "#F3F4F6",
+        "border_default": "#373D47",
+        "border_width": 1,
+        "text_primary": "#F3F4F6",
+        "text_muted": "#9CA3AF",
+        "ok": "#10B981",
+        "warn": "#FF5A1F",
+        "cyan": "#38BDF8",
+        "stop": "#EF4444",
+        "bg_ok_tint": "#112D24",
+        "bg_warn_tint": "#3B1F14",
+        "bg_cyan_tint": "#112A3A",
+        "bg_stop_tint": "#38161A",
+        "text_on_ok_tint": "#10B981",
+        "text_on_warn_tint": "#FF7A47",
+        "text_on_cyan_tint": "#38BDF8",
+        "text_on_stop_tint": "#F87171",
+    },
+}
 
 WAKE_EVENT = threading.Event()
 FORCE_REFRESH_EVENT = threading.Event()
@@ -241,6 +378,17 @@ def read_sysfs_battery() -> tuple[int | None, bool]:
     return pct, charging
 
 
+def resolve_visual_theme(bootstrap: dict | None) -> str:
+    if isinstance(bootstrap, dict):
+        profile = bootstrap.get("profile")
+        raw = profile.get("visualTheme") if isinstance(profile, dict) else None
+        if not raw:
+            raw = bootstrap.get("visualTheme")
+        if isinstance(raw, str) and raw in THEME_PALETTES:
+            return raw
+    return "obsidian"
+
+
 def pill(
     name: str,
     text: str,
@@ -248,6 +396,7 @@ def pill(
     background: str = BG_SURFACE,
     border: str = BORDER_HAIRLINE,
     min_width: int | None = None,
+    border_width: int = 1,
 ) -> dict:
     block = {
         "name": name,
@@ -255,10 +404,10 @@ def pill(
         "color": color,
         "background": background,
         "border": border,
-        "border_top": 1,
-        "border_bottom": 1,
-        "border_left": 1,
-        "border_right": 1,
+        "border_top": border_width,
+        "border_bottom": border_width,
+        "border_left": border_width,
+        "border_right": border_width,
         "separator": False,
         "separator_block_width": 8,
         "align": "center",
@@ -270,15 +419,24 @@ def pill(
 
 def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict | None) -> list[dict]:
     blocks: list[dict] = []
+    visual_theme = resolve_visual_theme(bootstrap)
+    p = THEME_PALETTES[visual_theme]
+    bw = int(p["border_width"])
+    is_toybox = visual_theme == "toybox"
+    border_default = str(p["border_default"])
+
+    def status_border(semantic_color: str) -> str:
+        return border_default if is_toybox else semantic_color
 
     # 1. Clickable Home (F12) pill
     blocks.append(
         pill(
             "home",
             "\u25c0 Home (F12)",
-            color=TEXT_PRIMARY,
-            background=BG_ELEVATED,
-            border="#3B475C",
+            color=str(p["text_home"]),
+            background=str(p["bg_home"]),
+            border=str(p["border_home"]),
+            border_width=bw,
         )
     )
 
@@ -295,13 +453,14 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
         pill(
             "active_app",
             active_app,
-            color=TEXT_PRIMARY,
-            background=BG_SURFACE,
-            border=BORDER_HAIRLINE,
+            color=str(p["text_primary"]),
+            background=str(p["bg_surface"]),
+            border=border_default,
+            border_width=bw,
         )
     )
 
-    # 3. Dictation HUD pill (highlighted in Cyan when Listening, Amber when Transcribing)
+    # 3. Dictation HUD pill (highlighted in Cyan when Listening, Warn when Transcribing)
     dict_state = dictation if isinstance(dictation, dict) else (
         bootstrap.get("dictation") if isinstance(bootstrap, dict) else None
     )
@@ -311,9 +470,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "dictation",
                 "\u25cf Dictation: Listening...",
-                color=SEMANTIC_CYAN,
-                background=BG_CYAN_TINT,
-                border=SEMANTIC_CYAN,
+                color=str(p["text_on_cyan_tint"]),
+                background=str(p["bg_cyan_tint"]),
+                border=status_border(str(p["cyan"])),
+                border_width=bw,
             )
         )
     elif status == "transcribing":
@@ -321,9 +481,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "dictation",
                 "\u25cc Dictation: Transcribing...",
-                color=SEMANTIC_WARN,
-                background=BG_AMBER_TINT,
-                border=SEMANTIC_WARN,
+                color=str(p["text_on_warn_tint"]),
+                background=str(p["bg_warn_tint"]),
+                border=status_border(str(p["warn"])),
+                border_width=bw,
             )
         )
     elif status == "injected":
@@ -331,9 +492,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "dictation",
                 "\u2713 Dictation: Sent",
-                color=SEMANTIC_OK,
-                background=BG_EMERALD_TINT,
-                border=SEMANTIC_OK,
+                color=str(p["text_on_ok_tint"]),
+                background=str(p["bg_ok_tint"]),
+                border=status_border(str(p["ok"])),
+                border_width=bw,
             )
         )
     elif status == "error":
@@ -341,9 +503,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "dictation",
                 "! Dictation Error",
-                color=SEMANTIC_STOP,
-                background=BG_CRIMSON_TINT,
-                border=SEMANTIC_STOP,
+                color=str(p["text_on_stop_tint"]),
+                background=str(p["bg_stop_tint"]),
+                border=status_border(str(p["stop"])),
+                border_width=bw,
             )
         )
 
@@ -365,9 +528,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "today",
                 f"Today {done_count}/{total_count}",
-                color=SEMANTIC_OK if all_done else TEXT_PRIMARY,
-                background=BG_EMERALD_TINT if all_done else BG_SURFACE,
-                border=SEMANTIC_OK if all_done else BORDER_HAIRLINE,
+                color=str(p["text_today_done"]) if all_done else str(p["text_today"]),
+                background=str(p["bg_today_done"]) if all_done else str(p["bg_today"]),
+                border=str(p["border_today_done"]) if all_done else border_default,
+                border_width=bw,
             )
         )
 
@@ -378,9 +542,10 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             pill(
                 "coins",
                 f"{balance} Coins",
-                color=SEMANTIC_OK,
-                background=BG_SURFACE,
-                border=BORDER_HAIRLINE,
+                color=str(p["text_coins"]),
+                background=str(p["bg_coins"]),
+                border=str(p["border_coins"]),
+                border_width=bw,
             )
         )
 
@@ -395,21 +560,35 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
                 pill(
                     "time_left",
                     "Free Explore",
-                    color=SEMANTIC_OK,
-                    background=BG_EMERALD_TINT,
-                    border=SEMANTIC_OK,
+                    color=str(p["text_on_ok_tint"]),
+                    background=str(p["bg_ok_tint"]),
+                    border=status_border(str(p["ok"])),
+                    border_width=bw,
                 )
             )
         elif remaining is not None:
             rem_int = max(0, int(remaining))
             if rem_int <= 5:
-                t_color, t_bg, t_border = SEMANTIC_STOP, BG_CRIMSON_TINT, SEMANTIC_STOP
+                t_color = str(p["text_on_stop_tint"])
+                t_bg = str(p["bg_stop_tint"])
+                t_border = status_border(str(p["stop"]))
             elif rem_int <= 15:
-                t_color, t_bg, t_border = SEMANTIC_WARN, BG_AMBER_TINT, SEMANTIC_WARN
+                t_color = str(p["text_on_warn_tint"])
+                t_bg = str(p["bg_warn_tint"])
+                t_border = status_border(str(p["warn"]))
             else:
-                t_color, t_bg, t_border = TEXT_PRIMARY, BG_SURFACE, BORDER_HAIRLINE
+                t_color = str(p["text_time"])
+                t_bg = str(p["bg_time"])
+                t_border = border_default
             blocks.append(
-                pill("time_left", f"{rem_int}m left", color=t_color, background=t_bg, border=t_border)
+                pill(
+                    "time_left",
+                    f"{rem_int}m left",
+                    color=t_color,
+                    background=t_bg,
+                    border=t_border,
+                    border_width=bw,
+                )
             )
 
     # 7. Battery pill
@@ -426,21 +605,43 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
     if bat_pct is not None:
         icon = "\u26a1" if charging else "\U0001f50b"
         if bat_pct <= 10 and not charging:
-            b_color, b_bg, b_border = SEMANTIC_STOP, BG_CRIMSON_TINT, SEMANTIC_STOP
+            b_color = str(p["text_on_stop_tint"])
+            b_bg = str(p["bg_stop_tint"])
+            b_border = status_border(str(p["stop"]))
         elif bat_pct <= 20 and not charging:
-            b_color, b_bg, b_border = SEMANTIC_WARN, BG_AMBER_TINT, SEMANTIC_WARN
+            b_color = str(p["text_on_warn_tint"])
+            b_bg = str(p["bg_warn_tint"])
+            b_border = status_border(str(p["warn"]))
         elif charging:
-            b_color, b_bg, b_border = SEMANTIC_OK, BG_SURFACE, BORDER_HAIRLINE
+            b_color = str(p["ok"])
+            b_bg = str(p["bg_surface"])
+            b_border = border_default
         else:
-            b_color, b_bg, b_border = TEXT_PRIMARY, BG_SURFACE, BORDER_HAIRLINE
+            b_color = str(p["text_primary"])
+            b_bg = str(p["bg_surface"])
+            b_border = border_default
         blocks.append(
-            pill("battery", f"{icon} {bat_pct}%", color=b_color, background=b_bg, border=b_border)
+            pill(
+                "battery",
+                f"{icon} {bat_pct}%",
+                color=b_color,
+                background=b_bg,
+                border=b_border,
+                border_width=bw,
+            )
         )
 
     # 8. Clock
     now_str = time.strftime("%I:%M %p").lstrip("0")
     blocks.append(
-        pill("clock", now_str, color=TEXT_PRIMARY, background=BG_SURFACE, border=BORDER_HAIRLINE)
+        pill(
+            "clock",
+            now_str,
+            color=str(p["text_primary"]),
+            background=str(p["bg_surface"]),
+            border=border_default,
+            border_width=bw,
+        )
     )
 
     return blocks

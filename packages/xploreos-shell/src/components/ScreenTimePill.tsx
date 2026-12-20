@@ -19,9 +19,9 @@ export const ScreenTimePill: React.FC<ScreenTimePillProps> = React.memo(
       onClick={onClick}
     >
       {freeExploreMode ? (
-        <Sparkles size={13} color="#10B981" />
+        <Sparkles size={13} className="xploreos-timer-icon ok" />
       ) : (
-        <Clock size={13} color={remainingMinutes <= 10 ? '#F59E0B' : '#9CA3AF'} />
+        <Clock size={13} className={`xploreos-timer-icon ${remainingMinutes <= 10 ? 'warn' : ''}`} />
       )}
       <span>{freeExploreMode ? 'Free Explore' : `${remainingMinutes}m`}</span>
     </button>

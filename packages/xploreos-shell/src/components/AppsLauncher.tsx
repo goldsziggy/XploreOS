@@ -43,7 +43,8 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
         flexDirection: 'column',
         gap: 16,
         padding: '14px 18px 18px',
-        background: 'rgba(18, 22, 30, 0.45)',
+        background: 'var(--xplore-surface-window)',
+        color: 'var(--xplore-text-primary)',
       }}
     >
       {/* Centered Segmented Filter Pill Bar (Mock 15) */}
@@ -57,8 +58,8 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
             gap: 4,
             padding: 4,
             borderRadius: 999,
-            background: 'rgba(14, 17, 23, 0.72)',
-            border: '1px solid rgba(255, 255, 255, 0.11)',
+            background: 'var(--xplore-surface-tile)',
+            border: '1px solid var(--xplore-border-hairline)',
           }}
         >
           {FILTER_TABS.map((tab) => {
@@ -82,8 +83,8 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                   fontSize: 13.5,
                   fontWeight: active ? 700 : 500,
                   cursor: 'pointer',
-                  background: active ? '#F2B866' : 'transparent',
-                  color: active ? '#18181B' : '#D1D5DB',
+                  background: active ? 'var(--xplore-accent)' : 'transparent',
+                  color: active ? '#0F172A' : 'var(--xplore-text-secondary)',
                   transition: 'background 110ms ease, color 110ms ease',
                 }}
               >
@@ -104,9 +105,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
               borderRadius: 999,
               fontSize: 12,
               fontWeight: 600,
-              background: 'rgba(16, 185, 129, 0.16)',
-              border: '1px solid rgba(16, 185, 129, 0.42)',
-              color: '#6EE7B7',
+              background: 'rgba(16, 185, 129, 0.14)',
+              border: '1px solid var(--xplore-semantic-ok)',
+              color: 'var(--xplore-semantic-ok)',
             }}
           >
             <Sparkles size={13} />
@@ -121,11 +122,11 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
           style={{
             margin: 'auto',
             textAlign: 'center',
-            color: '#9CA3AF',
+            color: 'var(--xplore-text-muted)',
             padding: 32,
           }}
         >
-          <div style={{ fontSize: 15, fontWeight: 600, color: '#F3F4F6' }}>No apps in this category yet</div>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>No apps in this category yet</div>
           <div style={{ fontSize: 13, marginTop: 4 }}>Try switching back to All to see every world and tool.</div>
         </div>
       ) : (
@@ -163,7 +164,7 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                     aspectRatio: '16 / 10',
                     flexShrink: 0,
                     overflow: 'hidden',
-                    background: '#161C27',
+                    background: 'var(--xplore-surface-tile)',
                     position: 'relative',
                   }}
                 >
@@ -194,9 +195,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                         fontWeight: 600,
                         textTransform: 'uppercase',
                         letterSpacing: '0.04em',
-                        background: 'rgba(14, 17, 23, 0.78)',
-                        border: '1px solid rgba(255, 255, 255, 0.14)',
-                        color: '#D1D5DB',
+                        background: 'var(--xplore-surface-elevated)',
+                        border: '1px solid var(--xplore-border-strong)',
+                        color: 'var(--xplore-text-primary)',
                       }}
                     >
                       {card.runner === 'retro' ? 'Classic' : 'Native'}
@@ -219,7 +220,7 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                     style={{
                       fontSize: 13,
                       fontWeight: 600,
-                      color: '#F3F4F6',
+                      color: 'var(--xplore-text-primary)',
                       lineHeight: 1.25,
                       display: '-webkit-box',
                       WebkitLineClamp: 2,
@@ -242,9 +243,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                         borderRadius: 999,
                         fontSize: 12,
                         fontWeight: 600,
-                        background: 'rgba(245, 158, 11, 0.16)',
-                        border: '1px solid rgba(245, 158, 11, 0.48)',
-                        color: '#FBBF24',
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        border: '1px solid var(--xplore-semantic-warn)',
+                        color: 'var(--xplore-semantic-warn)',
                       }}
                     >
                       <Lock size={11} />
@@ -259,9 +260,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                         borderRadius: 999,
                         fontSize: 12,
                         fontWeight: 600,
-                        background: 'rgba(16, 185, 129, 0.16)',
-                        border: '1px solid rgba(16, 185, 129, 0.42)',
-                        color: '#34D399',
+                        background: 'rgba(16, 185, 129, 0.14)',
+                        border: '1px solid var(--xplore-semantic-ok)',
+                        color: 'var(--xplore-semantic-ok)',
                       }}
                     >
                       +{earn} Coins
@@ -275,9 +276,9 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                         borderRadius: 999,
                         fontSize: 12,
                         fontWeight: 600,
-                        background: 'rgba(16, 185, 129, 0.16)',
-                        border: '1px solid rgba(16, 185, 129, 0.42)',
-                        color: '#34D399',
+                        background: 'rgba(16, 185, 129, 0.14)',
+                        border: '1px solid var(--xplore-semantic-ok)',
+                        color: 'var(--xplore-semantic-ok)',
                       }}
                     >
                       {freeExploreMode ? 'Free Explore' : 'Unlocked'}
@@ -292,8 +293,8 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                         fontSize: 12,
                         fontWeight: 600,
                         background: 'rgba(56, 189, 248, 0.14)',
-                        border: '1px solid rgba(56, 189, 248, 0.36)',
-                        color: '#7DD3FC',
+                        border: '1px solid var(--xplore-accent-cyan)',
+                        color: 'var(--xplore-accent-cyan)',
                       }}
                     >
                       Create

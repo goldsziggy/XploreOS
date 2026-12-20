@@ -9,11 +9,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import type {
-  DictationHotkey,
-  DictationMode,
-  DictationState,
-  ShellWsEvent,
+import {
+  DEFAULT_VISUAL_THEME,
+  resolveVisualTheme,
+  type DictationHotkey,
+  type DictationMode,
+  type DictationState,
+  type ShellWsEvent,
+  type VisualTheme,
 } from '@xploreos/shared';
 
 const execFileAsync = promisify(execFile);
@@ -42,9 +45,14 @@ export interface EvdevInputEvent {
   value: number;
 }
 
+export type DictationSfxCue = 'dictation-start' | 'dictation-stop';
+
 export interface HandyDictationDeps {
   broadcastShellEvent: (event: ShellWsEvent) => void;
   getTargetSurface?: () => Promise<'dom' | 'wayland'>;
+  getActiveVisualTheme?: () => VisualTheme;
+  assetsDirs?: string[];
+  isAudioMuted?: () => boolean;
   initialHotkey?: DictationHotkey;
   initialMode?: DictationMode;
   sttModelDir?: string;
@@ -53,6 +61,34 @@ export interface HandyDictationDeps {
   platform?: NodeJS.Platform;
   transcribeWavOverride?: (wavPath: string) => Promise<string>;
   injectWaylandOverride?: (text: string) => Promise<boolean>;
+}
+
+/**
+ * Resolves the themed dictation cue `.ogg` file across shared asset roots:
+ *   1. `sfx/<visualTheme>/<cue>.ogg`
+ *   2. `sfx/obsidian/<cue>.ogg`
+ *   3. `sfx/<cue>.ogg`
+ */
+export function resolveThemeDictationSfxPath(
+  assetsDirs: string[],
+  visualTheme: VisualTheme,
+  cue: DictationSfxCue
+): string | null {
+  const theme = resolveVisualTheme(visualTheme);
+  const candidates = [path.join('sfx', theme, `${cue}.ogg`)];
+  if (theme !== DEFAULT_VISUAL_THEME) {
+    candidates.push(path.join('sfx', DEFAULT_VISUAL_THEME, `${cue}.ogg`));
+  }
+  candidates.push(path.join('sfx', `${cue}.ogg`));
+
+  for (const rel of candidates) {
+    for (const dir of assetsDirs) {
+      if (!dir) continue;
+      const full = path.join(dir, rel);
+      if (existsSync(full)) return full;
+    }
+  }
+  return null;
 }
 
 export interface TranscribeBufferResult {
@@ -365,6 +401,9 @@ finally:
 export class HandyDictationService {
   private readonly broadcastShellEvent: (event: ShellWsEvent) => void;
   private readonly getTargetSurface: () => Promise<'dom' | 'wayland'>;
+  private readonly getActiveVisualTheme: () => VisualTheme;
+  private readonly assetsDirs: string[];
+  private readonly isAudioMuted: () => boolean;
   private readonly sttModelDir: string;
   private readonly doubleTapWindowMs: number;
   private readonly maxRecordDurationMs: number;
@@ -395,6 +434,9 @@ export class HandyDictationService {
   constructor(deps: HandyDictationDeps) {
     this.broadcastShellEvent = deps.broadcastShellEvent;
     this.getTargetSurface = deps.getTargetSurface ?? (async () => 'dom');
+    this.getActiveVisualTheme = deps.getActiveVisualTheme ?? (() => DEFAULT_VISUAL_THEME);
+    this.assetsDirs = deps.assetsDirs ?? [];
+    this.isAudioMuted = deps.isAudioMuted ?? (() => false);
     this.sttModelDir = deps.sttModelDir ?? process.env.XPLOREOS_STT_DIR ?? '/var/lib/xploreos/stt';
     this.doubleTapWindowMs = deps.doubleTapWindowMs ?? DEFAULT_DOUBLE_TAP_WINDOW_MS;
     this.maxRecordDurationMs = deps.maxRecordDurationMs ?? DEFAULT_MAX_RECORD_DURATION_MS;
@@ -681,6 +723,9 @@ export class HandyDictationService {
 
     if (this.activeSessionId === sessionId && this.state.status === 'listening' && !this.disposed) {
       this.state.targetSurface = target;
+      if (target === 'wayland') {
+        this.playWaylandDictationCue('dictation-start');
+      }
     }
   }
 
@@ -703,6 +748,9 @@ export class HandyDictationService {
 
   private async finishListeningAndTranscribe(): Promise<void> {
     const sessionId = this.activeSessionId;
+    if (this.state.targetSurface === 'wayland') {
+      this.playWaylandDictationCue('dictation-stop');
+    }
     this.clearTimers();
     await this.stopCaptureProcessGracefully();
 
@@ -787,6 +835,73 @@ export class HandyDictationService {
     };
     this.emitState();
     this.scheduleResetToIdle();
+  }
+
+  private playWaylandDictationCue(cue: DictationSfxCue): void {
+    if (this.platform !== 'linux') return;
+    try {
+      if (this.isAudioMuted()) return;
+    } catch {
+      // Ignore mute callback errors
+    }
+    if (this.assetsDirs.length === 0) return;
+
+    let visualTheme: VisualTheme = DEFAULT_VISUAL_THEME;
+    try {
+      visualTheme = resolveVisualTheme(this.getActiveVisualTheme());
+    } catch {
+      visualTheme = DEFAULT_VISUAL_THEME;
+    }
+
+    const sfxPath = resolveThemeDictationSfxPath(this.assetsDirs, visualTheme, cue);
+    if (!sfxPath) return;
+
+    const pwPlay = findBinary(['/usr/bin/pw-play', '/usr/local/bin/pw-play'], 'pw-play');
+    const paplay = findBinary(['/usr/bin/paplay', '/usr/local/bin/paplay'], 'paplay');
+    const playerBin = pwPlay ?? paplay;
+    if (!playerBin) return;
+
+    const runuserBin = findBinary(['/usr/sbin/runuser', '/sbin/runuser', '/usr/bin/runuser'], 'runuser');
+    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+    const kidUid = resolveKidUid();
+    const runtimeDir = `/run/user/${kidUid}`;
+
+    let cmd = playerBin;
+    let args: string[] = [sfxPath];
+    let env: NodeJS.ProcessEnv | undefined;
+
+    if (isRoot && runuserBin && existsSync(runtimeDir)) {
+      cmd = runuserBin;
+      args = [
+        '-u',
+        'kid',
+        '--',
+        'env',
+        `XDG_RUNTIME_DIR=${runtimeDir}`,
+        `PIPEWIRE_RUNTIME_DIR=${runtimeDir}`,
+        playerBin,
+        sfxPath,
+      ];
+    } else {
+      env = {
+        ...process.env,
+        XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || runtimeDir,
+        PIPEWIRE_RUNTIME_DIR: process.env.PIPEWIRE_RUNTIME_DIR || runtimeDir,
+      };
+    }
+
+    try {
+      const child = spawn(cmd, args, {
+        stdio: 'ignore',
+        ...(env ? { env } : {}),
+      });
+      child.on('error', () => {
+        // Fire-and-forget acoustic cue
+      });
+      child.unref?.();
+    } catch {
+      // Ignore spawn failure
+    }
   }
 
   private async injectViaWayland(text: string): Promise<boolean> {

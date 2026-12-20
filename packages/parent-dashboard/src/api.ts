@@ -23,6 +23,7 @@ import type {
   SystemTelemetry,
   TailscaleStatus,
   UnifiedWindowEntry,
+  VisualTheme,
 } from '@xploreos/shared';
 
 export interface DeviceStatus {
@@ -96,6 +97,7 @@ export interface DashboardChild {
   displayName: string;
   avatarUrl: string;
   theme: AgeTheme;
+  visualTheme?: VisualTheme;
   dailyLimitMinutes: number;
   appsRestricted: boolean;
   allowedAppSlugs: string[];
@@ -1230,7 +1232,13 @@ export async function setDashboardChildApps(id: string, slugs: string[]) {
 
 export async function updateDashboardChild(
   id: string,
-  patch: { theme?: AgeTheme; dailyLimitMinutes?: number; displayName?: string; avatarUrl?: string }
+  patch: {
+    theme?: AgeTheme;
+    visualTheme?: VisualTheme;
+    dailyLimitMinutes?: number;
+    displayName?: string;
+    avatarUrl?: string;
+  }
 ) {
   return apiRequest<{ ok?: boolean }>(`/api/admin/children/${encodeURIComponent(id)}`, {
     method: 'PATCH',

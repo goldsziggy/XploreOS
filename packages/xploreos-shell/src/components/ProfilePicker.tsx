@@ -25,24 +25,17 @@ export const ProfilePicker: React.FC<{
   onSubmitPin,
   onSubmitNewPin,
 }) => (
-  <div
-    data-testid="profile-picker"
-    style={{
-      minHeight: '100vh',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 28,
-      padding: 32,
-      backgroundColor: '#0E1117',
-      backgroundImage:
-        'radial-gradient(ellipse 60% 50% at 62% 38%, rgba(196, 128, 62, 0.16) 0%, transparent 72%), radial-gradient(ellipse 56% 56% at 32% 58%, rgba(44, 108, 138, 0.16) 0%, transparent 74%)',
-      color: '#F3F4F6',
-    }}
-  >
+  <div data-testid="profile-picker" className="xploreos-profile-picker">
     <div style={{ textAlign: 'center' }}>
-      <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.16em', color: '#9CA3AF', textTransform: 'uppercase' }}>
+      <div
+        style={{
+          fontSize: 13,
+          fontWeight: 700,
+          letterSpacing: '0.16em',
+          color: 'var(--xplore-text-muted)',
+          textTransform: 'uppercase',
+        }}
+      >
         XploreOS
       </div>
       <h1 style={{ margin: '8px 0 0', fontSize: 38, fontWeight: 700, letterSpacing: '-0.02em' }}>
@@ -52,13 +45,13 @@ export const ProfilePicker: React.FC<{
 
     {showParentPin ? (
       <div
-        className="xploreos-cc-tile"
+        className="xploreos-cc-tile xploreos-picker-pin-card"
         style={{
           background: 'var(--xplore-surface-elevated)',
           borderColor: 'var(--xplore-border-strong)',
           borderRadius: 20,
           padding: 26,
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
+          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.42)',
         }}
       >
         {mustChangePin ? (
@@ -80,23 +73,8 @@ export const ProfilePicker: React.FC<{
             key={profile.id}
             type="button"
             data-testid={`profile-${profile.id}`}
+            className="xploreos-profile-card"
             onClick={() => (profile.kind === 'parent' ? onPickParent() : onPickChild(profile))}
-            style={{
-              width: 196,
-              padding: '20px 16px',
-              borderRadius: 18,
-              border: '1px solid rgba(255, 255, 255, 0.11)',
-              background: 'rgba(20, 25, 34, 0.82)',
-              backdropFilter: 'blur(16px)',
-              cursor: 'pointer',
-              color: '#F3F4F6',
-              position: 'relative',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 10,
-              transition: 'transform 130ms ease, border-color 120ms ease, background 120ms ease',
-            }}
           >
             <img
               src={profile.avatarUrl}
@@ -106,7 +84,7 @@ export const ProfilePicker: React.FC<{
                 height: 112,
                 borderRadius: '50%',
                 objectFit: 'cover',
-                border: '2px solid rgba(255, 255, 255, 0.18)',
+                border: '2px solid var(--xplore-border-strong)',
               }}
             />
             {profile.kind === 'child' && (unreadByChild[profile.id] ?? 0) > 0 ? (
@@ -120,7 +98,7 @@ export const ProfilePicker: React.FC<{
                   height: 24,
                   padding: '0 6px',
                   borderRadius: 999,
-                  background: '#EF4444',
+                  background: 'var(--xplore-semantic-stop)',
                   color: '#fff',
                   fontWeight: 700,
                   fontSize: 13,
@@ -132,7 +110,7 @@ export const ProfilePicker: React.FC<{
               </span>
             ) : null}
             <div style={{ fontSize: 20, fontWeight: 700 }}>{profile.displayName}</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: '#9CA3AF' }}>
+            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--xplore-text-muted)' }}>
               {profile.kind === 'parent' ? 'Parent Console' : 'Start session'}
             </div>
           </button>

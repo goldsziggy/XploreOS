@@ -22,10 +22,10 @@ export const TimeUpOverlay: React.FC<{
 
   if (screenTime.bedtimeActive) {
     return (
-      <div data-testid="bedtime-overlay" style={sheetStyle}>
-        <div style={cardStyle}>
+      <div data-testid="bedtime-overlay" className="xploreos-modal-backdrop">
+        <div className="xploreos-modal-card">
           <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Bedtime Quiet Hours</h2>
-          <p style={{ fontSize: 16, margin: 0, color: '#9CA3AF', lineHeight: 1.55 }}>
+          <p style={{ fontSize: 16, margin: 0, color: 'var(--xplore-text-muted)', lineHeight: 1.55 }}>
             XploreOS is resting until {screenTime.bedtimeEnd}. Your stories, coins, and mail will be right here in the morning.
           </p>
         </div>
@@ -34,10 +34,10 @@ export const TimeUpOverlay: React.FC<{
   }
 
   return (
-    <div data-testid="time-up-overlay" style={sheetStyle}>
-      <div style={cardStyle}>
+    <div data-testid="time-up-overlay" className="xploreos-modal-backdrop">
+      <div className="xploreos-modal-card">
         <h2 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Time for a Break</h2>
-        <p style={{ fontSize: 15.5, margin: 0, color: '#9CA3AF', lineHeight: 1.5 }}>
+        <p style={{ fontSize: 15.5, margin: 0, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
           Today&apos;s minutes are complete. A grown-up can add more time (or enable Free Explore from the Parent Console).
         </p>
         {step === 'pin' && mustChangePin ? (
@@ -98,30 +98,4 @@ export const TimeUpOverlay: React.FC<{
       </div>
     </div>
   );
-};
-
-const sheetStyle: React.CSSProperties = {
-  position: 'absolute',
-  inset: 0,
-  zIndex: 140,
-  background: 'rgba(10, 13, 20, 0.78)',
-  backdropFilter: 'blur(12px)',
-  display: 'grid',
-  placeItems: 'center',
-  padding: 20,
-};
-
-const cardStyle: React.CSSProperties = {
-  width: 'min(540px, 92vw)',
-  background: 'rgba(24, 30, 42, 0.94)',
-  color: '#F3F4F6',
-  borderRadius: 20,
-  border: '1px solid rgba(255, 255, 255, 0.14)',
-  boxShadow: '0 28px 68px rgba(0, 0, 0, 0.65)',
-  padding: 28,
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 16,
-  alignItems: 'center',
-  textAlign: 'center',
 };

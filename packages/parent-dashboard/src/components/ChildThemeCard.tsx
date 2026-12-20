@@ -3,9 +3,13 @@ import {
   AGE_THEMES,
   PROFILE_AVATARS,
   THEME_TOKENS,
+  VISUAL_THEMES,
+  VISUAL_THEME_META,
+  resolveVisualTheme,
   themeCssVars,
   type AgeTheme,
   type AppManifest,
+  type VisualTheme,
 } from '@xploreos/shared';
 import { Clock, Users } from 'lucide-react';
 import type { DashboardChild } from '../api';
@@ -22,6 +26,11 @@ export const ChildThemeCard: React.FC<{
   const child = childrenProfiles.find((item) => item.id === selectedId) ?? childrenProfiles[0];
   if (!child) return null;
   const tokens = THEME_TOKENS[child.theme] ?? THEME_TOKENS.explorers;
+  const activeVisualTheme = resolveVisualTheme(child.visualTheme);
+  const visualMeta = VISUAL_THEME_META[activeVisualTheme];
+  const palette = visualMeta.previewPalette;
+  const isToybox = activeVisualTheme === 'toybox';
+  const accentTextColor = activeVisualTheme === 'obsidian' || isToybox ? '#0F172A' : '#FFFFFF';
 
   const saveTheme = async (theme: AgeTheme) => {
     try {
@@ -30,6 +39,16 @@ export const ChildThemeCard: React.FC<{
       onChanged();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Could not save the theme');
+    }
+  };
+
+  const saveVisualTheme = async (visualTheme: VisualTheme) => {
+    try {
+      await updateDashboardChild(child.id, { visualTheme });
+      onToast('success', `${child.displayName}'s desk look is now ${VISUAL_THEME_META[visualTheme].label}.`);
+      onChanged();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not save the visual theme');
     }
   };
 
@@ -97,6 +116,42 @@ export const ChildThemeCard: React.FC<{
 
           <div className="sub-panel">
             <div className="inset-metric-label" style={{ marginBottom: 8 }}>
+              VISUAL &amp; SOUND THEME
+            </div>
+            <div className="visual-theme-grid" role="group" aria-label="Visual and sound theme">
+              {VISUAL_THEMES.map((vt) => {
+                const meta = VISUAL_THEME_META[vt];
+                const sw = meta.previewPalette;
+                const active = activeVisualTheme === vt;
+                return (
+                  <button
+                    key={vt}
+                    type="button"
+                    data-testid={`dashboard-visual-theme-${vt}`}
+                    aria-pressed={active}
+                    className={`visual-theme-choice ${active ? 'active' : ''}`}
+                    onClick={() => void saveVisualTheme(vt)}
+                  >
+                    <div className="visual-theme-choice-top">
+                      <span className="visual-theme-swatches" aria-hidden="true">
+                        <span className="visual-swatch" style={{ background: sw.canvas }} title="Canvas" />
+                        <span className="visual-swatch" style={{ background: sw.chrome }} title="Chrome" />
+                        <span className="visual-swatch" style={{ background: sw.titlebar }} title="Titlebar" />
+                        <span className="visual-swatch" style={{ background: sw.window }} title="Window" />
+                        <span className="visual-swatch" style={{ background: sw.accent }} title="Accent" />
+                      </span>
+                      {active && <span className="visual-theme-active-dot" aria-hidden="true" />}
+                    </div>
+                    <span className="segment-choice-title">{meta.label}</span>
+                    <span className="segment-choice-sub">{meta.tagline}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="sub-panel">
+            <div className="inset-metric-label" style={{ marginBottom: 8 }}>
               AGE TIER &amp; DESKTOP DENSITY
             </div>
             <div className="theme-choice-row">
@@ -117,22 +172,101 @@ export const ChildThemeCard: React.FC<{
             <div
               className="theme-live-preview"
               data-testid="dashboard-theme-preview"
+              data-visual-theme={activeVisualTheme}
+              data-age-theme={child.theme}
               style={{
-                ...themeCssVars(child.theme),
-                background: tokens.color.bg,
-                color: tokens.color.ink,
+                ...themeCssVars(child.theme, activeVisualTheme),
+                background: palette.canvas,
+                color: palette.ink,
+                border: `${isToybox ? 2 : 1}px solid ${palette.border}`,
                 borderRadius: tokens.radius.card,
-                padding: 14,
               }}
             >
-              <div style={{ fontSize: Math.min(22, tokens.type.title), fontWeight: 700 }}>
-                {tokens.label}
+              <div
+                className="theme-preview-chrome"
+                style={{
+                  background: palette.chrome,
+                  color: palette.chromeText,
+                  borderBottom: `${isToybox ? 2 : 1}px solid ${palette.border}`,
+                }}
+              >
+                <span className="theme-preview-chrome-title">{child.displayName}&apos;s Desk</span>
+                <span
+                  className="theme-preview-badge"
+                  style={{
+                    background: palette.accent,
+                    color: accentTextColor,
+                    borderRadius: Math.max(6, tokens.radius.control - 2),
+                  }}
+                >
+                  {visualMeta.label}
+                </span>
               </div>
-              <div style={{ fontSize: '0.82rem', color: tokens.color.inkMuted, marginTop: 4 }}>
-                {tokens.blurb}
-              </div>
-              <div className="mono-muted" style={{ marginTop: 8 }}>
-                {child.displayName}&apos;s desk preview · min label {tokens.minLabelPx}px
+              <div className="theme-preview-stage" style={{ padding: Math.max(10, Math.round(tokens.space.pad * 0.65)) }}>
+                <div
+                  className="theme-preview-window"
+                  style={{
+                    background: palette.window,
+                    border: `${isToybox ? 2 : 1}px solid ${palette.border}`,
+                    borderRadius: tokens.radius.control,
+                  }}
+                >
+                  <div
+                    className="theme-preview-titlebar"
+                    style={{
+                      background: palette.titlebar,
+                      color: palette.titlebarText,
+                      borderBottom: `${isToybox ? 2 : 1}px solid ${palette.border}`,
+                    }}
+                  >
+                    <span className="theme-preview-dots" aria-hidden="true">
+                      <span style={{ background: palette.accent }} />
+                      <span style={{ background: palette.accentSecondary }} />
+                    </span>
+                    <span>
+                      {tokens.label} · Ages {tokens.ages}
+                    </span>
+                  </div>
+                  <div
+                    className="theme-preview-body"
+                    style={{ padding: Math.max(10, Math.round(tokens.space.pad * 0.6)) }}
+                  >
+                    <div style={{ fontSize: Math.min(22, tokens.type.title), fontWeight: 700, color: palette.ink }}>
+                      {tokens.label}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: `${Math.max(12, Math.min(15, tokens.type.body - 3))}px`,
+                        color: palette.inkMuted,
+                        marginTop: 4,
+                      }}
+                    >
+                      {tokens.blurb}
+                    </div>
+                    <div
+                      className="theme-preview-meta"
+                      style={{
+                        color: palette.inkMuted,
+                        marginTop: 8,
+                      }}
+                    >
+                      <span>
+                        {child.displayName}&apos;s desk preview · {visualMeta.label} · min label {tokens.minLabelPx}px
+                      </span>
+                      <span
+                        className="theme-preview-cta"
+                        style={{
+                          background: palette.accent,
+                          color: accentTextColor,
+                          borderRadius: Math.max(6, tokens.radius.control - 2),
+                          fontSize: `${Math.max(11, Math.min(14, tokens.type.label - 4))}px`,
+                        }}
+                      >
+                        Explore
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

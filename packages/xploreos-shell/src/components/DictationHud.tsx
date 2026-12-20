@@ -24,22 +24,21 @@ export const DictationHud: React.FC<{
         ? dictation.error || 'Dictation unavailable'
         : dictation.lastTranscript?.trim() || 'Inserted';
 
+  const statusClass = isError
+    ? 'is-error'
+    : isInjected
+      ? 'is-injected'
+      : isTranscribing
+        ? 'is-transcribing'
+        : 'is-listening';
+
   return (
     <div
       data-testid="dictation-waveform-hud"
-      className="xploreos-dictation-hud"
+      className={`xploreos-dictation-hud ${statusClass}`}
       role="status"
       aria-live="polite"
       tabIndex={-1}
-      style={{
-        borderColor: isError
-          ? 'rgba(239, 68, 68, 0.55)'
-          : isInjected
-            ? 'rgba(16, 185, 129, 0.55)'
-            : isTranscribing
-              ? 'rgba(245, 158, 11, 0.55)'
-              : 'rgba(56, 189, 248, 0.55)',
-      }}
     >
       {/* Live Waveform Bars */}
       <div
@@ -53,9 +52,9 @@ export const DictationHud: React.FC<{
         }}
       >
         {isError ? (
-          <AlertCircle size={18} color="#EF4444" />
+          <AlertCircle size={18} color="var(--xplore-semantic-stop)" />
         ) : isInjected ? (
-          <Check size={18} color="#10B981" />
+          <Check size={18} color="var(--xplore-semantic-ok)" />
         ) : (
           BAR_WEIGHTS.map((weight, idx) => {
             const scale = isListening
@@ -70,7 +69,7 @@ export const DictationHud: React.FC<{
                   width: 3,
                   height: 20,
                   borderRadius: 999,
-                  background: idx < 4 ? '#38BDF8' : '#F59E0B',
+                  background: idx < 4 ? 'var(--xplore-accent-cyan)' : 'var(--xplore-semantic-warn)',
                   transform: `scaleY(${scale.toFixed(2)})`,
                   transition: 'transform 85ms ease',
                 }}
@@ -84,7 +83,7 @@ export const DictationHud: React.FC<{
         style={{
           fontSize: 13.5,
           fontWeight: 600,
-          color: isError ? '#FCA5A5' : '#F3F4F6',
+          color: isError ? 'var(--xplore-semantic-stop)' : 'var(--xplore-text-primary)',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
@@ -100,11 +99,11 @@ export const DictationHud: React.FC<{
           gap: 4,
           padding: '2px 7px',
           borderRadius: 6,
-          background: 'rgba(255, 255, 255, 0.08)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
+          background: 'var(--xplore-surface-tile)',
+          border: '1px solid var(--xplore-border-hairline)',
           fontSize: 11,
           fontWeight: 600,
-          color: '#9CA3AF',
+          color: 'var(--xplore-text-muted)',
           flexShrink: 0,
         }}
       >

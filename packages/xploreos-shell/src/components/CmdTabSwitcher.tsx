@@ -14,27 +14,27 @@ export interface SwitcherEntry {
 
 function renderEntryIcon(entry: SwitcherEntry): React.ReactNode {
   if (entry.source === 'wayland') {
-    return <AppWindow size={24} strokeWidth={1.75} color="#38BDF8" />;
+    return <AppWindow size={24} strokeWidth={1.75} color="var(--xplore-accent-cyan)" />;
   }
   switch (entry.slug) {
     case 'finder':
-      return <Folder size={24} strokeWidth={1.75} color="#E5E7EB" />;
+      return <Folder size={24} strokeWidth={1.75} color="var(--xplore-text-primary)" />;
     case 'apps':
-      return <LayoutGrid size={24} strokeWidth={1.75} color="#E5E7EB" />;
+      return <LayoutGrid size={24} strokeWidth={1.75} color="var(--xplore-text-primary)" />;
     case 'writer':
-      return <PenLine size={24} strokeWidth={1.75} color="#F59E0B" />;
+      return <PenLine size={24} strokeWidth={1.75} color="var(--xplore-semantic-warn)" />;
     case 'mail':
-      return <Mail size={24} strokeWidth={1.75} color="#E5E7EB" />;
+      return <Mail size={24} strokeWidth={1.75} color="var(--xplore-text-primary)" />;
     case 'grokbot':
-      return <Sparkles size={24} strokeWidth={1.75} color="#38BDF8" />;
+      return <Sparkles size={24} strokeWidth={1.75} color="var(--xplore-accent-cyan)" />;
     case 'telemetry':
-      return <Monitor size={24} strokeWidth={1.75} color="#10B981" />;
+      return <Monitor size={24} strokeWidth={1.75} color="var(--xplore-semantic-ok)" />;
     case 'personalize':
-      return <Palette size={24} strokeWidth={1.75} color="#F59E0B" />;
+      return <Palette size={24} strokeWidth={1.75} color="var(--xplore-accent)" />;
     case 'active-game':
-      return <Gamepad2 size={24} strokeWidth={1.75} color="#10B981" />;
+      return <Gamepad2 size={24} strokeWidth={1.75} color="var(--xplore-semantic-ok)" />;
     default:
-      return <SlidersHorizontal size={24} strokeWidth={1.75} color="#E5E7EB" />;
+      return <SlidersHorizontal size={24} strokeWidth={1.75} color="var(--xplore-text-primary)" />;
   }
 }
 
@@ -68,19 +68,7 @@ export const CmdTabSwitcher: React.FC<{
                 onSelect(entry);
               }}
             >
-              <div
-                style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 14,
-                  background: isActive ? 'rgba(56, 189, 248, 0.16)' : 'rgba(34, 42, 56, 0.85)',
-                  border: `1px solid ${isActive ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255,255,255,0.12)'}`,
-                  display: 'grid',
-                  placeItems: 'center',
-                }}
-              >
-                {renderEntryIcon(entry)}
-              </div>
+              <div className="xploreos-cmdtab-icon-box">{renderEntryIcon(entry)}</div>
               <div
                 style={{
                   fontSize: 12,
@@ -89,7 +77,7 @@ export const CmdTabSwitcher: React.FC<{
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',
-                  color: isActive ? '#F3F4F6' : '#D1D5DB',
+                  color: isActive ? 'var(--xplore-text-primary)' : 'var(--xplore-text-secondary)',
                 }}
               >
                 {entry.title}
@@ -101,12 +89,13 @@ export const CmdTabSwitcher: React.FC<{
                     fontWeight: 600,
                     padding: '1px 6px',
                     borderRadius: 999,
-                    background: entry.frozen
-                      ? 'rgba(245, 158, 11, 0.2)'
+                    background: 'var(--xplore-surface-tile)',
+                    border: '1px solid var(--xplore-border-hairline)',
+                    color: entry.frozen
+                      ? 'var(--xplore-semantic-warn)'
                       : entry.source === 'wayland'
-                        ? 'rgba(16, 185, 129, 0.18)'
-                        : 'rgba(156, 163, 175, 0.18)',
-                    color: entry.frozen ? '#FDE68A' : entry.source === 'wayland' ? '#6EE7B7' : '#D1D5DB',
+                        ? 'var(--xplore-semantic-ok)'
+                        : 'var(--xplore-text-muted)',
                   }}
                 >
                   {entry.frozen ? 'Paused' : entry.source === 'wayland' ? 'App' : 'Minimized'}

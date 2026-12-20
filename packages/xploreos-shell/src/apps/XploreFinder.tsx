@@ -49,7 +49,7 @@ const FAVORITE_FOLDERS: Array<{ id: DeskFolder; label: string }> = [
 ];
 
 function FolderSidebarIcon({ id, active }: { id: DeskFolder; active: boolean }) {
-  const color = active ? '#F3F4F6' : '#9CA3AF';
+  const color = active ? 'var(--xplore-text-primary)' : 'var(--xplore-text-muted)';
   switch (id) {
     case 'My Art':
       return <ImageIcon size={15} color={color} />;
@@ -651,20 +651,20 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: 'rgba(18, 22, 30, 0.72)',
-        color: '#F3F4F6',
+        background: 'var(--xplore-surface-window)',
+        color: 'var(--xplore-text-primary)',
         position: 'relative',
       }}
     >
-      {/* Top Dark-Glass Toolbar */}
+      {/* Top Toolbar */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 8,
           padding: '8px 12px',
-          background: 'rgba(22, 28, 39, 0.86)',
-          borderBottom: '1px solid rgba(255, 255, 255, 0.09)',
+          background: 'var(--xplore-surface-elevated)',
+          borderBottom: '1px solid var(--xplore-border-hairline)',
           flexWrap: 'wrap',
         }}
       >
@@ -702,7 +702,10 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
           <button
             type="button"
             className="xploreos-menu-item"
-            style={{ padding: '3px 7px', color: breadcrumbs.length === 0 ? '#F3F4F6' : '#9CA3AF' }}
+            style={{
+              padding: '3px 7px',
+              color: breadcrumbs.length === 0 ? 'var(--xplore-text-primary)' : 'var(--xplore-text-muted)',
+            }}
             onClick={() => navigateTo(currentFolder, '')}
           >
             {currentFolder}
@@ -711,11 +714,14 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
             const pathUpTo = breadcrumbs.slice(0, i + 1).join('/');
             return (
               <React.Fragment key={pathUpTo}>
-                <ChevronRight size={12} color="#6B7280" />
+                <ChevronRight size={12} color="var(--xplore-text-muted)" />
                 <button
                   type="button"
                   className="xploreos-menu-item"
-                  style={{ padding: '3px 7px', color: i === breadcrumbs.length - 1 ? '#F3F4F6' : '#9CA3AF' }}
+                  style={{
+                    padding: '3px 7px',
+                    color: i === breadcrumbs.length - 1 ? 'var(--xplore-text-primary)' : 'var(--xplore-text-muted)',
+                  }}
                   onClick={() => navigateTo(currentFolder, pathUpTo)}
                 >
                   {seg}
@@ -781,11 +787,11 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
               gap: 5,
               padding: '4px 9px',
               borderRadius: 8,
-              background: 'rgba(14, 17, 23, 0.72)',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: 'var(--xplore-surface-input)',
+              border: '1px solid var(--xplore-border-hairline)',
             }}
           >
-            <Search size={13} color="#9CA3AF" />
+            <Search size={13} color="var(--xplore-text-muted)" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -794,7 +800,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                 width: 92,
                 border: 'none',
                 background: 'transparent',
-                color: '#F3F4F6',
+                color: 'var(--xplore-text-primary)',
                 fontSize: 12.5,
                 outline: 'none',
               }}
@@ -803,21 +809,21 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
         </div>
       </div>
 
-      {/* Main Split: Dark-Glass Favorites Sidebar + File Canvas (Mock 16) */}
+      {/* Main Split: Favorites Sidebar + File Canvas */}
       <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
         <aside
           style={{
             width: 152,
             flexShrink: 0,
-            background: 'rgba(16, 20, 28, 0.65)',
-            borderRight: '1px solid rgba(255, 255, 255, 0.09)',
+            background: 'var(--xplore-surface-elevated)',
+            borderRight: '1px solid var(--xplore-border-hairline)',
             padding: '12px 8px',
             display: 'flex',
             flexDirection: 'column',
             gap: 3,
           }}
         >
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#6B7280', padding: '0 8px 6px' }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--xplore-text-muted)', padding: '0 8px 6px' }}>
             Favorites
           </div>
           {FAVORITE_FOLDERS.map((item) => {
@@ -849,13 +855,18 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                   gap: 9,
                   padding: '8px 10px',
                   borderRadius: 9,
-                  border: isTrash && trashDropActive ? '1px dashed #EF4444' : '1px solid transparent',
+                  border:
+                    isTrash && trashDropActive
+                      ? '1px dashed var(--xplore-semantic-stop)'
+                      : active
+                        ? '1px solid var(--xplore-border-hairline)'
+                        : '1px solid transparent',
                   background: isTrash && trashDropActive
-                    ? 'rgba(239, 68, 68, 0.18)'
+                    ? 'rgba(239, 68, 68, 0.16)'
                     : active
-                      ? 'rgba(255, 255, 255, 0.1)'
+                      ? 'var(--xplore-surface-tile-hover)'
                       : 'transparent',
-                  color: active ? '#F3F4F6' : '#D1D5DB',
+                  color: active ? 'var(--xplore-text-primary)' : 'var(--xplore-text-secondary)',
                   fontSize: 13.5,
                   fontWeight: active ? 600 : 500,
                   cursor: 'pointer',
@@ -893,18 +904,18 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
           )}
 
           {loading ? (
-            <div style={{ padding: 28, textAlign: 'center', color: '#9CA3AF', fontSize: 13.5 }}>Loading...</div>
+            <div style={{ padding: 28, textAlign: 'center', color: 'var(--xplore-text-muted)', fontSize: 13.5 }}>Loading...</div>
           ) : visibleFiles.length === 0 ? (
             <div
               style={{
                 padding: 36,
                 textAlign: 'center',
-                border: '1px dashed rgba(255,255,255,0.12)',
+                border: '1px dashed var(--xplore-border-strong)',
                 borderRadius: 14,
-                color: '#9CA3AF',
+                color: 'var(--xplore-text-muted)',
               }}
             >
-              <div style={{ fontSize: 14.5, fontWeight: 600, color: '#D1D5DB' }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>
                 {currentFolder === 'Trash' ? 'Trash is empty' : `Nothing in ${currentFolder} yet`}
               </div>
               <div style={{ fontSize: 12.5, marginTop: 4 }}>
@@ -958,13 +969,13 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           width: 96,
                           height: 82,
                           borderRadius: 10,
-                          background: 'rgba(34, 42, 56, 0.82)',
-                          border: '1px solid rgba(255,255,255,0.12)',
+                          background: 'var(--xplore-surface-tile)',
+                          border: '1px solid var(--xplore-border-hairline)',
                           display: 'grid',
                           placeItems: 'center',
                         }}
                       >
-                        <Folder size={38} color="#E5C07B" />
+                        <Folder size={38} color="var(--xplore-semantic-warn)" />
                       </div>
                     ) : entry.extension === '.PNG' ? (
                       <div
@@ -973,8 +984,8 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           height: 84,
                           borderRadius: 10,
                           overflow: 'hidden',
-                          background: '#FAF7F0',
-                          border: '1px solid rgba(255,255,255,0.16)',
+                          background: 'var(--xplore-paper-ivory)',
+                          border: '1px solid var(--xplore-border-hairline)',
                         }}
                       >
                         {imgSrc ? (
@@ -999,12 +1010,12 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           width: 88,
                           height: 84,
                           borderRadius: 9,
-                          background: '#FAF7F0',
-                          color: '#18181B',
+                          background: 'var(--xplore-paper-ivory)',
+                          color: 'var(--xplore-paper-ink)',
                           padding: 8,
                           textAlign: 'left',
                           overflow: 'hidden',
-                          border: '1px solid rgba(255,255,255,0.18)',
+                          border: '1px solid var(--xplore-border-hairline)',
                         }}
                       >
                         <div style={{ fontSize: 9.5, fontWeight: 700, color: '#52525B', marginBottom: 3 }}>STORY</div>
@@ -1043,9 +1054,9 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           width: '100%',
                           padding: '2px 5px',
                           borderRadius: 6,
-                          border: '1px solid #38BDF8',
-                          background: '#0E1117',
-                          color: '#F3F4F6',
+                          border: '1px solid var(--xplore-accent-cyan)',
+                          background: 'var(--xplore-surface-input)',
+                          color: 'var(--xplore-text-primary)',
                           fontSize: 12,
                           textAlign: 'center',
                           outline: 'none',
@@ -1056,7 +1067,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                         style={{
                           fontSize: 12,
                           fontWeight: 500,
-                          color: '#E5E7EB',
+                          color: 'var(--xplore-text-primary)',
                           wordBreak: 'break-word',
                           textAlign: 'center',
                         }}
@@ -1101,16 +1112,17 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                       padding: '8px 10px',
                       borderRadius: 9,
                       cursor: 'pointer',
-                      border: `1px solid ${isSelected ? 'rgba(56, 189, 248, 0.5)' : 'transparent'}`,
-                      background: isSelected ? 'rgba(56, 189, 248, 0.14)' : 'rgba(28, 35, 48, 0.45)',
+                      border: `1px solid ${isSelected ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-hairline)'}`,
+                      background: isSelected ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+                      color: 'var(--xplore-text-primary)',
                     }}
                   >
                     {entry.isDirectory ? (
-                      <Folder size={17} color="#E5C07B" />
+                      <Folder size={17} color="var(--xplore-semantic-warn)" />
                     ) : entry.extension === '.PNG' ? (
-                      <ImageIcon size={17} color="#38BDF8" />
+                      <ImageIcon size={17} color="var(--xplore-accent-cyan)" />
                     ) : (
-                      <FileText size={17} color="#9CA3AF" />
+                      <FileText size={17} color="var(--xplore-text-muted)" />
                     )}
                     <div style={{ flex: 1, minWidth: 0 }}>
                       {isRenaming ? (
@@ -1128,9 +1140,9 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           style={{
                             padding: '2px 6px',
                             borderRadius: 5,
-                            border: '1px solid #38BDF8',
-                            background: '#0E1117',
-                            color: '#F3F4F6',
+                            border: '1px solid var(--xplore-accent-cyan)',
+                            background: 'var(--xplore-surface-input)',
+                            color: 'var(--xplore-text-primary)',
                             fontSize: 13,
                             outline: 'none',
                           }}
@@ -1139,7 +1151,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                         <span style={{ fontSize: 13.5, fontWeight: 500 }}>{entry.name}</span>
                       )}
                     </div>
-                    <span style={{ fontSize: 11.5, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}>
+                    <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}>
                       {entry.isDirectory ? 'Folder' : `${Math.max(1, Math.round(entry.sizeBytes / 1024))} KB`}
                     </span>
                   </div>
@@ -1161,7 +1173,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(8, 11, 16, 0.55)',
+            background: 'rgba(15, 23, 42, 0.42)',
             display: 'grid',
             placeItems: 'center',
             zIndex: 45,
@@ -1170,7 +1182,13 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
           <div
             onClick={(e) => e.stopPropagation()}
             className="xploreos-cc-tile xploreos-save-sheet"
-            style={{ width: 320, background: 'var(--xplore-surface-elevated)', padding: 16, gap: 10 }}
+            style={{
+              width: 320,
+              background: 'var(--xplore-surface-elevated)',
+              color: 'var(--xplore-text-primary)',
+              padding: 16,
+              gap: 10,
+            }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontWeight: 600, fontSize: 14.5 }}>Info · {infoEntry.name}</span>
@@ -1179,11 +1197,11 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
               </button>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 6, fontSize: 12.5 }}>
-              <span style={{ color: '#9CA3AF' }}>Kind</span>
+              <span style={{ color: 'var(--xplore-text-muted)' }}>Kind</span>
               <span>{infoEntry.isDirectory ? 'Folder' : infoEntry.extension === '.PNG' ? 'PNG Image' : 'Story Document'}</span>
-              <span style={{ color: '#9CA3AF' }}>Location</span>
+              <span style={{ color: 'var(--xplore-text-muted)' }}>Location</span>
               <span>{infoEntry.folder}{infoEntry.subpath ? `/${infoEntry.subpath}` : ''}</span>
-              <span style={{ color: '#9CA3AF' }}>Size</span>
+              <span style={{ color: 'var(--xplore-text-muted)' }}>Size</span>
               <span style={{ fontFamily: 'var(--xplore-font-mono)' }}>
                 {infoEntry.isDirectory
                   ? `${infoEntry.childCount ?? 0} items`
@@ -1191,7 +1209,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
               </span>
               {infoEntry.updatedAt && (
                 <>
-                  <span style={{ color: '#9CA3AF' }}>Modified</span>
+                  <span style={{ color: 'var(--xplore-text-muted)' }}>Modified</span>
                   <span>{new Date(infoEntry.updatedAt).toLocaleString()}</span>
                 </>
               )}
@@ -1208,7 +1226,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(8, 11, 16, 0.68)',
+            background: 'rgba(15, 23, 42, 0.5)',
             backdropFilter: 'blur(6px)',
             display: 'grid',
             placeItems: 'center',
@@ -1224,12 +1242,13 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
               maxWidth: 480,
               maxHeight: '90%',
               background: 'var(--xplore-surface-elevated)',
+              color: 'var(--xplore-text-primary)',
               border: '1px solid var(--xplore-border-strong)',
               borderRadius: 16,
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
-              boxShadow: '0 24px 60px rgba(0,0,0,0.65)',
+              boxShadow: '0 24px 60px rgba(0,0,0,0.38)',
             }}
           >
             <div
@@ -1238,7 +1257,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: '10px 14px',
-                borderBottom: '1px solid rgba(255,255,255,0.1)',
+                borderBottom: '1px solid var(--xplore-border-hairline)',
               }}
             >
               <span style={{ fontWeight: 600, fontSize: 13.5 }}>{quickLookEntry.name}</span>
@@ -1252,16 +1271,16 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                   src={resolveLoopbackUrl(quickLookEntry.previewImageUrl)}
                   alt={quickLookEntry.name}
                   decoding="async"
-                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10, background: '#FAF7F0' }}
+                  style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10, background: 'var(--xplore-paper-ivory)' }}
                 />
               ) : quickLookLoading ? (
-                <div style={{ textAlign: 'center', color: '#9CA3AF', padding: 24 }}>Loading...</div>
+                <div style={{ textAlign: 'center', color: 'var(--xplore-text-muted)', padding: 24 }}>Loading...</div>
               ) : (
                 <div
                   className="xploreos-ivory-paper"
                   style={{
-                    background: '#FAF7F0',
-                    color: '#18181B',
+                    background: 'var(--xplore-paper-ivory)',
+                    color: 'var(--xplore-paper-ink)',
                     borderRadius: 10,
                     padding: 16,
                     whiteSpace: 'pre-wrap',
@@ -1278,7 +1297,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                 display: 'flex',
                 justifyContent: 'space-between',
                 padding: '10px 14px',
-                borderTop: '1px solid rgba(255,255,255,0.1)',
+                borderTop: '1px solid var(--xplore-border-hairline)',
               }}
             >
               <button

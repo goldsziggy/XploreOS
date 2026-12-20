@@ -534,61 +534,41 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
           <div className="xploreos-traffic-cluster" onMouseEnter={() => uiSfx.hoverPop()}>
             <button
               type="button"
-              className="xploreos-traffic-gem"
+              className="xploreos-traffic-gem close"
               aria-label="Close"
               onClick={(e) => {
                 e.stopPropagation();
                 uiSfx.clickThunk();
                 onClose();
               }}
-              style={{ background: '#EF4444' }}
             >
               ×
             </button>
             <button
               type="button"
-              className="xploreos-traffic-gem"
+              className="xploreos-traffic-gem minimize"
               aria-label="Minimize"
               onClick={(e) => {
                 e.stopPropagation();
                 uiSfx.clickThunk();
                 onMinimize();
               }}
-              style={{ background: '#F59E0B' }}
             >
               −
             </button>
             <button
               type="button"
-              className="xploreos-traffic-gem"
+              className="xploreos-traffic-gem zoom"
               aria-label="Zoom"
               onClick={(e) => {
                 e.stopPropagation();
                 handleZoom();
               }}
-              style={{ background: '#10B981' }}
             >
               +
             </button>
           </div>
-          <div
-            style={{
-              position: 'absolute',
-              left: '50%',
-              transform: 'translateX(-50%)',
-              fontWeight: 600,
-              fontSize: 13.5,
-              letterSpacing: '0.01em',
-              color: focused ? '#F3F4F6' : '#9CA3AF',
-              whiteSpace: 'nowrap',
-              maxWidth: '64%',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              pointerEvents: 'none',
-            }}
-          >
-            {title}
-          </div>
+          <div className="xploreos-window-title">{title}</div>
         </div>
 
         {/* Content body */}

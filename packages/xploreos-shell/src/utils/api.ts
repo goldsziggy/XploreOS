@@ -18,6 +18,7 @@ import type {
   SystemPolicies,
   SystemTelemetry,
   UnifiedWindowEntry,
+  VisualTheme,
   WifiNetwork,
 } from '@xploreos/shared';
 
@@ -1846,6 +1847,7 @@ export async function uploadDictationAudio(
 
 export async function updateProfilePreferences(payload: {
   theme?: AgeTheme;
+  visualTheme?: VisualTheme;
   guideId?: string;
   wallpaper?: string;
 }): Promise<{ ok: boolean; error?: string; offline?: boolean }> {

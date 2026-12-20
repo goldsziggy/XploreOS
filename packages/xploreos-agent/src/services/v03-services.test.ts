@@ -27,6 +27,7 @@ import {
   computePcm16Rms,
   parseEvdevEvents,
   resolveSttThreads,
+  resolveThemeDictationSfxPath,
 } from './dictation.js';
 import {
   SWAY_IPC_TYPE,
@@ -736,10 +737,14 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
     'spec = importlib.util.spec_from_file_location("xploreos_swaybar", sys.argv[1])',
     'mod = importlib.util.module_from_spec(spec)',
     'spec.loader.exec_module(mod)',
-    'charging = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 82, "acConnected": True}}, None, {"status": "listening"})',
-    'unplugged = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 64, "acConnected": False, "batteryStatus": "discharging"}}, None, {"status": "transcribing"})',
-    'sent = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 50, "acConnected": False}}, None, {"status": "injected"})',
-    'print(json.dumps({"charging": charging, "unplugged": unplugged, "sent": sent}, ensure_ascii=False))',
+    'checklist = {"items": [{"status": "done"}, {"status": "todo"}]}',
+    'charging = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 82, "acConnected": True}}, checklist, {"status": "listening"})',
+    'unplugged = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 64, "acConnected": False, "batteryStatus": "discharging"}}, checklist, {"status": "transcribing"})',
+    'sent = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 50, "acConnected": False}}, checklist, {"status": "injected"})',
+    'themes = {}',
+    'for vt in ("obsidian", "toybox", "fieldcraft", "maker"):',
+    '  themes[vt] = mod.build_blocks({"profile": {"visualTheme": vt}, "balance": 60, "screenTime": {"remainingMinutes": 42}, "deviceControls": {"batteryPercent": 80, "acConnected": False}}, checklist, {"status": "idle"})',
+    'print(json.dumps({"charging": charging, "unplugged": unplugged, "sent": sent, "paletteKeys": sorted(mod.THEME_PALETTES.keys()), "themes": themes}, ensure_ascii=False))',
   ].join('\n');
 
   let stdout: string | null = null;
@@ -756,10 +761,23 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
   }
   if (!stdout) return;
 
+  type SwayBlock = {
+    name: string;
+    full_text: string;
+    color: string;
+    background: string;
+    border: string;
+    border_top: number;
+    border_bottom: number;
+    border_left: number;
+    border_right: number;
+  };
   const parsed = JSON.parse(stdout) as {
-    charging: Array<{ name: string; full_text: string }>;
-    unplugged: Array<{ name: string; full_text: string }>;
-    sent: Array<{ name: string; full_text: string }>;
+    charging: SwayBlock[];
+    unplugged: SwayBlock[];
+    sent: SwayBlock[];
+    paletteKeys: string[];
+    themes: Record<'obsidian' | 'toybox' | 'fieldcraft' | 'maker', SwayBlock[]>;
   };
 
   const home = parsed.charging.find((b) => b.name === 'home');
@@ -777,10 +795,91 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
   assert.ok(dictTranscribe?.full_text.includes('\u25cc Dictation: Transcribing...'));
   assert.ok(dictSent?.full_text.includes('\u2713 Dictation: Sent'));
 
+  // Verify all 4 visual theme palettes exist and produce distinct backgrounds/borders
+  assert.deepEqual(parsed.paletteKeys, ['fieldcraft', 'maker', 'obsidian', 'toybox']);
+  const byName = (blocks: SwayBlock[], name: string) => blocks.find((b) => b.name === name);
+
+  const obsApp = byName(parsed.themes.obsidian, 'active_app');
+  const toyApp = byName(parsed.themes.toybox, 'active_app');
+  const fldApp = byName(parsed.themes.fieldcraft, 'active_app');
+  const mkrApp = byName(parsed.themes.maker, 'active_app');
+  assert.equal(obsApp?.background, '#141922');
+  assert.equal(toyApp?.background, '#FFFFFF');
+  assert.equal(fldApp?.background, '#1C2A24');
+  assert.equal(mkrApp?.background, '#202328');
+  assert.equal(new Set([obsApp?.background, toyApp?.background, fldApp?.background, mkrApp?.background]).size, 4);
+
+  // Toybox: 2px #1E293B borders, butter-yellow Home, mint Today, marigold Coins, sky Time, dark ink
+  const toyHome = byName(parsed.themes.toybox, 'home');
+  const toyToday = byName(parsed.themes.toybox, 'today');
+  const toyCoins = byName(parsed.themes.toybox, 'coins');
+  const toyTime = byName(parsed.themes.toybox, 'time_left');
+  assert.equal(toyHome?.background, '#FEF08A');
+  assert.equal(toyHome?.color, '#0F172A');
+  assert.equal(toyHome?.border, '#1E293B');
+  assert.equal(toyHome?.border_top, 2);
+  assert.equal(toyHome?.border_bottom, 2);
+  assert.equal(toyHome?.border_left, 2);
+  assert.equal(toyHome?.border_right, 2);
+  assert.equal(toyToday?.background, '#86EFAC');
+  assert.equal(toyCoins?.background, '#FDE047');
+  assert.equal(toyTime?.background, '#7DD3FC');
+
+  // Fieldcraft: evergreen-pine elevated home, chalk-linen text, brass-ochre Coins
+  const fldHome = byName(parsed.themes.fieldcraft, 'home');
+  const fldCoins = byName(parsed.themes.fieldcraft, 'coins');
+  assert.equal(fldHome?.background, '#263830');
+  assert.equal(fldHome?.color, '#F4F1EA');
+  assert.equal(fldCoins?.color, '#E5A94C');
+
+  // Maker: graphite elevated home, Signal Orange Coins pill with white text
+  const mkrHome = byName(parsed.themes.maker, 'home');
+  const mkrCoins = byName(parsed.themes.maker, 'coins');
+  assert.equal(mkrHome?.background, '#2A2F37');
+  assert.equal(mkrCoins?.background, '#FF5A1F');
+  assert.equal(mkrCoins?.color, '#FFFFFF');
+
   // Verify Swaybar protocol header includes SIGSTOP (19) and SIGCONT (18) for 0% Workspace 1 idle CPU
   const srcText = raw.toString('ascii');
   assert.ok(srcText.includes('"stop_signal":19'), 'swaybar header must declare stop_signal:19 (SIGSTOP)');
   assert.ok(srcText.includes('"cont_signal":18'), 'swaybar header must declare cont_signal:18 (SIGCONT)');
+});
+
+test('resolveThemeDictationSfxPath resolves theme-specific, obsidian fallback, and flat fallback .ogg paths', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-sfx-'));
+  try {
+    const dirA = path.join(tmpDir, 'assets-a');
+    const dirB = path.join(tmpDir, 'assets-b');
+    fs.mkdirSync(path.join(dirA, 'sfx'), { recursive: true });
+    fs.mkdirSync(path.join(dirB, 'sfx', 'toybox'), { recursive: true });
+    fs.mkdirSync(path.join(dirB, 'sfx', 'obsidian'), { recursive: true });
+
+    const flatStart = path.join(dirA, 'sfx', 'dictation-start.ogg');
+    const obsidianStart = path.join(dirB, 'sfx', 'obsidian', 'dictation-start.ogg');
+    const toyboxStart = path.join(dirB, 'sfx', 'toybox', 'dictation-start.ogg');
+    const flatStop = path.join(dirA, 'sfx', 'dictation-stop.ogg');
+
+    fs.writeFileSync(flatStart, 'flat-start');
+    fs.writeFileSync(obsidianStart, 'obsidian-start');
+    fs.writeFileSync(toyboxStart, 'toybox-start');
+    fs.writeFileSync(flatStop, 'flat-stop');
+
+    // 1. Prefers theme-specific file (even in dirB) over flat fallback in dirA
+    assert.equal(resolveThemeDictationSfxPath([dirA, dirB], 'toybox', 'dictation-start'), toyboxStart);
+
+    // 2. Falls back to obsidian themed file when requested theme file is missing
+    assert.equal(resolveThemeDictationSfxPath([dirA, dirB], 'maker', 'dictation-start'), obsidianStart);
+
+    // 3. Falls back to flat sfx/<cue>.ogg when neither theme nor obsidian exists
+    assert.equal(resolveThemeDictationSfxPath([dirA, dirB], 'fieldcraft', 'dictation-stop'), flatStop);
+
+    // 4. Returns null when no candidate exists
+    const emptyDir = path.join(tmpDir, 'empty');
+    fs.mkdirSync(emptyDir, { recursive: true });
+    assert.equal(resolveThemeDictationSfxPath([emptyDir], 'toybox', 'dictation-start'), null);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('Sway binary IPC framing and /proc/stat CPU delta math handle split frames and accurate load', () => {
@@ -978,4 +1077,34 @@ test('os/runners/xploreos-prochot-guard.py is pure ASCII and enforces strict the
     no_prochot: false,
     missing_coretemp: false,
   });
+});
+
+test('all 32 per-theme ElevenLabs SFX OGG assets exist, have valid Ogg headers, and are under 20 KB', () => {
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const sfxRoot = path.join(repoRoot, 'packages/xploreos-shell/public/assets/sfx');
+  const themes = ['obsidian', 'toybox', 'fieldcraft', 'maker'] as const;
+  const cues = [
+    'hover-tick',
+    'press-detent',
+    'window-snap',
+    'coin-chime',
+    'dictation-start',
+    'dictation-stop',
+    'lock-rattle',
+    'theme-switch',
+  ] as const;
+
+  let checked = 0;
+  for (const theme of themes) {
+    for (const cue of cues) {
+      const filePath = path.join(sfxRoot, theme, `${cue}.ogg`);
+      assert.ok(fs.existsSync(filePath), `Missing SFX clip: ${filePath}`);
+      const buf = fs.readFileSync(filePath);
+      assert.ok(buf.length > 200, `SFX clip unexpectedly empty (${buf.length} B): ${filePath}`);
+      assert.ok(buf.length < 20_480, `SFX clip exceeds 20 KB (${buf.length} B): ${filePath}`);
+      assert.equal(buf.subarray(0, 4).toString('ascii'), 'OggS', `Invalid Ogg header in ${filePath}`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, 32);
 });

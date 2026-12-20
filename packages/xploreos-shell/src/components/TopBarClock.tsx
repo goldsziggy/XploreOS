@@ -15,11 +15,7 @@ export const TopBarClock: React.FC = React.memo(() => {
     return () => window.clearInterval(id);
   }, []);
 
-  return (
-    <span style={{ fontSize: 12.5, fontWeight: 600, color: '#F3F4F6', minWidth: 58, textAlign: 'right' }}>
-      {clockText}
-    </span>
-  );
+  return <span className="xploreos-topbar-clock">{clockText}</span>;
 });
 
 TopBarClock.displayName = 'TopBarClock';

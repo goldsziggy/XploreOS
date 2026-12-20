@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DeskFileEntry, DictationState, GrokbotKidState, GrokbotMessage } from '@xploreos/shared';
+import {
+  DEFAULT_VISUAL_THEME,
+  type DeskFileEntry,
+  type DictationState,
+  type GrokbotKidState,
+  type GrokbotMessage,
+  type VisualTheme,
+} from '@xploreos/shared';
 import { BookOpen, ImagePlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
 import { SparkyEmblemSvg } from '../components/TactileIcon';
 import {
@@ -106,8 +113,8 @@ function renderSanitizedSentence(sentence: string): React.ReactNode {
           alignItems: 'center',
           gap: 4,
           background: 'rgba(245, 158, 11, 0.16)',
-          border: '1px solid rgba(245, 158, 11, 0.45)',
-          color: '#FDE68A',
+          border: '1px solid var(--xplore-semantic-warn)',
+          color: 'var(--xplore-semantic-warn)',
           borderRadius: 999,
           padding: '1px 8px',
           margin: '0 3px',
@@ -160,6 +167,7 @@ export interface GrokbotStreamUpdate {
 }
 
 export interface GrokbotPalProps {
+  visualTheme?: VisualTheme;
   refreshNonce: number;
   celebrationNonce?: number;
   focused?: boolean;
@@ -173,8 +181,11 @@ export interface GrokbotPalProps {
 }
 
 const WAVEFORM_BARS = [6, 12, 18, 10, 16, 14, 8, 15, 11, 7];
+const TOYBOX_CHIP_BG = ['#7DD3FC', '#FDA4AF', '#86EFAC'] as const;
+const TOYBOX_WAVE_COLORS = ['#0284C7', '#F43F5E', '#F59E0B', '#16A34A', '#8B5CF6'] as const;
 
 export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
+  visualTheme = DEFAULT_VISUAL_THEME,
   refreshNonce,
   artRefreshNonce = 0,
   streamUpdate = null,
@@ -544,22 +555,179 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
     return blocks;
   }, [state.messages]);
 
+  const isToybox = visualTheme === 'toybox';
+  const isFieldcraft = visualTheme === 'fieldcraft';
+  const isMaker = visualTheme === 'maker';
+  const isObsidian = visualTheme === 'obsidian';
+
+  const canSendNow = Boolean(draftText.trim() || selectedArt);
+
+  const sentenceHighlightBg = isToybox
+    ? 'rgba(254, 240, 138, 0.78)'
+    : isFieldcraft
+      ? 'rgba(200, 125, 32, 0.22)'
+      : isMaker
+        ? 'rgba(255, 90, 31, 0.18)'
+        : 'rgba(245, 158, 11, 0.28)';
+
+  const talkBarThemeStyle: React.CSSProperties = isToybox
+    ? {
+        flex: 1.45,
+        minWidth: 210,
+        background: listeningActive
+          ? 'linear-gradient(90deg, #86EFAC 0%, #FEF08A 72%, #7DD3FC 72%, #7DD3FC 100%)'
+          : 'linear-gradient(90deg, #FEF08A 0%, #FEF08A 75%, #7DD3FC 75%, #7DD3FC 100%)',
+        border: '2px solid #1E293B',
+        boxShadow: '2px 3px 0 #1E293B',
+        color: '#0F172A',
+        borderRadius: 12,
+      }
+    : isFieldcraft
+      ? {
+          flex: 1.45,
+          minWidth: 210,
+          background: listeningActive
+            ? 'linear-gradient(180deg, #E2D5B3 0%, #D9C89E 100%)'
+            : 'linear-gradient(180deg, #EDE6D4 0%, #E3D9C1 100%)',
+          border: '1.5px solid #C87D20',
+          boxShadow: 'inset 0 0 0 2px rgba(247, 244, 236, 0.58)',
+          color: '#1C2420',
+          borderRadius: 11,
+        }
+      : isMaker
+        ? {
+            flex: 1.45,
+            minWidth: 210,
+            background: listeningActive
+              ? 'linear-gradient(180deg, #2B2F37 0%, #1F2329 100%)'
+              : 'linear-gradient(180deg, #272B32 0%, #1D2025 100%)',
+            border: '1px solid #14171B',
+            boxShadow: '0 2px 0 #0F1114',
+            color: '#F3F4F6',
+            borderRadius: 11,
+          }
+        : { flex: 1.45, minWidth: 210 };
+
+  const inputShellStyle: React.CSSProperties = isToybox
+    ? {
+        flex: 1,
+        minWidth: 165,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        height: 44,
+        padding: '0 7px 0 12px',
+        borderRadius: 12,
+        border: '2px solid #1E293B',
+        boxShadow: '2px 3px 0 #1E293B',
+        background: '#FFFFFF',
+      }
+    : isFieldcraft
+      ? {
+          flex: 1,
+          minWidth: 165,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          height: 44,
+          padding: '0 8px 0 12px',
+          borderRadius: 11,
+          border: '1px solid var(--xplore-border-strong)',
+          background: 'var(--xplore-surface-input)',
+        }
+      : isMaker
+        ? {
+            flex: 1,
+            minWidth: 165,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            height: 44,
+            padding: '0 8px 0 12px',
+            borderRadius: 11,
+            border: '1px solid #C4C9D2',
+            boxShadow: 'inset 0 1px 2px rgba(24, 27, 32, 0.08)',
+            background: '#FFFFFF',
+          }
+        : {
+            flex: 1,
+            minWidth: 165,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            height: 44,
+            padding: '0 8px 0 12px',
+            borderRadius: 12,
+            border: '1px solid var(--xplore-border-hairline)',
+            background: 'var(--xplore-surface-input)',
+          };
+
+  const sendButtonStyle: React.CSSProperties = isToybox
+    ? {
+        width: 32,
+        height: 32,
+        borderRadius: 8,
+        border: '1.5px solid #1E293B',
+        background: '#FB923C',
+        color: '#FFFFFF',
+        opacity: canSendNow ? 1 : 0.7,
+        display: 'grid',
+        placeItems: 'center',
+        cursor: canSendNow ? 'pointer' : 'default',
+      }
+    : isMaker
+      ? {
+          width: 30,
+          height: 30,
+          borderRadius: 8,
+          border: canSendNow ? '1px solid #C2410C' : '1px solid #C4C9D2',
+          background: canSendNow ? '#FF5A1F' : '#E5E8EE',
+          color: canSendNow ? '#FFFFFF' : '#5B6270',
+          display: 'grid',
+          placeItems: 'center',
+          cursor: canSendNow ? 'pointer' : 'default',
+        }
+      : isFieldcraft
+        ? {
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            border: 'none',
+            background: canSendNow ? '#2D7A53' : 'var(--xplore-surface-tile)',
+            color: canSendNow ? '#FBF9F3' : 'var(--xplore-text-muted)',
+            display: 'grid',
+            placeItems: 'center',
+            cursor: canSendNow ? 'pointer' : 'default',
+          }
+        : {
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            border: 'none',
+            background: canSendNow ? 'var(--xplore-semantic-ok)' : 'var(--xplore-surface-tile)',
+            color: canSendNow ? '#06281C' : 'var(--xplore-text-muted)',
+            display: 'grid',
+            placeItems: 'center',
+            cursor: canSendNow ? 'pointer' : 'default',
+          };
+
   return (
     <div
       data-testid="grokbot-pal"
+      data-visual-theme={visualTheme}
       style={{
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
         padding: '22px 26px 18px',
         gap: 16,
-        background: 'rgba(18, 22, 30, 0.55)',
-        color: '#F3F4F6',
+        background: 'var(--xplore-surface-window)',
+        color: 'var(--xplore-text-primary)',
         position: 'relative',
         overflow: 'hidden',
       }}
     >
-      {/* Centered Luminous Dual-Ring Geometric Star Emblem (Mock 14 — Zero Spinning Halo!) */}
+      {/* Centered Theme-Aware Sparky Emblem (Mocks 14, 18, 19, 20 — Zero Spinning Halo!) */}
       <div
         data-testid="grokbot-mood-halo"
         style={{
@@ -569,14 +737,14 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           gap: 6,
           flexShrink: 0,
           paddingBottom: 10,
-          borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+          borderBottom: isToybox ? 'none' : '1px solid var(--xplore-border-hairline)',
           opacity: isThinkingNow ? 0.85 : 1,
           transition: 'opacity 180ms ease',
         }}
       >
-        <SparkyEmblemSvg size={64} />
+        <SparkyEmblemSvg size={64} visualTheme={visualTheme} />
         {!loading && isOffline && (
-          <span style={{ fontSize: 11, color: '#9CA3AF' }}>Offline Preview</span>
+          <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
         )}
       </div>
 
@@ -591,12 +759,13 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           display: 'flex',
           flexDirection: 'column',
           gap: 22,
-          paddingTop: 4,
+          paddingTop: 6,
+          paddingBottom: 10,
           paddingRight: 8,
         }}
       >
         {loading ? (
-          <div style={{ margin: 'auto', color: '#9CA3AF', fontSize: 14 }}>Connecting to {displayName}...</div>
+          <div style={{ margin: 'auto', color: 'var(--xplore-text-muted)', fontSize: 14 }}>Connecting to {displayName}...</div>
         ) : (
           qaBlocks.map((block, blockIdx) => {
             const answer = block.answer;
@@ -611,20 +780,41 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                   flexDirection: 'column',
                   gap: 10,
                   paddingBottom: blockIdx < qaBlocks.length - 1 ? 16 : 0,
-                  borderBottom: blockIdx < qaBlocks.length - 1 ? '1px solid rgba(255,255,255,0.08)' : 'none',
+                  borderBottom: blockIdx < qaBlocks.length - 1 ? '1px solid var(--xplore-border-hairline)' : 'none',
                 }}
               >
                 {block.question && (
                   <div data-testid="grokbot-msg-kid" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <h2
-                      style={{
-                        margin: 0,
-                        fontSize: 21,
-                        fontWeight: 700,
-                        lineHeight: 1.3,
-                        color: '#F3C677',
-                        letterSpacing: '-0.01em',
-                      }}
+                      style={
+                        isToybox
+                          ? {
+                              margin: 0,
+                              alignSelf: 'flex-start',
+                              padding: '9px 15px',
+                              borderRadius: 13,
+                              background: '#FEF08A',
+                              border: '2px solid #1E293B',
+                              boxShadow: '2px 3px 0 #1E293B',
+                              fontSize: 18.5,
+                              fontWeight: 700,
+                              lineHeight: 1.3,
+                              color: '#0F172A',
+                              letterSpacing: '-0.01em',
+                            }
+                          : {
+                              margin: 0,
+                              fontSize: isFieldcraft ? 19.5 : isMaker ? 19.5 : 21,
+                              fontWeight: 700,
+                              lineHeight: 1.3,
+                              color: isFieldcraft
+                                ? '#7C4A12'
+                                : isMaker
+                                  ? '#181B20'
+                                  : '#F3C677',
+                              letterSpacing: '-0.01em',
+                            }
+                      }
                     >
                       {block.question.textSanitized}
                     </h2>
@@ -640,7 +830,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                             style={{
                               height: 76,
                               borderRadius: 10,
-                              border: '1px solid rgba(255,255,255,0.14)',
+                              border: '1px solid var(--xplore-border-hairline)',
                               objectFit: 'cover',
                             }}
                           />
@@ -656,8 +846,8 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                       style={{
                         fontSize: 15.5,
                         lineHeight: 1.62,
-                        color: '#F3F4F6',
-                        fontWeight: 400,
+                        color: 'var(--xplore-text-primary)',
+                        fontWeight: isToybox ? 500 : 400,
                         wordBreak: 'break-word',
                       }}
                     >
@@ -669,7 +859,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                                 key={sIdx}
                                 data-highlighted={highlighted ? 'true' : 'false'}
                                 style={{
-                                  background: highlighted ? 'rgba(245, 158, 11, 0.28)' : 'transparent',
+                                  background: highlighted ? sentenceHighlightBg : 'transparent',
                                   borderRadius: 5,
                                   padding: highlighted ? '1px 4px' : 0,
                                   marginRight: 4,
@@ -710,9 +900,9 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                             style={{
                               fontSize: 11.5,
                               fontWeight: 600,
-                              color: '#34D399',
+                              color: 'var(--xplore-semantic-ok)',
                               background: 'rgba(16, 185, 129, 0.14)',
-                              border: '1px solid rgba(16, 185, 129, 0.35)',
+                              border: '1px solid var(--xplore-semantic-ok)',
                               borderRadius: 999,
                               padding: '2px 9px',
                             }}
@@ -739,11 +929,11 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
               gap: 10,
               padding: '8px 12px',
               borderRadius: 10,
-              background: 'rgba(34, 42, 56, 0.7)',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: 'var(--xplore-surface-tile)',
+              border: '1px solid var(--xplore-border-hairline)',
             }}
           >
-            <span style={{ fontSize: 13.5, color: '#9CA3AF' }}>{displayName} is thinking...</span>
+            <span style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)' }}>{displayName} is thinking...</span>
             <button
               type="button"
               data-testid="grokbot-stop-btn"
@@ -758,7 +948,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         <div ref={scrollEndRef} />
       </section>
 
-      {/* Understated Dark-Glass Follow-Up Chips (Mock 14) */}
+      {/* Theme-Matched Follow-Up Chips (Mocks 14, 18, 19, 20) */}
       {suggestedReplies.length > 0 && !isNapping && (
         <div
           data-testid="grokbot-suggested-replies"
@@ -767,26 +957,57 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             display: 'flex',
             gap: 8,
             overflowX: 'auto',
-            paddingBottom: 2,
+            paddingBottom: isToybox || isMaker ? 4 : 2,
             flexShrink: 0,
           }}
         >
-          {suggestedReplies.map((chip, idx) => (
-            <button
-              key={`${chip}-${idx}`}
-              type="button"
-              data-testid={`grokbot-reply-chip-${idx}`}
-              className="xploreos-reply-chip"
-              disabled={isThinkingNow || isHourlyLimitReached}
-              onMouseEnter={() => uiSfx.hoverPop()}
-              onClick={() => {
-                uiSfx.clickThunk();
-                void handleSend(chip);
-              }}
-            >
-              {chip}
-            </button>
-          ))}
+          {suggestedReplies.map((chip, idx) => {
+            const chipThemeStyle: React.CSSProperties | undefined = isToybox
+              ? {
+                  background: TOYBOX_CHIP_BG[idx % TOYBOX_CHIP_BG.length],
+                  color: '#0F172A',
+                  border: '2px solid #1E293B',
+                  boxShadow: '2px 2px 0 #1E293B',
+                  borderRadius: 12,
+                  fontWeight: 700,
+                }
+              : isFieldcraft
+                ? {
+                    background: '#EBE5D7',
+                    color: '#1C2420',
+                    border: '1px solid rgba(28, 42, 36, 0.22)',
+                    borderRadius: 9,
+                    fontWeight: 500,
+                  }
+                : isMaker
+                  ? {
+                      background: '#FFFFFF',
+                      color: '#1D4ED8',
+                      border: '1px solid #C4C9D2',
+                      boxShadow: '0 2px 0 #C4C9D2',
+                      borderRadius: 10,
+                      fontWeight: 500,
+                    }
+                  : undefined;
+
+            return (
+              <button
+                key={`${chip}-${idx}`}
+                type="button"
+                data-testid={`grokbot-reply-chip-${idx}`}
+                className="xploreos-reply-chip"
+                style={chipThemeStyle}
+                disabled={isThinkingNow || isHourlyLimitReached}
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  void handleSend(chip);
+                }}
+              >
+                {chip}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -802,10 +1023,10 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 gap: 6,
                 padding: '3px 9px',
                 borderRadius: 8,
-                background: 'rgba(56, 189, 248, 0.14)',
-                border: '1px solid rgba(56, 189, 248, 0.35)',
+                background: 'var(--xplore-surface-tile)',
+                border: '1px solid var(--xplore-accent-cyan)',
                 fontSize: 12,
-                color: '#BAE6FD',
+                color: 'var(--xplore-text-primary)',
               }}
             >
               {selectedArt.name}
@@ -813,19 +1034,19 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 type="button"
                 aria-label="Remove art"
                 onClick={() => setSelectedArt(null)}
-                style={{ border: 'none', background: 'transparent', color: '#BAE6FD', cursor: 'pointer', padding: 0 }}
+                style={{ border: 'none', background: 'transparent', color: 'var(--xplore-text-muted)', cursor: 'pointer', padding: 0 }}
               >
                 <X size={12} />
               </button>
             </span>
           )}
           {composerHint && (
-            <span data-testid="grokbot-composer-hint" style={{ fontSize: 12, color: '#9CA3AF' }}>
+            <span data-testid="grokbot-composer-hint" style={{ fontSize: 12, color: 'var(--xplore-text-muted)' }}>
               {composerHint}
             </span>
           )}
           {isHourlyLimitReached && (
-            <span data-testid="grokbot-hourly-limit-notice" style={{ fontSize: 12.5, color: '#FBBF24' }}>
+            <span data-testid="grokbot-hourly-limit-notice" style={{ fontSize: 12.5, color: 'var(--xplore-semantic-warn)' }}>
               {displayName} answered {state.maxMessagesPerHour} questions this hour — recharging soon.
             </span>
           )}
@@ -843,10 +1064,11 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             left: 24,
             right: 24,
             background: 'var(--xplore-surface-elevated)',
+            color: 'var(--xplore-text-primary)',
             border: '1px solid var(--xplore-border-strong)',
             borderRadius: 14,
             padding: 12,
-            boxShadow: '0 18px 42px rgba(0, 0, 0, 0.58)',
+            boxShadow: isToybox ? '4px 4px 0 #1E293B' : '0 18px 42px rgba(0, 0, 0, 0.35)',
             zIndex: 25,
           }}
         >
@@ -857,7 +1079,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             </button>
           </div>
           {artFiles.length === 0 ? (
-            <div style={{ fontSize: 12.5, color: '#9CA3AF' }}>No drawings in My Art yet.</div>
+            <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted)' }}>No drawings in My Art yet.</div>
           ) : (
             <div style={{ display: 'flex', gap: 10, overflowX: 'auto' }}>
               {artFiles.map((art) => (
@@ -890,7 +1112,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         </div>
       )}
 
-      {/* Bottom Composer Row: Wide Cyan-to-Amber Hold-to-Talk Bar + Ask Anything Input (Mock 14) */}
+      {/* Bottom Composer Row: Theme-Matched Hold-to-Talk Bar + Ask Anything Input (Mocks 14, 18, 19, 20) */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
         <button
           type="button"
@@ -908,44 +1130,101 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           onClick={() => {
             if (isTalking && Date.now() - talkStartedAtRef.current <= 360) return;
           }}
-          style={{ flex: 1.45, minWidth: 210 }}
+          style={talkBarThemeStyle}
           title="Hold to speak (or press Right ⌘ anywhere)"
         >
-          <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
-            {WAVEFORM_BARS.map((h, i) => (
-              <span
-                key={i}
-                style={{
-                  width: 2.5,
-                  height: listeningActive ? Math.min(22, h + 4) : h,
-                  borderRadius: 999,
-                  background: i < 5 ? '#38BDF8' : '#F59E0B',
-                  opacity: listeningActive ? 1 : 0.78,
-                  transition: 'height 90ms ease',
-                }}
-              />
-            ))}
-          </span>
-          <span style={{ fontSize: 14, fontWeight: 500, color: '#F3F4F6' }}>
-            {listeningActive ? 'Listening...' : 'Hold to Talk'}
-          </span>
-          <Mic size={16} color={listeningActive ? '#10B981' : '#D1D5DB'} />
+          {isMaker ? (
+            <>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                <span
+                  data-testid="maker-rec-dot"
+                  aria-hidden="true"
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '50%',
+                    background: '#FF5A1F',
+                    boxShadow: listeningActive ? '0 0 8px rgba(255, 90, 31, 0.9)' : 'none',
+                    flexShrink: 0,
+                  }}
+                />
+                <span style={{ fontSize: 14, fontWeight: 600, color: '#F3F4F6' }}>
+                  {listeningActive ? 'Listening...' : 'Hold to Talk'}
+                </span>
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
+                  {WAVEFORM_BARS.map((h, i) => (
+                    <span
+                      key={i}
+                      style={{
+                        width: 2.5,
+                        height: listeningActive ? Math.min(22, h + 4) : h,
+                        borderRadius: 999,
+                        background: i < 5 ? '#FF5A1F' : '#38BDF8',
+                        opacity: listeningActive ? 1 : 0.9,
+                        transition: 'height 90ms ease',
+                      }}
+                    />
+                  ))}
+                </span>
+                <Mic size={16} color={listeningActive ? '#FF5A1F' : '#D1D5DB'} />
+              </span>
+            </>
+          ) : isFieldcraft ? (
+            <>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <Mic size={16} color={listeningActive ? '#2D7A53' : '#7C4A12'} />
+                <span style={{ fontSize: 14, fontWeight: 600, color: '#1C2420' }}>
+                  {listeningActive ? 'Listening...' : 'Hold to Talk'}
+                </span>
+              </span>
+              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
+                {WAVEFORM_BARS.map((h, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      width: 2.5,
+                      height: listeningActive ? Math.min(22, h + 4) : h,
+                      borderRadius: 999,
+                      background: i % 2 === 0 ? '#8A5A1B' : '#C87D20',
+                      opacity: listeningActive ? 1 : 0.85,
+                      transition: 'height 90ms ease',
+                    }}
+                  />
+                ))}
+              </span>
+            </>
+          ) : (
+            <>
+              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
+                {WAVEFORM_BARS.map((h, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      width: isToybox ? 3 : 2.5,
+                      height: listeningActive ? Math.min(22, h + 4) : h,
+                      borderRadius: 999,
+                      background: isToybox
+                        ? TOYBOX_WAVE_COLORS[i % TOYBOX_WAVE_COLORS.length]
+                        : i < 5
+                          ? '#38BDF8'
+                          : '#F59E0B',
+                      opacity: listeningActive ? 1 : isToybox ? 1 : 0.78,
+                      transition: 'height 90ms ease',
+                    }}
+                  />
+                ))}
+              </span>
+              <span style={{ fontSize: 14, fontWeight: isToybox ? 700 : 500, color: isToybox ? '#0F172A' : 'var(--xplore-text-primary)' }}>
+                {listeningActive ? 'Listening...' : 'Hold to Talk'}
+              </span>
+              <Mic size={16} color={listeningActive ? 'var(--xplore-semantic-ok)' : isToybox ? '#0F172A' : 'var(--xplore-text-secondary)'} />
+            </>
+          )}
         </button>
 
-        <div
-          style={{
-            flex: 1,
-            minWidth: 165,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            height: 44,
-            padding: '0 8px 0 12px',
-            borderRadius: 12,
-            border: '1px solid var(--xplore-border-hairline)',
-            background: 'rgba(26, 33, 46, 0.85)',
-          }}
-        >
+        <div style={inputShellStyle}>
           <input
             ref={inputRef}
             data-testid="grokbot-input"
@@ -967,7 +1246,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
               minWidth: 0,
               border: 'none',
               background: 'transparent',
-              color: '#F3F4F6',
+              color: 'var(--xplore-text-primary)',
               fontSize: 14,
               outline: 'none',
               fontFamily: 'inherit',
@@ -988,7 +1267,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
               borderRadius: 7,
               border: 'none',
               background: 'transparent',
-              color: '#9CA3AF',
+              color: 'var(--xplore-text-muted)',
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
@@ -1000,22 +1279,12 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             type="button"
             data-testid="grokbot-send-btn"
             aria-label="Ask"
-            disabled={isNapping || isHourlyLimitReached || isThinkingNow || (!draftText.trim() && !selectedArt)}
+            disabled={isNapping || isHourlyLimitReached || isThinkingNow || !canSendNow}
             onClick={() => {
               uiSfx.clickThunk();
               void handleSend();
             }}
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 8,
-              border: 'none',
-              background: draftText.trim() || selectedArt ? '#10B981' : 'rgba(255,255,255,0.08)',
-              color: draftText.trim() || selectedArt ? '#06281C' : '#6B7280',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: draftText.trim() || selectedArt ? 'pointer' : 'default',
-            }}
+            style={sendButtonStyle}
           >
             <Send size={14} />
           </button>
@@ -1029,7 +1298,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(14, 17, 23, 0.86)',
+            background: isObsidian ? 'rgba(14, 17, 23, 0.86)' : 'rgba(248, 250, 252, 0.84)',
             backdropFilter: 'blur(8px)',
             display: 'grid',
             placeItems: 'center',
@@ -1039,11 +1308,19 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         >
           <div
             className="xploreos-cc-tile"
-            style={{ maxWidth: 380, padding: 24, alignItems: 'center', textAlign: 'center', gap: 12 }}
+            style={{
+              maxWidth: 380,
+              padding: 24,
+              alignItems: 'center',
+              textAlign: 'center',
+              gap: 12,
+              background: 'var(--xplore-surface-elevated)',
+              color: 'var(--xplore-text-primary)',
+            }}
           >
-            <SparkyEmblemSvg size={56} />
+            <SparkyEmblemSvg size={56} visualTheme={visualTheme} />
             <h3 style={{ margin: 0, fontSize: 18 }}>{displayName} is resting</h3>
-            <p style={{ margin: 0, fontSize: 14, color: '#9CA3AF', lineHeight: 1.5 }}>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
               {state.bedtimeLocked
                 ? 'Quiet bedtime hours are active. Ask Sparky will be ready again in the morning.'
                 : 'Paused by a Parent from the Parent Console.'}

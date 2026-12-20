@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { FIRST_CHILD_ID, PARENT_PROFILE_ID } from '@xploreos/shared';
-import { createChild, ensureProfileWorld, getChild, listChildren, updateChild } from './profiles.js';
+import { createChild, ensureProfileWorld, getChild, listChildren, listPickerProfiles, updateChild } from './profiles.js';
 import { ScreenTimeStore } from './screen-time.js';
 
 function memoryDb() {
@@ -126,5 +126,72 @@ test('old svg avatar urls migrate onto the storybook portraits', () => {
   assert.equal(parent.avatar_url, '/assets/avatar-parent.png');
   assert.equal(star.avatar_url, '/assets/avatar-sunflower.png');
   assert.equal(getChild(sqlite, created.child.id)?.avatarUrl, '/assets/avatar-sunflower.png');
+  sqlite.close();
+});
+
+test('visual_theme migrates idempotently on older DBs, persists per child, and surfaces in listPickerProfiles', () => {
+  const sqlite = memoryDb();
+  // Simulate an older pre-v0.4 profiles table without visual_theme
+  sqlite.exec(`
+    CREATE TABLE profiles (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      avatar_url TEXT NOT NULL,
+      theme TEXT NOT NULL DEFAULT 'explorers',
+      daily_limit_minutes INTEGER NOT NULL DEFAULT 90,
+      apps_restricted INTEGER NOT NULL DEFAULT 0,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    INSERT INTO profiles
+      (id, kind, display_name, avatar_url, theme, daily_limit_minutes, apps_restricted, sort_order, created_at)
+    VALUES ('${FIRST_CHILD_ID}', 'child', 'Explorer', '/assets/avatar-fox.png', 'explorers', 75, 0, 0, 1);
+  `);
+
+  const first = ensureProfileWorld(sqlite);
+  assert.equal(first.createdFirstChild, false);
+  // Idempotent second run must not fail or reset anything
+  const second = ensureProfileWorld(sqlite);
+  assert.equal(second.createdFirstChild, false);
+
+  const cols = sqlite.prepare('PRAGMA table_info(profiles)').all() as Array<{ name: string }>;
+  assert.ok(cols.some((c) => c.name === 'visual_theme'));
+
+  const legacyExplorer = getChild(sqlite, FIRST_CHILD_ID);
+  assert.equal(legacyExplorer?.visualTheme, 'obsidian');
+
+  const toyboxChild = createChild(sqlite, { displayName: 'Sunny', theme: 'little', visualTheme: 'toybox' }, []);
+  const fieldcraftChild = createChild(sqlite, { displayName: 'Rowan', theme: 'explorers', visualTheme: 'fieldcraft' }, []);
+  const makerChild = createChild(sqlite, { displayName: 'Ada', theme: 'adventurers', visualTheme: 'maker' }, []);
+  assert.equal(toyboxChild.ok, true);
+  assert.equal(fieldcraftChild.ok, true);
+  assert.equal(makerChild.ok, true);
+  if (!toyboxChild.ok || !fieldcraftChild.ok || !makerChild.ok) return;
+
+  assert.equal(getChild(sqlite, toyboxChild.child.id)?.visualTheme, 'toybox');
+  assert.equal(getChild(sqlite, fieldcraftChild.child.id)?.visualTheme, 'fieldcraft');
+  assert.equal(getChild(sqlite, makerChild.child.id)?.visualTheme, 'maker');
+
+  const updated = updateChild(sqlite, FIRST_CHILD_ID, { visualTheme: 'maker' });
+  assert.equal(updated.ok, true);
+  if (updated.ok) assert.equal(updated.child.visualTheme, 'maker');
+  assert.equal(getChild(sqlite, FIRST_CHILD_ID)?.visualTheme, 'maker');
+
+  const backToObsidian = updateChild(sqlite, FIRST_CHILD_ID, { visualTheme: 'obsidian' });
+  assert.equal(backToObsidian.ok, true);
+  assert.equal(getChild(sqlite, FIRST_CHILD_ID)?.visualTheme, 'obsidian');
+
+  const invalid = updateChild(sqlite, FIRST_CHILD_ID, { visualTheme: 'neon-vaporwave' });
+  assert.equal(invalid.ok, false);
+
+  const picker = listPickerProfiles(sqlite);
+  const byId = new Map(picker.map((p) => [p.id, p]));
+  assert.equal(byId.get(FIRST_CHILD_ID)?.visualTheme, 'obsidian');
+  assert.equal(byId.get(toyboxChild.child.id)?.visualTheme, 'toybox');
+  assert.equal(byId.get(fieldcraftChild.child.id)?.visualTheme, 'fieldcraft');
+  assert.equal(byId.get(makerChild.child.id)?.visualTheme, 'maker');
+  assert.equal(byId.get(PARENT_PROFILE_ID)?.visualTheme, undefined);
+
   sqlite.close();
 });

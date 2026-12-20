@@ -14,8 +14,16 @@ import type {
   ShellWsEvent,
   SystemTelemetry,
   UnifiedWindowEntry,
+  VisualTheme,
 } from '@xploreos/shared';
-import { SHELL_APP_SLUGS, THEME_TOKENS, themeCssVars } from '@xploreos/shared';
+import {
+  DEFAULT_VISUAL_THEME,
+  SHELL_APP_SLUGS,
+  VISUAL_THEME_META,
+  isVisualTheme,
+  resolveVisualTheme,
+  themeCssVars,
+} from '@xploreos/shared';
 import {
   AppWindow,
   Folder,
@@ -47,7 +55,6 @@ import { DictationHud } from './components/DictationHud';
 import { TopBarClock } from './components/TopBarClock';
 import { ScreenTimePill } from './components/ScreenTimePill';
 import type { AppsFilter } from './components/AppsLauncher';
-import type { WallpaperId } from './components/PersonalizePanel';
 import type { ActiveWritingPrompt, ExternalStoryDoc } from './apps/StoryWriter';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
@@ -202,8 +209,8 @@ const WindowLazyFallback: React.FC = () => (
       minHeight: 160,
       display: 'grid',
       placeItems: 'center',
-      background: '#0E1117',
-      color: '#9CA3AF',
+      background: 'var(--xplore-surface-window)',
+      color: 'var(--xplore-text-muted)',
       fontSize: 13.5,
       fontWeight: 500,
     }}
@@ -236,20 +243,74 @@ function rememberSession(phase: ShellPhase, child: PickerProfile | null): void {
   sessionStorage.setItem('xploreos.session', JSON.stringify({ phase, child }));
 }
 
-/** Crisp SVG Progress Ring for Top Menu Bar `Today X/Y` pill (Mock 14) */
+function visualThemeStorageKey(childId: string): string {
+  return `xploreos:visualTheme:${childId}`;
+}
+
+function wallpaperStorageKey(childId: string): string {
+  return `xploreos:wallpaper:${childId}`;
+}
+
+function readStoredVisualTheme(childId?: string | null): VisualTheme | null {
+  if (!childId) return null;
+  try {
+    const raw = localStorage.getItem(visualThemeStorageKey(childId));
+    return isVisualTheme(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredVisualTheme(childId: string | null | undefined, vt: VisualTheme): void {
+  if (!childId) return;
+  try {
+    localStorage.setItem(visualThemeStorageKey(childId), vt);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredWallpaper(childId?: string | null): string | null {
+  if (!childId) return null;
+  try {
+    const raw = localStorage.getItem(wallpaperStorageKey(childId));
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredWallpaper(childId: string | null | undefined, wp: string): void {
+  if (!childId) return;
+  try {
+    localStorage.setItem(wallpaperStorageKey(childId), wp);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function resolveThemeWallpaper(vt: VisualTheme, candidate?: string | null): string {
+  const meta = VISUAL_THEME_META[resolveVisualTheme(vt)];
+  if (candidate && meta.wallpapers.some((w) => w.id === candidate)) {
+    return candidate;
+  }
+  return meta.defaultWallpaper;
+}
+
+/** Crisp SVG Progress Ring for Top Menu Bar `Today X/Y` pill */
 const ProgressRingSvg: React.FC<{ done: number; total: number }> = ({ done, total }) => {
   const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
   const r = 6;
   const c = 2 * Math.PI * r;
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <circle cx="8" cy="8" r={r} fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2" />
       <circle
         cx="8"
         cy="8"
         r={r}
         fill="none"
-        stroke="#10B981"
+        stroke="var(--xplore-semantic-ok)"
         strokeWidth="2"
         strokeDasharray={`${c * ratio} ${c}`}
         strokeLinecap="round"
@@ -259,31 +320,31 @@ const ProgressRingSvg: React.FC<{ done: number; total: number }> = ({ done, tota
   );
 };
 
-/** Crisp SVG Battery Capsule for Top Menu Bar (Mock 14) */
+/** Crisp SVG Battery Capsule for Top Menu Bar */
 const BatteryCapsuleSvg: React.FC<{ percent: number; charging: boolean; low: boolean }> = ({
   percent,
   charging,
   low,
 }) => {
   const fillW = Math.max(2, Math.round((Math.min(100, Math.max(0, percent)) / 100) * 16));
-  const fillColor = low ? '#EF4444' : charging ? '#10B981' : '#F3F4F6';
+  const fillColor = low ? 'var(--xplore-semantic-stop)' : charging ? 'var(--xplore-semantic-ok)' : 'currentColor';
   return (
     <svg width="24" height="12" viewBox="0 0 24 12" aria-hidden="true">
-      <rect x="0.75" y="1.25" width="19.5" height="9.5" rx="2.5" stroke="rgba(243,244,246,0.65)" strokeWidth="1.2" fill="none" />
+      <rect x="0.75" y="1.25" width="19.5" height="9.5" rx="2.5" stroke="currentColor" strokeOpacity="0.65" strokeWidth="1.2" fill="none" />
       <rect x="2.5" y="3" width={fillW} height="6" rx="1.2" fill={fillColor} />
-      <rect x="21" y="4" width="2" height="4" rx="0.8" fill="rgba(243,244,246,0.55)" />
+      <rect x="21" y="4" width="2" height="4" rx="0.8" fill="currentColor" fillOpacity="0.55" />
     </svg>
   );
 };
 
-/** Minimalist monochrome Finder smiley vector matching Mock 14 Dock */
+/** Theme-inheriting monochrome Finder smiley vector for Dock */
 const FinderDockSvg: React.FC = () => (
   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <rect x="3" y="3" width="18" height="18" rx="5" stroke="#E5E7EB" strokeWidth="1.7" />
-    <path d="M12.5 3.5C11.2 8 10.8 11.2 12.2 14.5H9.6" stroke="#E5E7EB" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="8.5" cy="9.5" r="1.1" fill="#E5E7EB" />
-    <circle cx="15.5" cy="9.5" r="1.1" fill="#E5E7EB" />
-    <path d="M8 15.8C9.3 17.3 14.7 17.3 16 15.8" stroke="#E5E7EB" strokeWidth="1.6" strokeLinecap="round" />
+    <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="1.7" />
+    <path d="M12.5 3.5C11.2 8 10.8 11.2 12.2 14.5H9.6" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <circle cx="8.5" cy="9.5" r="1.1" fill="currentColor" />
+    <circle cx="15.5" cy="9.5" r="1.1" fill="currentColor" />
+    <path d="M8 15.8C9.3 17.3 14.7 17.3 16 15.8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
   </svg>
 );
 
@@ -321,7 +382,17 @@ export const App: React.FC = () => {
   const [todayCollapsed, setTodayCollapsed] = useState<boolean>(false);
   const [todaySummary, setTodaySummary] = useState<{ done: number; total: number }>({ done: 2, total: 4 });
   const [checklistRefreshNonce, setChecklistRefreshNonce] = useState<number>(0);
-  const [wallpaper, setWallpaper] = useState<WallpaperId>('aurora');
+  const [visualTheme, setVisualTheme] = useState<VisualTheme>(() => {
+    const stored = readStoredSession();
+    return resolveVisualTheme(stored.child?.visualTheme ?? readStoredVisualTheme(stored.child?.id));
+  });
+  const visualThemeRef = useRef<VisualTheme>(visualTheme);
+  visualThemeRef.current = visualTheme;
+  const [wallpaper, setWallpaper] = useState<string>(() => {
+    const stored = readStoredSession();
+    const vt = resolveVisualTheme(stored.child?.visualTheme ?? readStoredVisualTheme(stored.child?.id));
+    return resolveThemeWallpaper(vt, readStoredWallpaper(stored.child?.id));
+  });
   const [guideOverride, setGuideOverride] = useState<string | undefined>(undefined);
 
   // Ask Sparky & Streaming State
@@ -550,10 +621,62 @@ export const App: React.FC = () => {
   const handleControlCenterNotify = useCallback((msg: string) => showToast(msg), [showToast]);
   const handleCloseControlCenter = useCallback(() => setShowControlCenter(false), []);
   const handleToggleNightWarmth = useCallback(() => setNightWarmth((v) => !v), []);
+  const notifyGameIframeTheme = useCallback((nextAgeTheme: AgeTheme, nextVisualTheme: VisualTheme) => {
+    const frame = gameFrameRef.current?.contentWindow;
+    if (!frame) return;
+    frame.postMessage(
+      {
+        type: 'XPLOREOS_THEME',
+        visualTheme: nextVisualTheme,
+        theme: nextAgeTheme,
+        tokens: themeCssVars(nextAgeTheme, nextVisualTheme),
+      },
+      '*'
+    );
+  }, []);
+
   const handleChangePersonalizeTheme = useCallback(
-    (nextTheme: AgeTheme) => setActiveChild((prev) => (prev ? { ...prev, theme: nextTheme } : prev)),
-    []
+    (nextTheme: AgeTheme) => {
+      setActiveChild((prev) => {
+        if (!prev) return prev;
+        const next: PickerProfile = { ...prev, theme: nextTheme };
+        rememberSession('desk', next);
+        return next;
+      });
+      notifyGameIframeTheme(nextTheme, visualThemeRef.current);
+    },
+    [notifyGameIframeTheme]
   );
+
+  const handleChangeVisualTheme = useCallback(
+    (nextVt: VisualTheme) => {
+      const vt = resolveVisualTheme(nextVt);
+      const childId = activeChildRef.current?.id;
+      setVisualTheme(vt);
+      writeStoredVisualTheme(childId, vt);
+      setActiveChild((prev) => {
+        if (!prev) return prev;
+        const next: PickerProfile = { ...prev, visualTheme: vt };
+        rememberSession('desk', next);
+        return next;
+      });
+      setWallpaper((prev) => {
+        const nextWp = resolveThemeWallpaper(vt, prev);
+        writeStoredWallpaper(childId, nextWp);
+        return nextWp;
+      });
+      uiSfx.setVisualTheme(vt);
+      uiSfx.themeSwitch(vt);
+      notifyGameIframeTheme(activeChildRef.current?.theme ?? 'explorers', vt);
+    },
+    [notifyGameIframeTheme]
+  );
+
+  const handleChangeWallpaper = useCallback((nextWp: string) => {
+    const resolved = resolveThemeWallpaper(visualThemeRef.current, nextWp);
+    setWallpaper(resolved);
+    writeStoredWallpaper(activeChildRef.current?.id, resolved);
+  }, []);
 
   const handleBuddyInfoChange = useCallback(
     (info: { enabled: boolean; displayName: string; avatarUrl: string; bedtimeLocked: boolean }) => {
@@ -585,20 +708,32 @@ export const App: React.FC = () => {
     if (data.screenTime) setScreenTime(data.screenTime);
     if (typeof data.mustChangePin === 'boolean') setMustChangePin(data.mustChangePin);
     if (data.profile) {
+      const nextVt = resolveVisualTheme(
+        data.profile.visualTheme ?? readStoredVisualTheme(data.profile.id) ?? DEFAULT_VISUAL_THEME
+      );
+      setVisualTheme(nextVt);
+      writeStoredVisualTheme(data.profile.id, nextVt);
+      setWallpaper((prev) => {
+        const nextWp = resolveThemeWallpaper(nextVt, readStoredWallpaper(data.profile!.id) ?? prev);
+        writeStoredWallpaper(data.profile!.id, nextWp);
+        return nextWp;
+      });
       setChildAccess({
         restricted: Boolean(data.profile.appsRestricted),
         slugs: data.profile.allowedAppSlugs ?? [],
       });
-      setActiveChild((prev) =>
-        prev
-          ? {
-              ...prev,
-              displayName: data.profile?.displayName ?? prev.displayName,
-              avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
-              theme: data.profile?.theme ?? prev.theme,
-            }
-          : prev
-      );
+      setActiveChild((prev) => {
+        if (!prev) return prev;
+        const next: PickerProfile = {
+          ...prev,
+          displayName: data.profile?.displayName ?? prev.displayName,
+          avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
+          theme: data.profile?.theme ?? prev.theme,
+          visualTheme: nextVt,
+        };
+        rememberSession('desk', next);
+        return next;
+      });
     }
     setFrozenSession(data.frozenSession ?? null);
     if (data.frozenSession) setFrozenOverlayMinimized(false);
@@ -888,19 +1023,39 @@ export const App: React.FC = () => {
     });
   }, [phase]);
 
-  // Age-tier CSS variables
+  // Age-tier + Visual-theme CSS variables & per-theme audio engine bank
   useEffect(() => {
-    const theme = phase === 'desk' ? ageTheme : 'explorers';
+    const theme: AgeTheme = phase === 'desk' ? ageTheme : 'explorers';
+    const vt: VisualTheme = phase === 'desk' ? visualTheme : DEFAULT_VISUAL_THEME;
     const root = document.documentElement;
     root.dataset.ageTheme = theme;
-    for (const [k, v] of Object.entries(themeCssVars(theme))) {
+    root.dataset.visualTheme = vt;
+    for (const [k, v] of Object.entries(themeCssVars(theme, vt))) {
       root.style.setProperty(k, v);
     }
-  }, [ageTheme, phase]);
+    uiSfx.setVisualTheme(vt);
+  }, [ageTheme, visualTheme, phase]);
+
+  // Keep wallpaper valid whenever visualTheme changes
+  useEffect(() => {
+    setWallpaper((prev) => {
+      const resolved = resolveThemeWallpaper(visualTheme, prev);
+      if (resolved !== prev) {
+        writeStoredWallpaper(activeChildRef.current?.id, resolved);
+      }
+      return resolved;
+    });
+  }, [visualTheme]);
 
   // Active child hydration
   useEffect(() => {
     if (phase !== 'desk' || !activeChild) return;
+    const hydratedVt = resolveVisualTheme(
+      activeChild.visualTheme ?? readStoredVisualTheme(activeChild.id) ?? DEFAULT_VISUAL_THEME
+    );
+    setVisualTheme(hydratedVt);
+    writeStoredVisualTheme(activeChild.id, hydratedVt);
+    setWallpaper(resolveThemeWallpaper(hydratedVt, readStoredWallpaper(activeChild.id)));
     setShellProfileId(activeChild.id);
     void selectChildSession(activeChild.id).then((r) => {
       if (r.screenTime) setScreenTime(r.screenTime);
@@ -1211,17 +1366,36 @@ export const App: React.FC = () => {
           case 'PROFILE_UPDATED': {
             const signedIn = activeChildRef.current;
             if (signedIn && signedIn.id === msg.profileId) {
+              const nextVt = isVisualTheme(msg.visualTheme) ? msg.visualTheme : undefined;
               setActiveChild((prev) => {
                 if (!prev || prev.id !== msg.profileId) return prev;
                 const next: PickerProfile = {
                   ...prev,
                   theme: msg.theme ?? prev.theme,
+                  visualTheme: nextVt ?? prev.visualTheme,
                   displayName: msg.displayName ?? prev.displayName,
                   avatarUrl: msg.avatarUrl ?? prev.avatarUrl,
                 };
                 rememberSession('desk', next);
                 return next;
               });
+              if (nextVt) {
+                setVisualTheme(nextVt);
+                writeStoredVisualTheme(msg.profileId, nextVt);
+                const nextWp = resolveThemeWallpaper(
+                  nextVt,
+                  msg.wallpaper ?? readStoredWallpaper(msg.profileId)
+                );
+                setWallpaper(nextWp);
+                writeStoredWallpaper(msg.profileId, nextWp);
+                notifyGameIframeTheme(msg.theme ?? signedIn.theme ?? 'explorers', nextVt);
+              } else if (msg.wallpaper) {
+                const nextWp = resolveThemeWallpaper(visualThemeRef.current, msg.wallpaper);
+                setWallpaper(nextWp);
+                writeStoredWallpaper(msg.profileId, nextWp);
+              } else if (msg.theme) {
+                notifyGameIframeTheme(msg.theme, visualThemeRef.current);
+              }
               if (msg.guideId) {
                 setGuideOverride(msg.guideId);
               }
@@ -1250,7 +1424,7 @@ export const App: React.FC = () => {
         // ignore
       }
     };
-  }, [openOrFocus, refreshDeskList, showToast, syncBootstrap, triggerHardwareOsd]);
+  }, [notifyGameIframeTheme, openOrFocus, refreshDeskList, showToast, syncBootstrap, triggerHardwareOsd]);
 
   // Starter game milestone bridge
   useEffect(() => {
@@ -1425,29 +1599,39 @@ export const App: React.FC = () => {
           osApplied: controls.mode === 'linux',
         };
       };
-      const fallbackContext = () => ({
-        displayName: child?.displayName ?? 'Explorer',
-        theme: child?.theme ?? 'explorers',
-        tokens: THEME_TOKENS[child?.theme ?? 'explorers'],
-        gradeBySubject: { math: 'K', reading: 'K', writing: 'K', bible: 'K', science: 'K', logic: 'K', typing: 'K' },
-        readAloud: true,
-        reducedMotion: false,
-        showWpm: 'off',
-        guideId: guideOverride ?? 'tumble',
-        stageStart: 'K0',
-        coins,
-        minutesLeft: screenTime?.remainingMinutes ?? 38,
-        verses: [],
-        earnedStickers: [],
-        audio: gameAudio(),
-      });
+      const fallbackContext = () => {
+        const effAgeTheme: AgeTheme = child?.theme ?? 'explorers';
+        const effVisualTheme: VisualTheme = visualThemeRef.current;
+        return {
+          displayName: child?.displayName ?? 'Explorer',
+          theme: effAgeTheme,
+          visualTheme: effVisualTheme,
+          tokens: themeCssVars(effAgeTheme, effVisualTheme),
+          gradeBySubject: { math: 'K', reading: 'K', writing: 'K', bible: 'K', science: 'K', logic: 'K', typing: 'K' },
+          readAloud: true,
+          reducedMotion: false,
+          showWpm: 'off',
+          guideId: guideOverride ?? 'tumble',
+          stageStart: 'K0',
+          coins,
+          minutesLeft: screenTime?.remainingMinutes ?? 38,
+          verses: [],
+          earnedStickers: [],
+          audio: gameAudio(),
+        };
+      };
 
       if (data.type === 'XPLOREOS_READY') {
+        const effAgeTheme: AgeTheme = child?.theme ?? 'explorers';
+        const effVisualTheme: VisualTheme = visualThemeRef.current;
+        const cssTokens = themeCssVars(effAgeTheme, effVisualTheme);
         void agentFetch(`${AGENT_HTTP}/api/kid/context`)
           .then(async (res) => {
             const json = res.ok ? await res.json() : null;
             const context = json?.context ?? fallbackContext();
             context.audio = gameAudio();
+            context.visualTheme = effVisualTheme;
+            context.tokens = cssTokens;
             reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context });
           })
           .catch(() => reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: fallbackContext() }));
@@ -1957,7 +2141,7 @@ export const App: React.FC = () => {
       id: 'writer',
       label: 'Writer',
       testId: 'dock-icon-writer',
-      icon: <PenLine size={21} strokeWidth={1.75} color="#E5C07B" />,
+      icon: <PenLine size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'} />,
       running: openWindows.includes('writer'),
       minimized: minimizedWindows.includes('writer'),
       onPreload: preloadWriter,
@@ -1968,7 +2152,7 @@ export const App: React.FC = () => {
       id: 'paint',
       label: 'Paint',
       testId: 'dock-icon-paint',
-      icon: <Palette size={21} strokeWidth={1.75} color="#E5C07B" />,
+      icon: <Palette size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'} />,
       running: openWindows.includes('finder') && finderFolder === 'My Art',
       minimized: false,
       onPreload: preloadFinder,
@@ -1991,7 +2175,7 @@ export const App: React.FC = () => {
       id: 'grokbot',
       label: `Ask ${grokbotDisplayName}`,
       testId: 'dock-icon-ai-buddy',
-      icon: <SparkyEmblemSvg size={28} />,
+      icon: <SparkyEmblemSvg size={28} visualTheme={visualTheme} />,
       running: openWindows.includes('grokbot'),
       minimized: minimizedWindows.includes('grokbot'),
       extraClassName: 'sparky-tile',
@@ -2045,11 +2229,15 @@ export const App: React.FC = () => {
         });
       }
       setShellProfileId(profile.id);
-      setActiveChild(profile);
+      const nextVt = resolveVisualTheme(profile.visualTheme ?? readStoredVisualTheme(profile.id) ?? DEFAULT_VISUAL_THEME);
+      setVisualTheme(nextVt);
+      writeStoredVisualTheme(profile.id, nextVt);
+      setWallpaper(resolveThemeWallpaper(nextVt, readStoredWallpaper(profile.id)));
+      setActiveChild({ ...profile, visualTheme: nextVt });
       setPhase('desk');
       setParentToken(null);
       setPinError(null);
-      rememberSession('desk', profile);
+      rememberSession('desk', { ...profile, visualTheme: nextVt });
       setOpenWindows(['grokbot']);
       setMinimizedWindows([]);
       setWindowOrder(['grokbot']);
@@ -2066,8 +2254,8 @@ export const App: React.FC = () => {
               height: '100vh',
               display: 'grid',
               placeItems: 'center',
-              background: '#0E1117',
-              color: '#9CA3AF',
+              background: 'var(--xplore-canvas-bg)',
+              color: 'var(--xplore-text-muted)',
               fontSize: 14,
               fontWeight: 500,
             }}
@@ -2199,7 +2387,7 @@ export const App: React.FC = () => {
   };
   const gameSpawn = spawnCentered(880, 540, 10);
   const telemetrySpawn = spawnCentered(620, 470, 22);
-  const personalizeSpawn = spawnCentered(580, 455, 28);
+  const personalizeSpawn = spawnCentered(600, 560, 28);
 
   return (
     <div
@@ -2269,7 +2457,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <Monitor size={14} color="#38BDF8" /> About This Mac / Telemetry
+                  <Monitor size={14} color="var(--xplore-accent-cyan)" /> About This Mac / Telemetry
                 </span>
               </button>
               <button
@@ -2284,7 +2472,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <Palette size={14} color="#F59E0B" /> Personalize...
+                  <Palette size={14} color="var(--xplore-semantic-warn)" /> Personalize...
                 </span>
               </button>
               <div className="xploreos-context-divider" />
@@ -2352,8 +2540,8 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {/* Context-Aware Active App Menus (Mock 14) */}
-        <span style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6', padding: '0 8px' }}>
+        {/* Context-Aware Active App Menus */}
+        <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-chrome-text)', padding: '0 8px' }}>
           {activeMenuTitle}
         </span>
         {(['File', 'Edit', 'Read Aloud'] as const).map((menuLabel) => {
@@ -2460,7 +2648,7 @@ export const App: React.FC = () => {
               setShowSpotlight((s) => !s);
             }}
           >
-            <Search size={14} color="#D1D5DB" />
+            <Search size={14} color="var(--xplore-chrome-text)" />
           </button>
 
           {/* Control Center / Wi-Fi / Battery Cluster */}
@@ -2483,9 +2671,12 @@ export const App: React.FC = () => {
               }}
             >
               {deviceControls.wifiEnabled ? (
-                <Wifi size={15} color={deviceControls.wifiConnected ? '#F3F4F6' : '#F59E0B'} />
+                <Wifi
+                  size={15}
+                  color={deviceControls.wifiConnected ? 'var(--xplore-chrome-text)' : 'var(--xplore-semantic-warn)'}
+                />
               ) : (
-                <WifiOff size={15} color="#9CA3AF" />
+                <WifiOff size={15} color="var(--xplore-chrome-muted)" />
               )}
             </button>
 
@@ -2535,25 +2726,31 @@ export const App: React.FC = () => {
         const c = hardwareOsd.controls;
         let label = 'Sound';
         let valuePct = c.muted ? 0 : Math.min(c.volumePercent, c.maxVolumePercent);
-        let fillHex = c.muted ? '#EF4444' : '#F59E0B';
+        let fillColor = c.muted ? 'var(--xplore-semantic-stop)' : 'var(--xplore-semantic-warn)';
         if (hardwareOsd.kind === 'brightness') {
           label = 'Display';
           valuePct = c.brightnessPercent;
         } else if (hardwareOsd.kind === 'keyboard') {
           label = 'Keyboard';
           valuePct = c.keyboardBacklightPercent;
-          fillHex = '#94A3B8';
+          fillColor = 'var(--xplore-accent-cyan)';
         } else if (hardwareOsd.kind === 'power') {
           label = c.acConnected ? 'MagSafe Connected' : 'On Battery';
           valuePct = c.batteryPercent ?? 100;
-          fillHex = c.acConnected ? '#10B981' : '#F59E0B';
+          fillColor = c.acConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)';
         }
         const totalPips = 16;
         const litPips = Math.round((Math.max(0, Math.min(100, valuePct)) / 100) * totalPips);
         return (
-          <div data-testid="hardware-hotkey-osd" className="xploreos-hw-osd" role="status" aria-live="polite">
+          <div
+            data-testid="hardware-hotkey-osd"
+            className="xploreos-hw-osd"
+            role="status"
+            aria-live="polite"
+            style={{ color: 'var(--xplore-text-primary)' }}
+          >
             <div style={{ fontSize: 13.5, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              {hardwareOsd.kind === 'power' && <Zap size={14} color={fillHex} />}
+              {hardwareOsd.kind === 'power' && <Zap size={14} color={fillColor} />}
               {label} · {valuePct}%
             </div>
             <div className="xploreos-hw-osd-pips" aria-hidden="true">
@@ -2561,7 +2758,7 @@ export const App: React.FC = () => {
                 <span
                   key={i}
                   className="xploreos-hw-osd-pip"
-                  style={{ background: i < litPips ? fillHex : 'rgba(255,255,255,0.12)' }}
+                  style={{ background: i < litPips ? fillColor : 'rgba(148, 163, 184, 0.28)' }}
                 />
               ))}
             </div>
@@ -2572,7 +2769,7 @@ export const App: React.FC = () => {
       {/* Dictation Waveform HUD (Non-Focus-Stealing) */}
       <DictationHud dictation={dictation} />
 
-      {/* Subtle Dark-Glass Toast Banner */}
+      {/* Theme-Aware Toast Banner */}
       {toastBanner && (
         <div
           data-testid="screen-toast-banner"
@@ -2588,8 +2785,8 @@ export const App: React.FC = () => {
             padding: '7px 18px',
             fontWeight: 600,
             fontSize: 13,
-            color: '#F3F4F6',
-            boxShadow: '0 16px 36px rgba(0, 0, 0, 0.52)',
+            color: 'var(--xplore-text-primary)',
+            boxShadow: visualTheme === 'toybox' ? '3px 3px 0 #1E293B' : '0 14px 32px rgba(0, 0, 0, 0.28)',
             zIndex: 95,
             maxWidth: '82vw',
             textAlign: 'center',
@@ -2732,6 +2929,7 @@ export const App: React.FC = () => {
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <GrokbotPal
+              visualTheme={visualTheme}
               refreshNonce={grokbotRefreshNonce}
               focused={focusedWindow === 'grokbot' && !showSpotlight}
               artRefreshNonce={filesRefreshNonce}
@@ -2769,6 +2967,7 @@ export const App: React.FC = () => {
           <Suspense fallback={<WindowLazyFallback />}>
             <StoryWriter
               theme={ageTheme}
+              visualTheme={visualTheme}
               focused={focusedWindow === 'writer' && !showSpotlight}
               externalDocument={externalStoryDoc}
               activePrompt={activeWritingPrompt}
@@ -2873,7 +3072,13 @@ export const App: React.FC = () => {
               ref={gameFrameRef}
               src={activeGameEntryUrl}
               title={activeGame.title}
-              style={{ width: '100%', height: '100%', border: 'none', display: 'block', background: '#0E1117' }}
+              style={{
+                width: '100%',
+                height: '100%',
+                border: 'none',
+                display: 'block',
+                background: 'var(--xplore-surface-window)',
+              }}
             />
           ) : (
             <div
@@ -2886,6 +3091,7 @@ export const App: React.FC = () => {
                 gap: 14,
                 padding: 28,
                 textAlign: 'center',
+                color: 'var(--xplore-text-primary)',
               }}
             >
               <img
@@ -2897,7 +3103,7 @@ export const App: React.FC = () => {
                 style={{ width: 96, height: 96, borderRadius: 16, objectFit: 'cover' }}
               />
               <h2 style={{ margin: 0, fontSize: 20 }}>{activeGame.title}</h2>
-              <p style={{ margin: 0, maxWidth: 420, fontSize: 14, color: '#9CA3AF' }}>
+              <p style={{ margin: 0, maxWidth: 420, fontSize: 14, color: 'var(--xplore-text-muted)' }}>
                 This native application launches directly in XploreOS Wayland on your MacBook Pro.
               </p>
               <button type="button" className="xploreos-pill-btn" onClick={() => openOrFocus('apps')}>
@@ -2954,10 +3160,12 @@ export const App: React.FC = () => {
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <PersonalizePanel
+              visualTheme={visualTheme}
               wallpaper={wallpaper}
               guideId={guideOverride ?? 'tumble'}
               theme={ageTheme}
-              onChangeWallpaper={setWallpaper}
+              onChangeVisualTheme={handleChangeVisualTheme}
+              onChangeWallpaper={handleChangeWallpaper}
               onChangeGuide={setGuideOverride}
               onChangeTheme={handleChangePersonalizeTheme}
               onNotify={handlePersonalizeNotify}
@@ -2978,7 +3186,7 @@ export const App: React.FC = () => {
         onClose={() => setCmdTabOpen(false)}
       />
 
-      {/* Obsidian-Glass Quick Find Spotlight (⌘ + Space) */}
+      {/* Theme-Aware Quick Find Spotlight (⌘ + Space) */}
       {showSpotlight && (
         <div
           data-testid="xplore-spotlight"
@@ -2994,11 +3202,12 @@ export const App: React.FC = () => {
             maxHeight: '68vh',
             overflowY: 'auto',
             background: 'var(--xplore-surface-elevated)',
+            color: 'var(--xplore-text-primary)',
             backdropFilter: 'blur(22px)',
             border: '1px solid var(--xplore-border-strong)',
             borderRadius: 16,
             padding: 16,
-            boxShadow: '0 26px 64px rgba(0, 0, 0, 0.65)',
+            boxShadow: visualTheme === 'toybox' ? '5px 5px 0 #1E293B' : '0 26px 64px rgba(0, 0, 0, 0.36)',
             zIndex: 92,
           }}
         >
@@ -3008,11 +3217,11 @@ export const App: React.FC = () => {
               alignItems: 'center',
               gap: 10,
               paddingBottom: 12,
-              borderBottom: '1px solid rgba(255,255,255,0.1)',
+              borderBottom: '1px solid var(--xplore-border-hairline)',
               marginBottom: 12,
             }}
           >
-            <Search size={18} color="#9CA3AF" />
+            <Search size={18} color="var(--xplore-text-muted)" />
             <input
               autoFocus
               value={spotlightQuery}
@@ -3026,7 +3235,7 @@ export const App: React.FC = () => {
                 fontSize: 17,
                 fontWeight: 500,
                 outline: 'none',
-                color: '#F3F4F6',
+                color: 'var(--xplore-text-primary)',
               }}
             />
             <span
@@ -3035,15 +3244,16 @@ export const App: React.FC = () => {
                 fontFamily: 'var(--xplore-font-mono)',
                 padding: '3px 7px',
                 borderRadius: 6,
-                background: 'rgba(255,255,255,0.08)',
-                color: '#9CA3AF',
+                background: 'var(--xplore-surface-tile)',
+                border: '1px solid var(--xplore-border-hairline)',
+                color: 'var(--xplore-text-muted)',
               }}
             >
               ⌘Space
             </span>
           </div>
 
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#9CA3AF', letterSpacing: '0.08em', marginBottom: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--xplore-text-muted)', letterSpacing: '0.08em', marginBottom: 6 }}>
             APPS
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 14 }}>
@@ -3060,7 +3270,7 @@ export const App: React.FC = () => {
                   }}
                 >
                   <span>{g.title}</span>
-                  <span style={{ fontSize: 11.5, color: isLocked ? '#F59E0B' : '#10B981' }}>
+                  <span style={{ fontSize: 11.5, color: isLocked ? 'var(--xplore-semantic-warn)' : 'var(--xplore-semantic-ok)' }}>
                     {isLocked ? `${g.unlockCostCoins || 20} Coins` : g.economyTier === 'learn' ? `+${g.earnCoinsPer15Min || 15} Coins` : 'Open'}
                   </span>
                 </button>
@@ -3068,7 +3278,7 @@ export const App: React.FC = () => {
             })}
           </div>
 
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#9CA3AF', letterSpacing: '0.08em', marginBottom: 6 }}>
+          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--xplore-text-muted)', letterSpacing: '0.08em', marginBottom: 6 }}>
             FILES
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
@@ -3088,7 +3298,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span>{file.name}</span>
-                <span style={{ fontSize: 11.5, color: '#9CA3AF' }}>{file.folder}</span>
+                <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>{file.folder}</span>
               </button>
             ))}
           </div>
@@ -3102,7 +3312,7 @@ export const App: React.FC = () => {
           style={{
             position: 'absolute',
             inset: '36px 0 0 0',
-            background: 'rgba(10, 13, 20, 0.78)',
+            background: visualTheme === 'obsidian' ? 'rgba(10, 13, 20, 0.78)' : 'rgba(15, 23, 42, 0.44)',
             backdropFilter: 'blur(10px)',
             display: 'grid',
             placeItems: 'center',
@@ -3116,6 +3326,7 @@ export const App: React.FC = () => {
               width: 460,
               maxWidth: '92vw',
               background: 'var(--xplore-surface-elevated)',
+              color: 'var(--xplore-text-primary)',
               padding: 26,
               textAlign: 'center',
               alignItems: 'center',
@@ -3123,7 +3334,7 @@ export const App: React.FC = () => {
             }}
           >
             <h2 style={{ margin: 0, fontSize: 21 }}>{frozenSession.appTitle} is Paused</h2>
-            <p style={{ margin: 0, fontSize: 14, color: '#9CA3AF', lineHeight: 1.55 }}>
+            <p style={{ margin: 0, fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.55 }}>
               Your game progress is safely preserved in memory. Earn more coins in Learn apps, or ask a parent to resume from the Parent Console.
             </p>
             <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
@@ -3153,7 +3364,8 @@ export const App: React.FC = () => {
           style={{
             position: 'absolute',
             inset: 0,
-            background: '#090C12',
+            background: 'var(--xplore-canvas-bg)',
+            color: 'var(--xplore-text-primary)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -3163,9 +3375,9 @@ export const App: React.FC = () => {
             cursor: 'pointer',
           }}
         >
-          <Moon size={44} color="#F59E0B" />
+          <Moon size={44} color="var(--xplore-semantic-warn)" />
           <div style={{ fontSize: 22, fontWeight: 600 }}>XploreOS is resting</div>
-          <div style={{ fontSize: 13.5, color: '#9CA3AF' }}>Click anywhere or press Escape to wake</div>
+          <div style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)' }}>Click anywhere or press Escape to wake</div>
         </div>
       )}
 
@@ -3249,7 +3461,7 @@ export const App: React.FC = () => {
                     style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                   />
                 ) : (
-                  <AppWindow size={21} color="#38BDF8" />
+                  <AppWindow size={21} color="var(--xplore-accent-cyan)" />
                 )
               }
               running={true}
@@ -3268,7 +3480,13 @@ export const App: React.FC = () => {
         <TactileDockIcon
           label="Trash"
           testId="dock-icon-trash"
-          icon={<Trash2 size={21} strokeWidth={1.75} color={trashDockDropActive ? '#EF4444' : '#9CA3AF'} />}
+          icon={
+            <Trash2
+              size={21}
+              strokeWidth={1.75}
+              color={trashDockDropActive ? 'var(--xplore-semantic-stop)' : 'currentColor'}
+            />
+          }
           running={openWindows.includes('finder') && finderFolder === 'Trash'}
           isDropTarget={trashDockDropActive}
           isNeighbor={hoveredDockIdx === dockItems.length + externalWindows.length - 1}

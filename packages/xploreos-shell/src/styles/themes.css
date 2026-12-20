@@ -1,27 +1,238 @@
-/* XploreOS v0.3 — SpaceX Avionics + xAI Obsidian-Glass Design Tokens & Ergonomics */
+/* XploreOS v0.4 — Multi-Theme Visual Tokens, Static Canvas Layers, Scrollbars & TODAY Drawer
+   4 Built-in Visual Themes: obsidian | toybox | fieldcraft | maker
+   Performance Guardrail: Zero backdrop-filter on panels/windows; GPU-cached static ::before canvas */
 
-:root {
+:root,
+[data-visual-theme='obsidian'] {
   --xplore-canvas-bg: #0e1117;
-  --xplore-surface-glass: rgba(20, 25, 34, 0.82);
+  --xplore-surface-glass: rgba(20, 25, 34, 0.86);
+  --xplore-surface-chrome: rgba(16, 20, 28, 0.90);
   --xplore-surface-window: #121720;
-  --xplore-surface-elevated: rgba(18, 23, 32, 0.98);
-  --xplore-surface-tile: rgba(34, 42, 56, 0.72);
-  --xplore-surface-tile-hover: rgba(45, 55, 74, 0.86);
+  --xplore-surface-titlebar: #1b2230;
+  --xplore-surface-elevated: #151b26;
+  --xplore-surface-tile: #1d2534;
+  --xplore-surface-tile-hover: #283244;
+  --xplore-surface-input: #171e2b;
   --xplore-border-hairline: rgba(255, 255, 255, 0.11);
-  --xplore-border-strong: rgba(255, 255, 255, 0.19);
+  --xplore-border-strong: rgba(255, 255, 255, 0.20);
   --xplore-paper-ivory: #faf7f0;
   --xplore-paper-ink: #18181b;
   --xplore-text-primary: #f3f4f6;
   --xplore-text-secondary: #d1d5db;
   --xplore-text-muted: #9ca3af;
+  --xplore-chrome-text: #f3f4f6;
+  --xplore-chrome-muted: #9ca3af;
+  --xplore-titlebar-text: #f3f4f6;
+  --xplore-titlebar-muted: #9ca3af;
   --xplore-semantic-ok: #10b981;
   --xplore-semantic-warn: #f59e0b;
   --xplore-semantic-stop: #ef4444;
   --xplore-accent-cyan: #38bdf8;
+  --xplore-accent: #38bdf8;
+  --xplore-slider-track: rgba(255, 255, 255, 0.14);
+  --xplore-slider-fill-sound: #eab354;
+  --xplore-slider-fill-display: #eab354;
+  --xplore-slider-fill-kbd: #94a3b8;
+  --xplore-scrollbar-thumb: rgba(156, 163, 175, 0.28);
+  --xplore-scrollbar-thumb-hover: rgba(209, 213, 219, 0.48);
+  --xplore-desktop-label: #f3f4f6;
+  --xplore-desktop-label-shadow: 0 1px 4px rgba(0, 0, 0, 0.72);
   --xplore-menubar-h: 36px;
   --xplore-dock-tile: 48px;
   --xplore-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --xplore-font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
+
+  /* Theme-aware Desktop Icon Vector Palette (Obsidian) */
+  --desk-stroke: rgba(255, 255, 255, 0.22);
+  --desk-stroke-w: 1.25px;
+  --desk-hd-top: #4b5563;
+  --desk-hd-top-end: #263042;
+  --desk-hd-body: #1e2533;
+  --desk-hd-slot: rgba(255, 255, 255, 0.22);
+  --desk-hd-led: #10b981;
+  --desk-stories-back: #232c3c;
+  --desk-stories-front: #2a3548;
+  --desk-stories-accent: #e5c07b;
+  --desk-stories-line: rgba(245, 198, 110, 0.75);
+  --desk-art-back: #232c3c;
+  --desk-art-front: #2a3548;
+  --desk-art-accent: #f3c677;
+  --desk-art-dot: #38bdf8;
+  --desk-games-back: #232c3c;
+  --desk-games-front: #2a3548;
+  --desk-games-pad: #e5c07b;
+  --desk-games-detail: #18202c;
+}
+
+[data-visual-theme='toybox'] {
+  --xplore-canvas-bg: #eef6ff;
+  --xplore-surface-glass: #ffffff;
+  --xplore-surface-chrome: #ffffff;
+  --xplore-surface-window: #ffffff;
+  --xplore-surface-titlebar: #fef08a;
+  --xplore-surface-elevated: #ffffff;
+  --xplore-surface-tile: #f8fafc;
+  --xplore-surface-tile-hover: #fef9c3;
+  --xplore-surface-input: #ffffff;
+  --xplore-border-hairline: #1e293b;
+  --xplore-border-strong: #0f172a;
+  --xplore-paper-ivory: #fffdf7;
+  --xplore-paper-ink: #0f172a;
+  --xplore-text-primary: #0f172a;
+  --xplore-text-secondary: #1e293b;
+  --xplore-text-muted: #475569;
+  --xplore-chrome-text: #0f172a;
+  --xplore-chrome-muted: #475569;
+  --xplore-titlebar-text: #0f172a;
+  --xplore-titlebar-muted: #475569;
+  --xplore-semantic-ok: #16a34a;
+  --xplore-semantic-warn: #ea580c;
+  --xplore-semantic-stop: #e11d48;
+  --xplore-accent-cyan: #0284c7;
+  --xplore-accent: #fb923c;
+  --xplore-slider-track: #e2e8f0;
+  --xplore-slider-fill-sound: #facc15;
+  --xplore-slider-fill-display: #facc15;
+  --xplore-slider-fill-kbd: #fb923c;
+  --xplore-scrollbar-thumb: rgba(30, 41, 59, 0.34);
+  --xplore-scrollbar-thumb-hover: rgba(15, 23, 42, 0.58);
+  --xplore-desktop-label: #0f172a;
+  --xplore-desktop-label-shadow: 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 4px rgba(255, 255, 255, 0.85);
+
+  /* Desktop Icon Vector Palette (Mock 18 Toybox Pop) */
+  --desk-stroke: #1e293b;
+  --desk-stroke-w: 2.1px;
+  --desk-hd-top: #7dd3fc;
+  --desk-hd-top-end: #38bdf8;
+  --desk-hd-body: #e0f2fe;
+  --desk-hd-slot: #1e293b;
+  --desk-hd-led: #22c55e;
+  --desk-stories-back: #fb923c;
+  --desk-stories-front: #fdba74;
+  --desk-stories-accent: #fffdf7;
+  --desk-stories-line: #1e293b;
+  --desk-art-back: #4ade80;
+  --desk-art-front: #86efac;
+  --desk-art-accent: #fde047;
+  --desk-art-dot: #f43f5e;
+  --desk-games-back: #a78bfa;
+  --desk-games-front: #c4b5fd;
+  --desk-games-pad: #fef08a;
+  --desk-games-detail: #1e293b;
+}
+
+[data-visual-theme='fieldcraft'] {
+  --xplore-canvas-bg: #e8e2d5;
+  --xplore-surface-glass: #1c2a24;
+  --xplore-surface-chrome: #1c2a24;
+  --xplore-surface-window: #f7f4ec;
+  --xplore-surface-titlebar: #1c2a24;
+  --xplore-surface-elevated: #f4f0e6;
+  --xplore-surface-tile: #ebe5d7;
+  --xplore-surface-tile-hover: #e2dac8;
+  --xplore-surface-input: #fbf9f3;
+  --xplore-border-hairline: rgba(28, 42, 36, 0.18);
+  --xplore-border-strong: rgba(28, 42, 36, 0.34);
+  --xplore-paper-ivory: #fbf9f3;
+  --xplore-paper-ink: #1c2420;
+  --xplore-text-primary: #1c2420;
+  --xplore-text-secondary: #34423b;
+  --xplore-text-muted: #5b6860;
+  --xplore-chrome-text: #f4f1ea;
+  --xplore-chrome-muted: #b7c2b9;
+  --xplore-titlebar-text: #f4f1ea;
+  --xplore-titlebar-muted: #b7c2b9;
+  --xplore-semantic-ok: #2d7a53;
+  --xplore-semantic-warn: #c87d20;
+  --xplore-semantic-stop: #b9382c;
+  --xplore-accent-cyan: #2d7a53;
+  --xplore-accent: #c87d20;
+  --xplore-slider-track: rgba(28, 42, 36, 0.16);
+  --xplore-slider-fill-sound: #c87d20;
+  --xplore-slider-fill-display: #c87d20;
+  --xplore-slider-fill-kbd: #5e7868;
+  --xplore-scrollbar-thumb: rgba(28, 42, 36, 0.28);
+  --xplore-scrollbar-thumb-hover: rgba(28, 42, 36, 0.48);
+  --xplore-desktop-label: #1c2420;
+  --xplore-desktop-label-shadow: 0 1px 0 rgba(247, 244, 236, 0.92);
+
+  /* Desktop Icon Vector Palette (Mock 19 Fieldcraft Atlas) */
+  --desk-stroke: #3c3a2e;
+  --desk-stroke-w: 1.5px;
+  --desk-hd-top: #c8bfa4;
+  --desk-hd-top-end: #a79c7e;
+  --desk-hd-body: #dfd7c2;
+  --desk-hd-slot: #4d5d51;
+  --desk-hd-led: #2d7a53;
+  --desk-stories-back: #9c8462;
+  --desk-stories-front: #cbb795;
+  --desk-stories-accent: #f4f0e6;
+  --desk-stories-line: #4e4232;
+  --desk-art-back: #7d8f79;
+  --desk-art-front: #cfd6c4;
+  --desk-art-accent: #c87d20;
+  --desk-art-dot: #2d7a53;
+  --desk-games-back: #8f8468;
+  --desk-games-front: #d7ccb1;
+  --desk-games-pad: #ebe3ce;
+  --desk-games-detail: #2d3e34;
+}
+
+[data-visual-theme='maker'] {
+  --xplore-canvas-bg: #d8dce3;
+  --xplore-surface-glass: #202328;
+  --xplore-surface-chrome: #202328;
+  --xplore-surface-window: #f2f3f5;
+  --xplore-surface-titlebar: #e2e5ec;
+  --xplore-surface-elevated: #eceef2;
+  --xplore-surface-tile: #e5e8ee;
+  --xplore-surface-tile-hover: #dbe0e9;
+  --xplore-surface-input: #ffffff;
+  --xplore-border-hairline: #c4c9d2;
+  --xplore-border-strong: #9aa2b1;
+  --xplore-paper-ivory: #ffffff;
+  --xplore-paper-ink: #181b20;
+  --xplore-text-primary: #181b20;
+  --xplore-text-secondary: #343a46;
+  --xplore-text-muted: #5b6270;
+  --xplore-chrome-text: #f3f4f6;
+  --xplore-chrome-muted: #9ca3af;
+  --xplore-titlebar-text: #181b20;
+  --xplore-titlebar-muted: #5b6270;
+  --xplore-semantic-ok: #10b981;
+  --xplore-semantic-warn: #ff5a1f;
+  --xplore-semantic-stop: #dc2626;
+  --xplore-accent-cyan: #2563eb;
+  --xplore-accent: #ff5a1f;
+  --xplore-slider-track: #3a404a;
+  --xplore-slider-fill-sound: #9ca3af;
+  --xplore-slider-fill-display: #9ca3af;
+  --xplore-slider-fill-kbd: #9ca3af;
+  --xplore-scrollbar-thumb: rgba(52, 58, 70, 0.30);
+  --xplore-scrollbar-thumb-hover: rgba(24, 27, 32, 0.52);
+  --xplore-desktop-label: #181b20;
+  --xplore-desktop-label-shadow: 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  /* Desktop Icon Vector Palette (Mock 20 Maker Bench) */
+  --desk-stroke: #566070;
+  --desk-stroke-w: 1.4px;
+  --desk-hd-top: #e2e6ee;
+  --desk-hd-top-end: #c4cad5;
+  --desk-hd-body: #b8bfcc;
+  --desk-hd-slot: #48515f;
+  --desk-hd-led: #10b981;
+  --desk-stories-back: #60a5fa;
+  --desk-stories-front: #dbe2ee;
+  --desk-stories-accent: #ffffff;
+  --desk-stories-line: #3b4252;
+  --desk-art-back: #60a5fa;
+  --desk-art-front: #dbe2ee;
+  --desk-art-accent: #2563eb;
+  --desk-art-dot: #ff5a1f;
+  --desk-games-back: #94a3b8;
+  --desk-games-front: #e4e7ee;
+  --desk-games-pad: #cdd3de;
+  --desk-games-detail: #202328;
 }
 
 *,
@@ -41,9 +252,9 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Global Custom Dark-Glass Scrollbars (Zero Raw Browser Scrollbars)
-   Note: Omit standard scrollbar-width/scrollbar-color on Chromium so ::-webkit-scrollbar
-   renders sleek obsidian rounded thumbs with zero arrow buttons! */
+/* Global Theme-Aware Custom Scrollbars (Zero Raw Browser Scrollbars in Dark AND Light Themes)
+   Omit standard scrollbar-width/scrollbar-color on Chromium so ::-webkit-scrollbar renders
+   crisp pill thumbs with zero arrow buttons! */
 *::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -60,12 +271,12 @@ body {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.24);
+  background: var(--xplore-scrollbar-thumb, rgba(156, 163, 175, 0.28));
   border-radius: 999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(209, 213, 219, 0.44);
+  background: var(--xplore-scrollbar-thumb-hover, rgba(209, 213, 219, 0.48));
 }
 
 *::-webkit-scrollbar-corner {
@@ -80,9 +291,12 @@ body {
   background: rgba(24, 24, 27, 0.36);
 }
 
-/* Matte-Obsidian Root Canvas with Static Fixed Aurora Layer (Zero Window-Drag Re-Rasterization) */
+/* ============================================================
+   Static GPU-Cached Desktop Canvas Layer (Zero Window-Drag Re-Rasterization)
+   ============================================================ */
+
 [data-testid='xploreos-desktop-root'] {
-  background-color: #0e1117;
+  background-color: var(--xplore-canvas-bg);
   color: var(--xplore-text-primary);
 }
 
@@ -101,6 +315,7 @@ body {
     radial-gradient(ellipse 80% 70% at 50% 100%, rgba(18, 25, 38, 0.88) 0%, transparent 70%);
 }
 
+/* Obsidian Wallpapers */
 [data-testid='xploreos-desktop-root'][data-wallpaper='midnight']::before {
   background-image:
     radial-gradient(ellipse 58% 50% at 55% 32%, rgba(56, 114, 176, 0.18) 0%, transparent 70%),
@@ -117,6 +332,113 @@ body {
   background-image:
     radial-gradient(ellipse 55% 52% at 64% 40%, rgba(16, 185, 129, 0.13) 0%, transparent 70%),
     radial-gradient(ellipse 58% 54% at 30% 48%, rgba(56, 189, 248, 0.14) 0%, transparent 72%);
+}
+
+/* Toybox Pop Canvas & Wallpaper Variants (Mock 18 — Crisp 24px Static White Polka-Dot Pattern) */
+[data-visual-theme='toybox'] [data-testid='xploreos-desktop-root'],
+[data-testid='xploreos-desktop-root'][data-visual-theme='toybox'] {
+  background-color: #eef6ff;
+}
+
+[data-visual-theme='toybox'] [data-testid='xploreos-desktop-root']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='toybox']::before {
+  background-color: #eef6ff;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.92) 3.2px, transparent 3.6px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.92) 3.2px, transparent 3.6px);
+  background-size: 24px 24px;
+  background-position: 0 0, 12px 12px;
+}
+
+[data-visual-theme='toybox'] [data-testid='xploreos-desktop-root'][data-wallpaper='mint-dots']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='toybox'][data-wallpaper='mint-dots']::before {
+  background-color: #e9fbf2;
+}
+
+[data-visual-theme='toybox'] [data-testid='xploreos-desktop-root'][data-wallpaper='butter-dots']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='toybox'][data-wallpaper='butter-dots']::before {
+  background-color: #fef9dc;
+}
+
+[data-visual-theme='toybox'] [data-testid='xploreos-desktop-root'][data-wallpaper='peach-dots']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='toybox'][data-wallpaper='peach-dots']::before {
+  background-color: #fff0ec;
+}
+
+/* Fieldcraft Atlas Canvas & Wallpaper Variants (Mock 19 — Lightweight Static Inline-SVG Topographic Contour Map) */
+[data-visual-theme='fieldcraft'] [data-testid='xploreos-desktop-root'],
+[data-testid='xploreos-desktop-root'][data-visual-theme='fieldcraft'] {
+  background-color: #e8e2d5;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='xploreos-desktop-root']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='fieldcraft']::before {
+  background-color: #e8e2d5;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480' viewBox='0 0 480 480' fill='none'%3E%3Cg stroke='%23645946' stroke-opacity='0.18' stroke-width='1.15'%3E%3Cpath d='M-40 90 C 40 40, 120 130, 210 95 C 290 64, 360 20, 440 70 C 470 88, 500 94, 520 90'/%3E%3Cpath d='M-40 130 C 50 85, 130 165, 225 130 C 310 98, 370 60, 445 108 C 475 126, 500 132, 520 130'/%3E%3Cpath d='M-40 315 C 60 270, 140 355, 250 322 C 340 294, 415 265, 520 315'/%3E%3Cpath d='M-40 365 C 75 322, 165 405, 268 370 C 355 340, 425 316, 520 365'/%3E%3Cpath d='M86 196 C 122 162, 198 168, 216 210 C 234 252, 178 292, 124 278 C 70 264, 50 230, 86 196 Z'/%3E%3Cpath d='M110 208 C 134 186, 178 190, 190 216 C 202 242, 166 266, 132 256 C 98 246, 86 230, 110 208 Z'/%3E%3Cpath d='M132 219 C 145 208, 165 211, 170 223 C 175 235, 157 246, 141 241 C 125 236, 119 230, 132 219 Z'/%3E%3Cpath d='M308 164 C 352 134, 426 146, 440 198 C 454 250, 396 284, 342 268 C 288 252, 264 194, 308 164 Z'/%3E%3Cpath d='M334 182 C 362 162, 404 170, 414 202 C 424 234, 386 254, 352 244 C 318 234, 306 202, 334 182 Z'/%3E%3Cpath d='M358 199 C 372 189, 392 194, 396 208 C 400 222, 382 232, 366 227 C 350 222, 344 209, 358 199 Z'/%3E%3Cpath d='M196 410 C 232 384, 294 392, 308 432 C 318 460, 276 482, 228 474 C 180 466, 160 436, 196 410 Z'/%3E%3Cpath d='M222 426 C 244 411, 278 416, 286 438 C 292 454, 268 464, 240 460 C 212 456, 200 441, 222 426 Z'/%3E%3Cpath d='M20 420 C 56 392, 112 406, 122 444 C 132 482, 74 494, 32 478 C -10 462, -16 448, 20 420 Z'/%3E%3Cpath d='M220 -20 C 248 22, 296 34, 342 12 C 376 -4, 410 -12, 438 -20'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse 85% 75% at 50% 42%, rgba(255, 252, 245, 0.34) 0%, rgba(164, 150, 126, 0.14) 100%);
+  background-size: 480px 480px, 100% 100%;
+  background-repeat: repeat, no-repeat;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='xploreos-desktop-root'][data-wallpaper='sage-topo']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='fieldcraft'][data-wallpaper='sage-topo']::before {
+  background-color: #dee4d8;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='xploreos-desktop-root'][data-wallpaper='river-topo']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='fieldcraft'][data-wallpaper='river-topo']::before {
+  background-color: #dfe2de;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='xploreos-desktop-root'][data-wallpaper='cedar-topo']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='fieldcraft'][data-wallpaper='cedar-topo']::before {
+  background-color: #eadfcf;
+}
+
+/* Maker Bench Canvas & Wallpaper Variants (Mock 20 — Anodized Aluminum + Crisp 16px Micro-Dot Grid) */
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root'],
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker'] {
+  background-color: #d8dce3;
+}
+
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker']::before {
+  background-color: #d8dce3;
+  background-image:
+    radial-gradient(circle, rgba(32, 35, 40, 0.28) 1.05px, transparent 1.25px),
+    radial-gradient(circle, rgba(32, 35, 40, 0.14) 1.6px, transparent 1.9px);
+  background-size: 16px 16px, 80px 80px;
+  background-position: 0 0, 0 0;
+}
+
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root'][data-wallpaper='putty-grid']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker'][data-wallpaper='putty-grid']::before {
+  background-color: #e4e4e0;
+}
+
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root'][data-wallpaper='blueprint-grid']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker'][data-wallpaper='blueprint-grid']::before {
+  background-color: #d6dfec;
+  background-image:
+    radial-gradient(circle, rgba(37, 99, 235, 0.28) 1.05px, transparent 1.25px),
+    radial-gradient(circle, rgba(37, 99, 235, 0.18) 1.6px, transparent 1.9px);
+}
+
+/* Maker Dark Graphite Wallpaper Variant: desktop icon labels cleanly invert to crisp light text */
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root'][data-wallpaper='graphite-grid'],
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker'][data-wallpaper='graphite-grid'] {
+  background-color: #2b3038;
+  --xplore-desktop-label: #f3f4f6;
+  --xplore-desktop-label-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+[data-visual-theme='maker'] [data-testid='xploreos-desktop-root'][data-wallpaper='graphite-grid']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='maker'][data-wallpaper='graphite-grid']::before {
+  background-color: #2b3038;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.18) 1.05px, transparent 1.25px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.28) 1.5px, transparent 1.8px);
 }
 
 /* ============================================================
@@ -165,7 +487,7 @@ body {
 }
 
 /* ============================================================
-   Collapsible Left TODAY Drawer (Mock 14)
+   Collapsible Left TODAY Drawer (Opaque Matte Across All 4 Themes)
    ============================================================ */
 
 .daily-checklist {
@@ -177,9 +499,9 @@ body {
   max-height: calc(100vh - var(--xplore-menubar-h, 36px) - 126px);
   overflow-y: auto;
   border-radius: 16px;
-  background: rgba(18, 23, 32, 0.96);
+  background: var(--xplore-surface-elevated);
   color: var(--xplore-text-primary);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--xplore-border-hairline);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   display: flex;
   flex-direction: column;
@@ -208,8 +530,8 @@ body {
   height: 92px;
   border-radius: 22px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(15, 20, 29, 0.85);
+  border: 1px solid var(--xplore-border-strong);
+  background: var(--xplore-surface-tile);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
@@ -254,7 +576,7 @@ body {
 .daily-checklist .check-collapse-btn:hover,
 .daily-checklist .check-collapse-btn:focus-visible {
   color: var(--xplore-text-primary);
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--xplore-surface-tile-hover);
   outline: none;
 }
 
@@ -262,9 +584,9 @@ body {
   margin: 10px 12px 0;
   padding: 8px 10px;
   border-radius: 10px;
-  background: rgba(16, 185, 129, 0.12);
-  border: 1px solid rgba(16, 185, 129, 0.28);
-  color: #d1fae5;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: var(--xplore-text-primary);
   font-size: 12.5px;
   line-height: 1.4;
 }
@@ -276,6 +598,12 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.daily-checklist .check-empty {
+  color: var(--xplore-text-muted);
+  font-size: 13px;
+  padding: 8px 4px;
 }
 
 .daily-checklist .check-item {
@@ -294,14 +622,15 @@ body {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border: 1.5px solid rgba(156, 163, 175, 0.45);
+  border: 1.5px solid var(--xplore-border-strong);
   background: transparent;
-  color: #06281c;
+  color: #ffffff;
 }
 
 .daily-checklist .check-circle.done {
   background: var(--xplore-semantic-ok);
   border-color: var(--xplore-semantic-ok);
+  color: #06281c;
 }
 
 .daily-checklist .check-circle.waiting {
@@ -321,9 +650,14 @@ body {
 .daily-checklist .check-title {
   font-size: 14px;
   font-weight: 500;
-  color: var(--xplore-text-primary);
+  color: var(--xplore-text-secondary);
   line-height: 1.3;
   word-break: break-word;
+}
+
+.daily-checklist .check-title.is-done {
+  color: var(--xplore-text-primary);
+  font-weight: 600;
 }
 
 [data-age-theme='little'] .daily-checklist .check-title {
@@ -335,14 +669,240 @@ body {
   color: var(--xplore-text-muted);
 }
 
+.daily-checklist .check-work-list {
+  padding: 8px 14px;
+  border-top: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--xplore-text-muted);
+}
+
 .daily-checklist .check-footer {
   padding: 10px 14px 13px;
   border-top: 1px solid var(--xplore-border-hairline);
   font-size: 12px;
   font-weight: 500;
   color: var(--xplore-text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
 }
 
 [data-age-theme='little'] .daily-checklist .check-footer {
   font-size: 15px;
+}
+
+.daily-checklist .check-progress-track {
+  display: none;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: #d4d8e1;
+  overflow: hidden;
+}
+
+.daily-checklist .check-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #4b5563;
+  transition: width 160ms ease;
+}
+
+/* ---- Toybox Pop TODAY Sticker Board (Mock 18) ---- */
+[data-visual-theme='toybox'] .daily-checklist {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-portrait-zone {
+  padding: 18px 14px 14px;
+  border-bottom: none;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-portrait-frame {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2.5px solid #1e293b;
+  background: #bbf7d0;
+  box-shadow: 0 0 0 4px #86efac, 0 3px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-section-bar {
+  border-bottom: none;
+  padding: 4px 14px 6px;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-section-title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn {
+  color: #0f172a;
+  border: 1.5px solid #1e293b;
+  background: #f8fafc;
+  padding: 3px 8px;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn:hover {
+  background: #fef9c3;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-list {
+  gap: 8px;
+  padding: 8px 12px 10px;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-item {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 11px;
+  padding: 7px 10px;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-circle {
+  width: 21px;
+  height: 21px;
+  border: 2px solid #1e293b;
+  background: #ffffff;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-circle.done {
+  background: #22c55e;
+  border-color: #1e293b;
+  color: #ffffff;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-title {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-speech {
+  background: #dcfce7;
+  border: 2px solid #1e293b;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-footer {
+  margin: 4px 12px 12px;
+  padding: 8px 10px;
+  border: 2px solid #1e293b;
+  border-radius: 10px;
+  background: #fef08a;
+  color: #0f172a;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+/* ---- Fieldcraft Atlas Botanical Field-Log Card (Mock 19) ---- */
+[data-visual-theme='fieldcraft'] .daily-checklist {
+  background: #f4f0e6;
+  border: 1px solid rgba(28, 42, 36, 0.22);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(28, 42, 36, 0.14);
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-portrait-frame {
+  border-radius: 16px;
+  border: 1px solid rgba(28, 42, 36, 0.22);
+  background: #fbf9f3;
+  box-shadow: 0 4px 12px rgba(28, 42, 36, 0.12);
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-section-title {
+  color: #1c2a24;
+  letter-spacing: 0.12em;
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-circle {
+  border-color: rgba(28, 42, 36, 0.4);
+  background: #fbf9f3;
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-circle.done {
+  background: #2d7a53;
+  border-color: #2d7a53;
+  color: #f4f1ea;
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-speech {
+  background: #e3ece5;
+  border: 1px solid rgba(45, 122, 83, 0.34);
+  color: #1c2a24;
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-footer {
+  background: #ede7d9;
+  color: #5a4e3c;
+  font-weight: 600;
+}
+
+/* ---- Maker Bench Molded Silver-Putty Drawer (Mock 20) ---- */
+[data-visual-theme='maker'] .daily-checklist {
+  background: #eceef2;
+  border: 1px solid #c4c9d2;
+  border-radius: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 10px 24px rgba(24, 27, 32, 0.14);
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-portrait-frame {
+  border-radius: 12px;
+  border: 1px solid #c4c9d2;
+  background: #f7f8fa;
+  box-shadow: inset 0 1px 2px rgba(24, 27, 32, 0.08);
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-list {
+  gap: 7px;
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-item {
+  background: #f5f6f9;
+  border: 1px solid #d1d6df;
+  border-radius: 9px;
+  padding: 6px 10px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-circle {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid #9aa2b1;
+  background: #ffffff;
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-circle.done {
+  background: #10b981;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-speech {
+  background: #e2e8f0;
+  border: 1px solid #94a3b8;
+  color: #181b20;
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-footer {
+  background: #e4e7ee;
+  color: #343a46;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-progress-track {
+  display: block;
 }

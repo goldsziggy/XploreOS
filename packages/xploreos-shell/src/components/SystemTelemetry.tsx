@@ -12,13 +12,13 @@ function formatUptime(seconds: number): string {
 
 function thresholdColor(pct: number, invert = false): string {
   if (invert) {
-    if (pct <= 15) return '#EF4444';
-    if (pct <= 30) return '#F59E0B';
-    return '#10B981';
+    if (pct <= 15) return 'var(--xplore-semantic-stop)';
+    if (pct <= 30) return 'var(--xplore-semantic-warn)';
+    return 'var(--xplore-semantic-ok)';
   }
-  if (pct >= 88) return '#EF4444';
-  if (pct >= 70) return '#F59E0B';
-  return '#10B981';
+  if (pct >= 88) return 'var(--xplore-semantic-stop)';
+  if (pct >= 70) return 'var(--xplore-semantic-warn)';
+  return 'var(--xplore-semantic-ok)';
 }
 
 const MetricBar: React.FC<{ percent: number; color: string }> = ({ percent, color }) => (
@@ -27,7 +27,7 @@ const MetricBar: React.FC<{ percent: number; color: string }> = ({ percent, colo
       width: '100%',
       height: 6,
       borderRadius: 999,
-      background: 'rgba(255, 255, 255, 0.1)',
+      background: 'rgba(148, 163, 184, 0.28)',
       overflow: 'hidden',
     }}
   >
@@ -72,7 +72,7 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
           alignItems: 'center',
           justifyContent: 'center',
           minHeight: 240,
-          color: '#9CA3AF',
+          color: 'var(--xplore-text-muted)',
           fontSize: 13.5,
         }}
       >
@@ -92,7 +92,7 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
-        color: '#F3F4F6',
+        color: 'var(--xplore-text-primary)',
         padding: 4,
       }}
     >
@@ -113,25 +113,25 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
               width: 48,
               height: 48,
               borderRadius: 12,
-              background: 'rgba(56, 189, 248, 0.14)',
-              border: '1px solid rgba(56, 189, 248, 0.35)',
+              background: 'var(--xplore-surface-tile-hover)',
+              border: '1px solid var(--xplore-accent-cyan)',
               display: 'grid',
               placeItems: 'center',
               flexShrink: 0,
             }}
           >
-            <Laptop size={24} color="#38BDF8" />
+            <Laptop size={24} color="var(--xplore-accent-cyan)" />
           </div>
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#F3F4F6' }}>{telemetry.hardwareModel}</div>
-            <div style={{ fontSize: 12.5, color: '#9CA3AF', marginTop: 2 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--xplore-text-primary)' }}>{telemetry.hardwareModel}</div>
+            <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted)', marginTop: 2 }}>
               {telemetry.osVersion} · Up {formatUptime(telemetry.uptimeSeconds)}
             </div>
             {telemetry.bootcImage && (
               <div
                 style={{
                   fontSize: 11,
-                  color: '#6B7280',
+                  color: 'var(--xplore-text-muted)',
                   fontFamily: 'var(--xplore-font-mono)',
                   marginTop: 2,
                   overflow: 'hidden',
@@ -156,10 +156,10 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
             fontWeight: 600,
             flexShrink: 0,
             background: telemetry.nftablesActive && telemetry.kidAirgapVerified
-              ? 'rgba(16, 185, 129, 0.16)'
-              : 'rgba(245, 158, 11, 0.16)',
-            border: `1px solid ${telemetry.nftablesActive && telemetry.kidAirgapVerified ? 'rgba(16, 185, 129, 0.45)' : 'rgba(245, 158, 11, 0.45)'}`,
-            color: telemetry.nftablesActive && telemetry.kidAirgapVerified ? '#34D399' : '#FBBF24',
+              ? 'rgba(16, 185, 129, 0.14)'
+              : 'rgba(245, 158, 11, 0.14)',
+            border: `1px solid ${telemetry.nftablesActive && telemetry.kidAirgapVerified ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)'}`,
+            color: telemetry.nftablesActive && telemetry.kidAirgapVerified ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)',
           }}
         >
           <ShieldCheck size={14} />
@@ -173,14 +173,14 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
         <div className="xploreos-cc-tile">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-              <Cpu size={15} color="#38BDF8" /> CPU Load
+              <Cpu size={15} color="var(--xplore-accent-cyan)" /> CPU Load
             </span>
             <span style={{ fontFamily: 'var(--xplore-font-mono)', fontSize: 13, fontWeight: 700 }}>
               {Math.round(telemetry.cpuLoadPercent)}%
             </span>
           </div>
           <MetricBar percent={telemetry.cpuLoadPercent} color={thresholdColor(telemetry.cpuLoadPercent)} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#9CA3AF' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: 1 }}>
               {telemetry.cpuModel}
             </span>
@@ -196,12 +196,12 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
         <div className="xploreos-cc-tile">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-              <MemoryStick size={15} color="#10B981" /> Memory
+              <MemoryStick size={15} color="var(--xplore-semantic-ok)" /> Memory
             </span>
             <span style={{ fontFamily: 'var(--xplore-font-mono)', fontSize: 13, fontWeight: 700 }}>{ramPct}%</span>
           </div>
           <MetricBar percent={ramPct} color={thresholdColor(ramPct)} />
-          <div style={{ fontSize: 11.5, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}>
             {(telemetry.memoryUsedMb / 1024).toFixed(1)} GB / {(telemetry.memoryTotalMb / 1024).toFixed(1)} GB RAM
           </div>
         </div>
@@ -210,12 +210,12 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
         <div className="xploreos-cc-tile">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-              <HardDrive size={15} color="#F59E0B" /> SSD Storage
+              <HardDrive size={15} color="var(--xplore-semantic-warn)" /> SSD Storage
             </span>
             <span style={{ fontFamily: 'var(--xplore-font-mono)', fontSize: 13, fontWeight: 700 }}>{storagePct}%</span>
           </div>
           <MetricBar percent={storagePct} color={thresholdColor(storagePct)} />
-          <div style={{ fontSize: 11.5, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}>
             {telemetry.storageUsedGb.toFixed(1)} GB / {telemetry.storageTotalGb.toFixed(0)} GB used
           </div>
         </div>
@@ -231,7 +231,7 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
             </span>
           </div>
           <MetricBar percent={battPct} color={thresholdColor(battPct, true)} />
-          <div style={{ fontSize: 11.5, color: '#9CA3AF' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>
             {telemetry.acConnected ? 'MagSafe Connected' : 'On Battery'}
             {telemetry.batteryHealthPercent !== null ? ` · Health ${telemetry.batteryHealthPercent}%` : ''}
             {telemetry.batteryCycleCount !== null ? ` · ${telemetry.batteryCycleCount} cycles` : ''}
@@ -243,24 +243,24 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10 }}>
         <div className="xploreos-cc-tile">
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-            <Monitor size={15} color="#9CA3AF" /> Retina Display
+            <Monitor size={15} color="var(--xplore-text-muted)" /> Retina Display
           </div>
-          <div style={{ fontSize: 12.5, color: '#D1D5DB', fontFamily: 'var(--xplore-font-mono)' }}>
+          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-secondary)', fontFamily: 'var(--xplore-font-mono)' }}>
             {telemetry.displayWidth} × {telemetry.displayHeight} @ {telemetry.displayScale}x HiDPI
           </div>
-          <div style={{ fontSize: 11.5, color: '#9CA3AF' }}>
+          <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>
             Wayland Compositor · Workspace {telemetry.activeWorkspace}
           </div>
         </div>
 
         <div className="xploreos-cc-tile">
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, fontWeight: 600 }}>
-            <Wifi size={15} color="#9CA3AF" /> Network &amp; Remote
+            <Wifi size={15} color="var(--xplore-text-muted)" /> Network &amp; Remote
           </div>
-          <div style={{ fontSize: 12.5, color: '#D1D5DB' }}>
+          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-secondary)' }}>
             {telemetry.wifiSsid || 'Disconnected'} {telemetry.lanIp ? `· ${telemetry.lanIp}` : ''}
           </div>
-          <div style={{ fontSize: 11.5, color: telemetry.tailscaleIp ? '#34D399' : '#9CA3AF' }}>
+          <div style={{ fontSize: 11.5, color: telemetry.tailscaleIp ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)' }}>
             {telemetry.tailscaleIp
               ? `Tailscale: ${telemetry.tailscaleHostname ?? telemetry.tailscaleIp}`
               : `Host: ${telemetry.hostname}`}

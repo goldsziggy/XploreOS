@@ -25,10 +25,10 @@ export interface ControlCenterProps {
   onNotify?: (message: string) => void;
 }
 
-function sliderTrackBg(value: number, min: number, max: number, fillHex: string): string {
+function sliderPctStyle(value: number, min: number, max: number): React.CSSProperties {
   const span = Math.max(1, max - min);
   const pct = Math.max(0, Math.min(100, ((value - min) / span) * 100));
-  return `linear-gradient(90deg, ${fillHex} 0%, ${fillHex} ${pct}%, rgba(255, 255, 255, 0.14) ${pct}%, rgba(255, 255, 255, 0.14) 100%)`;
+  return { '--slider-pct': `${pct.toFixed(1)}%` } as React.CSSProperties;
 }
 
 const SignalBars: React.FC<{ signal: number }> = ({ signal }) => {
@@ -370,7 +370,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       onClick={(e) => e.stopPropagation()}
       className="xploreos-control-center xploreos-save-sheet"
     >
-      {/* Header (Mock 15) */}
+      {/* Header */}
       <div
         style={{
           display: 'flex',
@@ -379,11 +379,11 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           padding: '2px 2px 4px',
         }}
       >
-        <span style={{ fontSize: 15, fontWeight: 600, color: '#F3F4F6' }}>Control Center</span>
-        <SlidersHorizontal size={16} color="#9CA3AF" />
+        <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--xplore-text-primary)' }}>Control Center</span>
+        <SlidersHorizontal size={16} color="var(--xplore-text-muted)" />
       </div>
 
-      {/* Sound Tile — Wide Crew-Dragon Pill-Track Slider */}
+      {/* Sound Tile */}
       <div className="xploreos-cc-tile" data-testid="cc-volume-section">
         <div className="xploreos-avionics-slider-row">
           <button
@@ -397,7 +397,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               borderRadius: 10,
               border: 'none',
               background: 'transparent',
-              color: controls.muted ? '#EF4444' : '#F3C677',
+              color: controls.muted ? 'var(--xplore-semantic-stop)' : 'var(--xplore-text-primary)',
               display: 'grid',
               placeItems: 'center',
               cursor: 'pointer',
@@ -408,10 +408,10 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           </button>
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6' }}>Sound</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>Sound</span>
               <span
                 data-testid="cc-volume-readout"
-                style={{ fontSize: 12, fontWeight: 600, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}
               >
                 {volumeDisplay}%
               </span>
@@ -420,20 +420,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               type="range"
               data-testid="cc-volume-slider"
               aria-label="Sound volume"
-              className="xploreos-avionics-slider"
+              className={`xploreos-avionics-slider sound ${controls.muted ? 'muted' : ''}`}
               min={0}
               max={Math.max(1, controls.maxVolumePercent)}
               step={1}
               value={clampedVolume}
               onChange={(e) => handleVolumeSlider(Number(e.target.value))}
-              style={{
-                background: sliderTrackBg(
-                  clampedVolume,
-                  0,
-                  Math.max(1, controls.maxVolumePercent),
-                  controls.muted ? '#6B7280' : '#EAB354'
-                ),
-              }}
+              style={sliderPctStyle(clampedVolume, 0, Math.max(1, controls.maxVolumePercent))}
             />
           </div>
         </div>
@@ -442,15 +435,15 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       {/* Display Tile */}
       <div className="xploreos-cc-tile" data-testid="cc-brightness-section">
         <div className="xploreos-avionics-slider-row">
-          <div style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', color: '#F3C677', flexShrink: 0 }}>
+          <div style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', color: 'var(--xplore-text-primary)', flexShrink: 0 }}>
             <Sun size={20} />
           </div>
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6' }}>Display</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>Display</span>
               <span
                 data-testid="cc-brightness-readout"
-                style={{ fontSize: 12, fontWeight: 600, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}
               >
                 {controls.brightnessPercent}%
               </span>
@@ -459,15 +452,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               type="range"
               data-testid="cc-brightness-slider"
               aria-label="Display brightness"
-              className="xploreos-avionics-slider"
+              className="xploreos-avionics-slider display"
               min={15}
               max={100}
               step={1}
               value={controls.brightnessPercent}
               onChange={(e) => handleBrightnessSlider(Number(e.target.value))}
-              style={{
-                background: sliderTrackBg(controls.brightnessPercent, 15, 100, '#EAB354'),
-              }}
+              style={sliderPctStyle(controls.brightnessPercent, 15, 100)}
             />
           </div>
         </div>
@@ -476,15 +467,15 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       {/* Keyboard Backlight Tile */}
       <div className="xploreos-cc-tile">
         <div className="xploreos-avionics-slider-row">
-          <div style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', color: '#9CA3AF', flexShrink: 0 }}>
+          <div style={{ width: 36, height: 36, display: 'grid', placeItems: 'center', color: 'var(--xplore-text-muted)', flexShrink: 0 }}>
             <Keyboard size={20} />
           </div>
           <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6' }}>Keyboard</span>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>Keyboard</span>
               <span
                 data-testid="cc-kbd-readout"
-                style={{ fontSize: 12, fontWeight: 600, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}
+                style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}
               >
                 {controls.keyboardBacklightPercent}%
               </span>
@@ -493,21 +484,19 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               type="range"
               data-testid="cc-kbd-slider"
               aria-label="Keyboard backlight"
-              className="xploreos-avionics-slider"
+              className="xploreos-avionics-slider keyboard"
               min={0}
               max={100}
               step={5}
               value={controls.keyboardBacklightPercent}
               onChange={(e) => handleKeyboardGlowSlider(Number(e.target.value))}
-              style={{
-                background: sliderTrackBg(controls.keyboardBacklightPercent, 0, 100, '#94A3B8'),
-              }}
+              style={sliderPctStyle(controls.keyboardBacklightPercent, 0, 100)}
             />
           </div>
         </div>
       </div>
 
-      {/* Night Warmth Full-Tile Toggle (Mock 15) */}
+      {/* Night Warmth Full-Tile Toggle */}
       <button
         type="button"
         data-testid="cc-warm-light-toggle"
@@ -521,31 +510,31 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div
+            className="xploreos-night-icon"
             style={{
               width: 36,
               height: 36,
               display: 'grid',
               placeItems: 'center',
-              color: warmLightEnabled ? '#F59E0B' : '#9CA3AF',
+              color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
             }}
           >
             <Moon size={20} />
           </div>
           <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: '#F3F4F6' }}>Night Warmth</div>
-            <div style={{ fontSize: 12, color: warmLightEnabled ? '#FBBF24' : '#9CA3AF' }}>
+            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Night Warmth</div>
+            <div
+              className="xploreos-night-sub"
+              style={{
+                fontSize: 12,
+                color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
+              }}
+            >
               {warmLightEnabled ? 'On' : 'Off'}
             </div>
           </div>
         </div>
-        <span
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: '50%',
-            background: warmLightEnabled ? '#F59E0B' : 'rgba(156, 163, 175, 0.35)',
-          }}
-        />
+        <span className="xploreos-night-indicator" aria-hidden="true" />
       </button>
 
       {/* Wi-Fi Status Footer Row + PIN-Gated SSID Setup */}
@@ -553,6 +542,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         <button
           type="button"
           data-testid="cc-parent-wifi-btn"
+          className="xploreos-cc-wifi-btn"
           onClick={() => {
             uiSfx.clickThunk();
             if (!parentUnlocked) {
@@ -561,37 +551,27 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               window.requestAnimationFrame(() => pinInputRef.current?.focus());
             }
           }}
-          style={{
-            width: '100%',
-            minHeight: 44,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            padding: '8px 12px',
-            borderRadius: 11,
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            background: 'rgba(20, 25, 34, 0.65)',
-            color: '#F3F4F6',
-            cursor: 'pointer',
-          }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             {controls.wifiEnabled ? (
-              <Wifi size={16} color={controls.wifiConnected ? '#F3C677' : '#9CA3AF'} />
+              <Wifi
+                size={16}
+                color={controls.wifiConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)'}
+              />
             ) : (
-              <WifiOff size={16} color="#9CA3AF" />
+              <WifiOff size={16} color="var(--xplore-text-muted)" />
             )}
             <span
               style={{
                 fontSize: 13,
-                fontWeight: 500,
+                fontWeight: 600,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
               }}
             >
               Wi-Fi ·{' '}
-              <span style={{ color: '#9CA3AF' }}>
+              <span style={{ color: 'var(--xplore-text-muted)', fontWeight: 500 }}>
                 {controls.wifiEnabled && controls.wifiConnected && controls.wifiSsid
                   ? controls.wifiSsid
                   : controls.wifiEnabled
@@ -603,7 +583,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           {controls.wifiEnabled && controls.wifiConnected ? (
             <SignalBars signal={controls.wifiSignal} />
           ) : (
-            <Lock size={13} color="#9CA3AF" />
+            <Lock size={13} color="var(--xplore-text-muted)" />
           )}
         </button>
 
@@ -615,11 +595,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
             className={`xploreos-cc-tile ${pinShake ? 'xploreos-card-rattle' : ''}`}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: '#D1D5DB' }}>Parent PIN for Wi-Fi Setup</span>
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-secondary)' }}>
+                Parent PIN for Wi-Fi Setup
+              </span>
               <button
                 type="button"
                 className="xploreos-menu-item"
-                style={{ fontSize: 11.5, padding: '2px 6px' }}
+                style={{ fontSize: 11.5, padding: '2px 6px', color: 'var(--xplore-text-muted)' }}
                 onClick={() => {
                   setShowPinPrompt(false);
                   setPinInput('');
@@ -649,9 +631,9 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                   minWidth: 0,
                   padding: '7px 10px',
                   borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  background: 'rgba(14, 17, 23, 0.85)',
-                  color: '#F3F4F6',
+                  border: '1px solid var(--xplore-border-strong)',
+                  background: 'var(--xplore-surface-input)',
+                  color: 'var(--xplore-text-primary)',
                   fontSize: 15,
                   letterSpacing: 4,
                   outline: 'none',
@@ -711,7 +693,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
               </button>
             </div>
             {pinError && (
-              <div data-testid="cc-pin-error" style={{ fontSize: 12, color: '#FCA5A5' }}>
+              <div data-testid="cc-pin-error" style={{ fontSize: 12, color: 'var(--xplore-semantic-stop)' }}>
                 {pinError}
               </div>
             )}
@@ -752,7 +734,12 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                 data-testid="cc-wifi-feedback"
                 style={{
                   fontSize: 12,
-                  color: wifiFeedback.tone === 'ok' ? '#6EE7B7' : wifiFeedback.tone === 'err' ? '#FCA5A5' : '#FDE68A',
+                  color:
+                    wifiFeedback.tone === 'ok'
+                      ? 'var(--xplore-semantic-ok)'
+                      : wifiFeedback.tone === 'err'
+                        ? 'var(--xplore-semantic-stop)'
+                        : 'var(--xplore-semantic-warn)',
                 }}
               >
                 {wifiFeedback.text}
@@ -785,7 +772,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                             {net.ssid}
                           </span>
                         </div>
-                        <span style={{ fontSize: 11, color: isConnected ? '#34D399' : '#9CA3AF' }}>
+                        <span style={{ fontSize: 11, color: isConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)' }}>
                           {isConnected ? 'Connected' : isSelected ? '▲' : 'Join'}
                         </span>
                       </button>
@@ -809,9 +796,9 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                               minWidth: 0,
                               padding: '6px 9px',
                               borderRadius: 8,
-                              border: '1px solid rgba(56,189,248,0.45)',
-                              background: 'rgba(14, 17, 23, 0.9)',
-                              color: '#F3F4F6',
+                              border: '1px solid var(--xplore-accent-cyan)',
+                              background: 'var(--xplore-surface-input)',
+                              color: 'var(--xplore-text-primary)',
                               fontSize: 12.5,
                               outline: 'none',
                             }}

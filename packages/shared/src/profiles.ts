@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { AGE_THEMES } from './themes.js';
+import { AGE_THEMES, DEFAULT_VISUAL_THEME, VISUAL_THEMES } from './themes.js';
 
 export const AgeThemeSchema = z.enum(AGE_THEMES);
+export const VisualThemeSchema = z.enum(VISUAL_THEMES);
 
 export const PROFILE_AVATARS = [
   { id: 'fox', url: '/assets/avatar-fox.png', label: 'Fox' },
@@ -42,6 +43,7 @@ export const PickerProfileSchema = z.object({
   displayName: z.string().min(1),
   avatarUrl: z.string().min(1),
   theme: AgeThemeSchema.optional(),
+  visualTheme: VisualThemeSchema.optional(),
 });
 export type PickerProfile = z.infer<typeof PickerProfileSchema>;
 
@@ -50,6 +52,7 @@ export const ChildProfileSchema = z.object({
   displayName: z.string().min(1),
   avatarUrl: z.string().min(1),
   theme: AgeThemeSchema,
+  visualTheme: VisualThemeSchema.default(DEFAULT_VISUAL_THEME),
   dailyLimitMinutes: z.number().int().min(10).max(480),
   appsRestricted: z.boolean(),
   allowedAppSlugs: z.array(z.string()),

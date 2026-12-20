@@ -91,7 +91,7 @@ export const ContextMenu: React.FC<{
               <span>{item.label}</span>
             </span>
             {item.shortcut && (
-              <span style={{ fontSize: 11, color: '#9CA3AF', fontFamily: 'var(--xplore-font-mono)' }}>
+              <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)', fontFamily: 'var(--xplore-font-mono)' }}>
                 {item.shortcut}
               </span>
             )}

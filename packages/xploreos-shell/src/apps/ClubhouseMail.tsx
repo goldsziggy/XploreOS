@@ -331,12 +331,12 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         flexDirection: 'column',
         gap: 12,
         padding: 14,
-        background: 'rgba(18, 22, 30, 0.72)',
-        color: '#F3F4F6',
+        background: 'var(--xplore-surface-window)',
+        color: 'var(--xplore-text-primary)',
         position: 'relative',
       }}
     >
-      {/* Top Circular Family Contact Portraits + Emerald Quest Badge (Mock 16) */}
+      {/* Top Circular Family Contact Portraits + Emerald Quest Badge */}
       <div
         aria-label="Approved Family Contacts"
         style={{
@@ -349,7 +349,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         }}
       >
         {loading ? (
-          <span style={{ fontSize: 13, color: '#9CA3AF' }}>Loading family...</span>
+          <span style={{ fontSize: 13, color: 'var(--xplore-text-muted)' }}>Loading family...</span>
         ) : (
           contacts.map((contact) => {
             const isSelected = selectedContact?.id === contact.id;
@@ -371,7 +371,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                   position: 'relative',
                   border: 'none',
                   background: 'transparent',
-                  color: '#F3F4F6',
+                  color: 'var(--xplore-text-primary)',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -379,7 +379,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                   cursor: 'pointer',
                   padding: '4px 8px',
                   borderRadius: 12,
-                  outline: isSelected ? '1.5px solid rgba(56, 189, 248, 0.55)' : 'none',
+                  outline: isSelected ? '2px solid var(--xplore-accent-cyan)' : 'none',
                 }}
               >
                 <div style={{ position: 'relative' }}>
@@ -394,7 +394,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                       height: 60,
                       borderRadius: '50%',
                       objectFit: 'cover',
-                      border: `2px solid ${isSelected ? '#38BDF8' : 'rgba(255,255,255,0.22)'}`,
+                      border: `2px solid ${isSelected ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-strong)'}`,
                       display: 'block',
                     }}
                   />
@@ -407,8 +407,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                         minWidth: 18,
                         height: 18,
                         borderRadius: 999,
-                        background: '#EF4444',
-                        color: '#fff',
+                        background: 'var(--xplore-semantic-stop)',
+                        color: '#FFFFFF',
                         fontSize: 11,
                         fontWeight: 700,
                         display: 'grid',
@@ -427,9 +427,9 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                       fontWeight: 600,
                       padding: '2px 9px',
                       borderRadius: 999,
-                      background: 'rgba(16, 185, 129, 0.2)',
-                      border: '1px solid rgba(16, 185, 129, 0.5)',
-                      color: '#34D399',
+                      background: 'rgba(16, 185, 129, 0.16)',
+                      border: '1px solid var(--xplore-semantic-ok)',
+                      color: 'var(--xplore-semantic-ok)',
                       whiteSpace: 'nowrap',
                     }}
                   >
@@ -450,8 +450,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
           minHeight: 96,
           overflowY: 'auto',
           borderRadius: 12,
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          background: 'rgba(26, 33, 46, 0.72)',
+          border: '1px solid var(--xplore-border-hairline)',
+          background: 'var(--xplore-surface-tile)',
           padding: '12px 14px',
           display: 'flex',
           flexDirection: 'column',
@@ -461,7 +461,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         {activeMessage ? (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#F3C677' }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--xplore-semantic-warn)' }}>
                 {activeMessage.subjectPlain}
               </div>
               <button
@@ -474,7 +474,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                 {activeSentenceIdx !== null ? 'Stop' : 'Read Aloud'}
               </button>
             </div>
-            <div style={{ fontSize: 14, lineHeight: 1.55, color: '#F3F4F6' }}>
+            <div style={{ fontSize: 14, lineHeight: 1.55, color: 'var(--xplore-text-primary)' }}>
               {activeSentences.map((sentence, idx) => {
                 const highlighted = activeSentenceIdx === idx;
                 return (
@@ -504,7 +504,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                       alt={att.filename}
                       height={74}
                       decoding="async"
-                      style={{ height: 74, borderRadius: 8, objectFit: 'cover', border: '1px solid rgba(255,255,255,0.14)' }}
+                      style={{ height: 74, borderRadius: 8, objectFit: 'cover', border: '1px solid var(--xplore-border-hairline)' }}
                     />
                   ) : (
                     <audio key={idx} controls src={resolveLoopbackUrl(att.localUrl)} style={{ height: 30, maxWidth: 200 }} />
@@ -526,7 +526,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                     +{activeMessage.rewardCoins} Coins · Claim Quest Reward
                   </button>
                 ) : (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: '#34D399' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--xplore-semantic-ok)' }}>
                     <Check size={13} /> Quest Reward Claimed
                   </span>
                 )}
@@ -534,13 +534,13 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
             )}
           </>
         ) : (
-          <div style={{ margin: 'auto', fontSize: 13, color: '#9CA3AF' }}>
+          <div style={{ margin: 'auto', fontSize: 13, color: 'var(--xplore-text-muted)' }}>
             Send a note, sticker, or voice message to {selectedContact?.displayName ?? 'family'} below.
           </div>
         )}
       </section>
 
-      {/* Dark-Glass Emoji Sticker Bar (Mock 16) */}
+      {/* Emoji Sticker Bar */}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, flexShrink: 0 }}>
         {EMOJI_STICKERS.map((emoji) => (
           <button
@@ -554,8 +554,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
               flex: 1,
               height: 36,
               borderRadius: 9,
-              border: '1px solid rgba(255, 255, 255, 0.11)',
-              background: 'rgba(34, 42, 56, 0.72)',
+              border: '1px solid var(--xplore-border-hairline)',
+              background: 'var(--xplore-surface-tile)',
               fontSize: 18,
               cursor: 'pointer',
               display: 'grid',
@@ -581,9 +581,9 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
             minHeight: 38,
             padding: '8px 11px',
             borderRadius: 10,
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'rgba(14, 17, 23, 0.8)',
-            color: '#F3F4F6',
+            border: '1px solid var(--xplore-border-hairline)',
+            background: 'var(--xplore-surface-input)',
+            color: 'var(--xplore-text-primary)',
             fontSize: 13.5,
             fontFamily: 'inherit',
             outline: 'none',
@@ -640,26 +640,48 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
       {(selectedArt || recordedAudio || composerFeedback) && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 12 }}>
           {selectedArt && (
-            <span style={{ padding: '2px 8px', borderRadius: 7, background: 'rgba(56,189,248,0.16)', color: '#BAE6FD', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span
+              style={{
+                padding: '2px 8px',
+                borderRadius: 7,
+                background: 'var(--xplore-surface-tile)',
+                border: '1px solid var(--xplore-accent-cyan)',
+                color: 'var(--xplore-text-primary)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
               {selectedArt.name}
               <X size={11} style={{ cursor: 'pointer' }} onClick={() => setSelectedArt(null)} />
             </span>
           )}
           {recordedAudio && (
-            <span style={{ padding: '2px 8px', borderRadius: 7, background: 'rgba(16,185,129,0.16)', color: '#6EE7B7', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <span
+              style={{
+                padding: '2px 8px',
+                borderRadius: 7,
+                background: 'var(--xplore-surface-tile)',
+                border: '1px solid var(--xplore-semantic-ok)',
+                color: 'var(--xplore-semantic-ok)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 5,
+              }}
+            >
               Voice {recordedAudio.durationSec}s
               <X size={11} style={{ cursor: 'pointer' }} onClick={() => setRecordedAudio(null)} />
             </span>
           )}
           {composerFeedback && (
-            <span style={{ color: composerFeedback.kind === 'success' ? '#34D399' : '#FDE68A' }}>
+            <span style={{ color: composerFeedback.kind === 'success' ? 'var(--xplore-semantic-ok)' : 'var(--xplore-semantic-warn)' }}>
               {composerFeedback.text}
             </span>
           )}
         </div>
       )}
 
-      {/* Wide Cyan-to-Amber Hold-to-Talk Waveform Voice Bar (Mock 16) */}
+      {/* Wide Hold-to-Talk Waveform Voice Bar */}
       <button
         type="button"
         className={`xploreos-talk-bar ${isRecording ? 'listening' : ''}`}
@@ -682,7 +704,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                 width: 2.5,
                 height: isRecording ? Math.min(22, h + 4) : h,
                 borderRadius: 999,
-                background: i < 5 ? '#38BDF8' : '#F59E0B',
+                background: i < 5 ? 'var(--xplore-accent-cyan)' : 'var(--xplore-semantic-warn)',
               }}
             />
           ))}
@@ -690,7 +712,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         <span style={{ fontSize: 14, fontWeight: 500 }}>
           {isRecording ? `Recording (${recordSecondsLeft}s)` : 'Hold to Talk'}
         </span>
-        <Mic size={16} color={isRecording ? '#10B981' : '#D1D5DB'} />
+        <Mic size={16} color={isRecording ? 'var(--xplore-semantic-ok)' : 'currentColor'} />
       </button>
 
       {/* Art Picker Popover */}
@@ -703,6 +725,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
             left: 14,
             right: 14,
             background: 'var(--xplore-surface-elevated)',
+            color: 'var(--xplore-text-primary)',
             border: '1px solid var(--xplore-border-strong)',
             borderRadius: 12,
             padding: 10,

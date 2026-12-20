@@ -206,9 +206,7 @@ export const DailyChecklist: React.FC<{
 
       <ul className="check-list">
         {items.length === 0 ? (
-          <li style={{ color: '#9CA3AF', fontSize: 13, padding: '8px 4px' }}>
-            All clear for today. Explore freely!
-          </li>
+          <li className="check-empty">All clear for today. Explore freely!</li>
         ) : (
           items.map((item) => {
             const isDone = item.status === 'done' || item.status === 'approved';
@@ -221,9 +219,7 @@ export const DailyChecklist: React.FC<{
                   {isDone ? <Check size={12} strokeWidth={3} /> : isWaiting ? <Clock size={11} /> : null}
                 </span>
                 <div className="check-copy">
-                  <span className="check-title" style={{ color: isDone ? '#F3F4F6' : '#D1D5DB' }}>
-                    {item.title}
-                  </span>
+                  <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
                   {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting) && (
                     <span className="check-meta">
                       {isWaiting ? STATUS_LABEL[item.status] : ''}
@@ -255,17 +251,7 @@ export const DailyChecklist: React.FC<{
       </ul>
 
       {(list?.work ?? []).some((piece) => !piece.dayItemId && piece.status !== 'approved') ? (
-        <div
-          style={{
-            padding: '8px 14px',
-            borderTop: '1px solid rgba(255,255,255,0.08)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-            fontSize: 12,
-            color: '#9CA3AF',
-          }}
-        >
+        <div className="check-work-list">
           {(list?.work ?? [])
             .filter((piece) => !piece.dayItemId && piece.status !== 'approved')
             .map((piece) => (
@@ -277,8 +263,18 @@ export const DailyChecklist: React.FC<{
       ) : null}
 
       <div className="check-footer">
-        {items.length > 0 ? `${doneCount} of ${items.length} done` : 'No items set'}
-        {bonusCoins > 0 ? ` · ${list?.bonusAwarded ? 'Bonus earned' : `+${bonusCoins} Coins`}` : ''}
+        <span>
+          {items.length > 0 ? `${doneCount} of ${items.length} done` : 'No items set'}
+          {bonusCoins > 0 ? ` · ${list?.bonusAwarded ? 'Bonus earned' : `+${bonusCoins} Coins`}` : ''}
+        </span>
+        {items.length > 0 && (
+          <div className="check-progress-track" aria-hidden="true">
+            <div
+              className="check-progress-fill"
+              style={{ width: `${Math.round((doneCount / Math.max(1, items.length)) * 100)}%` }}
+            />
+          </div>
+        )}
       </div>
     </aside>
   );

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ChildProfileSchema, ScreenTimeStatusSchema } from './profiles.js';
+import { ChildProfileSchema, ScreenTimeStatusSchema, VisualThemeSchema } from './profiles.js';
 
 export const EconomyTierSchema = z.enum(['learn', 'create', 'play']);
 export type EconomyTier = z.infer<typeof EconomyTierSchema>;
@@ -403,6 +403,8 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('PROFILE_UPDATED'),
     profileId: z.string(),
     theme: z.enum(['little', 'explorers', 'adventurers']).optional(),
+    visualTheme: VisualThemeSchema.optional(),
+    wallpaper: z.string().optional(),
     guideId: z.string().optional(),
     displayName: z.string().optional(),
     avatarUrl: z.string().optional(),

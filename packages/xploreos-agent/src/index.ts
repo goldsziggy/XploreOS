@@ -13,8 +13,10 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
+  DEFAULT_VISUAL_THEME,
   SystemPoliciesSchema,
   DeskFolderSchema,
+  isVisualTheme,
   type AppManifest,
   type CoinLedgerEntry,
   type DeskFolder,
@@ -1524,16 +1526,6 @@ const tailscaleService = new TailscaleService({
 });
 
 let dictationService: HandyDictationService | null = null;
-dictationService = new HandyDictationService({
-  initialHotkey: initialPolicies.dictationHotkey,
-  initialMode: initialPolicies.dictationMode,
-  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
-  getTargetSurface: async () => {
-    const ws = await swayIpc.getActiveWorkspace().catch(() => 1);
-    return ws === 1 ? 'dom' : 'wayland';
-  },
-});
-void dictationService.start();
 
 swayIpc.startPolling((windows, activeWorkspace) => {
   bridge.broadcastShellEvent({
@@ -1573,6 +1565,23 @@ const systemControls = new SystemControlsService({
   getMaxVolumePercent: () => bridge.getPolicies().maxVolumePercent,
 });
 await systemControls.init();
+
+dictationService = new HandyDictationService({
+  initialHotkey: initialPolicies.dictationHotkey,
+  initialMode: initialPolicies.dictationMode,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getTargetSurface: async () => {
+    const ws = await swayIpc.getActiveWorkspace().catch(() => 1);
+    return ws === 1 ? 'dom' : 'wayland';
+  },
+  getActiveVisualTheme: () => getChild(sqlite, sessionChildId)?.visualTheme ?? DEFAULT_VISUAL_THEME,
+  assetsDirs: SHARED_ASSETS_DIRS.map((d) => path.resolve(d)),
+  isAudioMuted: () => {
+    const st = systemControls.getState();
+    return Boolean(st.muted || st.volumePercent <= 0);
+  },
+});
+void dictationService.start();
 
 async function applyVolumeMutation(body: {
   volumePercent?: number;
@@ -2002,6 +2011,7 @@ kidServer.get('/api/kid/bootstrap', async () => {
     })(),
     mustChangePin: systemControls.mustChangePin(),
     profile: child,
+    visualTheme: child?.visualTheme ?? DEFAULT_VISUAL_THEME,
     screenTime: screenTimeStatus,
     freeExploreMode: policies.freeExploreMode,
     bedtimeOverrideActive: policies.bedtimeOverrideUntilMs > Date.now(),
@@ -2092,6 +2102,7 @@ kidServer.post<{
     displayName?: string;
     avatarUrl?: string;
     theme?: string;
+    visualTheme?: string;
     dailyLimitMinutes?: number;
   };
 }>('/api/kid/parent/children', async (req, reply) => {
@@ -2105,7 +2116,14 @@ kidServer.post<{
 
 kidServer.patch<{
   Params: { id: string };
-  Body?: { token?: string; displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+  Body?: {
+    token?: string;
+    displayName?: string;
+    avatarUrl?: string;
+    theme?: string;
+    visualTheme?: string;
+    dailyLimitMinutes?: number;
+  };
 }>('/api/kid/parent/children/:id', async (req, reply) => {
   if (!requireParent(req, reply)) return;
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
@@ -2114,6 +2132,7 @@ kidServer.patch<{
     type: 'PROFILE_UPDATED',
     profileId: req.params.id,
     theme: updated.child.theme,
+    visualTheme: updated.child.visualTheme,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
   });
@@ -3179,12 +3198,22 @@ kidServer.post<{ Body?: { audioBase64?: string; mimeType?: string } }>('/api/kid
   return { ok: res.ok, text: res.text, state: dictationService!.getState(), error: res.error };
 });
 
-kidServer.post<{ Body?: { theme?: string; guideId?: string; wallpaper?: string } }>(
+kidServer.post<{ Body?: { theme?: string; visualTheme?: string; guideId?: string; wallpaper?: string } }>(
   '/api/kid/profile/preferences',
   async (req, reply) => {
     const body = req.body ?? {};
+    const profilePatch: { theme?: string; visualTheme?: string } = {};
     if (body.theme && (body.theme === 'little' || body.theme === 'explorers' || body.theme === 'adventurers')) {
-      const updated = updateChild(sqlite, sessionChildId, { theme: body.theme });
+      profilePatch.theme = body.theme;
+    }
+    if (body.visualTheme !== undefined) {
+      if (!isVisualTheme(body.visualTheme)) {
+        return reply.code(400).send({ ok: false, error: 'Unknown visual theme' });
+      }
+      profilePatch.visualTheme = body.visualTheme;
+    }
+    if (Object.keys(profilePatch).length > 0) {
+      const updated = updateChild(sqlite, sessionChildId, profilePatch);
       if (!updated.ok) return reply.code(400).send(updated);
     }
     if (body.guideId && /^[a-z0-9_-]{1,32}$/i.test(body.guideId)) {
@@ -3197,15 +3226,18 @@ kidServer.post<{ Body?: { theme?: string; guideId?: string; wallpaper?: string }
         .run(sessionChildId, body.guideId, Math.floor(Date.now() / 1000));
     }
     const profile = getChild(sqlite, sessionChildId);
+    const wallpaper = typeof body.wallpaper === 'string' && body.wallpaper.trim() ? body.wallpaper.trim() : undefined;
     bridge.broadcastShellEvent({
       type: 'PROFILE_UPDATED',
       profileId: sessionChildId,
       theme: profile?.theme,
+      visualTheme: profile?.visualTheme,
+      ...(wallpaper ? { wallpaper } : {}),
       guideId: body.guideId,
       displayName: profile?.displayName,
       avatarUrl: profile?.avatarUrl,
     });
-    return { ok: true, profile, wallpaper: body.wallpaper ?? null };
+    return { ok: true, profile, wallpaper: wallpaper ?? null };
   }
 );
 
@@ -3677,7 +3709,13 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
 });
 
 adminServer.post<{
-  Body?: { displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+  Body?: {
+    displayName?: string;
+    avatarUrl?: string;
+    theme?: string;
+    visualTheme?: string;
+    dailyLimitMinutes?: number;
+  };
 }>('/api/admin/children', async (req, reply) => {
   const created = createChild(sqlite, req.body ?? {}, bridge.listApps().map((app) => app.slug));
   if (!created.ok) return reply.code(400).send(created);
@@ -3688,7 +3726,13 @@ adminServer.post<{
 
 adminServer.patch<{
   Params: { id: string };
-  Body?: { displayName?: string; avatarUrl?: string; theme?: string; dailyLimitMinutes?: number };
+  Body?: {
+    displayName?: string;
+    avatarUrl?: string;
+    theme?: string;
+    visualTheme?: string;
+    dailyLimitMinutes?: number;
+  };
 }>('/api/admin/children/:id', async (req, reply) => {
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
   if (!updated.ok) return reply.code(400).send(updated);
@@ -3697,6 +3741,7 @@ adminServer.patch<{
     type: 'PROFILE_UPDATED',
     profileId: req.params.id,
     theme: updated.child.theme,
+    visualTheme: updated.child.visualTheme,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
   });

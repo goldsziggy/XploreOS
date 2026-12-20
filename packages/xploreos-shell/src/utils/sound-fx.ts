@@ -1,30 +1,67 @@
-export type AvionicsSfxCue =
+import { DEFAULT_VISUAL_THEME, resolveVisualTheme, type VisualTheme } from '@xploreos/shared';
+
+export type SfxCue =
   | 'hover-tick'
   | 'press-detent'
   | 'window-snap'
+  | 'coin-chime'
   | 'dictation-start'
   | 'dictation-stop'
-  | 'coin-chime'
-  | 'locked-rattle';
+  | 'lock-rattle'
+  | 'theme-switch';
 
-const OGG_PATHS: Partial<Record<AvionicsSfxCue, string>> = {
-  'hover-tick': '/assets/sfx/hover-tick.ogg',
-  'press-detent': '/assets/sfx/press-detent.ogg',
-  'window-snap': '/assets/sfx/window-snap.ogg',
-  'dictation-start': '/assets/sfx/dictation-start.ogg',
-  'dictation-stop': '/assets/sfx/dictation-stop.ogg',
-  'coin-chime': '/assets/sfx/coin-chime.ogg',
-};
+export type AvionicsSfxCue = SfxCue;
+
+export const THEME_SFX_CUES: ReadonlyArray<SfxCue> = [
+  'hover-tick',
+  'press-detent',
+  'window-snap',
+  'coin-chime',
+  'dictation-start',
+  'dictation-stop',
+  'lock-rattle',
+  'theme-switch',
+];
 
 const IDLE_SUSPEND_MS = 2500;
+const HOVER_COOLDOWN_MS = 45;
 
-class AvionicsSoundEngine {
+export function sfxUrlFor(theme: VisualTheme, cue: SfxCue): string {
+  return `/assets/sfx/${resolveVisualTheme(theme)}/${cue}.ogg`;
+}
+
+class MultiThemeSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
   private volumePercent = 65;
-  private buffers = new Map<AvionicsSfxCue, AudioBuffer | null>();
-  private attemptedPreload = false;
+  private activeTheme: VisualTheme = DEFAULT_VISUAL_THEME;
+  private banks = new Map<VisualTheme, Map<SfxCue, AudioBuffer | null>>();
+  private loadingThemes = new Set<VisualTheme>();
   private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastHoverAt = 0;
+
+  getVisualTheme(): VisualTheme {
+    return this.activeTheme;
+  }
+
+  setVisualTheme(theme: VisualTheme): void {
+    const next = resolveVisualTheme(theme);
+    this.activeTheme = next;
+    // Lazy-load the newly selected theme bank if we already have an AudioContext
+    if (this.ctx) {
+      void this.preloadTheme(next);
+    }
+  }
+
+  preloadTheme(theme: VisualTheme = this.activeTheme): void {
+    const target = resolveVisualTheme(theme);
+    if (this.loadingThemes.has(target)) return;
+    const existing = this.banks.get(target);
+    if (existing && existing.size >= THEME_SFX_CUES.length) return;
+    const c = this.ensure(false);
+    if (!c) return;
+    void this.fetchAndDecodeBank(c, target);
+  }
 
   setAudioState(state: { muted?: boolean; volumePercent?: number }): void {
     if (typeof state.muted === 'boolean') this.muted = state.muted;
@@ -74,49 +111,61 @@ class AvionicsSoundEngine {
     if (resume && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.attemptedPreload) {
-      this.attemptedPreload = true;
-      void this.preloadOggs();
+    if (!this.banks.has(this.activeTheme) && !this.loadingThemes.has(this.activeTheme)) {
+      void this.fetchAndDecodeBank(this.ctx, this.activeTheme);
     }
     return this.ctx;
   }
 
-  private async preloadOggs(): Promise<void> {
-    const c = this.ctx;
-    if (!c || typeof fetch === 'undefined') return;
+  private async fetchAndDecodeBank(c: AudioContext, theme: VisualTheme): Promise<void> {
+    if (typeof fetch === 'undefined') return;
+    if (this.loadingThemes.has(theme)) return;
+    this.loadingThemes.add(theme);
+    const bank = this.banks.get(theme) ?? new Map<SfxCue, AudioBuffer | null>();
+    this.banks.set(theme, bank);
+
     // Never eagerly resume AudioContext during preload — decodeAudioData works while suspended
-    // and AudioContext is only resumed when an actual cue plays.
-    const entries = Object.entries(OGG_PATHS) as Array<[AvionicsSfxCue, string]>;
+    // and AudioContext is only resumed when an actual cue plays (0.00% idle PipeWire CPU).
     await Promise.all(
-      entries.map(async ([cue, url]) => {
+      THEME_SFX_CUES.map(async (cue) => {
+        if (bank.has(cue)) return;
+        const url = sfxUrlFor(theme, cue);
         try {
           const res = await fetch(url, { method: 'GET' });
           if (!res.ok) {
-            this.buffers.set(cue, null);
+            bank.set(cue, null);
             return;
           }
           const ct = res.headers.get('content-type') ?? '';
           if (ct.includes('text/html')) {
-            this.buffers.set(cue, null);
+            bank.set(cue, null);
             return;
           }
           const arr = await res.arrayBuffer();
           const decoded = await c.decodeAudioData(arr.slice(0));
-          this.buffers.set(cue, decoded);
+          bank.set(cue, decoded);
         } catch {
-          this.buffers.set(cue, null);
+          bank.set(cue, null);
         }
       })
     );
+    this.loadingThemes.delete(theme);
   }
 
-  private playBuffer(cue: AvionicsSfxCue, relativeGain = 0.5): boolean {
+  private playBuffer(
+    cue: SfxCue,
+    relativeGain = 0.5,
+    opts?: { theme?: VisualTheme; microVariance?: boolean }
+  ): boolean {
     const scale = this.gainScale();
-    if (scale <= 0) return true; // Muted: treat as handled silently
-    const buf = this.buffers.get(cue);
+    if (scale <= 0) return true; // Muted: handled silently
+    const targetTheme = resolveVisualTheme(opts?.theme ?? this.activeTheme);
+    const bank = this.banks.get(targetTheme);
+    const buf = bank?.get(cue);
     if (!buf) {
-      if (!this.attemptedPreload) {
-        this.ensure(false);
+      if (!this.loadingThemes.has(targetTheme) && (!bank || !bank.has(cue))) {
+        const c = this.ensure(false);
+        if (c) void this.fetchAndDecodeBank(c, targetTheme);
       }
       return false;
     }
@@ -126,7 +175,15 @@ class AvionicsSoundEngine {
       const src = c.createBufferSource();
       const gain = c.createGain();
       src.buffer = buf;
-      gain.gain.setValueAtTime(Math.min(1, relativeGain * scale), c.currentTime);
+      if (opts?.microVariance) {
+        // Subtle +/-2% pitch and +/-4% gain micro-variance keeps rapid tactile clicks organic
+        const rateJitter = 1 + (Math.random() * 0.04 - 0.02);
+        src.playbackRate.setValueAtTime(rateJitter, c.currentTime);
+        const gainJitter = 1 + (Math.random() * 0.08 - 0.04);
+        gain.gain.setValueAtTime(Math.min(1, relativeGain * scale * gainJitter), c.currentTime);
+      } else {
+        gain.gain.setValueAtTime(Math.min(1, relativeGain * scale), c.currentTime);
+      }
       src.connect(gain);
       gain.connect(c.destination);
       src.start();
@@ -167,43 +224,163 @@ class AvionicsSoundEngine {
   }
 
   hoverPop(): void {
-    if (this.playBuffer('hover-tick', 0.24)) return;
-    this.tone(740, 880, 0.028, 'sine', 0.022);
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastHoverAt < HOVER_COOLDOWN_MS) return;
+    this.lastHoverAt = now;
+
+    if (this.playBuffer('hover-tick', 0.28, { microVariance: true })) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(580, 720, 0.026, 'triangle', 0.032);
+        break;
+      case 'fieldcraft':
+        this.tone(420, 480, 0.024, 'sine', 0.022);
+        break;
+      case 'maker':
+        this.tone(1180, 960, 0.018, 'square', 0.016);
+        break;
+      default:
+        this.tone(740, 880, 0.028, 'sine', 0.022);
+    }
   }
 
   clickThunk(): void {
-    if (this.playBuffer('press-detent', 0.42)) return;
-    this.tone(320, 175, 0.048, 'triangle', 0.07);
+    if (this.playBuffer('press-detent', 0.46, { microVariance: true })) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(520, 390, 0.048, 'triangle', 0.075);
+        break;
+      case 'fieldcraft':
+        this.tone(360, 220, 0.045, 'sine', 0.06);
+        break;
+      case 'maker':
+        this.tone(860, 260, 0.032, 'square', 0.045);
+        break;
+      default:
+        this.tone(320, 175, 0.048, 'triangle', 0.07);
+    }
   }
 
   windowSnap(): void {
-    if (this.playBuffer('window-snap', 0.45)) return;
-    this.tone(240, 420, 0.055, 'sine', 0.055);
-    this.tone(420, 560, 0.045, 'sine', 0.04, 0.045);
+    if (this.playBuffer('window-snap', 0.48)) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(380, 620, 0.05, 'triangle', 0.06);
+        this.tone(620, 780, 0.04, 'triangle', 0.05, 0.042);
+        break;
+      case 'fieldcraft':
+        this.tone(200, 145, 0.075, 'sine', 0.065);
+        break;
+      case 'maker':
+        this.tone(620, 980, 0.035, 'triangle', 0.055);
+        break;
+      default:
+        this.tone(240, 420, 0.055, 'sine', 0.055);
+        this.tone(420, 560, 0.045, 'sine', 0.04, 0.045);
+    }
   }
 
   dictationStart(): void {
-    if (this.playBuffer('dictation-start', 0.48)) return;
-    this.tone(440, 660, 0.07, 'sine', 0.065);
-    this.tone(660, 880, 0.08, 'sine', 0.055, 0.065);
+    if (this.playBuffer('dictation-start', 0.52)) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(523.25, 523.25, 0.06, 'triangle', 0.07, 0);
+        this.tone(698.46, 698.46, 0.075, 'triangle', 0.07, 0.065);
+        break;
+      case 'fieldcraft':
+        this.tone(392, 440, 0.07, 'sine', 0.06, 0);
+        this.tone(523.25, 587.33, 0.08, 'sine', 0.055, 0.07);
+        break;
+      case 'maker':
+        this.tone(920, 320, 0.02, 'square', 0.035, 0);
+        this.tone(1046.5, 1046.5, 0.065, 'sine', 0.065, 0.025);
+        break;
+      default:
+        this.tone(440, 660, 0.07, 'sine', 0.065);
+        this.tone(660, 880, 0.08, 'sine', 0.055, 0.065);
+    }
   }
 
   dictationStop(): void {
-    if (this.playBuffer('dictation-stop', 0.48)) return;
-    this.tone(660, 440, 0.08, 'sine', 0.06);
+    if (this.playBuffer('dictation-stop', 0.52)) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(698.46, 523.25, 0.085, 'triangle', 0.065);
+        break;
+      case 'fieldcraft':
+        this.tone(523.25, 392, 0.09, 'sine', 0.06);
+        break;
+      case 'maker':
+        this.tone(760, 280, 0.02, 'square', 0.035, 0);
+        this.tone(523.25, 523.25, 0.065, 'sine', 0.06, 0.025);
+        break;
+      default:
+        this.tone(660, 440, 0.08, 'sine', 0.06);
+    }
   }
 
   lockedRattle(): void {
+    if (this.playBuffer('lock-rattle', 0.5)) return;
     this.tone(185, 130, 0.085, 'triangle', 0.075);
     this.tone(160, 115, 0.085, 'triangle', 0.065, 0.095);
   }
 
   coinMintFanfare(): void {
-    if (this.playBuffer('coin-chime', 0.55)) return;
-    this.tone(587.33, 587.33, 0.09, 'sine', 0.085, 0);
-    this.tone(880, 880, 0.09, 'sine', 0.085, 0.085);
-    this.tone(1174.66, 1318.5, 0.2, 'sine', 0.095, 0.17);
+    if (this.playBuffer('coin-chime', 0.58)) return;
+    switch (this.activeTheme) {
+      case 'toybox':
+        this.tone(523.25, 523.25, 0.07, 'triangle', 0.08, 0);
+        this.tone(659.25, 659.25, 0.07, 'triangle', 0.08, 0.07);
+        this.tone(783.99, 1046.5, 0.16, 'sine', 0.09, 0.14);
+        break;
+      case 'fieldcraft':
+        this.tone(440, 440, 0.11, 'sine', 0.075, 0);
+        this.tone(659.25, 659.25, 0.18, 'sine', 0.08, 0.09);
+        break;
+      case 'maker':
+        this.tone(587.33, 587.33, 0.055, 'square', 0.045, 0);
+        this.tone(880, 880, 0.055, 'square', 0.045, 0.06);
+        this.tone(1174.66, 1174.66, 0.12, 'triangle', 0.07, 0.12);
+        break;
+      default:
+        this.tone(587.33, 587.33, 0.09, 'sine', 0.085, 0);
+        this.tone(880, 880, 0.09, 'sine', 0.085, 0.085);
+        this.tone(1174.66, 1318.5, 0.2, 'sine', 0.095, 0.17);
+    }
+  }
+
+  themeSwitch(theme?: VisualTheme): void {
+    const target = resolveVisualTheme(theme ?? this.activeTheme);
+    this.activeTheme = target;
+    if (this.playBuffer('theme-switch', 0.58, { theme: target })) return;
+
+    // If bank wasn't decoded yet, fetch it now and play theme-matched synth motif immediately
+    const c = this.ensure(true);
+    if (c && !this.loadingThemes.has(target)) {
+      void this.fetchAndDecodeBank(c, target);
+    }
+    switch (target) {
+      case 'toybox':
+        this.tone(523.25, 523.25, 0.07, 'triangle', 0.08, 0);
+        this.tone(659.25, 659.25, 0.07, 'triangle', 0.08, 0.07);
+        this.tone(1046.5, 1046.5, 0.16, 'sine', 0.085, 0.14);
+        break;
+      case 'fieldcraft':
+        this.tone(392, 392, 0.11, 'sine', 0.075, 0);
+        this.tone(493.88, 493.88, 0.11, 'sine', 0.075, 0.085);
+        this.tone(587.33, 587.33, 0.2, 'sine', 0.08, 0.17);
+        break;
+      case 'maker':
+        this.tone(440, 440, 0.055, 'triangle', 0.065, 0);
+        this.tone(659.25, 659.25, 0.055, 'triangle', 0.065, 0.06);
+        this.tone(880, 880, 0.14, 'sine', 0.075, 0.12);
+        break;
+      default:
+        this.tone(293.66, 293.66, 0.14, 'sine', 0.07, 0);
+        this.tone(440, 440, 0.18, 'sine', 0.075, 0.07);
+        this.tone(659.25, 659.25, 0.24, 'sine', 0.07, 0.14);
+    }
   }
 }
 
-export const uiSfx = new AvionicsSoundEngine();
+export const uiSfx = new MultiThemeSoundEngine();
