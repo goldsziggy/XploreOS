@@ -354,10 +354,41 @@ export const App: React.FC = () => {
     setShowSystemMenu(false);
     setShowControlCenter(false);
     setDesktopContextMenu(null);
+    const currentTheme = activeChildRef.current?.theme ?? 'explorers';
+    if (
+      currentTheme === 'little' &&
+      typeof window !== 'undefined' &&
+      window.innerWidth <= 1366 &&
+      (id === 'writer' || id === 'finder' || id === 'active-game')
+    ) {
+      setTodayCollapsed(true);
+    }
     setOpenWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
     setMinimizedWindows((prev) => prev.filter((w) => w !== id));
     setWindowOrder((prev) => [...prev.filter((w) => w !== id), id]);
   }, []);
+
+  const handleWindowSnapOrMaximize = useCallback(() => {
+    const currentTheme = activeChildRef.current?.theme ?? 'explorers';
+    if (currentTheme === 'little' && typeof window !== 'undefined' && window.innerWidth <= 1366) {
+      setTodayCollapsed(true);
+    }
+  }, []);
+
+  const prevAgeThemeRef = useRef<AgeTheme>(ageTheme);
+  useEffect(() => {
+    const prevTheme = prevAgeThemeRef.current;
+    prevAgeThemeRef.current = ageTheme;
+    if (
+      prevTheme !== 'little' &&
+      ageTheme === 'little' &&
+      typeof window !== 'undefined' &&
+      window.innerWidth <= 1366 &&
+      openWindows.some((w) => w === 'writer' || w === 'finder' || w === 'active-game')
+    ) {
+      setTodayCollapsed(true);
+    }
+  }, [ageTheme, openWindows]);
 
   const minimizeWindow = useCallback((id: AppWindowId) => {
     setMinimizedWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
@@ -1672,6 +1703,48 @@ export const App: React.FC = () => {
         ? `brightness(${(0.55 + ((Math.max(15, deviceControls.brightnessPercent) - 15) / 85) * 0.45).toFixed(3)})`
         : undefined;
 
+  // Age-tier safe desktop spawn corridor (clear of TODAY drawer, right desktop icons, and bottom Dock)
+  const vpW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const vpH = typeof window !== 'undefined' ? window.innerHeight : 800;
+  const safeLeftMin = todayCollapsed ? 16 : ageTheme === 'little' ? 296 : ageTheme === 'adventurers' ? 240 : 252;
+  const safeRightGutter = ageTheme === 'little' ? 120 : 112;
+  const safeAvailW = Math.max(360, vpW - safeLeftMin - safeRightGutter);
+  const safeMenuH = ageTheme === 'little' ? 42 : ageTheme === 'adventurers' ? 34 : 36;
+  const safeDockReserve = ageTheme === 'little' ? 98 : ageTheme === 'adventurers' ? 88 : 92;
+  const safeAvailH = Math.max(260, vpH - safeMenuH - safeDockReserve - 14);
+  const spawnCentered = (prefW: number, prefH: number, topOffset: number) => {
+    const w = Math.min(prefW, safeAvailW);
+    const h = Math.min(prefH, safeAvailH);
+    const l = Math.max(safeLeftMin, safeLeftMin + Math.floor((safeAvailW - w) / 2));
+    return { left: l, top: safeMenuH + topOffset, width: w, height: h };
+  };
+  const appsSpawn = spawnCentered(760, 516, 14);
+  const grokbotSpawn = spawnCentered(680, 490, 20);
+  const writerSpawn = {
+    left: safeLeftMin,
+    top: safeMenuH + 10,
+    width: Math.min(ageTheme === 'little' && vpW <= 1366 ? 610 : 680, safeAvailW),
+    height: Math.min(540, safeAvailH),
+  };
+  const finderW = Math.min(520, safeAvailW);
+  const finderSpawn = {
+    left: Math.max(safeLeftMin, vpW - safeRightGutter - finderW),
+    top: safeMenuH + 10,
+    width: finderW,
+    height: Math.min(380, safeAvailH),
+  };
+  const mailW = Math.min(480, safeAvailW);
+  const mailH = Math.min(370, safeAvailH);
+  const mailSpawn = {
+    left: Math.max(safeLeftMin, vpW - safeRightGutter - mailW),
+    top: Math.min(safeMenuH + 220, Math.max(safeMenuH + 10, vpH - safeDockReserve - mailH - 8)),
+    width: mailW,
+    height: mailH,
+  };
+  const gameSpawn = spawnCentered(880, 540, 10);
+  const telemetrySpawn = spawnCentered(620, 470, 22);
+  const personalizeSpawn = spawnCentered(580, 455, 28);
+
   return (
     <div
       ref={desktopRootRef}
@@ -2125,14 +2198,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'apps'}
           minimized={minimizedWindows.includes('apps')}
           zIndex={zIndexFor('apps')}
-          left={240}
-          top={76}
-          width={760}
-          height={490}
+          left={appsSpawn.left}
+          top={appsSpawn.top}
+          width={appsSpawn.width}
+          height={appsSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('apps')}
           onClose={() => closeWindow('apps')}
           onMinimize={() => minimizeWindow('apps')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <AppsLauncher
             apps={visibleCatalogApps}
@@ -2154,14 +2230,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'grokbot'}
           minimized={minimizedWindows.includes('grokbot')}
           zIndex={zIndexFor('grokbot')}
-          left={290}
-          top={86}
-          width={680}
-          height={490}
+          left={grokbotSpawn.left}
+          top={grokbotSpawn.top}
+          width={grokbotSpawn.width}
+          height={grokbotSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('grokbot')}
           onClose={() => closeWindow('grokbot')}
           onMinimize={() => minimizeWindow('grokbot')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <GrokbotPal
             refreshNonce={grokbotRefreshNonce}
@@ -2188,14 +2267,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'writer'}
           minimized={minimizedWindows.includes('writer')}
           zIndex={zIndexFor('writer')}
-          left={34}
-          top={56}
-          width={680}
-          height={540}
+          left={writerSpawn.left}
+          top={writerSpawn.top}
+          width={writerSpawn.width}
+          height={writerSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('writer')}
           onClose={() => closeWindow('writer')}
           onMinimize={() => minimizeWindow('writer')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <StoryWriter
             theme={ageTheme}
@@ -2227,14 +2309,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'finder'}
           minimized={minimizedWindows.includes('finder')}
           zIndex={zIndexFor('finder')}
-          left={600}
-          top={56}
-          width={560}
-          height={340}
+          left={finderSpawn.left}
+          top={finderSpawn.top}
+          width={finderSpawn.width}
+          height={finderSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('finder')}
           onClose={() => closeWindow('finder')}
           onMinimize={() => minimizeWindow('finder')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <XploreFinder
             initialFolder={finderFolder}
@@ -2261,14 +2346,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'mail'}
           minimized={minimizedWindows.includes('mail')}
           zIndex={zIndexFor('mail')}
-          left={640}
-          top={320}
-          width={480}
-          height={370}
+          left={mailSpawn.left}
+          top={mailSpawn.top}
+          width={mailSpawn.width}
+          height={mailSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('mail')}
           onClose={() => closeWindow('mail')}
           onMinimize={() => minimizeWindow('mail')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <ClubhouseMail
             refreshNonce={mailRefreshNonce}
@@ -2290,14 +2378,17 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'active-game'}
           minimized={minimizedWindows.includes('active-game')}
           zIndex={zIndexFor('active-game')}
-          left={120}
-          top={56}
-          width={880}
-          height={540}
+          left={gameSpawn.left}
+          top={gameSpawn.top}
+          width={gameSpawn.width}
+          height={gameSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           noPadding
           onFocus={() => focusWindow('active-game')}
           onClose={() => closeWindow('active-game')}
           onMinimize={() => minimizeWindow('active-game')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           {activeGameEntryUrl ? (
             <iframe
@@ -2344,13 +2435,16 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'telemetry'}
           minimized={minimizedWindows.includes('telemetry')}
           zIndex={zIndexFor('telemetry')}
-          left={300}
-          top={90}
-          width={620}
-          height={470}
+          left={telemetrySpawn.left}
+          top={telemetrySpawn.top}
+          width={telemetrySpawn.width}
+          height={telemetrySpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           onFocus={() => focusWindow('telemetry')}
           onClose={() => closeWindow('telemetry')}
           onMinimize={() => minimizeWindow('telemetry')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
         </MacWindow>
@@ -2364,13 +2458,16 @@ export const App: React.FC = () => {
           focused={focusedWindow === 'personalize'}
           minimized={minimizedWindows.includes('personalize')}
           zIndex={zIndexFor('personalize')}
-          left={320}
-          top={100}
-          width={580}
-          height={455}
+          left={personalizeSpawn.left}
+          top={personalizeSpawn.top}
+          width={personalizeSpawn.width}
+          height={personalizeSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
           onFocus={() => focusWindow('personalize')}
           onClose={() => closeWindow('personalize')}
           onMinimize={() => minimizeWindow('personalize')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
           <PersonalizePanel
             wallpaper={wallpaper}

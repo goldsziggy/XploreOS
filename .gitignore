@@ -27,4 +27,11 @@ desktop.ini
 *.zip
 tmp/
 temp/
-.env.local
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Local secrets (never commit or sync)
+.env
+.env.*
+*.env.local

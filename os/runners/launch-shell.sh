@@ -6,7 +6,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "${SCRIPT_DIR}/shell.env" ]]; then
   # shellcheck disable=SC1091
   source "${SCRIPT_DIR}/shell.env" || true
-elif [[ -f /etc/xploreos/shell.env ]]; then
+fi
+if [[ -r /etc/xploreos/shell.env ]]; then
+  # Allow admin override in mutable /etc over immutable /usr/libexec/xploreos/shell.env
   # shellcheck disable=SC1091
   source /etc/xploreos/shell.env || true
 fi

@@ -11,13 +11,18 @@ interface Rect {
   height: number;
 }
 
-const DOCK_RESERVE = 86;
-
 function getMenuBarHeight(): number {
   if (typeof document === 'undefined') return 36;
   const raw = getComputedStyle(document.documentElement).getPropertyValue('--xplore-menubar-h').trim();
   const parsed = Number.parseInt(raw, 10);
   return Number.isFinite(parsed) && parsed > 20 ? parsed : 36;
+}
+
+function getDockReserve(): number {
+  if (typeof document === 'undefined') return 90;
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--xplore-dock-tile').trim();
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 36 ? parsed + 44 : 90;
 }
 
 export const MacWindow: React.FC<{
@@ -31,12 +36,15 @@ export const MacWindow: React.FC<{
   minHeight?: number;
   left?: number;
   top?: number;
+  safeLeftMin?: number;
+  safeRightGutter?: number;
   noPadding?: boolean;
   windowId?: string;
   onFocus: () => void;
   onClose: () => void;
   onMinimize: () => void;
   onZoom?: () => void;
+  onSnapOrMaximize?: () => void;
   children: React.ReactNode;
 }> = ({
   title,
@@ -49,12 +57,15 @@ export const MacWindow: React.FC<{
   minHeight = 240,
   left = 140,
   top = 64,
+  safeLeftMin = 8,
+  safeRightGutter = 8,
   noPadding = false,
   windowId,
   onFocus,
   onClose,
   onMinimize,
   onZoom,
+  onSnapOrMaximize,
   children,
 }) => {
   const [viewport, setViewport] = useState(() => ({
@@ -63,24 +74,29 @@ export const MacWindow: React.FC<{
   }));
 
   const clampRect = useCallback(
-    (r: Rect, vw: number, vh: number): Rect => {
+    (r: Rect, vw: number, vh: number, minLeft = 8, rightGutter = 8): Rect => {
       const topMin = getMenuBarHeight() + 6;
-      const maxW = Math.max(minWidth, vw - 16);
-      const maxH = Math.max(minHeight, vh - topMin - DOCK_RESERVE);
+      const dockReserve = getDockReserve();
+      const leftBound = Math.max(8, Math.min(minLeft, Math.max(8, vw - minWidth - 8)));
+      const rightBound = Math.max(8, rightGutter);
+      const maxW = Math.max(minWidth, vw - leftBound - rightBound);
+      const maxH = Math.max(minHeight, vh - topMin - dockReserve);
       const w = Math.max(minWidth, Math.min(r.width, maxW));
       const h = Math.max(minHeight, Math.min(r.height, maxH));
-      const l = Math.max(8, Math.min(r.left, Math.max(8, vw - w - 8)));
-      const t = Math.max(topMin, Math.min(r.top, Math.max(topMin, vh - h - DOCK_RESERVE)));
+      const maxLeft = Math.max(leftBound, vw - w - rightBound);
+      const l = Math.max(leftBound, Math.min(r.left, maxLeft));
+      const t = Math.max(topMin, Math.min(r.top, Math.max(topMin, vh - h - dockReserve)));
       return { left: l, top: t, width: w, height: h };
     },
     [minWidth, minHeight]
   );
 
   const [rect, setRect] = useState<Rect>(() =>
-    clampRect({ left, top, width, height }, viewport.w, viewport.h)
+    clampRect({ left, top, width, height }, viewport.w, viewport.h, safeLeftMin, safeRightGutter)
   );
   const rectRef = useRef<Rect>(rect);
   rectRef.current = rect;
+  const userMovedRef = useRef(false);
 
   const [savedRect, setSavedRect] = useState<Rect | null>(null);
   const [isInteracting, setIsInteracting] = useState(false);
@@ -107,15 +123,34 @@ export const MacWindow: React.FC<{
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       setViewport({ w: vw, h: vh });
-      setRect((prev) => clampRect(prev, vw, vh));
+      setRect((prev) => clampRect(prev, vw, vh, 8, 8));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [clampRect]);
 
+  // If the safe desktop corridor shifts (e.g. live switch to `little` age tier) and the user
+  // hasn't manually positioned this window yet, keep it cleanly inside the safe corridor.
+  useEffect(() => {
+    if (userMovedRef.current || savedRect !== null) return;
+    setRect((prev) => {
+      const next = clampRect(prev, viewport.w, viewport.h, safeLeftMin, safeRightGutter);
+      if (
+        next.left === prev.left &&
+        next.top === prev.top &&
+        next.width === prev.width &&
+        next.height === prev.height
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [clampRect, safeLeftMin, safeRightGutter, savedRect, viewport.h, viewport.w]);
+
   const computeSnapRect = useCallback((zone: Exclude<SnapZone, null>, vw: number, vh: number): Rect => {
     const topMin = getMenuBarHeight() + 8;
-    const availH = Math.max(minHeight, vh - topMin - DOCK_RESERVE);
+    const dockReserve = getDockReserve();
+    const availH = Math.max(minHeight, vh - topMin - dockReserve);
     const pad = 10;
     if (zone === 'maximize') {
       return { left: pad, top: topMin, width: Math.max(minWidth, vw - pad * 2), height: availH };
@@ -130,14 +165,15 @@ export const MacWindow: React.FC<{
   const handleZoom = useCallback(() => {
     uiSfx.windowSnap();
     if (savedRect) {
-      setRect(clampRect(savedRect, viewport.w, viewport.h));
+      setRect(clampRect(savedRect, viewport.w, viewport.h, 8, 8));
       setSavedRect(null);
     } else {
+      onSnapOrMaximize?.();
       setSavedRect(rectRef.current);
       setRect(computeSnapRect('maximize', viewport.w, viewport.h));
     }
     onZoom?.();
-  }, [clampRect, computeSnapRect, onZoom, savedRect, viewport.h, viewport.w]);
+  }, [clampRect, computeSnapRect, onSnapOrMaximize, onZoom, savedRect, viewport.h, viewport.w]);
 
   const handleTitlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -182,6 +218,7 @@ export const MacWindow: React.FC<{
 
     const nextLeft = Math.max(4, Math.min(viewport.w - 180, base.left + (e.clientX - drag.startX)));
     const nextTop = Math.max(menuH + 2, Math.min(viewport.h - 70, base.top + (e.clientY - drag.startY)));
+    userMovedRef.current = true;
     setRect({ ...base, left: nextLeft, top: nextTop });
 
     // Edge / Half-screen snap detection
@@ -206,6 +243,7 @@ export const MacWindow: React.FC<{
     setIsInteracting(false);
 
     if (snapPreview) {
+      onSnapOrMaximize?.();
       const target = computeSnapRect(snapPreview, viewport.w, viewport.h);
       if (!savedRect) {
         setSavedRect(drag.originRect);
@@ -221,6 +259,7 @@ export const MacWindow: React.FC<{
     e.stopPropagation();
     onFocus();
     e.currentTarget.setPointerCapture(e.pointerId);
+    userMovedRef.current = true;
     setIsInteracting(true);
     setSavedRect(null);
     resizeRef.current = {

@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $ManifestPath = Join-Path $RepoRoot ".gdrive-sync.json"
 
@@ -27,7 +28,7 @@ if (-not (Get-Command gdrive -ErrorAction SilentlyContinue)) {
   }
 }
 
-$Manifest = Get-Content -Raw $ManifestPath | ConvertFrom-Json
+$Manifest = ([System.IO.File]::ReadAllText($ManifestPath, $Utf8NoBom)) | ConvertFrom-Json
 if (-not $Manifest.docs) {
   $Manifest | Add-Member -NotePropertyName docs -NotePropertyValue ([pscustomobject]@{}) -Force
 }
@@ -122,5 +123,6 @@ foreach ($rel in $DocPaths) {
 
 $Manifest | Add-Member -NotePropertyName lastSyncedCommit -NotePropertyValue $headSha -Force
 $Manifest | Add-Member -NotePropertyName lastSyncedAtUtc -NotePropertyValue ((Get-Date).ToUniversalTime().ToString("o")) -Force
-$Manifest | ConvertTo-Json -Depth 5 | Set-Content -Path $ManifestPath -Encoding UTF8
+$ManifestJson = ($Manifest | ConvertTo-Json -Depth 5).Replace("`r`n", "`n") + "`n"
+[System.IO.File]::WriteAllText($ManifestPath, $ManifestJson, $Utf8NoBom)
 Write-Host "Saved Drive manifest to $ManifestPath (synced commit $headSha)."

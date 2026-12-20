@@ -173,7 +173,7 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
     blocks.append(
         pill(
             "home",
-            "◀ Home (F12)",
+            "\u25c0 Home (F12)",
             color=TEXT_PRIMARY,
             background=BG_ELEVATED,
             border="#3B475C",
@@ -208,7 +208,7 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
         blocks.append(
             pill(
                 "dictation",
-                "● Dictation: Listening...",
+                "\u25cf Dictation: Listening...",
                 color=SEMANTIC_CYAN,
                 background=BG_CYAN_TINT,
                 border=SEMANTIC_CYAN,
@@ -218,7 +218,7 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
         blocks.append(
             pill(
                 "dictation",
-                "◌ Dictation: Transcribing...",
+                "\u25cc Dictation: Transcribing...",
                 color=SEMANTIC_WARN,
                 background=BG_AMBER_TINT,
                 border=SEMANTIC_WARN,
@@ -228,7 +228,7 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
         blocks.append(
             pill(
                 "dictation",
-                "✓ Dictation: Sent",
+                "\u2713 Dictation: Sent",
                 color=SEMANTIC_OK,
                 background=BG_EMERALD_TINT,
                 border=SEMANTIC_OK,
@@ -322,7 +322,7 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
         bat_pct, charging = read_sysfs_battery()
 
     if bat_pct is not None:
-        icon = "⚡" if charging else "🔋"
+        icon = "\u26a1" if charging else "\U0001f50b"
         if bat_pct <= 10 and not charging:
             b_color, b_bg, b_border = SEMANTIC_STOP, BG_CRIMSON_TINT, SEMANTIC_STOP
         elif bat_pct <= 20 and not charging:
@@ -345,6 +345,9 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     # Start stdin click-event handler thread
     listener = threading.Thread(target=click_event_loop, daemon=True)
     listener.start()
@@ -375,7 +378,7 @@ def main() -> None:
         prefix = "" if first_frame else ","
         first_frame = False
         try:
-            sys.stdout.write(prefix + json.dumps(blocks, separators=(",", ":")) + "\n")
+            sys.stdout.write(prefix + json.dumps(blocks, ensure_ascii=False, separators=(",", ":")) + "\n")
             sys.stdout.flush()
         except BrokenPipeError:
             break

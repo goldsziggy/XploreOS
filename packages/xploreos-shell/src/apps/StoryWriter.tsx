@@ -238,8 +238,8 @@ export const StoryWriter: React.FC<{
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
-          padding: '10px 14px',
+          gap: 6,
+          padding: '8px 10px',
           background: 'rgba(22, 28, 39, 0.88)',
           borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
           flexWrap: 'wrap',

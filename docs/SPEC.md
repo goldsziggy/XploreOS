@@ -1,16 +1,19 @@
 # **XploreOS: Master System Architecture & Kids-macOS UX Specification**
 
-**Target User:** Ages 6–7 (Emerging Reader & Early Computer Literacy)  
+> [!IMPORTANT]
+> **v0.3 Superseding Notice:** XploreOS v0.3 supersedes the v0.2 stitched-parchment / gold holographic visual theme, legacy Launchpad portal layout, and pre-unification shell notes below. See **[docs/SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md)** for the authoritative v0.3 specification covering the **SpaceX/xAI obsidian-glass design system**, **Wayland/Swaybar OS unification**, **`grok-bot-cli` Ask Sparky integration**, **Handy `Right Cmd` offline Speech-to-Text**, **Parent Console (`:8443`) Master Overrides**, and **Tailscale + dynamic TLS SANs**.
+
+**Target User:** Ages 5–11 (`little`, `explorers`, and `adventurers` age tiers; Early Computer Literacy)  
 **Target Hardware:** 2015 Retina MacBook Pro (`MacBookPro12,1` 13-inch / `MacBookPro11,4–11,5` 15-inch)  
-**Architecture Paradigm:** Immutable Fedora Atomic (bootc / Universal Blue) \+ Sway Wayland Jail \+ Tauri v2 Kids-macOS Desktop Shell \+ Node.js/TypeScript Control Daemon & MCP Server
+**Architecture Paradigm:** Immutable Fedora 45 Atomic (bootc / Universal Blue) \+ Sway Wayland Jail \+ Obsidian-Glass Kids-macOS Shell (`@xploreos/shell`, Fedora 45 Wayland Chromium Ozone default with Tauri v2 fallback) \+ Node.js/TypeScript Control Daemon & MCP Server
 
 # **1\. Executive Summary & Design Philosophy**
 
-XploreOS transforms a dedicated 2015 Retina MacBook Pro into a tamper-proof, ad-free educational appliance that blends three classic inspirations:
+XploreOS transforms a dedicated 2015 Retina MacBook Pro into a tamper-proof, ad-free educational appliance grounded in three core pillars (updated in **[SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md)**):
 
-* **90s Edutainment Charm:** Effortless execution of classic JumpStart CD-ROMs, Humongous Entertainment adventures, GCompris, and sideloaded HTML5 learning apps.  
-* **Mobile Game Tactile UX & Earned Play Economy:** Warm stitched-parchment explorer map and gold-trimmed holographic card aesthetics backed by a "No Work, No Play" Magic Coin Piggy Bank loop.  
-* **Authentic Kids-macOS Computer Literacy:** Real spatial desktop conventions—top context-aware Menu Bar, top-left red/yellow/green traffic-light window controls, chrooted Xplore Finder, floating macOS Dock, multi-window drag-and-drop, Command-key shortcuts (`Cmd+S`, `Cmd+Z`, `Cmd+Space`), and a Story Writer word processor.
+* **90s Edutainment Charm:** Effortless execution of classic JumpStart CD-ROMs, Humongous Entertainment adventures, GCompris, Tux Paint, and sideloaded HTML5 learning apps.  
+* **SpaceX/xAI Avionics Calm & Earned Play Economy (v0.3):** Subtractive matte-obsidian glass (`#0E1117`), `1px` hairlines, Color-by-Exception telemetry (`Emerald`, `Amber`, `Crimson`), daylight ivory paper (`#FAF7F0`) for reading/writing, and a "No Work, No Play" Magic Coin Piggy Bank loop with 1-click Parent **Free Explore Mode**.  
+* **Authentic Kids-macOS Computer Literacy:** Real spatial desktop conventions—top context-aware Menu Bar, persistent Workspace 2+ Swaybar (`xploreos-swaybar.py`), top-left red/yellow/green traffic-light window controls with 8-edge resize and snapping, per-child POSIX `Desk` Finder, floating translucent Dock, `Cmd+Tab` unified app switching, `Right Cmd` global offline dictation, Command-key shortcuts (`Cmd+S`, `Cmd+Z`, `Cmd+Space`), `About This Mac · System Telemetry`, and a Story Writer word processor.
 
 # **2\. Base OS & 2015 MacBook Pro Hardware Layer**
 
@@ -31,13 +34,15 @@ Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declarati
 
 # **4\. Kids-macOS Desktop Environment (`xploreos-shell`)**
 
-Built with **Tauri v2 \+ React \+ TypeScript** (`@xploreos/shell`, Wayland `app_id = "xploreos-shell"`), the shell wraps the entire user workspace in kid-friendly macOS conventions matching the physical MacBook Pro hardware:
+> *Updated for v0.3 — full layout & token details in [SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md).*
 
-* **Context-Aware Top Menu Bar:** Displays the Golden Star system menu (*About XploreOS*, *Sleep*, *Parent Lock*), active app menus (`Finder`, `Story Writer`, `Launchpad`, `Clubhouse Mail` \-\> `File`, `Edit`, `Games`, `Read Aloud`, `Help`), and right-side status pills (**Piggy Bank Coin Balance**, **Level/XP Star Bar**, Wi-Fi, **Quick Find Magnifying Glass**, Clock).  
-* **Chrooted Xplore Finder & Spatial Desktop:** Strictly jailed to `/var/home/kid/Desk/`. Right-aligned desktop icons (`XPLORE HD`, `MY STORIES`, `MY ART`, `JUMPSTART`). Windows use top-left Red (Close), Yellow (Minimize to Dock), and Green (Zoom) traffic lights, Favorites sidebar, breadcrumb path bar, and `Spacebar` **Quick Look** previews with TTS read-aloud.  
-* **Floating macOS Dock & 30-Day Safe Trash:** Hover magnification, running-app indicator dots, and a vertical divider separating applications (`Finder`, `Launchpad`, `Writer`, `Paint`, `Mail`) from `Trash` (backed by silent 30-day rolling snapshots in `/var/lib/xploreos/backups/`).  
-* **Xplore Spotlight (`Cmd + Space` Quick Find):** Instant offline search across chrooted stories, artwork, and installed games while still enforcing coin locks on `play`\-tier titles.  
-* **macOS Launchpad & Trackpad Gestures:** Four-finger trackpad pinch (or Dock icon) blurs the parchment wallpaper and opens the holographic **All / Learn / Create / Play** card grid. Four-finger horizontal swipe switches between the desktop and fullscreen `gamescope`/Flatpak apps.
+Built with **React \+ TypeScript** (`@xploreos/shell`, served over `http://127.0.0.1:4000/` in Wayland Chromium Ozone by default on Fedora 45 via `/usr/libexec/xploreos/shell.env`, with the native Tauri v2 `/usr/bin/xploreos-shell` binary selectable via `XPLOREOS_PREFER_WEB_SHELL=0`), the shell wraps the entire user workspace in calm, avionics-grade macOS conventions matching the physical MacBook Pro hardware:
+
+* **Context-Aware Top Menu Bar & Persistent Native Swaybar:** Displays the `XploreOS` system menu (*About This Mac / Telemetry*, *Personalize...*, *Wi-Fi Setup*, *Sleep*, *Switch Explorer*, *Parent Mode*), active app menus (`Ask Sparky`, `Apps`, `Finder`, `Story Writer`, `Clubhouse Mail`), and right-side semantic telemetry pills (**`Today X/Y` progress pill**, **Coin Balance**, **Time Left / Free Explore**, **Quick Find**, **Control Center** with wide Crew-Dragon sliders, Battery, Clock). When native Wayland/Flatpak/`gamescope` apps run on Workspace 2+, `os/runners/xploreos-swaybar.py` keeps `Home (F12)`, Dictation status, Today progress, Coins, Time Left, Battery, and Clock persistently visible.  
+* **Per-Child POSIX Finder & Cohesive Spatial Desktop:** Strictly jailed per child to `/var/home/kid/profiles/<childId>/Desk/` (`My Stories`, `My Art`, `School`, `Trash`) with live Tux Paint `inotify` art sync. Right-aligned desktop icons (`Xplore HD`, `My Stories`, `My Art`, `Games`), collapsible left `TODAY` checklist drawer, top-left Red/Yellow/Green traffic lights, 8-edge resize, double-click zoom, edge/half snapping, age-tier safe spawn corridors (`little` auto-collapses `TODAY` on `<= 1366px` viewports for wide workspaces), right-click context menus, rubber-band marquee selection, and `Spacebar` **Quick Look** previews.  
+* **Floating Translucent Obsidian Dock & 30-Day Safe Trash:** Hover magnification, live running indicators across both built-in `MacWindow` apps and external Sway Wayland windows, unified `Cmd+Tab` switcher, and a vertical divider separating apps from `Trash` (backed by silent 30-day rolling snapshots in `/var/lib/xploreos/backups/`).  
+* **Xplore Spotlight (`Cmd + Space` Quick Find) & Global `Right Cmd` Dictation:** Instant offline search across chrooted stories, artwork, and installed apps, plus OS-wide Handy-style `KEY_RIGHTMETA` offline Moonshine STT (`DictationHud.tsx`) injecting into any focused DOM or Wayland text field.  
+* **Unified `Apps` Window & Trackpad Gestures:** Consolidates **All / Learn · +15 / Create / Play · 20** into a single dark-glass `MacWindow` with crisp 16:10 artwork cards (replacing the legacy v0.2 blurred parchment Launchpad portal). Four-finger horizontal swipe and `F12` switch cleanly between the desktop and fullscreen `gamescope`/Flatpak apps.
 
 # **5\. Story Writer Word Processor**
 
@@ -100,17 +105,19 @@ Running on Fastify \+ Drizzle SQLite (`/var/lib/xploreos/xploreos.sqlite`) \+ `@
 * `packages/starter-games/` — Four bundled JumpStart-style offline HTML5 humor games  
 * `packages/parent-dashboard/` (`@xploreos/parent-dashboard`) — React LAN/Tailscale management UI for sideloading, coin rewards, and mail moderation
 
-# **11\. Tactile Icon & Micro-Interaction State System**
+# **11\. Tactile & Avionics Micro-Interaction System (v0.3)**
 
-To give a 6–7-year-old immediate physical feedback across trackpad and keyboard interactions without visual clutter, every interactive surface in `xploreos-shell` (`.xploreos-*` classes in `tactile.css`) and all bundled apps implements a deterministic 4-state mobile-game interaction model (`idle`, `hover`, `active/click`, and `focus-visible`) backed by zero-latency Web Audio synthesis (`sound-fx.ts`):
+> *Superseded v0.2 gold-bevel/holographic card physics; see [SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md) for full v0.3 token tables.*
 
-| UI Surface | Idle State | Hover / Focus State | Click / Active (Pressed) State | Audio & Haptic Cue |
+To deliver immediate physical feedback at a locked 60fps on 2015 Intel `i915` hardware without visual clutter or infinite CSS animations, every interactive surface in `xploreos-shell` (`.xploreos-*` in `tactile.css` & `themes.css`) implements a calm 4-state avionics interaction model (`idle`, `hover`, `active`, `focus-visible`) paired with subtle `-16 LUFS` ElevenLabs Opus cues (`sound-fx.ts` -> `public/assets/sfx/*.ogg`):
+
+| UI Surface | Idle State | Hover / Focus State | Click / Active (Pressed) State | Audio Cue |
 | :---- | :---- | :---- | :---- | :---- |
-| **Floating macOS Dock Icons** | 54x54 rounded gold-bezel tile with subtle drop shadow and running-app amber dot | Spring neighbor magnification (`scale(1.26) translateY(-10px)`), warm golden aura halo, floating title pill | Juicy squash (`scale(0.88) translateY(3px)`), inner bevel darken, followed by a 2-bounce macOS launch hop | Soft marimba hover pop (`510Hz`); warm wooden click thunk (`250Hz`) |
-| **Desktop Drive & Folder Icons** | Right-aligned 58x58 illustrated icon (`XPLORE HD`, `MY STORIES`, `MY ART`, `JUMPSTART`) \+ parchment label pill | Slight playful tilt (`scale(1.09) rotate(-2deg)`), golden rim highlight, optional hover TTS label | Compressed bevel (`scale(0.91)`), persistent golden selection plate on single-click; zoom launch on double-click | Crisp parchment tick on hover; double-tap chime on open |
-| **macOS Window Traffic Lights** | Glossy Red, Yellow, and Green 20px gems in top-left titlebar | Group-hover across any of the 3 gems reveals crisp `x`, `-`, and `+` glyphs simultaneously inside all 3 gems | Deep inset gem press (`scale(0.84)`) with darkened border ring | Subtle glass tap |
-| **Toolbar & Action Pills (`Cmd+S`, `Read Aloud`)** | 3D raised gold button with `4px` bottom lip shadow | Brightened specular gradient \+ `translateY(-2px)` lift (`6px` bottom lip) | Physical button depression (`translateY(3px)`, bottom lip collapses to `1px`), triggered identically by mouse click or hardware `Cmd+S` / `Cmd+Z` | Mechanical keycap clack |
-| **Launchpad Holographic Game Cards** | 3D gold-trimmed card with tier badge (`+15` or `20` padlock) | Diagonal holographic foil sheen sweep, `translateY(-8px) scale(1.04)` | `translateY(4px) scale(0.96)` card press; locked `play` cards rattle horizontally (`lockedRattle`) if balance \< 20 coins | Sparkle shimmer on hover; brass chain rattle if locked, trumpet fanfare if unlocked |
+| **Floating Obsidian Dock Icons** | Translucent dark-slate glass tile (`44–54px` by age tier) with `1px` hairline border and running-app indicator dot | Crisp lift (`translateY(-6px) scale(1.09)`), subtle neighbor shift, elevated dark-glass tooltip pill | Tactile squash (`scale(0.94)`), focus/restore window or switch Sway workspace | Subtle hover tick (`hover-tick.ogg`); avionics detent (`press-detent.ogg`) |
+| **Desktop Drive & Folder Icons** | Right-aligned matte-glass icons (`Xplore HD`, `My Stories`, `My Art`, `Games`) with high-contrast sans labels | Soft translucent glass plate highlight (`rgba(255,255,255,0.07)`) and hairline rim | Single-click cyan selection plate (supports rubber-band marquee & arrow-key nav); double-click opens window | Subtle hover tick; detent on open |
+| **macOS Window Traffic Lights** | Clean Red, Yellow, and Green titlebar controls | Group-hover reveals `×`, `−`, and `+` glyphs across all 3 buttons simultaneously | Inset press feedback; triggers Close, Minimize-to-Dock, or Maximize/Restore | Window snap cue (`window-snap.ogg`) |
+| **Toolbar Keycaps & Control Center Sliders** | Matte-glass shortcut keycaps (`⌘S Save`, `⌘Z Undo`) and wide Crew-Dragon horizontal pill sliders (`>= 44px` hit targets) | Brightened slate border and thumb scale | Physical keycap depression (`scale(0.97)`), synced to mouse click or hardware `Cmd+S` / `Cmd+Z` | Mechanical detent (`press-detent.ogg`) |
+| **Unified `Apps` Artwork Cards** | Dark-slate card with crisp 16:10 cover artwork and semantic tier pill (Emerald `+15 Coins`, Cyan `Create`, Amber `20 Coins` lock) | Clean lift (`translateY(-3px)`) and brightened `1px` hairline border (zero continuous GPU-heavy sheen animations) | Tactile press (`scale(0.97)`); locked `play` cards rattle horizontally (`lockedRattle`) if balance `< 20` coins and Free Explore is off | Subtle hover tick; coin chime (`coin-chime.ogg`) on unlock/milestone |
 
 # **12\. Bundled Starter "JumpStart-Style" Humor Games**
 

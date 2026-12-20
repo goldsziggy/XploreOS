@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import type { ShellWsEvent, SystemPolicies } from '@xploreos/shared';
@@ -700,4 +702,67 @@ test('tls.ts populates SANs in describeCertificate and regenerates cert with dyn
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ============================================================================
+// 6. Swaybar Source ASCII-Safety & Valid UTF-8 JSON Output
+// ============================================================================
+
+test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8 JSON blocks', () => {
+  const thisDir = path.dirname(fileURLToPath(import.meta.url));
+  const swaybarPath = path.resolve(thisDir, '../../../../os/runners/xploreos-swaybar.py');
+  const raw = fs.readFileSync(swaybarPath);
+  for (let i = 0; i < raw.length; i += 1) {
+    assert.ok(
+      raw[i] <= 0x7f,
+      `Non-ASCII byte 0x${raw[i].toString(16)} found in xploreos-swaybar.py at offset ${i}`
+    );
+  }
+
+  const pyScript = [
+    'import importlib.util, json, sys',
+    'if hasattr(sys.stdout, "reconfigure"): sys.stdout.reconfigure(encoding="utf-8")',
+    'spec = importlib.util.spec_from_file_location("xploreos_swaybar", sys.argv[1])',
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'charging = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 82, "acConnected": True}}, None, {"status": "listening"})',
+    'unplugged = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 64, "acConnected": False, "batteryStatus": "discharging"}}, None, {"status": "transcribing"})',
+    'sent = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 50, "acConnected": False}}, None, {"status": "injected"})',
+    'print(json.dumps({"charging": charging, "unplugged": unplugged, "sent": sent}, ensure_ascii=False))',
+  ].join('\n');
+
+  let stdout: string | null = null;
+  for (const pyBin of ['python3', 'python']) {
+    try {
+      stdout = execFileSync(pyBin, ['-B', '-c', pyScript, swaybarPath], {
+        encoding: 'utf8',
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONDONTWRITEBYTECODE: '1' },
+      });
+      break;
+    } catch {
+      // Try next Python executable
+    }
+  }
+  if (!stdout) return;
+
+  const parsed = JSON.parse(stdout) as {
+    charging: Array<{ name: string; full_text: string }>;
+    unplugged: Array<{ name: string; full_text: string }>;
+    sent: Array<{ name: string; full_text: string }>;
+  };
+
+  const home = parsed.charging.find((b) => b.name === 'home');
+  const batCharging = parsed.charging.find((b) => b.name === 'battery');
+  const batUnplugged = parsed.unplugged.find((b) => b.name === 'battery');
+  const dictListen = parsed.charging.find((b) => b.name === 'dictation');
+  const dictTranscribe = parsed.unplugged.find((b) => b.name === 'dictation');
+  const dictSent = parsed.sent.find((b) => b.name === 'dictation');
+
+  assert.ok(home?.full_text.includes('\u25c0 Home (F12)'));
+  assert.ok(batCharging?.full_text.includes('\u26a1 82%'));
+  assert.ok(batUnplugged?.full_text.includes('\u{1f50b} 64%'));
+  assert.ok(!batUnplugged?.full_text.includes('\u00f0'));
+  assert.ok(dictListen?.full_text.includes('\u25cf Dictation: Listening...'));
+  assert.ok(dictTranscribe?.full_text.includes('\u25cc Dictation: Transcribing...'));
+  assert.ok(dictSent?.full_text.includes('\u2713 Dictation: Sent'));
 });

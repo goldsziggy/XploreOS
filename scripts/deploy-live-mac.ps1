@@ -52,17 +52,18 @@ try {
   Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
   Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"
 
-  # Normalize LF line endings on all staged scripts & config files
+  # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files
+  $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
   Get-ChildItem "$stageDir\runners", "$stageDir\etc" -Recurse -File | ForEach-Object {
-    $raw = [System.IO.File]::ReadAllText($_.FullName)
+    $raw = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom)
     $lf = $raw.Replace("`r`n", "`n")
-    [System.IO.File]::WriteAllText($_.FullName, $lf, (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText($_.FullName, $lf, $Utf8NoBom)
   }
 
-  # Also normalize LF on install-live-mac.sh
+  # Also normalize LF strictly as UTF-8 without BOM on install-live-mac.sh
   $installShLocal = Join-Path $env:TEMP "install-live-mac.sh"
-  $installRaw = [System.IO.File]::ReadAllText((Join-Path $repoRoot "scripts\install-live-mac.sh")).Replace("`r`n", "`n")
-  [System.IO.File]::WriteAllText($installShLocal, $installRaw, (New-Object System.Text.UTF8Encoding($false)))
+  $installRaw = [System.IO.File]::ReadAllText((Join-Path $repoRoot "scripts\install-live-mac.sh"), $Utf8NoBom).Replace("`r`n", "`n")
+  [System.IO.File]::WriteAllText($installShLocal, $installRaw, $Utf8NoBom)
 
   Write-Host "[3/4] Packing tarball -> $archivePath"
   tar.exe -czf $archivePath -C $stageDir .

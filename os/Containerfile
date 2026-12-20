@@ -59,9 +59,15 @@ COPY ${SHELL_BIN} /usr/bin/xploreos-shell
 COPY packages/starter-games/ /usr/share/xploreos/starter-games/
 COPY packages/xploreos-shell/public/assets/ /usr/share/xploreos/assets/
 
-# 3. Install runners & helper scripts
+# 3. Install runners, default Fedora 45 Wayland Ozone shell env & helper scripts
 COPY os/runners/ /usr/libexec/xploreos/
 RUN set -eu; \
+    # Match verified hardware-accelerated Wayland Chromium Ozone shell on Fedora 45 Sway/i915
+    # (avoiding upstream webkit2gtk-4.1 blank wl_surface) while keeping /usr/bin/xploreos-shell
+    # selectable via XPLOREOS_PREFER_WEB_SHELL=0 or /etc/xploreos/shell.env.
+    printf 'XPLOREOS_PREFER_WEB_SHELL="${XPLOREOS_PREFER_WEB_SHELL:-1}"\nXPLOREOS_SHELL_URL="${XPLOREOS_SHELL_URL:-http://127.0.0.1:4000/}"\n' \
+      > /usr/libexec/xploreos/shell.env; \
+    chmod 0644 /usr/libexec/xploreos/shell.env; \
     chmod 0755 /usr/bin/xploreos-shell /usr/libexec/xploreos/*.sh /usr/libexec/xploreos/*.py; \
     ln -sf /usr/libexec/xploreos/xdg-open-sinkhole.sh /usr/bin/xdg-open
 
