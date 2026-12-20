@@ -91,6 +91,10 @@ if [ -d /usr/share/xploreos/starter-games ]; then
   done
 fi
 
+# Ensure Anaconda's text-mode kickstart doesn't leave multi-user.target as the default boot target
+# (greetd / display-manager.service only auto-starts under graphical.target).
+systemctl set-default graphical.target || true
+
 # Restore SELinux file contexts on auth databases & runtime dirs (prevents PAM shadow manipulation errors)
 # Note: Do NOT run `chage -d 0 parentadmin` in %post — forcing password rotation at the first console login
 # on Fedora Atomic/bootc triggers PAM "Authentication token manipulation error". Rotate via `passwd` after login.

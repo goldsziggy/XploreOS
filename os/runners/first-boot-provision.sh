@@ -64,6 +64,11 @@ if id -u kid >/dev/null 2>&1; then
   chown -R kid:kid "${KID_HOME}/Desk" "${KID_HOME}/.local"
 fi
 
+# Ensure graphical.target stays default so greetd auto-starts XploreOS on boot
+if [[ "$(systemctl get-default 2>/dev/null || true)" != "graphical.target" ]]; then
+  systemctl set-default graphical.target || true
+fi
+
 # Ensure SELinux contexts are intact on auth databases and runtime directories
 if command -v restorecon >/dev/null 2>&1; then
   restorecon -RF /etc/shadow /etc/passwd /etc/group /etc/gshadow "${KID_HOME}" "${STATE_ROOT}" || true
