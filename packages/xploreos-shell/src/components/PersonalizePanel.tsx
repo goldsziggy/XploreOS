@@ -9,7 +9,7 @@ import {
   type GuideId,
   type VisualTheme,
 } from '@xploreos/shared';
-import { Check } from 'lucide-react';
+import { Check, Command } from 'lucide-react';
 import { updateProfilePreferences } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -20,10 +20,12 @@ export interface PersonalizePanelProps {
   wallpaper: string;
   guideId: string;
   theme: AgeTheme;
+  macKeyboardMode: boolean;
   onChangeVisualTheme: (vt: VisualTheme) => void;
   onChangeWallpaper: (wp: string) => void;
   onChangeGuide: (guideId: GuideId) => void;
   onChangeTheme: (theme: AgeTheme) => void;
+  onChangeMacKeyboardMode: (enabled: boolean) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -32,10 +34,12 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
   wallpaper,
   guideId,
   theme,
+  macKeyboardMode,
   onChangeVisualTheme,
   onChangeWallpaper,
   onChangeGuide,
   onChangeTheme,
+  onChangeMacKeyboardMode,
   onNotify,
 }) => {
   const [saving, setSaving] = useState(false);
@@ -381,6 +385,79 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
             );
           })}
         </div>
+      </section>
+
+      {/* Mac Keyboard Shortcuts Toggle Card */}
+      <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--xplore-text-primary)' }}>
+          Keyboard Mode
+        </span>
+        <button
+          type="button"
+          data-testid="personalize-mac-keys-toggle"
+          aria-pressed={macKeyboardMode}
+          onClick={() => {
+            uiSfx.clickThunk();
+            onChangeMacKeyboardMode(!macKeyboardMode);
+          }}
+          style={{
+            border: `1.5px solid ${macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-hairline)'}`,
+            borderRadius: 12,
+            padding: '12px 14px',
+            background: macKeyboardMode ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
+            color: 'var(--xplore-text-primary)',
+            textAlign: 'left',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            transition: 'border-color 120ms ease, background 120ms ease',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 9,
+                display: 'grid',
+                placeItems: 'center',
+                background: macKeyboardMode ? 'rgba(56, 189, 248, 0.16)' : 'rgba(148, 163, 184, 0.12)',
+                color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
+                flexShrink: 0,
+              }}
+            >
+              <Command size={17} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Mac Keyboard Shortcuts (⌘ + Arrows)</div>
+              <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', lineHeight: 1.35 }}>
+                {macKeyboardMode
+                  ? 'On — ⌘+←/→ jump line, ⌥+←/→ jump word, ⌘+C/V/Z edit (Right ⌘ stays Talk)'
+                  : 'Off — Standard PC / Linux Ctrl keyboard shortcuts'}
+              </div>
+            </div>
+          </div>
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '4px 10px',
+              borderRadius: 999,
+              fontSize: 11.5,
+              fontWeight: 700,
+              flexShrink: 0,
+              background: macKeyboardMode ? 'rgba(56, 189, 248, 0.18)' : 'var(--xplore-surface-elevated)',
+              border: `1px solid ${macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-hairline)'}`,
+              color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
+            }}
+          >
+            {macKeyboardMode && <Check size={11} strokeWidth={3} />}
+            {macKeyboardMode ? 'Mac On' : 'PC Mode'}
+          </span>
+        </button>
       </section>
     </div>
   );

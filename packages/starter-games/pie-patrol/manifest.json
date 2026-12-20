@@ -12,7 +12,7 @@
   "unlockCostCoins": 20,
   "sessionBlockMinutes": 15,
   "subjects": [],
-  "gradePacks": [],
+  "gradePacks": ["K", "1", "2"],
   "webapp": {
     "mode": "local-bundle",
     "entryUrl": "/games/pie-patrol/index.html",

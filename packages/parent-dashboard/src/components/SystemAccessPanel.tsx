@@ -11,6 +11,7 @@ import {
   Activity,
   AppWindow,
   Clock,
+  Command,
   Cpu,
   HardDrive,
   Mic,
@@ -88,6 +89,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
     mode: policies.dictationMode ?? 'both',
   };
   const [dictationBusy, setDictationBusy] = useState(false);
+  const [macKeysBusy, setMacKeysBusy] = useState(false);
 
   // Telemetry state
   const [telemetry, setTelemetry] = useState<SystemTelemetry | undefined>(systemTelemetry);
@@ -171,6 +173,23 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
       onToast('error', err instanceof Error ? err.message : 'Failed to update dictation config');
     } finally {
       setDictationBusy(false);
+    }
+  };
+
+  const handleToggleMacKeyboardMode = async () => {
+    const next = !(policies.macKeyboardMode ?? true);
+    setMacKeysBusy(true);
+    try {
+      await updatePolicies({ macKeyboardMode: next });
+      await onRefresh();
+      onToast(
+        'success',
+        next ? 'Mac Keyboard Mode enabled (⌘ + Arrows).' : 'Standard PC Keyboard Mode enabled.'
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to update keyboard mode');
+    } finally {
+      setMacKeysBusy(false);
     }
   };
 
@@ -326,6 +345,45 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
             {currentDictation.latched && (
               <span className="pill-badge pill-amber">Hands-Free Latched</span>
             )}
+          </div>
+
+          <div
+            className="sub-panel"
+            style={{
+              marginTop: 10,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <Command size={16} className="panel-icon" />
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                  Mac Keyboard Mode (⌘ + Arrows &amp; ⌥ + Arrows)
+                </div>
+                <div className="muted-text" style={{ fontSize: '0.75rem' }}>
+                  {(policies.macKeyboardMode ?? true)
+                    ? 'Active across keyd, shell & games · Right ⌘ stays Talk'
+                    : 'Disabled · Using standard Linux/PC Ctrl shortcuts'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`btn btn-sm ${(policies.macKeyboardMode ?? true) ? 'btn-emerald' : 'btn-ghost'}`}
+              data-testid="parent-mac-keys-toggle"
+              aria-pressed={Boolean(policies.macKeyboardMode ?? true)}
+              disabled={!connected || macKeysBusy}
+              onClick={() => void handleToggleMacKeyboardMode()}
+            >
+              {macKeysBusy
+                ? 'Saving...'
+                : (policies.macKeyboardMode ?? true)
+                  ? 'Mac Keys On'
+                  : 'PC Mode'}
+            </button>
           </div>
 
           {currentDictation.lastTranscript && (

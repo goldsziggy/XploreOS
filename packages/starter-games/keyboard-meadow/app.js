@@ -1,7 +1,21 @@
 import { sdk } from '/games/_sdk/xploreos-sdk.js';
-import { matchMacShortcut } from '/games/_sdk/shortcuts.js';
-import { applyTheme, bindGuideStages, chips, cycleMs, esc, guideHtml, keyboardHtml, loadGuide, presentGuideLine, setGuideListener, setGuidePose, shellHtml, stars } from '/games/_sdk/ui.js';
+import { matchMacShortcut, classifyMacTextKey, computeMacTextEdit } from '/games/_sdk/shortcuts.js';
+import { DifficultyDirector, mountModeBar } from '/games/_sdk/procedural-director.js';
+import {
+  applyTheme,
+  bindGuideStages,
+  cycleMs,
+  esc,
+  guideHtml,
+  keyboardHtml,
+  loadGuide,
+  presentGuideLine,
+  setGuideListener,
+  setGuidePose,
+  stars,
+} from '/games/_sdk/ui.js';
 import { fillTemplate, lineSpec } from '/games/_sdk/guide-pack.js';
+import { generateRound, verifyRound } from '/games/keyboard-meadow/generator.js';
 
 const ART = '/games/keyboard-meadow/art';
 const CUES = {
@@ -18,54 +32,86 @@ const CUES = {
   ' ': { word: 'space', file: '' },
 };
 
+const topBarEl = document.getElementById('topBar');
+const app = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+
+const state = {
+  ctx: null,
+  guide: null,
+  director: null,
+  modeBar: null,
+  screen: params.get('screen') === 'shortcuts' ? 'dojo' : params.get('screen') || 'home',
+  round: null,
+  weakStats: {}, // { ch: { hits, total } }
+  // Key Garden
+  targets: [],
+  index: 0,
+  wrong: '',
+  errors: 0,
+  // Word Wagon
+  wagonWords: [],
+  wordIndex: 0,
+  charIndex: 0,
+  verseMode: false,
+  versePhase: 'copy',
+  // Mac Key Dojo
+  dojoList: [],
+  dojoIdx: 0,
+  dojoDoneIds: new Set(),
+  dojoClipboard: '',
+  dojoFeedback: 'Focus the editor below and try the highlighted Mac shortcut!',
+  dojoTone: '',
+  dojoUndoHistory: [],
+  // Common round reporting
+  attempts: [],
+  roundStarted: 0,
+  lastResult: null,
+};
+
 function cueImg(file) {
   return `<img src="${ART}/cues/${file}" alt="" />`;
 }
 
-const STAGES = {
-  K0: { title: 'Find the letter', keys: ['s', 'a', 't', 'p', 'i', 'n', 'm', 'd'], count: 8 },
-  K1: { title: 'Home row', keys: ['a', 's', 'd', 'f', 'j', 'k', 'l'], count: 8 },
-  K2: { title: 'Top row', keys: ['q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 'a', 's', 'd', 'f'], count: 8 },
-  K3: { title: 'Bottom row', keys: ['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.'], count: 8 },
-  K4: { title: 'Space and fix', keys: [' ', 'enter', 'delete'], count: 6, special: true },
-  W1: { title: 'Short words', words: { K: ['cat', 'sun', 'pig', 'hop', 'red', 'bus', 'log', 'jam', 'fox', 'web'], '1': ['cat', 'sun', 'pig', 'map', 'hat', 'bed', 'fox', 'web'] } },
-  W2: { title: 'Blends and sight words', words: { K: ['jump', 'frog', 'stop', 'the', 'said'], '1': ['jump', 'frog', 'flag', 'the', 'said', 'because'] } },
-  W3: { title: 'Patterns', words: { K: ['ship', 'chat', 'then', 'see', 'rain'], '1': ['ship', 'sheep', 'chain', 'cake', 'stone'] } },
-  W4: { title: 'Sentences', lines: ['The cat can hop.', 'A red fox sat.', 'The pig is in the sun.'] },
-  W5: { title: 'Memory verse' },
-};
+function computeWeakKeyMap() {
+  const map = {};
+  for (const [k, rec] of Object.entries(state.weakStats)) {
+    if (rec && rec.total >= 2) {
+      const acc = rec.hits / rec.total;
+      if (acc < 0.9) map[k] = Number(acc.toFixed(2));
+    }
+  }
+  return map;
+}
 
-const app = document.getElementById('app');
-const params = new URLSearchParams(location.search);
-const state = {
-  ctx: null,
-  guide: null,
-  screen: params.get('screen') || 'home',
-  stage: 'K0',
-  targets: [],
-  index: 0,
-  errors: 0,
-  wrong: '',
-  roundStarted: 0,
-  attempts: [],
-  wagonWords: [],
-  wordIndex: 0,
-  charIndex: 0,
-  versePhase: 'copy',
-  shortcutStep: 0,
-  shortcutMarks: { copy: false, paste: false, undo: false, save: false, tab: false, arrows: 0 },
-  starX: 0,
-  starY: 0,
-  result: null,
-  plants: 0,
-};
+function topWeakKeysList() {
+  return Object.entries(computeWeakKeyMap())
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 5)
+    .map(([k]) => k.toUpperCase());
+}
 
-function grade() {
-  return state.ctx?.gradeBySubject?.typing === '1' || state.ctx?.gradeBySubject?.typing === '2' ? '1' : 'K';
+function trackKeyAccuracy(expected, hit) {
+  const ch = String(expected || '').toLowerCase();
+  if (ch.length !== 1 || ch === ' ') return;
+  const cur = state.weakStats[ch] || { hits: 0, total: 0 };
+  cur.total += 1;
+  if (hit) cur.hits += 1;
+  state.weakStats[ch] = cur;
+}
+
+function updateStatsBar() {
+  if (!state.modeBar) return;
+  const coins = state.ctx?.coins ?? 0;
+  const weak = topWeakKeysList();
+  const weakBadge = weak.length
+    ? `<span class="xg-pill warn" title="Adaptive generator prioritizes these keys">Focus: ${esc(weak.join(' '))}</span>`
+    : `<span class="xg-pill ok">All Keys Strong</span>`;
+  state.modeBar.setStatHtml(`${weakBadge}<span class="xg-pill warn">🪙 ${coins}</span>`);
 }
 
 function basePose() {
-  if (state.screen === 'garden' || state.screen === 'wagon' || state.screen === 'shortcuts') return 'think';
+  if (state.screen === 'garden' || state.screen === 'wagon' || state.screen === 'dojo') return 'think';
   if (state.screen === 'result') return 'cheer';
   return 'idle';
 }
@@ -76,41 +122,65 @@ function say(text, line) {
   return presentGuideLine(state.guide, { id: line?.id || '', text, pose, restore: basePose() });
 }
 
-function freshGarden() {
-  const spec = STAGES[state.stage] || STAGES.K0;
-  const keys = spec.keys || ['s', 'a', 't'];
-  const weak = new Set(state.result?.weakKeys || []);
-  const pool = [];
-  keys.forEach((key) => {
-    pool.push(key);
-    if (weak.has(key)) pool.push(key);
-  });
-  state.targets = Array.from({ length: spec.count || 8 }, (_, index) => pool[index % pool.length]);
-  state.index = 0;
-  state.errors = 0;
-  state.wrong = '';
-  state.plants = 0;
-  state.attempts = [];
-  state.roundStarted = Date.now();
+function nextAdaptiveRound() {
+  const weakKeys = computeWeakKeyMap();
+  state.round = state.director.nextRound(
+    (opts) => generateRound({ ...opts, weakKeys }),
+    verifyRound
+  );
+  return state.round;
 }
 
-function freshWagon() {
-  const spec = STAGES[state.stage];
-  if (state.stage === 'W5') {
-    const verse = state.ctx?.verses?.[0];
-    state.wagonWords = verse ? [verse.text] : [];
-  } else if (state.stage === 'W4') {
-    state.wagonWords = spec.lines;
-  } else {
-    state.wagonWords = (spec.words?.[grade()] || spec.words?.K || []).slice(0, 10);
-  }
+function startGarden() {
+  const r = nextAdaptiveRound();
+  state.screen = 'garden';
+  state.targets = [...r.gardenKeys];
+  state.index = 0;
+  state.wrong = '';
+  state.errors = 0;
+  state.attempts = [];
+  state.roundStarted = Date.now();
+  setGuidePose('think');
+  paint();
+  const first = state.targets[0];
+  const cue = CUES[first];
+  if (cue) void say(`${first}. ${cue.word}.`);
+}
+
+function startWagon(useVerse = false) {
+  const r = nextAdaptiveRound();
+  state.screen = 'wagon';
+  state.verseMode = useVerse && Boolean(state.ctx?.verses?.[0]);
+  state.wagonWords = state.verseMode ? [state.ctx.verses[0].text] : [...r.wagonItems];
   state.wordIndex = 0;
   state.charIndex = 0;
-  state.errors = 0;
-  state.wrong = '';
-  state.attempts = [];
   state.versePhase = 'copy';
+  state.wrong = '';
+  state.errors = 0;
+  state.attempts = [];
   state.roundStarted = Date.now();
+  setGuidePose('think');
+  paint();
+  if (state.wagonWords[0]) void say(state.wagonWords[0]);
+}
+
+function startDojo() {
+  const r = nextAdaptiveRound();
+  state.screen = 'dojo';
+  state.dojoList = r.dojoChallenges.map((c) => ({ ...c }));
+  state.dojoIdx = 0;
+  state.dojoDoneIds = new Set();
+  state.dojoClipboard = '';
+  state.dojoUndoHistory = [];
+  state.dojoFeedback = 'Click inside the sandbox editor below and perform the Mac shortcut!';
+  state.dojoTone = '';
+  state.attempts = [];
+  state.roundStarted = Date.now();
+  setGuidePose('think');
+  paint();
+  setupDojoEditor();
+  const cur = state.dojoList[0];
+  if (cur) void say(cur.prompt);
 }
 
 function currentWord() {
@@ -118,367 +188,553 @@ function currentWord() {
 }
 
 function expectedChar() {
-  const word = currentWord();
-  return word[state.charIndex] || '';
+  return currentWord()[state.charIndex] || '';
 }
 
-function record(skillId, itemId, correct, key, expected) {
+function recordAttempt(skillId, itemId, correct, key, expected) {
   state.attempts.push({
     skillId,
     itemId,
     correct,
     firstTry: correct && !state.wrong,
     hints: state.wrong ? 1 : 0,
-    ms: Math.max(160, Date.now() - ((state.attempts.length ? state.attempts[state.attempts.length - 1].at : state.roundStarted))),
+    ms: Math.max(150, Date.now() - (state.attempts.length ? state.attempts[state.attempts.length - 1].at : state.roundStarted)),
     at: Date.now(),
     extra: { key, expected },
   });
 }
 
 async function finishRound(stageId) {
-  const round = {
+  const accuracy = state.attempts.length
+    ? state.attempts.filter((a) => a.correct && a.firstTry).length / state.attempts.length
+    : 1;
+  state.director.recordOutcome(accuracy >= 0.85);
+  await sdk.save('weak-keys', state.weakStats);
+
+  const payload = {
     game: 'keyboard-meadow',
     roundId: `km-${stageId}-${Date.now()}`,
     stageId,
     attempts: state.attempts,
   };
-  sdk.queue(round);
-  const result = await sdk.report(round);
-  state.result = result;
+  sdk.queue(payload);
+  const result = await sdk.report(payload);
+  state.lastResult = result;
   if (typeof result?.balance === 'number') state.ctx.coins = result.balance;
-  else if (!result?.mashed && result?.awarded) state.ctx.coins += result.awarded;
-  await sdk.save('meadow', { stage: state.stage, at: Date.now() });
+  else if (!result?.mashed && result?.awarded) state.ctx.coins = (state.ctx.coins ?? 0) + result.awarded;
+
+  sdk.sfx('coin-chime');
   state.screen = 'result';
   setGuidePose('cheer');
+  updateStatsBar();
   paint();
   const cheer = state.guide ? lineSpec(state.guide.pack, 'cheer', 0) : null;
-  await say(cheer?.template || state.guide?.pack.catchphrase || 'Nice work.', { id: cheer?.id || '', bucket: 'cheer', pose: 'cheer' });
+  await say(cheer?.template || 'Nice steady fingers!', { id: cheer?.id || '', bucket: 'cheer', pose: 'cheer' });
 }
 
 function onGardenKey(key) {
   const target = state.targets[state.index];
-  const spec = STAGES[state.stage];
-  if (spec?.special) {
-    onSpecial(key);
-    return;
-  }
-  const hit = key.toLowerCase() === target;
-  record(`typing.key.letter.${target}`, target, hit, key, target);
+  if (!target) return;
+  const hit = key.toLowerCase() === target.toLowerCase();
+  trackKeyAccuracy(target, hit);
+  recordAttempt(`typing.key.letter.${target}`, target, hit, key, target);
+
   if (hit) {
-    state.plants += 1;
+    sdk.sfx('press-detent');
     state.wrong = '';
     state.index += 1;
     const cue = CUES[target];
-    if (cue) say(`${target}. ${cue.word}.`);
+    if (cue) void say(`${target}. ${cue.word}.`);
     if (state.index >= state.targets.length) {
-      void finishRound(state.stage);
+      void finishRound(`K-${state.director.tier}`);
       return;
     }
   } else {
+    sdk.sfx('lock-rattle');
     state.errors += 1;
     state.wrong = key;
   }
-  paint();
-}
-
-function onSpecial(key) {
-  const target = state.targets[state.index];
-  const hit = key === target || (target === ' ' && key === ' ');
-  record('typing.key.control', target, hit, key, target);
-  if (hit) {
-    state.wrong = '';
-    state.index += 1;
-    if (state.index >= state.targets.length) {
-      void finishRound('K4');
-      return;
-    }
-  } else {
-    state.errors += 1;
-    state.wrong = key;
-  }
+  updateStatsBar();
   paint();
 }
 
 function onWagonKey(key) {
   const expected = expectedChar();
   if (!expected) return;
-  const want = state.stage === 'W4' || state.stage === 'W5' ? expected : expected.toLowerCase();
-  const got = key.length === 1 && (state.stage === 'W4' || state.stage === 'W5') ? key : key.toLowerCase();
+  const caseSensitive = state.director.tier === 'hard' || state.verseMode;
+  const want = caseSensitive ? expected : expected.toLowerCase();
+  const got = caseSensitive && key.length === 1 ? key : key.toLowerCase();
   const hit = got === want;
-  const skill = state.stage === 'W5' ? 'typing.copy.verse' : state.stage === 'W4' ? 'typing.sentence' : 'typing.word.cvc';
-  record(skill, `${currentWord()}:${state.charIndex}`, hit, key, expected);
+
+  trackKeyAccuracy(expected, hit);
+  const skill = state.verseMode ? 'typing.copy.verse' : state.director.tier === 'hard' ? 'typing.sentence' : 'typing.word.cvc';
+  recordAttempt(skill, `${currentWord()}:${state.charIndex}`, hit, key, expected);
+
   if (!hit) {
+    sdk.sfx('lock-rattle');
     state.errors += 1;
     state.wrong = key;
     paint();
     return;
   }
+
+  sdk.sfx('press-detent');
   state.wrong = '';
   state.charIndex += 1;
   if (state.charIndex < currentWord().length) {
     paint();
     return;
   }
+
   state.wordIndex += 1;
   state.charIndex = 0;
   if (state.wordIndex < state.wagonWords.length) {
+    sdk.sfx('window-snap');
     paint();
+    void say(currentWord());
     return;
   }
-  if (state.stage === 'W5' && state.versePhase === 'copy') {
+
+  if (state.verseMode && state.versePhase === 'copy') {
     state.versePhase = 'memory';
     state.wordIndex = 0;
     state.charIndex = 0;
     state.wrong = '';
     paint();
-    say('Now from memory. The words are hidden.');
+    void say('Now from memory. The words are hidden.');
     return;
   }
-  void finishRound(state.stage);
+
+  void finishRound(`W-${state.director.tier}`);
 }
 
-function onShortcut(name) {
-  if (state.screen !== 'shortcuts') return;
-  const marks = state.shortcutMarks;
-  if (name === 'tab') marks.tab = true;
-  if (name.startsWith('arrow')) marks.arrows += 1;
-  if (name === 'copy') marks.copy = true;
-  if (name === 'paste' && marks.copy) marks.paste = true;
-  if (name === 'undo') marks.undo = true;
-  if (name === 'save') marks.save = true;
-  if (name === 'arrow-right') state.starX = Math.min(2, state.starX + 1);
-  if (name === 'arrow-left') state.starX = Math.max(0, state.starX - 1);
-  if (name === 'arrow-down') state.starY = Math.min(2, state.starY + 1);
-  if (name === 'arrow-up') state.starY = Math.max(0, state.starY - 1);
-  const done = [
-    ['typing.short.edit', 'tab', marks.tab],
-    ['typing.short.arrows', 'arrows', marks.arrows >= 3],
-    ['typing.short.copy', 'copy', marks.copy && marks.paste],
-    ['typing.short.undo', 'undo', marks.undo && marks.save],
-  ];
-  state.attempts = done.filter((row) => row[2]).map((row) => ({
-    skillId: row[0],
-    itemId: row[1],
-    correct: true,
-    firstTry: true,
-    hints: 0,
-    ms: 400,
-    at: Date.now(),
-    extra: { key: row[1] },
-  }));
-  if (done.every((row) => row[2])) {
-    void finishRound('S4');
+function setupDojoEditor() {
+  const editor = document.getElementById('dojoEditor');
+  const cur = state.dojoList[state.dojoIdx];
+  if (!editor || !cur) return;
+  editor.value = cur.initialText;
+  if (cur.seedClipboard) state.dojoClipboard = cur.seedClipboard;
+  state.dojoUndoHistory = cur.undoTargetText ? [cur.undoTargetText] : [];
+  editor.focus();
+  try {
+    editor.setSelectionRange(cur.initialStart, cur.initialEnd);
+  } catch {}
+  syncDojoCaretReadout(editor);
+}
+
+function syncDojoCaretReadout(editor) {
+  const readout = document.getElementById('dojoCaret');
+  if (!readout || !editor) return;
+  const s = editor.selectionStart ?? 0;
+  const e = editor.selectionEnd ?? 0;
+  const sel = e > s ? ` · Selected: "${editor.value.slice(s, e)}"` : '';
+  readout.textContent = `Caret: col ${s}${sel}`;
+}
+
+function completeDojoStep(cur) {
+  state.dojoDoneIds.add(cur.id);
+  recordAttempt('typing.short.mac-dojo', cur.id, true, cur.action, cur.action);
+  sdk.sfx('coin-chime');
+  state.dojoFeedback = `Nice! ${cur.shortcut} (${cur.label}) verified!`;
+  state.dojoTone = 'ok';
+
+  if (state.dojoIdx + 1 >= state.dojoList.length) {
+    void finishRound('S4-dojo');
     return;
   }
+
+  state.dojoIdx += 1;
   paint();
+  window.setTimeout(() => {
+    setupDojoEditor();
+    const next = state.dojoList[state.dojoIdx];
+    if (next) void say(next.prompt);
+  }, 50);
+}
+
+function handleDojoKeydown(event) {
+  const editor = document.getElementById('dojoEditor');
+  const cur = state.dojoList[state.dojoIdx];
+  if (!editor || !cur) return;
+
+  const shortcut = matchMacShortcut(event) || classifyMacTextKey(event, true);
+  if (!shortcut) return;
+
+  // Handle Copy / Paste / Undo / Save cleanly inside sandbox even offline/headless
+  if (shortcut === 'copy') {
+    const selected = editor.value.slice(editor.selectionStart ?? 0, editor.selectionEnd ?? 0);
+    if (selected) {
+      state.dojoClipboard = selected;
+      event.preventDefault();
+      if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(selected).catch(() => {});
+      sdk.sfx('press-detent');
+      if (cur.action === 'copy' && (!cur.expectedCopy || selected === cur.expectedCopy)) {
+        completeDojoStep(cur);
+      }
+      return;
+    }
+  }
+
+  if (shortcut === 'paste') {
+    const clip = state.dojoClipboard || cur.seedClipboard || '';
+    if (clip) {
+      event.preventDefault();
+      const s = editor.selectionStart ?? editor.value.length;
+      const e = editor.selectionEnd ?? editor.value.length;
+      state.dojoUndoHistory.push(editor.value);
+      editor.value = editor.value.slice(0, s) + clip + editor.value.slice(e);
+      const nextPos = s + clip.length;
+      try { editor.setSelectionRange(nextPos, nextPos); } catch {}
+      syncDojoCaretReadout(editor);
+      sdk.sfx('press-detent');
+      if (cur.action === 'paste' && (!cur.expectedContains || editor.value.includes(cur.expectedContains))) {
+        completeDojoStep(cur);
+      }
+      return;
+    }
+  }
+
+  if (shortcut === 'undo') {
+    event.preventDefault();
+    if (state.dojoUndoHistory.length > 0) {
+      editor.value = state.dojoUndoHistory.pop();
+      try { editor.setSelectionRange(editor.value.length, editor.value.length); } catch {}
+      syncDojoCaretReadout(editor);
+    }
+    sdk.sfx('press-detent');
+    if (cur.action === 'undo' && (!cur.expectedText || editor.value === cur.expectedText)) {
+      completeDojoStep(cur);
+    }
+    return;
+  }
+
+  if (shortcut === 'save') {
+    event.preventDefault();
+    sdk.sfx('window-snap');
+    if (cur.action === 'save') {
+      completeDojoStep(cur);
+    } else {
+      state.dojoFeedback = `Saved! Now try ${cur.shortcut} for "${cur.label}".`;
+      state.dojoTone = 'warn';
+      const banner = document.getElementById('dojoFeedback');
+      if (banner) {
+        banner.textContent = state.dojoFeedback;
+        banner.className = 'xg-banner warn';
+      }
+    }
+    return;
+  }
+
+  // Navigation & line-deletion chords: compute deterministic result with computeMacTextEdit
+  if (['line-start', 'line-end', 'word-left', 'word-right', 'delete-line-start'].includes(shortcut)) {
+    event.preventDefault();
+    const res = computeMacTextEdit(
+      editor.value,
+      editor.selectionStart ?? 0,
+      editor.selectionEnd ?? 0,
+      shortcut,
+      editor.selectionDirection || 'forward'
+    );
+    if (res) {
+      if (res.mutated) {
+        state.dojoUndoHistory.push(editor.value);
+        editor.value = res.value;
+      }
+      try { editor.setSelectionRange(res.start, res.end, res.direction); } catch {}
+      syncDojoCaretReadout(editor);
+      sdk.sfx('press-detent');
+
+      if (cur.action === shortcut) {
+        const caretOk = cur.expectedCaret === undefined || res.start === cur.expectedCaret;
+        const textOk = cur.expectedText === undefined || editor.value === cur.expectedText;
+        if (caretOk && textOk) {
+          completeDojoStep(cur);
+          return;
+        }
+      }
+    }
+  }
 }
 
 function paintHome() {
-  return `<div class="stage"><section class="panel play">
-    <h2>Keyboard Meadow</h2>
-    <p>Accuracy first. Nothing here is a race, and nothing is a fail.</p>
-    <div class="row-actions">
-      <button class="go" data-go="garden" type="button">Key Garden</button>
-      <button class="go" data-go="wagon" type="button">Word Wagon</button>
-      <button class="go" data-go="shortcuts" type="button">Mac shortcuts</button>
-    </div>
-    <p class="optional-read">Stage ${esc(state.stage)}. ${esc(state.ctx?.showWpm === 'off' ? 'Speed stays hidden.' : 'Speed is a personal best only.')}</p>
-  </section><aside class="panel side">${guideHtml(state.guide, 'greet', 0, 'barn')}</aside></div>`;
+  const weak = topWeakKeysList();
+  const hasVerse = Boolean(state.ctx?.verses?.[0]);
+  return `<div class="stage">
+    <section class="panel play km-home-panel">
+      <div class="km-hero-head">
+        <h2>Keyboard Meadow</h2>
+        <span class="xg-pill">${esc(state.round?.stageLabel || 'Adaptive Typing')}</span>
+      </div>
+      <p>Accuracy first — every round adapts to your fingers! Explore Key Garden, Word Wagon, or master real Mac shortcuts in the Mac Key Dojo.</p>
+      <div class="km-mode-grid">
+        <button class="xg-btn xg-btn-primary km-mode-card" data-go="garden" type="button">
+          <span class="km-mode-icon">🌱</span>
+          <strong>Key Garden</strong>
+          <small>Adaptive letter sprouts weighted toward tricky keys</small>
+        </button>
+        <button class="xg-btn xg-btn-ok km-mode-card" data-go="wagon" type="button">
+          <span class="km-mode-icon">🧺</span>
+          <strong>Word Wagon</strong>
+          <small>Endless words, phrases & sentences</small>
+        </button>
+        <button class="xg-btn xg-btn-warn km-mode-card" data-go="dojo" type="button" data-testid="mac-dojo-btn">
+          <span class="km-mode-icon">⌘</span>
+          <strong>Mac Key Dojo</strong>
+          <small>Live sandbox for ⌘←, ⌘→, ⌥←, ⌥→, ⌘⌫, ⌘C/V/Z/S</small>
+        </button>
+      </div>
+      ${hasVerse ? `<div class="row-actions" style="margin-top:10px;"><button class="xg-btn xg-btn-sm" data-go="verse" type="button">🏮 Practice Family Memory Verse</button></div>` : ''}
+      <div class="xg-banner" style="margin-top:auto;">
+        ${weak.length ? `Adaptive focus keys: ${esc(weak.join(', '))}` : 'Tip: Switch Core / Medium / Extended Hard in the top bar anytime!'}
+      </div>
+    </section>
+    <aside class="panel side">${guideHtml(state.guide, 'greet', 0, 'barn')}</aside>
+  </div>`;
 }
 
 function paintGarden() {
   const target = state.targets[state.index] || 's';
   const cue = CUES[target] || { word: 'letter', file: '' };
-  const special = STAGES[state.stage]?.special;
-  const prompt = special
-    ? target === ' ' ? 'Press the space bar.' : target === 'enter' ? 'Press return.' : 'Press delete.'
-    : cue.word;
-  const picture = special ? cueImg('cue-keyboard.png') : cue.file ? cueImg(cue.file) : '␣';
-  const pots = state.targets.map((_, index) => {
-    const pot = index < state.index ? 'pot-bloom' : index === state.index ? 'pot-sprout' : 'pot-empty';
-    const cls = index < state.index ? 'on' : index === state.index ? 'now' : '';
-    return `<img class="pip ${cls}" src="${ART}/${pot}.png" alt="" />`;
-  }).join('');
+  const picture = cue.file ? cueImg(cue.file) : '⌨️';
+  const pots = state.targets
+    .map((_, idx) => {
+      const pot = idx < state.index ? 'pot-bloom' : idx === state.index ? 'pot-sprout' : 'pot-empty';
+      const cls = idx < state.index ? 'on' : idx === state.index ? 'now' : '';
+      return `<img class="pip ${cls}" src="${ART}/${pot}.png" alt="" />`;
+    })
+    .join('');
   return `<div class="stage"><section class="panel play garden" id="board" tabindex="0">
-    <div class="chips"><span class="chip strong">${esc(STAGES[state.stage]?.title || 'Key Garden')}</span><span class="dots">${pots}</span></div>
-    <div class="word-row"><div class="picture-cue" aria-hidden="true">${picture}</div>
-      <div class="letter-cue" aria-label="${esc(prompt)}">${special ? esc(target === ' ' ? 'space' : target) : esc(target)}</div></div>
-    <p>${esc(prompt)}</p>
-    ${keyboardHtml(target === ' ' ? ' ' : target, state.wrong)}
+    <div class="km-subbar">
+      <button class="xg-btn xg-btn-sm" data-go="home" type="button">← Barn</button>
+      <span class="xg-pill">Key Garden · ${state.index + 1}/${state.targets.length}</span>
+      <span class="dots">${pots}</span>
+    </div>
+    <div class="word-row">
+      <div class="picture-cue" aria-hidden="true">${picture}</div>
+      <div class="letter-cue" aria-label="${esc(cue.word)}">${esc(target)}</div>
+    </div>
+    <p class="km-cue-caption">${esc(cue.word)}</p>
+    ${keyboardHtml(target, state.wrong)}
     <div class="guide-row">${guideHtml(state.guide, state.wrong ? 'mistake' : 'hint', state.index)}</div>
   </section></div>`;
 }
 
 function paintWagon() {
   const word = currentWord();
-  const hidden = state.stage === 'W5' && state.versePhase === 'memory';
-  if (!word) {
-    return `<div class="stage"><section class="panel play wagon"><h2>No family verse yet</h2>
-      <p>A grown-up can type one. Nothing is stored in the game ahead of time.</p>
-      <button class="go" data-go="home" type="button">Back to the Barn</button>
-    </section><aside class="panel side">${guideHtml(state.guide, 'hint', 2, 'verse')}</aside></div>`;
-  }
-  const tiles = [...word].map((ch, index) => {
-    const cls = index < state.charIndex ? 'tile done' : index === state.charIndex ? 'tile now' : 'tile';
-    const show = hidden && index >= state.charIndex ? '' : ch === ' ' ? '␣' : ch;
-    return `<div class="${cls}" aria-label="${esc(ch)}">${esc(show)}</div>`;
-  }).join('');
-  const speed = state.ctx?.showWpm === 'live' ? `<span class="chip">Speed on</span>` : '';
+  const hidden = state.verseMode && state.versePhase === 'memory';
+  const tiles = [...word]
+    .map((ch, idx) => {
+      const cls = idx < state.charIndex ? 'tile done' : idx === state.charIndex ? 'tile now' : 'tile';
+      const show = hidden && idx >= state.charIndex ? '' : ch === ' ' ? '␣' : ch;
+      return `<div class="${cls}" aria-label="${esc(ch)}">${esc(show)}</div>`;
+    })
+    .join('');
   const shift = Math.min(state.charIndex, 6);
+  const compactClass = word.length > 16 ? 'is-sentence' : '';
   return `<div class="stage"><section class="panel play wagon" id="board" tabindex="0">
-    <div class="chips"><span class="chip strong">${esc(STAGES[state.stage]?.title || 'Word Wagon')}</span>${speed}</div>
+    <div class="km-subbar">
+      <button class="xg-btn xg-btn-sm" data-go="home" type="button">← Barn</button>
+      <span class="xg-pill">Word Wagon · ${state.wordIndex + 1}/${state.wagonWords.length}</span>
+      <button class="xg-btn xg-btn-sm xg-btn-primary" type="button" id="hear">🔊 Hear It</button>
+    </div>
     <img class="wagon-sprite" alt="" src="${ART}/wagon.png" style="--wagon-x:${shift}" />
-    <div class="word-row"><button class="go hear" type="button" id="hear" aria-label="Hear the word"><img src="${ART}/prop-hand-bell.png" alt="" />Hear it</button>${tiles}</div>
+    <div class="word-row ${compactClass}">${tiles}</div>
     ${keyboardHtml(expectedChar(), state.wrong)}
     ${guideHtml(state.guide, state.wrong ? 'mistake' : 'hint', state.wordIndex)}
   </section></div>`;
 }
 
-function paintShortcuts() {
-  const marks = state.shortcutMarks;
-  const items = [
-    ['Tab', marks.tab],
-    ['Arrows', marks.arrows >= 3],
-    ['Command C then V', marks.copy && marks.paste],
-    ['Command Z and Command S', marks.undo && marks.save],
-  ];
-  return `<div class="stage"><section class="panel play" id="board" tabindex="0">
-    <h2>Mac shortcuts</h2>
-    <p>Command is the Meta key. Press the real keys. Tab, arrows, Command C, V, Z, and S.</p>
-    <div class="trail">${items.map(([label, on]) => `<div><span class="check ${on ? 'on' : ''}">${on ? '✓' : ''}</span><span>${esc(label)}</span></div>`).join('')}</div>
-    <p aria-label="Star map">Star is at column ${state.starX + 1}, row ${state.starY + 1}. Move it with the arrow keys.</p>
-    ${keyboardHtml('', '')}
-    ${guideHtml(state.guide, 'subjects', 2)}
-  </section></div>`;
+function paintDojo() {
+  const cur = state.dojoList[state.dojoIdx] || state.dojoList[0];
+  const checklist = state.dojoList
+    .map((step, i) => {
+      const done = state.dojoDoneIds.has(step.id);
+      const active = i === state.dojoIdx;
+      return `<div class="km-dojo-item ${done ? 'is-done' : ''} ${active ? 'is-active' : ''}">
+        <span class="check ${done ? 'on' : ''}">${done ? '✓' : i + 1}</span>
+        <span class="km-kbd">${esc(step.shortcut)}</span>
+        <span>${esc(step.label)}</span>
+      </div>`;
+    })
+    .join('');
+
+  return `<div class="stage">
+    <section class="panel play km-dojo-main">
+      <div class="km-subbar">
+        <button class="xg-btn xg-btn-sm" data-go="home" type="button">← Barn</button>
+        <span class="xg-pill ok">Mac Key Dojo · Belt ${state.dojoIdx + 1}/${state.dojoList.length}</span>
+        <button class="xg-btn xg-btn-sm" id="resetDojoStep" type="button">🔄 Reset Editor</button>
+      </div>
+      <div class="km-dojo-mission">
+        <span class="km-kbd km-kbd-lg">${esc(cur.shortcut)}</span>
+        <div>
+          <strong>${esc(cur.label)}</strong>
+          <div>${esc(cur.prompt)}</div>
+        </div>
+      </div>
+      <label class="km-editor-label" for="dojoEditor">
+        <span>Live Mac Sandbox Editor</span>
+        <span id="dojoCaret" class="xg-pill">Caret: col 0</span>
+      </label>
+      <textarea id="dojoEditor" class="xg-paper km-dojo-editor" rows="3" spellcheck="false" data-testid="dojo-editor"></textarea>
+      <div id="dojoFeedback" class="xg-banner ${esc(state.dojoTone)}">${esc(state.dojoFeedback)}</div>
+      <div class="km-dojo-tip">Tip: On Linux/Windows testing keyboards, Ctrl also works as a fallback for ⌘; on MacBook Pro use real Command (⌘) & Option (⌥)!</div>
+    </section>
+    <aside class="panel side">
+      <strong>Dojo Belt Checklist</strong>
+      <div class="km-dojo-list">${checklist}</div>
+      ${guideHtml(state.guide, 'subjects', 2)}
+    </aside>
+  </div>`;
 }
 
 function paintResult() {
-  const result = state.result || {};
-  const starCount = result.stars || 1;
+  const result = state.lastResult || {};
+  const starCount = result.stars || 2;
   const coins = result.awarded || 0;
-  const note = result.mashed ? 'This round rests. Coins wait for a steadier try.' : `+${coins} coins`;
-  return `<div class="stage"><section class="panel play"><div class="card">
-    <h2>${state.screen === 'result' ? 'Round complete' : ''}</h2>
-    <div class="stars" aria-label="${starCount} stars">${stars(starCount)}</div>
-    <p>${esc(result.stage?.nextStep || 'Keep going.')}</p>
-    <p>${esc(result.stage?.gate || '')}</p>
-    <p>${esc(note)}</p>
-    <p>${result.weakKeys?.length ? `Tricky keys: ${esc(result.weakKeys.join(', '))}` : 'No tricky keys this round.'}</p>
-    <div class="row-actions">
-      <button class="go" data-go="again" type="button">Another round</button>
-      <button class="go" data-go="home" type="button">Back to the Barn</button>
+  const weak = topWeakKeysList();
+  return `<div class="stage"><section class="panel play" style="display:grid;place-items:center;">
+    <div class="card">
+      <h2>Round Complete!</h2>
+      <div class="stars" aria-label="${starCount} stars">${stars(starCount)}</div>
+      <p>${result.mashed ? 'Steady fingers win coins — try another calm round!' : `+${coins} magic coins earned!`}</p>
+      <p>${weak.length ? `Next round will gently boost practice for: ${esc(weak.join(', '))}` : 'Awesome accuracy across all keys!'}</p>
+      <div class="row-actions">
+        <button class="xg-btn xg-btn-primary" data-go="garden" type="button">🌱 Key Garden</button>
+        <button class="xg-btn xg-btn-ok" data-go="wagon" type="button">🧺 Word Wagon</button>
+        <button class="xg-btn xg-btn-warn" data-go="dojo" type="button">⌘ Mac Key Dojo</button>
+        <button class="xg-btn" data-go="home" type="button">Barn Home</button>
+      </div>
     </div>
-  </div></section></div>`;
+  </section></div>`;
 }
 
 function paint() {
-  const body = state.screen === 'garden'
-    ? paintGarden()
-    : state.screen === 'wagon'
-      ? paintWagon()
-      : state.screen === 'shortcuts'
-        ? paintShortcuts()
-        : state.screen === 'result'
-          ? paintResult()
-          : paintHome();
-  const title = state.screen === 'wagon' ? 'Keyboard Barn: Word Wagon' : state.screen === 'garden' ? 'Keyboard Barn: Key Garden' : 'Keyboard Meadow';
-  app.innerHTML = shellHtml(title, chips(state.ctx), body);
+  const body =
+    state.screen === 'garden'
+      ? paintGarden()
+      : state.screen === 'wagon'
+        ? paintWagon()
+        : state.screen === 'dojo'
+          ? paintDojo()
+          : state.screen === 'result'
+            ? paintResult()
+            : paintHome();
+  app.innerHTML = body;
   bindGuideStages(app);
-  const board = document.getElementById('board');
-  board?.focus();
-}
-
-function begin(screen) {
-  state.screen = screen;
-  if (screen === 'garden') {
-    const order = ['K0', 'K1', 'K2', 'K3', 'K4'];
-    const start = state.ctx?.stageStart || 'K0';
-    state.stage = order.includes(start) ? start : order.includes(params.get('stage')) ? params.get('stage') : 'K0';
-    if (params.get('stage') && order.includes(params.get('stage'))) state.stage = params.get('stage');
-    freshGarden();
-  } else if (screen === 'wagon') {
-    const order = ['W1', 'W2', 'W3', 'W4', 'W5'];
-    const start = params.get('stage') || (order.includes(state.ctx?.stageStart) ? state.ctx.stageStart : 'W1');
-    state.stage = order.includes(start) ? start : 'W1';
-    freshWagon();
-  } else if (screen === 'shortcuts') {
-    state.shortcutMarks = { copy: false, paste: false, undo: false, save: false, tab: false, arrows: 0 };
-    state.starX = 0;
-    state.starY = 0;
-    state.roundStarted = Date.now();
-    state.attempts = [];
-  }
-  setGuidePose(screen === 'garden' || screen === 'wagon' || screen === 'shortcuts' ? 'think' : 'idle');
-  paint();
-  if (screen === 'garden') {
-    const target = state.targets[0];
-    const cue = CUES[target];
-    if (cue) say(`${target}. ${cue.word}.`);
+  if (state.screen === 'garden' || state.screen === 'wagon') {
+    document.getElementById('board')?.focus();
   }
 }
 
 app.addEventListener('click', (event) => {
   const go = event.target.closest('[data-go]');
   if (go) {
+    sdk.sfx('window-snap');
     const next = go.dataset.go;
-    if (next === 'again') begin(state.stage.startsWith('W') ? 'wagon' : state.stage.startsWith('S') ? 'shortcuts' : 'garden');
-    else if (next === 'home') {
+    if (next === 'garden') startGarden();
+    else if (next === 'wagon') startWagon(false);
+    else if (next === 'verse') startWagon(true);
+    else if (next === 'dojo') startDojo();
+    else {
       state.screen = 'home';
+      setGuidePose('idle');
       paint();
-    } else begin(next);
+    }
     return;
   }
   if (event.target.closest('#hear')) {
-    const word = state.stage === 'W5' && state.versePhase === 'memory' ? 'From memory' : currentWord();
-    say(word);
+    sdk.sfx('press-detent');
+    const word = state.verseMode && state.versePhase === 'memory' ? 'From memory' : currentWord();
+    void say(word);
+    return;
+  }
+  if (event.target.closest('#resetDojoStep')) {
+    sdk.sfx('window-snap');
+    setupDojoEditor();
     return;
   }
   const keyBtn = event.target.closest('[data-key]');
   if (!keyBtn) return;
   const key = keyBtn.dataset.key;
-  if (state.screen === 'garden') onGardenKey(key === 'meta' ? 'meta' : key);
-  else if (state.screen === 'wagon') onWagonKey(key);
-  else if (state.screen === 'shortcuts') {
-    const shortcut = key === 'Tab' ? 'tab' : key.startsWith('Arrow') ? (key === 'ArrowLeft' ? 'arrow-left' : key === 'ArrowRight' ? 'arrow-right' : key === 'ArrowUp' ? 'arrow-up' : 'arrow-down') : null;
-    if (shortcut) onShortcut(shortcut);
-  }
-});
-
-window.addEventListener('keydown', (event) => {
-  if (state.screen !== 'garden' && state.screen !== 'wagon' && state.screen !== 'shortcuts') return;
-  const shortcut = matchMacShortcut(event);
-  if (shortcut && state.screen === 'shortcuts') {
-    event.preventDefault();
-    onShortcut(shortcut);
-    return;
-  }
-  if (event.metaKey || event.ctrlKey || event.altKey) return;
-  let key = '';
-  if (event.key === 'Backspace') key = 'delete';
-  else if (event.key === 'Enter') key = 'enter';
-  else if (event.key === ' ') key = ' ';
-  else if (event.key.length === 1) key = event.key;
-  if (!key) return;
-  event.preventDefault();
   if (state.screen === 'garden') onGardenKey(key);
   else if (state.screen === 'wagon') onWagonKey(key);
 });
 
+app.addEventListener('keyup', (event) => {
+  if (event.target?.id === 'dojoEditor') syncDojoCaretReadout(event.target);
+});
+app.addEventListener('click', (event) => {
+  if (event.target?.id === 'dojoEditor') syncDojoCaretReadout(event.target);
+});
+
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (state.screen === 'dojo') {
+      if (document.activeElement?.id === 'dojoEditor') {
+        handleDojoKeydown(event);
+      }
+      return;
+    }
+    if (state.screen !== 'garden' && state.screen !== 'wagon') return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    let key = '';
+    if (event.key === 'Backspace') key = 'delete';
+    else if (event.key === 'Enter') key = 'enter';
+    else if (event.key === ' ') key = ' ';
+    else if (event.key.length === 1) key = event.key;
+    if (!key) return;
+    event.preventDefault();
+    if (state.screen === 'garden') onGardenKey(key);
+    else if (state.screen === 'wagon') onWagonKey(key);
+  },
+  true
+);
+
 async function boot() {
-  const ctx = await sdk.ready();
-  state.ctx = ctx;
-  applyTheme(ctx);
-  state.guide = await loadGuide(ctx.guideId, 'wave');
-  setGuideListener(state.guide, ctx.displayName);
-  const saved = await sdk.load('meadow');
-  if (saved && saved.stage) state.stage = saved.stage;
-  if (state.screen === 'garden' || state.screen === 'wagon' || state.screen === 'shortcuts') begin(state.screen);
+  state.ctx = await sdk.ready();
+  applyTheme(state.ctx);
+  sdk.onThemeChange((update) => applyTheme({ ...state.ctx, ...update }));
+
+  state.director = new DifficultyDirector({ slug: 'keyboard-meadow', sdk });
+  await state.director.hydrate(state.ctx, 'typing');
+
+  const savedWeak = await sdk.load('weak-keys');
+  if (savedWeak && typeof savedWeak === 'object') state.weakStats = savedWeak;
+
+  state.guide = await loadGuide(state.ctx.guideId, 'wave');
+  setGuideListener(state.guide, state.ctx.displayName);
+
+  state.modeBar = mountModeBar(topBarEl, state.director, {
+    title: '⌨️ Keyboard Meadow',
+    onTierChange: () => {
+      sdk.sfx('window-snap');
+      if (state.screen === 'garden') startGarden();
+      else if (state.screen === 'wagon') startWagon(state.verseMode);
+      else if (state.screen === 'dojo') startDojo();
+      else {
+        nextAdaptiveRound();
+        paint();
+      }
+    },
+  });
+
+  nextAdaptiveRound();
+  updateStatsBar();
+
+  if (state.screen === 'garden') startGarden();
+  else if (state.screen === 'wagon') startWagon(false);
+  else if (state.screen === 'dojo') startDojo();
   else {
     setGuidePose('wave');
     paint();
     await new Promise((resolve) => window.setTimeout(resolve, cycleMs(state.guide, 'wave')));
     const greet = lineSpec(state.guide.pack, 'greet', 0);
-    await say(fillTemplate(greet.template, { name: ctx.displayName || '', place: 'Keyboard Barn' }), { id: greet.id, bucket: 'greet' });
+    await say(fillTemplate(greet.template, { name: state.ctx.displayName || '', place: 'Keyboard Barn' }), {
+      id: greet.id,
+      bucket: 'greet',
+    });
   }
 }
 

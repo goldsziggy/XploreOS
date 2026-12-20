@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prompt Foundry &amp; The 5-Slot Tray — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .foundry-main {
+      flex: 1;
+      min-height: 0;
+      padding: 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      overflow: hidden;
+    }
+
+    /* Mission Strip */
+    .mission-strip {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface);
+    }
+    .mission-copy {
+      font-weight: 700;
+      font-size: var(--xg-label);
+      line-height: 1.3;
+    }
+    .mission-sub {
+      font-size: 12px;
+      color: var(--xg-muted);
+    }
+
+    /* Top: Pinned System Prompt + 5-Slot Memory Conveyor + Forgotten Chute */
+    .conveyor-card {
+      flex: none;
+      padding: 9px 12px;
+      gap: 7px;
+    }
+    .conveyor-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .section-tag {
+      font-family: var(--xg-font-mono);
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--xg-muted);
+    }
+    .conveyor-rail {
+      display: grid;
+      grid-template-columns: 158px minmax(0, 1fr) 142px;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .pin-slot {
+      border-radius: 10px;
+      border: 2px solid var(--xg-ok);
+      background: rgba(16, 185, 129, 0.1);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      min-height: 70px;
+    }
+    .pin-slot-title {
+      font-size: 10.5px;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      color: var(--xg-ok);
+      text-transform: uppercase;
+    }
+    .slots-track {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      padding: 5px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+    }
+    .tray-slot {
+      position: relative;
+      border-radius: 8px;
+      border: 1.5px dashed var(--xg-border-strong);
+      background: var(--xg-surface);
+      padding: 5px 6px;
+      min-height: 60px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      transition: transform 150ms ease, border-color 140ms ease;
+    }
+    .tray-slot.is-filled {
+      border-style: solid;
+      border-color: var(--xg-accent);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+    }
+    .tray-slot.is-summary {
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.14);
+    }
+    .tray-slot.is-filler {
+      border-color: var(--xg-warn);
+      background: rgba(245, 158, 11, 0.12);
+    }
+    .tray-slot.is-conflict {
+      border-color: var(--xg-stop);
+      background: rgba(239, 68, 68, 0.16);
+    }
+    .slot-num {
+      font-family: var(--xg-font-mono);
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--xg-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .slot-label {
+      font-size: 12px;
+      font-weight: 800;
+      line-height: 1.2;
+      word-break: break-word;
+    }
+    .slot-actions {
+      display: flex;
+      gap: 4px;
+      justify-content: flex-end;
+    }
+    .mini-icon-btn {
+      border: 1px solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      border-radius: 6px;
+      padding: 1px 5px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+    .mini-icon-btn:hover {
+      border-color: var(--xg-accent);
+    }
+    .forgotten-chute {
+      border-radius: 10px;
+      border: 2px dashed var(--xg-stop);
+      background: rgba(239, 68, 68, 0.08);
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+      min-height: 70px;
+      overflow: hidden;
+    }
+    .chute-title {
+      font-size: 10.5px;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      color: var(--xg-stop);
+      text-transform: uppercase;
+    }
+    .chute-dropped {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--xg-muted);
+      text-decoration: line-through;
+      animation: dropChute 260ms ease;
+    }
+    @keyframes dropChute {
+      0% { transform: translateY(-16px) rotate(-6deg); opacity: 0; }
+      100% { transform: translateY(0) rotate(0deg); opacity: 1; }
+    }
+
+    /* Center Split */
+    .foundry-split {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.02fr) minmax(0, 1.08fr);
+      gap: 12px;
+    }
+
+    /* Left: Blueprint + Literal Fabrication Bot */
+    .blueprint-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .trait-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .bot-stage {
+      flex: 1;
+      min-height: 150px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .bot-stage svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .bot-speech {
+      padding: 8px 11px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .bot-speech.is-ok { border-color: var(--xg-ok); color: var(--xg-ok); }
+    .bot-speech.is-warn { border-color: var(--xg-warn); }
+    .bot-speech.is-stop { border-color: var(--xg-stop); color: var(--xg-stop); }
+
+    /* Right: Prompt Composer + Voice Input + Hard Guardrail Builder */
+    .composer-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+    .voice-row {
+      display: flex;
+      gap: 6px;
+      align-items: stretch;
+    }
+    .voice-row .xg-input {
+      flex: 1;
+      padding: 7px 10px;
+      font-size: 14px;
+    }
+    .composer-groups {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .trait-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 5px 8px;
+      border-radius: 9px;
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border);
+    }
+    .trait-group-name {
+      font-family: var(--xg-font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--xg-muted);
+      min-width: 68px;
+    }
+    .trait-chip {
+      padding: 4px 10px;
+      border-radius: 8px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.18);
+      transition: transform 90ms ease, border-color 100ms ease;
+    }
+    .trait-chip:hover {
+      border-color: var(--xg-accent);
+      transform: translateY(-1px);
+    }
+    .trait-chip.is-active {
+      background: var(--xg-ok);
+      color: #ffffff;
+      border-color: var(--xg-ok);
+    }
+
+    /* Hard Mode Gremlin Alert & 2-Rule Pinned System Card Builder */
+    .gremlin-box {
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 2px solid var(--xg-stop);
+      background: rgba(239, 68, 68, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .gremlin-banner {
+      font-family: var(--xg-font-mono);
+      font-size: 12px;
+      font-weight: 900;
+      color: var(--xg-stop);
+    }
+    .rule-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .rule-opt {
+      text-align: left;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .rule-opt.is-picked {
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.16);
+    }
+    .test-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: auto;
+      padding-top: 4px;
+    }
+
+    @media (max-width: 860px) {
+      .conveyor-rail { grid-template-columns: 1fr; }
+      .foundry-split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header id="modeBar"></header>
+    <main class="foundry-main">
+      <section class="mission-strip">
+        <div>
+          <div class="mission-copy" id="missionText">Booting Prompt Foundry...</div>
+          <div class="mission-sub" id="missionSub"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:7px;flex-shrink:0;">
+          <button type="button" class="xg-btn xg-btn-sm" id="readBtn">🔊 Read</button>
+          <button type="button" class="xg-btn xg-btn-sm xg-btn-ok" id="nextBtn" style="display:none;">Next Blueprint →</button>
+        </div>
+      </section>
+
+      <section class="xg-card conveyor-card">
+        <div class="conveyor-head">
+          <span class="section-tag">5-Slot Memory Conveyor (Context Window) · Slot #6 Drops to Forgotten Chute</span>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="xg-btn xg-btn-sm" id="mergeBtn" title="Compress all trait cards on the tray into 1 compact Summary Card">📦 Merge Summary Card</button>
+            <button type="button" class="xg-btn xg-btn-sm" id="clearTrayBtn">🧹 Clear Belt</button>
+          </div>
+        </div>
+        <div class="conveyor-rail">
+          <div class="pin-slot" id="pinSlot"></div>
+          <div class="slots-track" id="slotsTrack" aria-live="polite"></div>
+          <div class="forgotten-chute" id="forgottenChute"></div>
+        </div>
+      </section>
+
+      <section class="foundry-split">
+        <div class="xg-card blueprint-card">
+          <div class="conveyor-head">
+            <span class="section-tag">Target Blueprint &amp; Literal Fabrication Bot</span>
+            <span class="xg-pill" id="botStatusPill">Inspecting...</span>
+          </div>
+          <div class="trait-pills" id="traitPills"></div>
+          <div class="bot-stage" id="botStage"></div>
+          <div class="bot-speech" id="botSpeech">Waiting for prompt cards...</div>
+        </div>
+
+        <div class="xg-card composer-card">
+          <div class="conveyor-head">
+            <span class="section-tag">Prompt Card Composer &amp; Voice Prompt</span>
+            <button type="button" class="xg-btn xg-btn-sm" id="sparkyBtn" title="Ask Sparky JSON to parse natural language (falls back to offline parser)">✨ Sparky Parse</button>
+          </div>
+
+          <form class="voice-row" id="promptForm">
+            <input
+              type="text"
+              id="promptInput"
+              class="xg-input"
+              placeholder='Type or Hold Right ⌘: e.g. "tiny ruby wooden robot pup with wings"'
+              autocomplete="off"
+            />
+            <button type="submit" class="xg-btn xg-btn-sm xg-btn-primary">Push Card</button>
+          </form>
+
+          <div class="composer-groups" id="composerGroups"></div>
+
+          <div class="gremlin-box" id="gremlinBox" style="display:none;">
+            <div class="gremlin-banner" id="gremlinText">👾 STATIC GREMLIN INJECTION!</div>
+            <div class="section-tag">Craft 2-Rule Pinned System Card (Pick exactly 2):</div>
+            <div class="rule-list" id="ruleList"></div>
+          </div>
+
+          <div class="test-bar">
+            <span class="xg-pill" id="securityBadge" style="display:none;">Shield: Unverified</span>
+            <button type="button" class="xg-btn xg-btn-ok" id="inspectBtn">⚙️ Run Fabrication Test</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

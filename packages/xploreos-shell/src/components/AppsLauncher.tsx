@@ -133,10 +133,12 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(174px, 1fr))',
+            gridAutoRows: 'max-content',
             gap: 14,
             overflowY: 'auto',
-            padding: '2px 2px 6px',
+            minHeight: 0,
+            padding: '2px 4px 10px 2px',
             flex: 1,
             alignContent: 'start',
           }}
@@ -216,21 +218,41 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                     justifyContent: 'space-between',
                   }}
                 >
-                  <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: 'var(--xplore-text-primary)',
-                      lineHeight: 1.25,
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                      textAlign: 'center',
-                      maxWidth: '100%',
-                    }}
-                  >
-                    {card.title}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center', width: '100%' }}>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        fontWeight: 600,
+                        color: 'var(--xplore-text-primary)',
+                        lineHeight: 1.25,
+                        display: '-webkit-box',
+                        WebkitLineClamp: 2,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                        textAlign: 'center',
+                        maxWidth: '100%',
+                      }}
+                    >
+                      {card.title}
+                    </div>
+                    {card.subtitle ? (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 500,
+                          color: 'var(--xplore-text-muted)',
+                          lineHeight: 1.3,
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                          textAlign: 'center',
+                          maxWidth: '100%',
+                        }}
+                      >
+                        {card.subtitle}
+                      </div>
+                    ) : null}
                   </div>
 
                   {isLocked ? (

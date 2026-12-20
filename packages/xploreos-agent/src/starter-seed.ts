@@ -32,7 +32,7 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
     subjects: ['math'],
-    gradePacks: ['K', '1'],
+    gradePacks: ['K', '1', '2'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/lunchbox-lab/index.html',
@@ -53,7 +53,7 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
     subjects: ['reading'],
-    gradePacks: ['K', '1'],
+    gradePacks: ['K', '1', '2'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/spell-o-matic/index.html',
@@ -74,7 +74,7 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     unlockCostCoins: 0,
     sessionBlockMinutes: 15,
     subjects: ['logic', 'math'],
-    gradePacks: ['K', '1'],
+    gradePacks: ['K', '1', '2'],
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/clockwork-bug-bot/index.html',
@@ -141,6 +141,132 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     webapp: {
       mode: 'local-bundle',
       entryUrl: '/games/greenhollow/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'supply-galley',
+    title: "QUARTERMASTER'S GALLEY",
+    subtitle: 'Fractions, Coins & Making Change',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-supply-galley.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['math'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/supply-galley/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'dispatch-desk',
+    title: 'SIGNAL & DISPATCH DESK',
+    subtitle: 'Reading Mysteries, Grammar & Map Routes',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-dispatch-desk.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['reading', 'writing'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/dispatch-desk/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'torque-contraptions',
+    title: 'TORQUE & TRAIL',
+    subtitle: 'Simple Machines, Circuits & Logic Gates',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-torque-contraptions.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['science', 'logic'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/torque-contraptions/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'token-loom',
+    title: 'NEXT-WORD LOOM',
+    subtitle: 'AI Tokens, Probabilities & Surprise Slider',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-token-loom.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['logic', 'reading'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/token-loom/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'prompt-foundry',
+    title: 'PROMPT FOUNDRY',
+    subtitle: 'Prompt Specificity, 5-Slot Memory & Guardrails',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-prompt-foundry.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['writing', 'logic'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/prompt-foundry/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
+    slug: 'verification-bureau',
+    title: 'VERIFICATION BUREAU',
+    subtitle: 'Dataset Bias, Hallucinations & Privacy Shield',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-verification-bureau.svg',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['science', 'logic', 'reading'],
+    gradePacks: ['1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/verification-bureau/index.html',
       allowedDomains: [],
     },
   },
@@ -242,12 +368,20 @@ export function syncBundledManifests(sqlite: SqlDb): void {
       manifest = {};
     }
     let changed = false;
-    if (game.subjects && !('subjects' in manifest)) {
+    if (game.subjects && JSON.stringify(manifest.subjects) !== JSON.stringify(game.subjects)) {
       manifest.subjects = game.subjects;
       changed = true;
     }
-    if (game.gradePacks && !('gradePacks' in manifest)) {
+    if (game.gradePacks && JSON.stringify(manifest.gradePacks) !== JSON.stringify(game.gradePacks)) {
       manifest.gradePacks = game.gradePacks;
+      changed = true;
+    }
+    if (game.subtitle && manifest.subtitle !== game.subtitle) {
+      manifest.subtitle = game.subtitle;
+      changed = true;
+    }
+    if (game.iconUrl && manifest.iconUrl !== game.iconUrl) {
+      manifest.iconUrl = game.iconUrl;
       changed = true;
     }
     if (changed) {
@@ -255,6 +389,14 @@ export function syncBundledManifests(sqlite: SqlDb): void {
     }
   }
   grantSlugsOnce(sqlite, 'shell-apps-v1', [...SHELL_APP_SLUG_LIST]);
+  grantSlugsOnce(sqlite, 'starter-games-v05', [
+    'supply-galley',
+    'dispatch-desk',
+    'torque-contraptions',
+    'token-loom',
+    'prompt-foundry',
+    'verification-bureau',
+  ]);
 }
 
 export const DEFAULT_MAIL_CONTACTS: MailContact[] = [
@@ -312,4 +454,5 @@ export const DEFAULT_SYSTEM_POLICIES: SystemPolicies = {
   bedtimeOverrideUntilMs: 0,
   dictationHotkey: 'right_cmd',
   dictationMode: 'both',
+  macKeyboardMode: true,
 };

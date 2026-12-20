@@ -1,230 +1,138 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script type="module" src="/games/_sdk/legacy-theme.js"></script>
-<meta charset="UTF-8" /><title>Custard Pie Patrol!</title>
-<style>
-  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-  body {
-    margin: 0;
-    font-family: 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
-    background: radial-gradient(circle at top, #FFF8E3 0%, #F1DCAB 100%);
-    color: #3E230B;
-    height: 100vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .game-hud {
-    height: 54px;
-    background: linear-gradient(180deg, #F8DF9D 0%, #E3B353 100%);
-    border-bottom: 3px solid #B88025;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 18px;
-    font-weight: 900;
-    box-shadow: 0 4px 12px rgba(74, 42, 10, 0.15);
-  }
-  .tactile-btn, .tactile-icon {
-    position: relative;
-    cursor: pointer;
-    border: 3px solid #B67F22;
-    border-radius: 16px;
-    background: linear-gradient(180deg, #FFF5D6 0%, #F3CF7A 100%);
-    color: #4A2A0A;
-    font-weight: 900;
-    font-family: inherit;
-    box-shadow: 0 5px 0 #9E6B19, 0 8px 16px rgba(60, 35, 10, 0.18);
-    transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1),
-                box-shadow 110ms ease,
-                filter 110ms ease;
-    outline: none;
-  }
-  .tactile-btn:hover, .tactile-icon:hover,
-  .tactile-btn:focus-visible, .tactile-icon:focus-visible {
-    transform: translateY(-4px) scale(1.06);
-    box-shadow: 0 9px 0 #9E6B19, 0 0 18px rgba(255, 204, 64, 0.75), 0 14px 22px rgba(60, 35, 10, 0.24);
-    filter: brightness(1.06);
-  }
-  .tactile-btn:active, .tactile-icon:active, .tactile-pressed {
-    transform: translateY(4px) scale(0.94) !important;
-    box-shadow: 0 1px 0 #9E6B19, inset 0 3px 6px rgba(80, 42, 5, 0.28) !important;
-    filter: brightness(0.95) !important;
-  }
-  .btn-green {
-    background: linear-gradient(180deg, #5CE08E 0%, #24A159 100%);
-    border-color: #16733D;
-    color: #fff;
-    box-shadow: 0 5px 0 #125E31, 0 8px 16px rgba(20, 80, 45, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-green:hover { box-shadow: 0 9px 0 #125E31, 0 0 18px rgba(92, 224, 142, 0.75); }
-  .btn-blue {
-    background: linear-gradient(180deg, #67B8FF 0%, #2378D8 100%);
-    border-color: #17549E;
-    color: #fff;
-    box-shadow: 0 5px 0 #12437F, 0 8px 16px rgba(20, 60, 120, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-orange {
-    background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
-    border-color: #A8520B;
-    color: #fff;
-    box-shadow: 0 5px 0 #894207;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  @keyframes wobble {
-    0%, 100% { transform: rotate(0deg); }
-    25% { transform: rotate(-6deg); }
-    75% { transform: rotate(6deg); }
-  }
-  @keyframes popIn {
-    0% { transform: scale(0.4); opacity: 0; }
-    80% { transform: scale(1.12); opacity: 1; }
-    100% { transform: scale(1); opacity: 1; }
-  }
-  .speech-bubble {
-    background: #FFFDF8;
-    border: 3px solid #C8963E;
-    border-radius: 20px;
-    padding: 12px 18px;
-    font-size: 18px;
-    font-weight: 800;
-    box-shadow: 0 6px 16px rgba(60,35,10,0.12);
-    animation: popIn 240ms ease;
-  }
-</style>
-<script>
-  const XploreSFX = (() => {
-    let ctx = null;
-    const ensure = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      return ctx;
-    };
-    const tone = (freq, endFreq, dur, type = 'sine', gainVal = 0.14) => {
-      try {
-        const c = ensure();
-        const osc = c.createOscillator();
-        const g = c.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, c.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), c.currentTime + dur);
-        g.gain.setValueAtTime(gainVal, c.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-        osc.connect(g); g.connect(c.destination);
-        osc.start(); osc.stop(c.currentTime + dur);
-      } catch {}
-    };
-    return {
-      hover: () => tone(520, 660, 0.05, 'sine', 0.055),
-      click: () => tone(260, 140, 0.08, 'triangle', 0.14),
-      boing: () => tone(180, 620, 0.28, 'sine', 0.18),
-      splat: () => tone(210, 58, 0.32, 'sawtooth', 0.16),
-      burp:  () => tone(135, 72, 0.38, 'sawtooth', 0.18),
-      win:   () => {
-        tone(523, 523, 0.12, 'triangle', 0.16);
-        setTimeout(() => tone(659, 659, 0.12, 'triangle', 0.16), 110);
-        setTimeout(() => tone(784, 1046, 0.28, 'triangle', 0.2), 220);
-      },
-      speak: (text) => {
-        try {
-          if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 0.96; u.pitch = 1.12;
-            window.speechSynthesis.speak(u);
-          }
-        } catch {}
-      },
-      completeMilestone: async (gameSlug, coins = 15, label = 'Quest Complete!') => {
-        XploreSFX.win();
-        window.parent.postMessage({ type: 'XPLOREOS_MILESTONE', slug: gameSlug, coins, label }, '*');
-        try {
-          await fetch('http://127.0.0.1:4000/api/kid/milestone', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug: gameSlug, coins, label })
-          });
-        } catch {}
-      }
-    };
-  })();
-
-  window.XploreOS = { completeMilestone: XploreSFX.completeMilestone };
-
-  document.addEventListener('pointerenter', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.hover();
-  }, true);
-  document.addEventListener('pointerdown', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.click();
-  }, true);
-</script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Custard Pie Patrol!</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .pp-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 268px;
+      gap: 14px;
+    }
+    .pp-arena-card {
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pp-hud-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .pp-canvas {
+      width: 100%;
+      max-width: 800px;
+      height: auto;
+      aspect-ratio: 800 / 440;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      display: block;
+      touch-action: none;
+    }
+    .pp-side-title {
+      font-weight: 800;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .pp-lb {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pp-lb-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: var(--xg-surface-2);
+      border: 1px solid var(--xg-border);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .pp-lb-rank {
+      font-family: var(--xg-font-mono);
+      color: var(--xg-accent);
+    }
+    .pp-lb-name {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pp-lb-score {
+      font-family: var(--xg-font-mono);
+      color: var(--xg-ok);
+    }
+    .pp-lb-empty {
+      font-size: 13px;
+      color: var(--xg-muted);
+      padding: 8px;
+    }
+    .pp-legend {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      color: var(--xg-muted);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .pp-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .pp-actions .xg-btn { flex: 1; }
+    @media (max-width: 960px) {
+      .pp-layout { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-  <div class="game-hud" style="background:linear-gradient(180deg,#A974FF,#6D39CC);color:#fff;border-bottom-color:#4A1F99;">
-    <div>🥧 CUSTARD PIE PATROL! (ARCADE)</div>
-    <div>Pies Bounced: <span id="score">0</span> | Silly Splats: <span id="splats">0</span></div>
-    <button class="tactile-btn btn-orange" style="padding:4px 14px;font-size:14px;" onclick="resetArcade()">🔄 New Wave</button>
+  <div class="xg-app">
+    <header id="topBar"></header>
+    <main class="xg-main">
+      <div class="pp-layout">
+        <section class="xg-card pp-arena-card">
+          <div class="pp-hud-row">
+            <span id="waveBadge" class="xg-pill">Wave 1</span>
+            <span id="windVane" class="xg-pill">🧭 Wind: Calm</span>
+            <span id="multiplierPill" class="xg-pill ok">Deliver 0/3</span>
+          </div>
+          <canvas id="gameCanvas" class="pp-canvas" width="800" height="440" data-testid="pie-patrol-canvas"></canvas>
+          <div id="quipBanner" class="xg-banner" style="width:100%">Move trackpad or ⬅️ ➡️ keys to bounce Custard Pies into the right basket!</div>
+        </section>
+
+        <aside class="xg-card">
+          <div class="pp-side-title"><span>🏆 High Scores</span><span class="xg-pill">60fps</span></div>
+          <ol id="leaderboardList" class="pp-lb" data-testid="leaderboard-list"></ol>
+          <div class="pp-actions">
+            <button id="pauseBtn" type="button" class="xg-btn xg-btn-sm">⏸ Pause</button>
+            <button id="restartBtn" type="button" class="xg-btn xg-btn-sm xg-btn-warn">🔄 New Run</button>
+          </div>
+          <div class="pp-side-title" style="margin-top:4px;"><span>🥧 Field Guide</span></div>
+          <ul class="pp-legend">
+            <li><b>🥧 Custard Pie:</b> Bounce into 🧺 basket.</li>
+            <li><b>🥇 / 👑 Golden Pie:</b> Activates 2×–3× boost!</li>
+            <li><b>🎂 Split Pie (Hard):</b> Bursts into 2 mini pies!</li>
+            <li><b>🪲 Bug / ⚓ Anvil:</b> Dodge! Costs a heart.</li>
+          </ul>
+        </aside>
+      </div>
+    </main>
   </div>
-  <main style="flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(180deg,#BAE6FD 0%,#DCFCE7 78%,#86EFAC 100%);">
-    <canvas id="gameCanvas" width="740" height="390" style="border:4px solid #6D39CC;border-radius:22px;background:rgba(255,255,255,0.45);box-shadow:0 14px 32px rgba(45,15,95,0.22);"></canvas>
-    <div id="quip" style="margin-top:8px;font-weight:900;font-size:16px;color:#4C1D95;">Move Trackpad or ⬅️ ➡️ Arrow Keys to bounce Custard Pies & dodge Dizzy Stink-Bugs!</div>
-  </main>
-  <script>
-    const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
-    let paddleX = 300, score = 0, splats = 0, splatFlash = 0, items = [];
-    function spawnItem() {
-      const isBug = Math.random() < 0.24;
-      items.push({ x: 40 + Math.random() * 540, y: 20, vx: 2.0 + Math.random() * 1.6, vy: -1, emoji: isBug ? '🪲' : (Math.random() < 0.2 ? '🌟' : '🥧'), isBug });
-    }
-    function resetArcade() { score = 0; splats = 0; items = []; spawnItem(); updateHud(); }
-    function updateHud() { document.getElementById('score').textContent = score; document.getElementById('splats').textContent = splats; }
-    canvas.addEventListener('pointermove', (e) => {
-      const rect = canvas.getBoundingClientRect();
-      paddleX = Math.max(10, Math.min(canvas.width - 130, e.clientX - rect.left - 60));
-    });
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowLeft') paddleX = Math.max(10, paddleX - 38);
-      if (e.key === 'ArrowRight') paddleX = Math.min(canvas.width - 130, paddleX + 38);
-    });
-    setInterval(() => { if (items.length < 3) spawnItem(); }, 2500);
-    function loop() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#F59E0B'; ctx.fillRect(665, 240, 66, 120);
-      ctx.font = '32px serif'; ctx.fillText('🧺', 682, 305);
-      ctx.fillStyle = '#7C3AED'; ctx.beginPath(); ctx.roundRect(paddleX, 344, 120, 22, 12); ctx.fill();
-      ctx.font = '26px serif'; ctx.fillText('🦝', paddleX + 8, 340); ctx.fillText('🦡', paddleX + 84, 340);
-      items = items.filter((it) => {
-        it.vy += 0.17; it.x += it.vx; it.y += it.vy;
-        if (it.y >= 322 && it.y <= 356 && it.x >= paddleX - 15 && it.x <= paddleX + 125 && it.vy > 0) {
-          if (it.isBug) {
-            splats++; splatFlash = 24; XploreSFX.splat();
-            document.getElementById('quip').textContent = 'SPLAT!! Right in the badger whiskers! Hahaha!';
-            updateHud(); return false;
-          } else {
-            it.vy = -8.3; XploreSFX.boing();
-            document.getElementById('quip').textContent = 'BOING! Extra whipped-cream trajectory!';
-          }
-        }
-        if (!it.isBug && it.x >= 660 && it.y >= 225) {
-          score += it.emoji === '🌟' ? 3 : 1; XploreSFX.win();
-          document.getElementById('quip').textContent = 'SUPERSONIC CUSTARD DELIVERY!';
-          updateHud(); return false;
-        }
-        ctx.font = '36px serif'; ctx.fillText(it.emoji, it.x, it.y);
-        return it.y < 410 && it.x < 750;
-      });
-      if (splatFlash > 0) {
-        splatFlash--;
-        ctx.fillStyle = `rgba(254, 243, 199, ${splatFlash / 30})`;
-        ctx.beginPath(); ctx.arc(370, 185, 120, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#92400E'; ctx.font = 'bold 32px sans-serif';
-        ctx.fillText('CUSTARD SPLAT!! 🤪', 225, 195);
-      }
-      requestAnimationFrame(loop);
-    }
-    spawnItem(); loop();
-  </script>
-</body></html>
+  <script type="module" src="/games/pie-patrol/app.js"></script>
+</body>
+</html>

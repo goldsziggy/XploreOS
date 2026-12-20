@@ -1,0 +1,21 @@
+{
+  "slug": "supply-galley",
+  "title": "QUARTERMASTER'S GALLEY",
+  "subtitle": "Fractions, Coins & Making Change Workbench",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-supply-galley.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["math"],
+  "gradePacks": ["1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/supply-galley/index.html",
+    "allowedDomains": []
+  }
+}

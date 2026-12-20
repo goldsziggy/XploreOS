@@ -44,6 +44,7 @@ export const PickerProfileSchema = z.object({
   avatarUrl: z.string().min(1),
   theme: AgeThemeSchema.optional(),
   visualTheme: VisualThemeSchema.optional(),
+  macKeyboardMode: z.boolean().optional(),
 });
 export type PickerProfile = z.infer<typeof PickerProfileSchema>;
 
@@ -53,6 +54,7 @@ export const ChildProfileSchema = z.object({
   avatarUrl: z.string().min(1),
   theme: AgeThemeSchema,
   visualTheme: VisualThemeSchema.default(DEFAULT_VISUAL_THEME),
+  macKeyboardMode: z.boolean().default(true),
   dailyLimitMinutes: z.number().int().min(10).max(480),
   appsRestricted: z.boolean(),
   allowedAppSlugs: z.array(z.string()),

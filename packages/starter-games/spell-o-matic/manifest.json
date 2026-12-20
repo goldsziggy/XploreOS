@@ -12,7 +12,7 @@
   "unlockCostCoins": 0,
   "sessionBlockMinutes": 15,
   "subjects": ["reading"],
-  "gradePacks": ["K", "1"],
+  "gradePacks": ["K", "1", "2"],
   "webapp": {
     "mode": "local-bundle",
     "entryUrl": "/games/spell-o-matic/index.html",

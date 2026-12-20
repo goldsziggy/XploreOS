@@ -4,10 +4,205 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Greenhollow Valley</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
   <link rel="stylesheet" href="/games/_sdk/meadow.css" />
+  <style>
+    body {
+      background: var(--xg-canvas);
+      color: var(--xg-ink);
+      overflow: hidden;
+    }
+    .gh-main {
+      flex: 1;
+      min-height: 0;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .panel {
+      background: var(--xg-surface);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      border-radius: var(--xg-radius);
+      box-shadow: var(--xg-shadow);
+    }
+    .gh-stage {
+      grid-template-columns: minmax(0, 1fr) 332px;
+      flex: 1;
+      min-height: 0;
+    }
+    .gh-map-panel {
+      padding: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .gh-valley-wrap {
+      width: auto;
+      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: 840 / 560;
+      position: relative;
+      border-radius: var(--xg-radius);
+      overflow: hidden;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+    }
+    .gh-valley-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .gh-map-tint {
+      fill: rgba(14, 17, 23, 0.14);
+      pointer-events: none;
+    }
+    [data-visual-theme="obsidian"] .gh-map-tint { fill: rgba(14, 17, 23, 0.36); }
+    [data-visual-theme="toybox"] .gh-map-tint { fill: rgba(238, 246, 255, 0.12); }
+    [data-visual-theme="fieldcraft"] .gh-map-tint { fill: rgba(232, 226, 213, 0.14); }
+    [data-visual-theme="maker"] .gh-map-tint { fill: rgba(216, 220, 227, 0.22); }
+
+    .gh-place { cursor: pointer; }
+    .gh-select-ring {
+      fill: rgba(56, 189, 248, 0.22);
+      stroke: var(--xg-accent);
+      stroke-width: 3;
+      stroke-dasharray: 8 5;
+    }
+    .gh-beacon-ring {
+      fill: rgba(245, 158, 11, 0.18);
+      stroke: var(--xg-warn);
+      stroke-width: 3;
+      stroke-dasharray: 6 4;
+    }
+    .gh-label-pill {
+      fill: var(--xg-surface);
+      stroke: var(--xg-border-strong);
+      stroke-width: 2;
+    }
+    .gh-label-pill.is-on {
+      fill: var(--xg-accent);
+      stroke: var(--xg-ink);
+    }
+    .gh-label-text {
+      fill: var(--xg-ink);
+    }
+    .gh-label-text.is-on {
+      fill: var(--xg-accent-ink);
+    }
+    .gh-side {
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .gh-selected-card {
+      padding: 10px 12px;
+      border-radius: var(--xg-radius);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .gh-sel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .gh-sel-desc {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--xg-muted);
+    }
+    .gh-sel-actions {
+      display: flex;
+      gap: 8px;
+    }
+    .gh-sel-actions .xg-btn-ok { flex: 1; }
+    .gh-quest-box {
+      padding: 10px 12px;
+      border-radius: var(--xg-radius);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .gh-quest-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .gh-weather {
+      font-size: 12px;
+      color: var(--xg-muted);
+      font-weight: 600;
+    }
+    .gh-beacon-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .gh-beacon-card {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      color: var(--xg-ink);
+      text-align: left;
+      font-weight: 700;
+    }
+    .gh-beacon-card:hover {
+      border-color: var(--xg-accent);
+    }
+    .gh-beacon-card.is-done {
+      opacity: 0.72;
+      border-color: var(--xg-ok);
+    }
+    .gh-beacon-ico { font-size: 20px; flex: none; }
+    .gh-beacon-body {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .gh-beacon-body strong { font-size: 13px; }
+    .gh-beacon-body small {
+      font-size: 11.5px;
+      color: var(--xg-muted);
+      font-weight: 600;
+    }
+    .gh-subhead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .gh-subhead h2 { margin: 0; }
+    @media (max-width: 960px) {
+      .gh-stage { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-  <div id="app"></div>
+  <div class="xg-app">
+    <header id="topBar"></header>
+    <main class="gh-main">
+      <div id="app" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div>
+    </main>
+  </div>
   <script type="module" src="/games/greenhollow/app.js"></script>
 </body>
 </html>

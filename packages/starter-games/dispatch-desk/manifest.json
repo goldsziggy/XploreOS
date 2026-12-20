@@ -1,0 +1,21 @@
+{
+  "slug": "dispatch-desk",
+  "title": "SIGNAL & DISPATCH DESK",
+  "subtitle": "Reading Mysteries, Grammar & Coordinate Map Routing",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-dispatch-desk.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["reading", "writing"],
+  "gradePacks": ["1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/dispatch-desk/index.html",
+    "allowedDomains": []
+  }
+}

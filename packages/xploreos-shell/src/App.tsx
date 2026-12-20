@@ -76,6 +76,7 @@ import {
   fetchExternalWindows,
   fetchKidMail,
   fetchPickerProfiles,
+  fetchSystemTelemetry,
   focusExternalWindow,
   insertTextIntoActiveElement,
   isEditableElement,
@@ -95,7 +96,9 @@ import {
   stopDictation,
   trashDeskFile,
   unlockParent,
+  updateProfilePreferences,
 } from './utils/api';
+import { installShellMacKeymap } from './utils/mac-keymap';
 import { uiSfx } from './utils/sound-fx';
 
 type AppWindowId =
@@ -407,6 +410,11 @@ export const App: React.FC = () => {
     return resolveThemeWallpaper(vt, readStoredWallpaper(stored.child?.id));
   });
   const [guideOverride, setGuideOverride] = useState<string | undefined>(undefined);
+  const [macKeyboardMode, setMacKeyboardMode] = useState<boolean>(
+    () => readStoredSession().child?.macKeyboardMode ?? true
+  );
+  const macKeyboardModeRef = useRef<boolean>(macKeyboardMode);
+  macKeyboardModeRef.current = macKeyboardMode;
 
   // Ask Sparky & Streaming State
   const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Sparky');
@@ -516,6 +524,25 @@ export const App: React.FC = () => {
     }
   }, [deviceControls]);
 
+  // Install shell-wide macOS text navigation/editing keymap & broadcast mode to active game iframe
+  useEffect(() => {
+    return installShellMacKeymap(document, () => macKeyboardModeRef.current, {
+      onFind: () => {
+        uiSfx.clickThunk();
+        setShowSystemMenu(false);
+        setShowControlCenter(false);
+        setShowSpotlight(true);
+      },
+    });
+  }, []);
+
+  useEffect(() => {
+    const frame = gameFrameRef.current?.contentWindow;
+    if (frame) {
+      frame.postMessage({ type: 'XPLOREOS_MAC_KEYMAP', enabled: macKeyboardMode }, '*');
+    }
+  }, [macKeyboardMode]);
+
   const showToast = useCallback((message: string, durationMs = 3400) => {
     setToastBanner(message);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -596,6 +623,30 @@ export const App: React.FC = () => {
         if (prev.text === clean && now - prev.at < 450) return true;
       }
       lastHandledTranscriptRef.current = { id: transcriptId, text: clean, at: now };
+
+      // If the focused window is an active game iframe and no outer shell input (like Spotlight) is active,
+      // forward the dictated transcript directly into the game iframe!
+      const activeOuterEl = typeof document !== 'undefined' ? document.activeElement : null;
+      const hasOuterInput =
+        isEditableElement(preferredTarget) ||
+        showSpotlightRef.current ||
+        isEditableElement(activeOuterEl);
+      if (
+        !hasOuterInput &&
+        focusedWindowRef.current === 'active-game' &&
+        gameFrameRef.current?.contentWindow
+      ) {
+        gameFrameRef.current.contentWindow.postMessage(
+          { type: 'XPLOREOS_DICTATION_TEXT', text: clean, transcriptId },
+          '*'
+        );
+        setUninsertedTranscript(null);
+        if (uninsertedTimerRef.current !== null) {
+          window.clearTimeout(uninsertedTimerRef.current);
+          uninsertedTimerRef.current = null;
+        }
+        return true;
+      }
 
       const target = isEditableElement(preferredTarget) ? preferredTarget : resolveDictationTarget();
       const inserted = insertTextIntoActiveElement(clean, target);
@@ -790,6 +841,30 @@ export const App: React.FC = () => {
   const handleControlCenterNotify = useCallback((msg: string) => showToast(msg), [showToast]);
   const handleCloseControlCenter = useCallback(() => setShowControlCenter(false), []);
   const handleToggleNightWarmth = useCallback(() => setNightWarmth((v) => !v), []);
+  const handleSetMacKeyboardMode = useCallback(
+    (next: boolean) => {
+      setMacKeyboardMode(next);
+      setActiveChild((prev) => {
+        if (!prev) return prev;
+        const updated: PickerProfile = { ...prev, macKeyboardMode: next };
+        rememberSession('desk', updated);
+        return updated;
+      });
+      const frame = gameFrameRef.current?.contentWindow;
+      if (frame) {
+        frame.postMessage({ type: 'XPLOREOS_MAC_KEYMAP', enabled: next }, '*');
+      }
+      void updateProfilePreferences({ macKeyboardMode: next });
+      showToast(
+        next ? 'Mac Keyboard Mode on (⌘ + Arrows)' : 'PC Keyboard Mode on (Ctrl + Arrows)',
+        2600
+      );
+    },
+    [showToast]
+  );
+  const handleToggleMacKeyboardMode = useCallback(() => {
+    handleSetMacKeyboardMode(!macKeyboardModeRef.current);
+  }, [handleSetMacKeyboardMode]);
   const notifyGameIframeTheme = useCallback((nextAgeTheme: AgeTheme, nextVisualTheme: VisualTheme) => {
     const frame = gameFrameRef.current?.contentWindow;
     if (!frame) return;
@@ -869,6 +944,12 @@ export const App: React.FC = () => {
       if (typeof data.policies.bedtimeOverrideUntilMs === 'number') {
         setBedtimeOverrideUntilMs(data.policies.bedtimeOverrideUntilMs);
       }
+      if (typeof data.policies.macKeyboardMode === 'boolean') {
+        setMacKeyboardMode(data.policies.macKeyboardMode);
+      }
+    }
+    if (typeof data.macKeyboardMode === 'boolean') {
+      setMacKeyboardMode(data.macKeyboardMode);
     }
     if (typeof data.freeExploreMode === 'boolean') setFreeExploreMode(data.freeExploreMode);
     if (data.bedtimeOverrideActive) {
@@ -891,6 +972,9 @@ export const App: React.FC = () => {
         restricted: Boolean(data.profile.appsRestricted),
         slugs: data.profile.allowedAppSlugs ?? [],
       });
+      if (typeof data.profile.macKeyboardMode === 'boolean') {
+        setMacKeyboardMode(data.profile.macKeyboardMode);
+      }
       setActiveChild((prev) => {
         if (!prev) return prev;
         const next: PickerProfile = {
@@ -899,6 +983,7 @@ export const App: React.FC = () => {
           avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
           theme: data.profile?.theme ?? prev.theme,
           visualTheme: nextVt,
+          macKeyboardMode: data.profile?.macKeyboardMode ?? prev.macKeyboardMode ?? true,
         };
         rememberSession('desk', next);
         return next;
@@ -1443,6 +1528,9 @@ export const App: React.FC = () => {
             if (typeof msg.policies.bedtimeOverrideUntilMs === 'number') {
               setBedtimeOverrideUntilMs(msg.policies.bedtimeOverrideUntilMs);
             }
+            if (typeof msg.policies.macKeyboardMode === 'boolean') {
+              setMacKeyboardMode(msg.policies.macKeyboardMode);
+            }
             setDeviceControls((prev) => ({
               ...prev,
               maxVolumePercent: msg.policies.maxVolumePercent,
@@ -1536,12 +1624,17 @@ export const App: React.FC = () => {
             const signedIn = activeChildRef.current;
             if (signedIn && signedIn.id === msg.profileId) {
               const nextVt = isVisualTheme(msg.visualTheme) ? msg.visualTheme : undefined;
+              if (typeof msg.macKeyboardMode === 'boolean') {
+                setMacKeyboardMode(msg.macKeyboardMode);
+              }
               setActiveChild((prev) => {
                 if (!prev || prev.id !== msg.profileId) return prev;
                 const next: PickerProfile = {
                   ...prev,
                   theme: msg.theme ?? prev.theme,
                   visualTheme: nextVt ?? prev.visualTheme,
+                  macKeyboardMode:
+                    typeof msg.macKeyboardMode === 'boolean' ? msg.macKeyboardMode : prev.macKeyboardMode,
                   displayName: msg.displayName ?? prev.displayName,
                   avatarUrl: msg.avatarUrl ?? prev.avatarUrl,
                 };
@@ -1755,6 +1848,10 @@ export const App: React.FC = () => {
         verseId?: string;
         text?: string;
         game?: string;
+        folder?: string;
+        filename?: string;
+        content?: string;
+        prompt?: string;
       } | null;
       if (!data || typeof data.type !== 'string' || !data.type.startsWith('XPLOREOS_') || data.type === 'XPLOREOS_MILESTONE') return;
       const requestId = data.requestId;
@@ -1775,6 +1872,7 @@ export const App: React.FC = () => {
           displayName: child?.displayName ?? 'Explorer',
           theme: effAgeTheme,
           visualTheme: effVisualTheme,
+          macKeyboardMode: macKeyboardModeRef.current,
           tokens: themeCssVars(effAgeTheme, effVisualTheme),
           gradeBySubject: { math: 'K', reading: 'K', writing: 'K', bible: 'K', science: 'K', logic: 'K', typing: 'K' },
           readAloud: true,
@@ -1800,6 +1898,7 @@ export const App: React.FC = () => {
             const context = json?.context ?? fallbackContext();
             context.audio = gameAudio();
             context.visualTheme = effVisualTheme;
+            context.macKeyboardMode = macKeyboardModeRef.current;
             context.tokens = cssTokens;
             reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context });
           })
@@ -1877,11 +1976,104 @@ export const App: React.FC = () => {
         }).finally(() => {
           reply(source, { type: 'XPLOREOS_SPOKEN', requestId });
         });
+        return;
+      }
+      if (data.type === 'XPLOREOS_DICTATE_START') {
+        void startDictation()
+          .then((res) => reply(source, { type: 'XPLOREOS_DICTATE_STARTED', requestId, result: res }))
+          .catch(() => reply(source, { type: 'XPLOREOS_DICTATE_STARTED', requestId, result: { ok: false } }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_DICTATE_STOP') {
+        void stopDictation()
+          .then((res) => reply(source, { type: 'XPLOREOS_DICTATE_STOPPED', requestId, result: res }))
+          .catch(() =>
+            reply(source, { type: 'XPLOREOS_DICTATE_STOPPED', requestId, result: { ok: false, text: '' } })
+          );
+        return;
+      }
+      if (data.type === 'XPLOREOS_EXPORT_FILE') {
+        const folder: 'My Stories' | 'School' = data.folder === 'School' ? 'School' : 'My Stories';
+        const filename = String(data.filename ?? 'EXPORT.DOC');
+        const content = String(data.content ?? '');
+        void saveKidStory(folder, filename, content)
+          .then((res) => {
+            if (typeof res.balance === 'number') {
+              recentLocalCoinSyncRef.current = { balance: res.balance, at: Date.now() };
+              setCoins(res.balance);
+            }
+            setFilesRefreshNonce((n) => n + 1);
+            void refreshDeskList();
+            if (res.ok) {
+              uiSfx.coinMintFanfare();
+              showToast(`Saved ${res.savedName} to ${folder}`, 3200);
+            }
+            reply(source, { type: 'XPLOREOS_FILE_EXPORTED', requestId, result: res });
+          })
+          .catch(() =>
+            reply(source, {
+              type: 'XPLOREOS_FILE_EXPORTED',
+              requestId,
+              result: { ok: false, savedName: filename, authorBonusAwarded: false, offline: true },
+            })
+          );
+        return;
+      }
+      if (data.type === 'XPLOREOS_TELEMETRY') {
+        void fetchSystemTelemetry()
+          .then((res) => reply(source, { type: 'XPLOREOS_TELEMETRY_RESULT', requestId, result: res.telemetry }))
+          .catch(() => reply(source, { type: 'XPLOREOS_TELEMETRY_RESULT', requestId, result: null }));
+        return;
+      }
+      if (data.type === 'XPLOREOS_ASK_SPARKY_JSON') {
+        const prompt = String(data.prompt ?? '').trim();
+        if (!prompt) {
+          reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+          return;
+        }
+        void agentFetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: prompt }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+              return;
+            }
+            const json = (await res.json().catch(() => null)) as {
+              botMessage?: { textSanitized?: string };
+              state?: { mode?: string };
+            } | null;
+            const text = String(json?.botMessage?.textSanitized ?? '').trim();
+            if (!text) {
+              reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+              return;
+            }
+            let parsed: unknown = null;
+            const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+            const candidate = fenced ? fenced[1].trim() : text;
+            const braceStart = candidate.indexOf('{');
+            const braceEnd = candidate.lastIndexOf('}');
+            if (braceStart !== -1 && braceEnd > braceStart) {
+              try {
+                parsed = JSON.parse(candidate.slice(braceStart, braceEnd + 1));
+              } catch {
+                parsed = null;
+              }
+            }
+            const result =
+              parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+                ? { ...(parsed as Record<string, unknown>), text, json: parsed, mode: json?.state?.mode ?? 'mock' }
+                : { text, json: parsed, mode: json?.state?.mode ?? 'mock' };
+            reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result });
+          })
+          .catch(() => reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null }));
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [apps, coins, guideOverride, launchApp, screenTime?.remainingMinutes, showToast]);
+  }, [apps, coins, guideOverride, launchApp, refreshDeskList, screenTime?.remainingMinutes, showToast]);
 
   // Unified Cmd+Tab Switcher Entries (Built-in MacWindows + External Sway Wayland Windows)
   const switcherEntries: SwitcherEntry[] = useMemo(() => {
@@ -1988,6 +2180,20 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && focusedWindow) {
+        const lower = e.key.toLowerCase();
+        if (lower === 'w') {
+          e.preventDefault();
+          closeWindow(focusedWindow);
+          return;
+        }
+        if (lower === 'm') {
+          e.preventDefault();
+          minimizeWindow(focusedWindow);
+          return;
+        }
+      }
+
       if (e.key === 'Escape') {
         setCmdTabOpen(false);
         setShowSpotlight(false);
@@ -2031,7 +2237,17 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [cmdTabIndex, cmdTabOpen, confirmSwitcherEntry, desktopIcons, focusedWindow, selectedDesktopIcons, switcherEntries]);
+  }, [
+    closeWindow,
+    cmdTabIndex,
+    cmdTabOpen,
+    confirmSwitcherEntry,
+    desktopIcons,
+    focusedWindow,
+    minimizeWindow,
+    selectedDesktopIcons,
+    switcherEntries,
+  ]);
 
   // Desktop rubber-band marquee drag
   const handleDesktopPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -2399,14 +2615,16 @@ export const App: React.FC = () => {
       }
       setShellProfileId(profile.id);
       const nextVt = resolveVisualTheme(profile.visualTheme ?? readStoredVisualTheme(profile.id) ?? DEFAULT_VISUAL_THEME);
+      const nextMacMode = profile.macKeyboardMode ?? true;
       setVisualTheme(nextVt);
       writeStoredVisualTheme(profile.id, nextVt);
+      setMacKeyboardMode(nextMacMode);
       setWallpaper(resolveThemeWallpaper(nextVt, readStoredWallpaper(profile.id)));
-      setActiveChild({ ...profile, visualTheme: nextVt });
+      setActiveChild({ ...profile, visualTheme: nextVt, macKeyboardMode: nextMacMode });
       setPhase('desk');
       setParentToken(null);
       setPinError(null);
-      rememberSession('desk', { ...profile, visualTheme: nextVt });
+      rememberSession('desk', { ...profile, visualTheme: nextVt, macKeyboardMode: nextMacMode });
       setOpenWindows(['grokbot']);
       setMinimizedWindows([]);
       setWindowOrder(['grokbot']);
@@ -2531,7 +2749,7 @@ export const App: React.FC = () => {
     const l = Math.max(safeLeftMin, safeLeftMin + Math.floor((safeAvailW - w) / 2));
     return { left: l, top: safeMenuH + topOffset, width: w, height: h };
   };
-  const appsSpawn = spawnCentered(760, 516, 14);
+  const appsSpawn = spawnCentered(820, 610, 10);
   const grokbotSpawn = spawnCentered(680, 490, 20);
   const writerSpawn = {
     left: safeLeftMin,
@@ -2554,7 +2772,7 @@ export const App: React.FC = () => {
     width: mailW,
     height: mailH,
   };
-  const gameSpawn = spawnCentered(880, 540, 10);
+  const gameSpawn = spawnCentered(920, 650, 8);
   const telemetrySpawn = spawnCentered(620, 470, 22);
   const personalizeSpawn = spawnCentered(600, 560, 28);
 
@@ -2879,11 +3097,13 @@ export const App: React.FC = () => {
             open={showControlCenter}
             controls={deviceControls}
             warmLightEnabled={nightWarmth}
+            macKeyboardMode={macKeyboardMode}
             initialSection={controlCenterSection}
             openNonce={controlCenterNonce}
             triggerContainerRef={quickSettingsTriggerRef}
             onControlsChange={setDeviceControls}
             onToggleWarmLight={handleToggleNightWarmth}
+            onToggleMacKeyboardMode={handleToggleMacKeyboardMode}
             onClose={handleCloseControlCenter}
             onNotify={handleControlCenterNotify}
           />
@@ -3344,10 +3564,12 @@ export const App: React.FC = () => {
               wallpaper={wallpaper}
               guideId={guideOverride ?? 'tumble'}
               theme={ageTheme}
+              macKeyboardMode={macKeyboardMode}
               onChangeVisualTheme={handleChangeVisualTheme}
               onChangeWallpaper={handleChangeWallpaper}
               onChangeGuide={setGuideOverride}
               onChangeTheme={handleChangePersonalizeTheme}
+              onChangeMacKeyboardMode={handleSetMacKeyboardMode}
               onNotify={handlePersonalizeNotify}
             />
           </Suspense>

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Torque &amp; Trail Contraptions — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .tc-main {
+      padding: 10px 14px 12px;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .tc-bench {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.48fr) minmax(270px, 0.92fr);
+      gap: 12px;
+    }
+
+    .tc-stage-card {
+      padding: 10px 12px;
+      gap: 8px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .tc-stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tc-stage-title {
+      font-size: var(--xg-label);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tc-canvas-wrap {
+      flex: 1;
+      min-height: 250px;
+      position: relative;
+      border-radius: 10px;
+      border: 2px solid var(--xg-border-strong);
+      overflow: hidden;
+      background: #0d1520;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #benchCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .tc-prompt-strip {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--xg-ink);
+      padding: 7px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--xg-border);
+      background: var(--xg-surface-2);
+    }
+
+    /* Right Instrument Control Rail */
+    .tc-rail {
+      padding: 10px 12px;
+      gap: 9px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tc-run-btn {
+      width: 100%;
+      min-height: 48px;
+      font-size: 16px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      font-family: var(--xg-font-mono);
+    }
+
+    .tc-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+    }
+
+    .tc-sec-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--xg-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .tc-stepper {
+      display: grid;
+      grid-template-columns: 48px 1fr 48px;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .tc-readout {
+      text-align: center;
+      font-family: var(--xg-font-mono);
+      font-size: 20px;
+      font-weight: 800;
+      padding: 6px;
+      border-radius: 8px;
+      border: 1px solid var(--xg-border-strong);
+      background: var(--xg-surface);
+    }
+
+    .tc-chip-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .tc-part-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      font-size: 13px;
+      font-weight: 800;
+      text-align: left;
+      transition: border-color 100ms ease, background 100ms ease;
+    }
+
+    .tc-part-btn small {
+      font-family: var(--xg-font-mono);
+      font-size: 11px;
+      color: var(--xg-muted);
+      font-weight: 700;
+    }
+
+    .tc-part-btn.is-active {
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      border-color: var(--xg-accent);
+    }
+
+    .tc-part-btn.is-active small {
+      color: inherit;
+      opacity: 0.9;
+    }
+
+    .tc-angle-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .tc-mini-pill {
+      padding: 4px 7px;
+      border-radius: 7px;
+      border: 1px solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      font-family: var(--xg-font-mono);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .tc-mini-pill.is-active {
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      border-color: var(--xg-accent);
+    }
+
+    /* Hard Mode: Pod Builder, Rule Tag Builder, Telemetry Log */
+    .tc-attr-row {
+      display: grid;
+      grid-template-columns: 62px 1fr 1fr;
+      gap: 5px;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .tc-toggle-btn {
+      padding: 5px 6px;
+      border-radius: 7px;
+      border: 1px solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      font-family: var(--xg-font-mono);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: capitalize;
+    }
+
+    .tc-toggle-btn.is-active {
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      border-color: var(--xg-accent);
+    }
+
+    .tc-rule-builder {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .tc-rule-row {
+      display: grid;
+      grid-template-columns: 58px 1fr;
+      gap: 5px;
+    }
+
+    .tc-select {
+      padding: 5px 8px;
+      border-radius: 8px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      color: var(--xg-ink);
+      font-family: var(--xg-font-mono);
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+
+    .tc-telemetry-cols {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      max-height: 112px;
+      overflow-y: auto;
+    }
+
+    .tc-tel-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11px;
+      font-family: var(--xg-font-mono);
+    }
+
+    .tc-tel-item {
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: var(--xg-surface);
+      border: 1px solid var(--xg-border);
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .tc-tel-item.is-pass { border-color: var(--xg-ok); color: var(--xg-ok); }
+    .tc-tel-item.is-reject { border-color: var(--xg-stop); color: var(--xg-stop); }
+
+    .tc-footer {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .tc-feedback {
+      flex: 1;
+      min-width: 0;
+    }
+
+    @media (max-width: 820px) {
+      .tc-bench { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header id="topbar"></header>
+    <main class="xg-main tc-main">
+      <div class="tc-bench">
+        <!-- Left: 60fps 2D Canvas Workbench -->
+        <section class="xg-card tc-stage-card" aria-label="Contraption Workbench">
+          <div class="tc-stage-head">
+            <span class="tc-stage-title" id="stageTitle">⚙️ Torque &amp; Trail Workbench</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="xg-pill" id="parBadge" style="display:none;">★ Par Budget</span>
+              <button type="button" class="xg-btn xg-btn-sm" id="readBtn">🔊 Read</button>
+              <button type="button" class="xg-btn xg-btn-sm" id="hintBtn">💡 Hint</button>
+            </div>
+          </div>
+
+          <div class="tc-canvas-wrap">
+            <canvas id="benchCanvas" width="640" height="380" aria-label="2D Physics and Circuit Simulation Canvas"></canvas>
+          </div>
+
+          <div class="tc-prompt-strip" id="promptStrip">Loading contraption blueprint...</div>
+        </section>
+
+        <!-- Right: Tactile Instrument Control Rail -->
+        <aside class="xg-card tc-rail" aria-label="Instrument Control Rail">
+          <button type="button" class="xg-btn xg-btn-primary tc-run-btn" id="runBtn">▶ RUN (Space)</button>
+          <div id="railControls" style="display:flex;flex-direction:column;gap:8px;flex:1;"></div>
+        </aside>
+      </div>
+
+      <footer class="tc-footer">
+        <div class="xg-banner tc-feedback" id="feedbackBanner">Tune your contraption controls on the right, then press RUN (Space)!</div>
+        <div style="display:flex;gap:8px;flex:none;">
+          <button type="button" class="xg-btn xg-btn-ok" id="nextBtn" style="display:none;">Next Blueprint →</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quartermaster's Galley — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .sg-main {
+      padding: 10px 14px 12px;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .sg-order-bar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface);
+    }
+
+    .sg-order-text {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      font-weight: 700;
+      font-size: var(--xg-label);
+    }
+
+    .sg-order-icon {
+      font-size: 24px;
+      line-height: 1;
+      flex: none;
+    }
+
+    .sg-order-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: none;
+    }
+
+    .sg-split {
+      flex: 1;
+      min-height: 0;
+    }
+
+    .sg-split > .xg-card {
+      overflow-y: auto;
+    }
+
+    .sg-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sg-card-title {
+      font-size: var(--xg-label);
+      font-weight: 800;
+      letter-spacing: 0.01em;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .sg-prompt-line {
+      font-size: calc(var(--xg-body) * 0.92);
+      font-weight: 700;
+      color: var(--xg-ink);
+      margin: 0;
+    }
+
+    /* Fractional Galley Crate */
+    .sg-crates-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sg-crate-shell {
+      position: relative;
+      height: 66px;
+      border-radius: 10px;
+      border: 2px solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      overflow: hidden;
+      display: flex;
+      align-items: stretch;
+      transition: border-color 140ms ease;
+    }
+
+    .sg-crate-shell.is-match {
+      border-color: var(--xg-ok);
+      box-shadow: inset 0 0 0 2px rgba(16, 185, 129, 0.35);
+    }
+
+    .sg-crate-shell.is-over {
+      border-color: var(--xg-stop);
+    }
+
+    .sg-crate-ticks {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+    }
+
+    .sg-crate-tick {
+      flex: 1;
+      border-right: 1px dashed var(--xg-border-strong);
+      position: relative;
+    }
+
+    .sg-crate-tick:last-child {
+      border-right: none;
+    }
+
+    .sg-crate-target-line {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: var(--xg-warn);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .sg-crate-target-tag {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      font-size: 11px;
+      font-weight: 800;
+      font-family: var(--xg-font-mono);
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: var(--xg-warn);
+      color: #0f172a;
+      pointer-events: none;
+      z-index: 4;
+    }
+
+    .sg-slice {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      border: none;
+      border-right: 2px solid rgba(15, 23, 42, 0.35);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 14px;
+      color: #0f172a;
+      padding: 0 2px;
+      transition: transform 90ms ease, filter 90ms ease;
+    }
+
+    .sg-slice:hover {
+      filter: brightness(1.08);
+    }
+
+    .sg-slice[data-denom="2"] { background: #38bdf8; }
+    .sg-slice[data-denom="3"] { background: #c084fc; }
+    .sg-slice[data-denom="4"] { background: #34d399; }
+    .sg-slice[data-denom="6"] { background: #fbbf24; }
+    .sg-slice[data-denom="8"] { background: #fb7185; }
+
+    .sg-meter-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--xg-font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--xg-muted);
+    }
+
+    /* Provision Tile Dispenser */
+    .sg-tile-rack {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 7px;
+      margin-top: 2px;
+    }
+
+    .sg-tile-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+      min-height: 68px;
+      padding: 7px 5px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      box-shadow: var(--xg-btn-shadow);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 15px;
+      transition: transform 90ms ease, border-color 110ms ease;
+    }
+
+    .sg-tile-btn:hover:not(:disabled) {
+      border-color: var(--xg-accent);
+      transform: translateY(-2px);
+    }
+
+    .sg-tile-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+
+    .sg-tile-bar-track {
+      width: 100%;
+      height: 11px;
+      border-radius: 999px;
+      background: rgba(128, 128, 128, 0.2);
+      overflow: hidden;
+    }
+
+    .sg-tile-bar-fill {
+      display: block;
+      height: 100%;
+      border-radius: 999px;
+    }
+
+    .sg-tile-btn[data-denom="2"] .sg-tile-bar-fill { width: 100%; background: #38bdf8; }
+    .sg-tile-btn[data-denom="3"] .sg-tile-bar-fill { width: 66.7%; background: #c084fc; }
+    .sg-tile-btn[data-denom="4"] .sg-tile-bar-fill { width: 50%; background: #34d399; }
+    .sg-tile-btn[data-denom="6"] .sg-tile-bar-fill { width: 33.3%; background: #fbbf24; }
+    .sg-tile-btn[data-denom="8"] .sg-tile-bar-fill { width: 25%; background: #fb7185; }
+
+    .sg-tile-btn.is-locked {
+      opacity: 0.48;
+      cursor: not-allowed;
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent 0 6px,
+        rgba(239, 68, 68, 0.18) 6px 12px
+      );
+    }
+
+    .sg-lock-tag {
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--xg-stop);
+    }
+
+    .sg-sub-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: auto;
+    }
+
+    /* Right Card — Receipt & Tactile Cash Register */
+    .sg-receipt {
+      padding: 8px 12px;
+      line-height: 1.35;
+      background-image: none;
+      font-family: var(--xg-font-mono);
+      font-size: 13.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .sg-receipt-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sg-receipt-row.is-total {
+      border-top: 1px dashed rgba(24, 24, 27, 0.35);
+      padding-top: 4px;
+      margin-top: 2px;
+      font-weight: 800;
+    }
+
+    .sg-coin-tray {
+      min-height: 76px;
+      max-height: 104px;
+      overflow-y: auto;
+      padding: 8px;
+      border-radius: 10px;
+      border: 2px solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      display: flex;
+      flex-wrap: wrap;
+      align-content: flex-start;
+      gap: 6px;
+      transition: border-color 140ms ease;
+    }
+
+    .sg-coin-tray.is-match {
+      border-color: var(--xg-ok);
+    }
+
+    .sg-tray-empty {
+      color: var(--xg-muted);
+      font-size: 13px;
+      font-weight: 600;
+      align-self: center;
+      margin: auto;
+    }
+
+    .sg-dropped-coin {
+      border: 2px solid rgba(15, 23, 42, 0.35);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 90ms ease;
+    }
+
+    .sg-dropped-coin:hover {
+      transform: scale(0.92);
+    }
+
+    .sg-dropped-coin.c-1 { width: 32px; height: 32px; border-radius: 50%; background: #d97706; color: #fffbeb; }
+    .sg-dropped-coin.c-5 { width: 36px; height: 36px; border-radius: 50%; background: #cbd5e1; color: #0f172a; }
+    .sg-dropped-coin.c-10 { width: 30px; height: 30px; border-radius: 50%; background: #e2e8f0; color: #0f172a; }
+    .sg-dropped-coin.c-25 { width: 40px; height: 40px; border-radius: 50%; background: #94a3b8; color: #0f172a; }
+    .sg-dropped-coin.c-100 { width: 58px; height: 32px; border-radius: 6px; background: #16a34a; color: #f0fdf4; }
+
+    .sg-chute-row {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .sg-chute-btn {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 76px;
+      padding: 6px 4px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      box-shadow: var(--xg-btn-shadow);
+      font-weight: 800;
+      transition: transform 90ms ease, border-color 110ms ease;
+    }
+
+    .sg-chute-btn:hover:not(:disabled) {
+      border-color: var(--xg-accent);
+      transform: translateY(-2px);
+    }
+
+    .sg-chute-btn:active:not(:disabled) {
+      transform: translateY(2px);
+      box-shadow: none;
+    }
+
+    .sg-chute-btn.is-jammed {
+      opacity: 0.55;
+      cursor: not-allowed;
+      border-color: var(--xg-stop);
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent 0 6px,
+        rgba(239, 68, 68, 0.24) 6px 12px
+      );
+    }
+
+    .sg-coin-disc {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      border: 2px solid rgba(15, 23, 42, 0.4);
+    }
+
+    .sg-coin-disc.c-1 { width: 30px; height: 30px; border-radius: 50%; background: #d97706; color: #fffbeb; font-size: 12px; }
+    .sg-coin-disc.c-5 { width: 34px; height: 34px; border-radius: 50%; background: #cbd5e1; color: #0f172a; font-size: 12px; }
+    .sg-coin-disc.c-10 { width: 28px; height: 28px; border-radius: 50%; background: #e2e8f0; color: #0f172a; font-size: 11px; }
+    .sg-coin-disc.c-25 { width: 38px; height: 38px; border-radius: 50%; background: #94a3b8; color: #0f172a; font-size: 12px; }
+    .sg-coin-disc.c-100 { width: 52px; height: 28px; border-radius: 6px; background: #16a34a; color: #f0fdf4; font-size: 13px; }
+
+    .sg-coin-name {
+      font-size: 11.5px;
+      color: var(--xg-muted);
+      font-weight: 700;
+    }
+
+    .sg-pip-strip {
+      min-height: 36px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px dashed var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--xg-muted);
+    }
+
+    .sg-pips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 3px;
+      max-width: 240px;
+      align-items: center;
+    }
+
+    .sg-pip {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--xg-warn);
+      display: inline-block;
+    }
+
+    .sg-pip-quarter {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--xg-ok);
+      color: #fff;
+      font-family: var(--xg-font-mono);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    /* Bottom Footer Strip */
+    .sg-footer {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .sg-feedback {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .sg-footer-btns {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+
+    .sg-recipe-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid var(--xg-warn);
+      color: var(--xg-warn);
+      font-family: var(--xg-font-mono);
+      font-size: 13px;
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header id="topbar"></header>
+    <main class="xg-main sg-main">
+      <section class="sg-order-bar" aria-label="Current Galley Order">
+        <div class="sg-order-text">
+          <span class="sg-order-icon" id="orderIcon">🥣</span>
+          <span id="orderSummary">Loading galley order...</span>
+        </div>
+        <div class="sg-order-actions">
+          <button type="button" class="xg-btn xg-btn-sm" id="readOrderBtn" title="Read order aloud">🔊 Read</button>
+          <button type="button" class="xg-btn xg-btn-sm" id="hintBtn" title="Show a helpful clue">💡 Hint</button>
+        </div>
+      </section>
+
+      <div class="xg-split sg-split">
+        <!-- Left Workbench: Fractional Provision Tray -->
+        <section class="xg-card" aria-label="Fractional Provision Tray">
+          <div class="sg-card-head">
+            <span class="sg-card-title">📦 Provision Crate</span>
+            <span class="xg-pill" id="fracTargetPill">Target: 1/2</span>
+          </div>
+          <p class="sg-prompt-line" id="fracPrompt"></p>
+          <div class="sg-crates-wrap" id="cratesWrap"></div>
+          <div class="sg-meter-meta">
+            <span id="fracCurrentReadout">Packed: 0</span>
+            <span id="fracConstraintMeta">Click tiles to snap into crate</span>
+          </div>
+          <div class="sg-tile-rack" id="tileRack"></div>
+          <div class="sg-sub-actions">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="xg-btn xg-btn-sm" id="undoTileBtn">↶ Undo</button>
+              <button type="button" class="xg-btn xg-btn-sm" id="clearTilesBtn">Clear Tray</button>
+            </div>
+            <span class="xg-pill" id="fracStatusPill">Needs slices</span>
+          </div>
+        </section>
+
+        <!-- Right Workbench: Tactile Cash Register -->
+        <section class="xg-card" aria-label="Cash Register">
+          <div class="sg-card-head">
+            <span class="sg-card-title">🪙 Galley Cash Register</span>
+            <span class="xg-pill" id="regTargetPill">Sum: 0¢</span>
+          </div>
+          <div class="xg-paper sg-receipt" id="receiptBox"></div>
+          <div class="sg-coin-tray" id="coinTray" aria-label="Placed coins tray"></div>
+          <div class="sg-chute-row" id="chuteRow"></div>
+          <div class="sg-pip-strip" id="pipStrip">
+            <span>Hover any coin to see counting pips</span>
+          </div>
+          <div class="sg-sub-actions">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="xg-btn xg-btn-sm" id="undoCoinBtn">↶ Undo</button>
+              <button type="button" class="xg-btn xg-btn-sm" id="clearCoinsBtn">Clear Coins</button>
+            </div>
+            <span class="xg-pill" id="regStatusPill">Add coins</span>
+          </div>
+        </section>
+      </div>
+
+      <footer class="sg-footer">
+        <div class="xg-banner sg-feedback" id="feedbackBanner">Pack the exact fraction on the left and ring up the exact coins on the right!</div>
+        <div class="sg-footer-btns">
+          <button type="button" class="xg-btn xg-btn-primary" id="checkBtn">✓ Dispatch Order (Enter)</button>
+          <button type="button" class="xg-btn xg-btn-ok" id="nextBtn" style="display:none;">Next Order →</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

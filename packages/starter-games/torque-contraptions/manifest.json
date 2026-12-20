@@ -1,0 +1,21 @@
+{
+  "slug": "torque-contraptions",
+  "title": "TORQUE & TRAIL CONTRAPTIONS",
+  "subtitle": "Simple Machines, Circuits & Mystery Logic Airlocks",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-torque-contraptions.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["science", "logic", "math"],
+  "gradePacks": ["1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/torque-contraptions/index.html",
+    "allowedDomains": []
+  }
+}

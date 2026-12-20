@@ -219,6 +219,7 @@ sqlite.exec(`
     bedtime_end TEXT NOT NULL DEFAULT '07:00',
     max_volume_percent INTEGER NOT NULL DEFAULT 75,
     daily_screen_limit_minutes INTEGER NOT NULL DEFAULT 90,
+    mac_keyboard_mode INTEGER NOT NULL DEFAULT 1,
     parent_pin TEXT NOT NULL DEFAULT '1234',
     pin_must_change INTEGER NOT NULL DEFAULT 1,
     updated_at INTEGER NOT NULL
@@ -277,6 +278,9 @@ if (!policyColNames.has('dictation_hotkey')) {
 }
 if (!policyColNames.has('dictation_mode')) {
   sqlite.exec("ALTER TABLE system_policies ADD COLUMN dictation_mode TEXT NOT NULL DEFAULT 'both';");
+}
+if (!policyColNames.has('mac_keyboard_mode')) {
+  sqlite.exec('ALTER TABLE system_policies ADD COLUMN mac_keyboard_mode INTEGER NOT NULL DEFAULT 1;');
 }
 
 ensureProfileWorld(sqlite);
@@ -382,6 +386,7 @@ db.insert(schema.systemPolicies)
     bedtimeEnd: DEFAULT_SYSTEM_POLICIES.bedtimeEnd,
     maxVolumePercent: DEFAULT_SYSTEM_POLICIES.maxVolumePercent,
     dailyScreenLimitMinutes: DEFAULT_SYSTEM_POLICIES.dailyScreenLimitMinutes,
+    macKeyboardMode: DEFAULT_SYSTEM_POLICIES.macKeyboardMode,
     updatedAt: new Date(),
   })
   .onConflictDoNothing()
@@ -427,6 +432,7 @@ let economyChildId = sessionChildId;
 deskFs.setActiveProfile(sessionChildId);
 await deskFs.init();
 let bindGrokbotProfile: (profileId: string) => void = () => {};
+let syncMacKeyboardForProfile: (profileId: string) => void = () => {};
 
 const parentSessionTokens = new Map<string, number>();
 const pinAttempts = createPinAttemptGuard();
@@ -439,6 +445,7 @@ function bindChildSession(profileId: string): void {
   deskFs.setActiveProfile(profileId);
   void deskFs.init();
   bindGrokbotProfile(profileId);
+  syncMacKeyboardForProfile(profileId);
 }
 
 function issueParentToken(): string {
@@ -958,6 +965,7 @@ const bridge: XploreOsStateBridge = {
       bedtimeOverrideUntilMs: Number(row.bedtimeOverrideUntilMs ?? 0),
       dictationHotkey: row.dictationHotkey ?? 'right_cmd',
       dictationMode: row.dictationMode ?? 'both',
+      macKeyboardMode: row.macKeyboardMode !== undefined ? Boolean(row.macKeyboardMode) : true,
     });
   },
 
@@ -1565,6 +1573,12 @@ const systemControls = new SystemControlsService({
   getMaxVolumePercent: () => bridge.getPolicies().maxVolumePercent,
 });
 await systemControls.init();
+syncMacKeyboardForProfile = (profileId: string) => {
+  const child = getChild(sqlite, profileId);
+  const enabled = child?.macKeyboardMode ?? bridge.getPolicies().macKeyboardMode ?? true;
+  void systemControls.applyMacKeyboardMode(enabled);
+};
+syncMacKeyboardForProfile(sessionChildId);
 
 dictationService = new HandyDictationService({
   initialHotkey: initialPolicies.dictationHotkey,
@@ -1969,7 +1983,11 @@ kidServer.post<{ Body?: { profileId?: string } }>('/api/kid/session', async (req
     return reply.code(404).send({ ok: false, error: 'Choose an explorer' });
   }
   bindChildSession(profileId);
-  return { ok: true, profile: getChild(sqlite, profileId), screenTime: kidScreenTime(profileId) };
+  const profile = getChild(sqlite, profileId);
+  if (profile) {
+    void systemControls.applyMacKeyboardMode(profile.macKeyboardMode);
+  }
+  return { ok: true, profile, screenTime: kidScreenTime(profileId) };
 });
 
 kidServer.post<{ Body?: { visible?: boolean } }>('/api/kid/presence', async (req) => {
@@ -2012,6 +2030,7 @@ kidServer.get('/api/kid/bootstrap', async () => {
     mustChangePin: systemControls.mustChangePin(),
     profile: child,
     visualTheme: child?.visualTheme ?? DEFAULT_VISUAL_THEME,
+    macKeyboardMode: child?.macKeyboardMode ?? policies.macKeyboardMode ?? true,
     screenTime: screenTimeStatus,
     freeExploreMode: policies.freeExploreMode,
     bedtimeOverrideActive: policies.bedtimeOverrideUntilMs > Date.now(),
@@ -2103,6 +2122,7 @@ kidServer.post<{
     avatarUrl?: string;
     theme?: string;
     visualTheme?: string;
+    macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
   };
 }>('/api/kid/parent/children', async (req, reply) => {
@@ -2122,17 +2142,24 @@ kidServer.patch<{
     avatarUrl?: string;
     theme?: string;
     visualTheme?: string;
+    macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
   };
 }>('/api/kid/parent/children/:id', async (req, reply) => {
   if (!requireParent(req, reply)) return;
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
   if (!updated.ok) return reply.code(400).send(updated);
+  if (req.params.id === sessionChildId && typeof req.body?.macKeyboardMode === 'boolean') {
+    const policies = bridge.updatePolicies({ macKeyboardMode: updated.child.macKeyboardMode });
+    bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    await systemControls.applyMacKeyboardMode(updated.child.macKeyboardMode, true);
+  }
   bridge.broadcastShellEvent({
     type: 'PROFILE_UPDATED',
     profileId: req.params.id,
     theme: updated.child.theme,
     visualTheme: updated.child.visualTheme,
+    macKeyboardMode: updated.child.macKeyboardMode,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
   });
@@ -3230,11 +3257,13 @@ kidServer.post<{
   };
 });
 
-kidServer.post<{ Body?: { theme?: string; visualTheme?: string; guideId?: string; wallpaper?: string } }>(
+kidServer.post<{
+  Body?: { theme?: string; visualTheme?: string; guideId?: string; wallpaper?: string; macKeyboardMode?: boolean };
+}>(
   '/api/kid/profile/preferences',
   async (req, reply) => {
     const body = req.body ?? {};
-    const profilePatch: { theme?: string; visualTheme?: string } = {};
+    const profilePatch: { theme?: string; visualTheme?: string; macKeyboardMode?: boolean } = {};
     if (body.theme && (body.theme === 'little' || body.theme === 'explorers' || body.theme === 'adventurers')) {
       profilePatch.theme = body.theme;
     }
@@ -3244,9 +3273,22 @@ kidServer.post<{ Body?: { theme?: string; visualTheme?: string; guideId?: string
       }
       profilePatch.visualTheme = body.visualTheme;
     }
+    if (typeof body.macKeyboardMode === 'boolean') {
+      profilePatch.macKeyboardMode = body.macKeyboardMode;
+    }
     if (Object.keys(profilePatch).length > 0) {
       const updated = updateChild(sqlite, sessionChildId, profilePatch);
       if (!updated.ok) return reply.code(400).send(updated);
+    }
+    if (typeof body.macKeyboardMode === 'boolean') {
+      const policies = bridge.updatePolicies({ macKeyboardMode: body.macKeyboardMode });
+      bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+      await systemControls.applyMacKeyboardMode(body.macKeyboardMode, true);
+      recordSystemLog(
+        'keyboard',
+        'info',
+        `Switched keyboard mode to ${body.macKeyboardMode ? 'Mac (Cmd+Arrows)' : 'PC (Ctrl+Arrows)'}`
+      );
     }
     if (body.guideId && /^[a-z0-9_-]{1,32}$/i.test(body.guideId)) {
       sqlite
@@ -3264,6 +3306,7 @@ kidServer.post<{ Body?: { theme?: string; visualTheme?: string; guideId?: string
       profileId: sessionChildId,
       theme: profile?.theme,
       visualTheme: profile?.visualTheme,
+      macKeyboardMode: profile?.macKeyboardMode,
       ...(wallpaper ? { wallpaper } : {}),
       guideId: body.guideId,
       displayName: profile?.displayName,
@@ -3746,6 +3789,7 @@ adminServer.post<{
     avatarUrl?: string;
     theme?: string;
     visualTheme?: string;
+    macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
   };
 }>('/api/admin/children', async (req, reply) => {
@@ -3763,17 +3807,26 @@ adminServer.patch<{
     avatarUrl?: string;
     theme?: string;
     visualTheme?: string;
+    macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
   };
 }>('/api/admin/children/:id', async (req, reply) => {
   const updated = updateChild(sqlite, req.params.id, req.body ?? {});
   if (!updated.ok) return reply.code(400).send(updated);
-  if (req.params.id === sessionChildId) broadcastScreenTime(req.params.id);
+  if (req.params.id === sessionChildId) {
+    broadcastScreenTime(req.params.id);
+    if (typeof req.body?.macKeyboardMode === 'boolean') {
+      const policies = bridge.updatePolicies({ macKeyboardMode: updated.child.macKeyboardMode });
+      bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+      await systemControls.applyMacKeyboardMode(updated.child.macKeyboardMode, true);
+    }
+  }
   bridge.broadcastShellEvent({
     type: 'PROFILE_UPDATED',
     profileId: req.params.id,
     theme: updated.child.theme,
     visualTheme: updated.child.visualTheme,
+    macKeyboardMode: updated.child.macKeyboardMode,
     displayName: updated.child.displayName,
     avatarUrl: updated.child.avatarUrl,
   });
@@ -4180,6 +4233,28 @@ adminServer.put<{ Body: Partial<SystemPolicies> }>('/api/admin/policies', async 
     const prevPolicies = bridge.getPolicies();
     const policies = bridge.updatePolicies(req.body ?? {});
     bridge.broadcastShellEvent({ type: 'POLICIES_UPDATED', policies });
+    if (
+      typeof req.body?.macKeyboardMode === 'boolean' ||
+      prevPolicies.macKeyboardMode !== policies.macKeyboardMode
+    ) {
+      const updatedChild = updateChild(sqlite, sessionChildId, { macKeyboardMode: policies.macKeyboardMode });
+      const child = updatedChild.ok ? updatedChild.child : getChild(sqlite, sessionChildId);
+      bridge.broadcastShellEvent({
+        type: 'PROFILE_UPDATED',
+        profileId: sessionChildId,
+        theme: child?.theme,
+        visualTheme: child?.visualTheme,
+        macKeyboardMode: policies.macKeyboardMode,
+        displayName: child?.displayName,
+        avatarUrl: child?.avatarUrl,
+      });
+      await systemControls.applyMacKeyboardMode(policies.macKeyboardMode, true);
+      recordSystemLog(
+        'keyboard',
+        'info',
+        `Parent set Mac Keyboard Mode to ${policies.macKeyboardMode ? 'ON' : 'OFF'}`
+      );
+    }
     let deviceControls: DeviceControlsState | undefined;
     if (
       prevPolicies.maxVolumePercent !== policies.maxVolumePercent ||

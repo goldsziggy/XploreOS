@@ -79,6 +79,8 @@ COPY os/etc/UPower/UPower.conf /etc/UPower/UPower.conf
 COPY os/etc/greetd/config.toml /etc/greetd/config.toml
 COPY os/etc/pam.d/greetd-greeter /etc/pam.d/greetd-greeter
 COPY os/etc/keyd/default.conf /etc/keyd/default.conf
+COPY os/etc/keyd/mac-mode.conf /etc/keyd/mac-mode.conf
+COPY os/etc/keyd/pc-mode.conf /etc/keyd/pc-mode.conf
 COPY os/etc/nftables/xploreos-sandbox.nft /etc/nftables/xploreos-sandbox.nft
 COPY os/etc/sway/config /etc/sway/config
 COPY os/etc/chromium/policies/managed/xploreos.json /etc/chromium/policies/managed/xploreos.json

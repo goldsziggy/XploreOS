@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  <defs>
+    <linearGradient id="sg-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141C28"/>
+      <stop offset="100%" stop-color="#1E293B"/>
+    </linearGradient>
+    <linearGradient id="sg-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="sg-mint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="200" fill="url(#sg-bg)"/>
+  <!-- Subtle Blueprint Grid -->
+  <g stroke="#334155" stroke-opacity="0.32" stroke-width="1">
+    <path d="M0 40H320M0 80H320M0 120H320M0 160H320M40 0V200M80 0V200M120 0V200M160 0V200M200 0V200M240 0V200M280 0V200"/>
+  </g>
+  <!-- Top Avionics Telemetry Strip -->
+  <rect x="18" y="16" width="112" height="20" rx="10" fill="#0F172A" stroke="#F59E0B" stroke-opacity="0.55"/>
+  <circle cx="30" cy="26" r="4" fill="#F59E0B"/>
+  <text x="41" y="30" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10" font-weight="700" fill="#FDE68A" letter-spacing="0.8">MATH · GR 1–2</text>
+
+  <!-- Left: Fraction Pie Ration Plate (3/4 filled + 1/4 detached wedge) -->
+  <g transform="translate(96, 114)">
+    <circle r="54" fill="#0F172A" stroke="#475569" stroke-width="2"/>
+    <path d="M0 0 L0 -46 A46 46 0 1 1 -46 0 Z" fill="url(#sg-gold)" stroke="#1E293B" stroke-width="2.5"/>
+    <line x1="0" y1="0" x2="46" y2="0" stroke="#1E293B" stroke-width="2.5"/>
+    <line x1="0" y1="0" x2="0" y2="46" stroke="#1E293B" stroke-width="2.5"/>
+    <!-- Detached 1/4 slice -->
+    <g transform="translate(-7, -7)">
+      <path d="M0 0 L-42 0 A42 42 0 0 1 0 -42 Z" fill="url(#sg-mint)" stroke="#0F172A" stroke-width="2"/>
+      <text x="-24" y="-12" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="800" fill="#052E16">1/4</text>
+    </g>
+    <circle r="7" fill="#1E293B" stroke="#FDE68A" stroke-width="2"/>
+  </g>
+
+  <!-- Right: Quartermaster Coins & Change Stack -->
+  <g transform="translate(226, 68)">
+    <!-- 25c Coin -->
+    <circle cx="0" cy="18" r="27" fill="#0F172A" stroke="#94A3B8" stroke-width="2.5"/>
+    <circle cx="0" cy="18" r="21" fill="none" stroke="#CBD5E1" stroke-dasharray="3 3" stroke-width="1.2"/>
+    <text x="0" y="23" text-anchor="middle" font-family="ui-monospace, monospace" font-size="15" font-weight="800" fill="#E2E8F0">25¢</text>
+    <!-- 10c Coin -->
+    <circle cx="-36" cy="64" r="21" fill="url(#sg-gold)" stroke="#FEF3C7" stroke-width="2"/>
+    <text x="-36" y="69" text-anchor="middle" font-family="ui-monospace, monospace" font-size="13" font-weight="800" fill="#451A03">10¢</text>
+    <!-- 5c Coin -->
+    <circle cx="16" cy="74" r="23" fill="#1E293B" stroke="#38BDF8" stroke-width="2.2"/>
+    <text x="16" y="79" text-anchor="middle" font-family="ui-monospace, monospace" font-size="14" font-weight="800" fill="#BAE6FD">5¢</text>
+    <!-- 1c Coin -->
+    <circle cx="52" cy="40" r="16" fill="#B45309" stroke="#FDBA74" stroke-width="2"/>
+    <text x="52" y="45" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="800" fill="#FFF7ED">1¢</text>
+  </g>
+
+  <!-- Bottom Brass Ledger Bar -->
+  <rect x="18" y="176" width="284" height="6" rx="3" fill="#0F172A"/>
+  <rect x="18" y="176" width="212" height="6" rx="3" fill="url(#sg-gold)"/>
+</svg>

@@ -65,6 +65,7 @@ function createTestPolicies(): SystemPolicies {
     bedtimeOverrideUntilMs: 0,
     dictationHotkey: 'right_cmd',
     dictationMode: 'both',
+    macKeyboardMode: true,
   };
 }
 

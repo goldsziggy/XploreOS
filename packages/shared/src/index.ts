@@ -153,6 +153,7 @@ export const SystemPoliciesSchema = z.object({
   bedtimeOverrideUntilMs: z.number().int().nonnegative().default(0),
   dictationHotkey: DictationHotkeySchema.default('right_cmd'),
   dictationMode: DictationModeSchema.default('both'),
+  macKeyboardMode: z.boolean().default(true),
 });
 export type SystemPolicies = z.infer<typeof SystemPoliciesSchema>;
 
@@ -408,6 +409,7 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     profileId: z.string(),
     theme: z.enum(['little', 'explorers', 'adventurers']).optional(),
     visualTheme: VisualThemeSchema.optional(),
+    macKeyboardMode: z.boolean().optional(),
     wallpaper: z.string().optional(),
     guideId: z.string().optional(),
     displayName: z.string().optional(),
@@ -532,6 +534,7 @@ export const KidBootstrapResponseSchema = z.object({
   activeWorkspace: z.number().int().optional(),
   dictation: DictationStateSchema.optional(),
   telemetry: SystemTelemetrySchema.optional(),
+  macKeyboardMode: z.boolean().optional(),
 });
 export type KidBootstrapResponse = z.infer<typeof KidBootstrapResponseSchema>;
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { DeviceControlsState, WifiNetwork } from '@xploreos/shared';
-import { Keyboard, Lock, Moon, RefreshCw, SlidersHorizontal, Sun, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import { Command, Keyboard, Lock, Moon, RefreshCw, SlidersHorizontal, Sun, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
 import {
   connectWifiNetwork,
   FALLBACK_WIFI_NETWORKS,
@@ -16,11 +16,13 @@ export interface ControlCenterProps {
   open: boolean;
   controls: DeviceControlsState;
   warmLightEnabled: boolean;
+  macKeyboardMode: boolean;
   initialSection?: 'default' | 'wifi';
   openNonce?: number;
   triggerContainerRef?: React.RefObject<HTMLElement | null>;
   onControlsChange: (next: DeviceControlsState) => void;
   onToggleWarmLight: () => void;
+  onToggleMacKeyboardMode: () => void;
   onClose: () => void;
   onNotify?: (message: string) => void;
 }
@@ -51,11 +53,13 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   open,
   controls,
   warmLightEnabled,
+  macKeyboardMode,
   initialSection = 'default',
   openNonce = 0,
   triggerContainerRef,
   onControlsChange,
   onToggleWarmLight,
+  onToggleMacKeyboardMode,
   onClose,
   onNotify,
 }) => {
@@ -496,46 +500,100 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         </div>
       </div>
 
-      {/* Night Warmth Full-Tile Toggle */}
-      <button
-        type="button"
-        data-testid="cc-warm-light-toggle"
-        aria-pressed={warmLightEnabled}
-        className={`xploreos-night-tile ${warmLightEnabled ? 'active' : ''}`}
-        onMouseEnter={() => uiSfx.hoverPop()}
-        onClick={() => {
-          uiSfx.clickThunk();
-          onToggleWarmLight();
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div
-            className="xploreos-night-icon"
-            style={{
-              width: 36,
-              height: 36,
-              display: 'grid',
-              placeItems: 'center',
-              color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
-            }}
-          >
-            <Moon size={20} />
-          </div>
-          <div>
-            <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Night Warmth</div>
+      {/* Night Warmth & Mac Keys Avionics Toggle Tiles */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <button
+          type="button"
+          data-testid="cc-warm-light-toggle"
+          aria-pressed={warmLightEnabled}
+          className={`xploreos-night-tile ${warmLightEnabled ? 'active' : ''}`}
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            onToggleWarmLight();
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <div
-              className="xploreos-night-sub"
+              className="xploreos-night-icon"
               style={{
-                fontSize: 12,
+                width: 36,
+                height: 36,
+                display: 'grid',
+                placeItems: 'center',
                 color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
               }}
             >
-              {warmLightEnabled ? 'On' : 'Off'}
+              <Moon size={20} />
+            </div>
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Night Warmth</div>
+              <div
+                className="xploreos-night-sub"
+                style={{
+                  fontSize: 12,
+                  color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
+                }}
+              >
+                {warmLightEnabled ? 'On' : 'Off'}
+              </div>
             </div>
           </div>
-        </div>
-        <span className="xploreos-night-indicator" aria-hidden="true" />
-      </button>
+          <span className="xploreos-night-indicator" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          data-testid="control-center-mac-keys-toggle"
+          aria-pressed={macKeyboardMode}
+          className={`xploreos-night-tile ${macKeyboardMode ? 'active' : ''}`}
+          style={
+            macKeyboardMode
+              ? {
+                  borderColor: 'rgba(56, 189, 248, 0.65)',
+                  background:
+                    'linear-gradient(135deg, rgba(56, 189, 248, 0.18) 0%, rgba(16, 185, 129, 0.14) 100%)',
+                  boxShadow: 'inset 0 0 0 1px rgba(56, 189, 248, 0.2)',
+                }
+              : undefined
+          }
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            onToggleMacKeyboardMode();
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                display: 'grid',
+                placeItems: 'center',
+                color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
+              }}
+            >
+              <Command size={19} />
+            </div>
+            <div>
+              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Mac Keys (⌘+←→)</div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
+                }}
+              >
+                {macKeyboardMode ? 'On · macOS Shortcuts' : 'Off · Standard PC Keys'}
+              </div>
+            </div>
+          </div>
+          <span
+            className="xploreos-night-indicator"
+            aria-hidden="true"
+            style={macKeyboardMode ? { background: 'var(--xplore-accent-cyan)' } : undefined}
+          />
+        </button>
+      </div>
 
       {/* Wi-Fi Status Footer Row + PIN-Gated SSID Setup */}
       <div ref={wifiSectionRef} data-testid="cc-wifi-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

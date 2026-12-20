@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  <defs>
+    <linearGradient id="pf-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#171422"/>
+      <stop offset="100%" stop-color="#241E36"/>
+    </linearGradient>
+    <linearGradient id="pf-accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EC4899"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="200" fill="url(#pf-bg)"/>
+  <!-- Precision Grid -->
+  <g stroke="#6D28D9" stroke-opacity="0.2" stroke-width="1">
+    <path d="M0 40H320M0 80H320M0 120H320M0 160H320M64 0V200M128 0V200M192 0V200M256 0V200"/>
+  </g>
+  <!-- Top Badge -->
+  <rect x="18" y="16" width="144" height="20" rx="10" fill="#100D1A" stroke="#A78BFA" stroke-opacity="0.6"/>
+  <circle cx="30" cy="26" r="4" fill="#A78BFA"/>
+  <text x="41" y="30" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10" font-weight="700" fill="#DDD6FE" letter-spacing="0.8">AI LAB · PROMPTS</text>
+
+  <!-- Modular Prompt Blueprint Blocks -->
+  <g transform="translate(20, 48)">
+    <rect x="0" y="0" width="84" height="32" rx="8" fill="#1E1B2E" stroke="#38BDF8" stroke-width="1.8"/>
+    <text x="42" y="13" text-anchor="middle" font-family="ui-monospace, monospace" font-size="8.5" font-weight="700" fill="#38BDF8">ROLE</text>
+    <text x="42" y="25" text-anchor="middle" font-family="ui-sans-serif, sans-serif" font-size="11" font-weight="700" fill="#F8FAFC">Bot Chef</text>
+
+    <rect x="92" y="0" width="96" height="32" rx="8" fill="#1E1B2E" stroke="#F59E0B" stroke-width="1.8"/>
+    <text x="140" y="13" text-anchor="middle" font-family="ui-monospace, monospace" font-size="8.5" font-weight="700" fill="#FBBF24">TASK</text>
+    <text x="140" y="25" text-anchor="middle" font-family="ui-sans-serif, sans-serif" font-size="11" font-weight="700" fill="#F8FAFC">3 Steps</text>
+
+    <rect x="196" y="0" width="84" height="32" rx="8" fill="#1E1B2E" stroke="#10B981" stroke-width="1.8"/>
+    <text x="238" y="13" text-anchor="middle" font-family="ui-monospace, monospace" font-size="8.5" font-weight="700" fill="#34D399">GUARD</text>
+    <text x="238" y="25" text-anchor="middle" font-family="ui-sans-serif, sans-serif" font-size="11" font-weight="700" fill="#F8FAFC">No Nuts</text>
+  </g>
+
+  <!-- 5-Slot Context Window Memory Bar -->
+  <g transform="translate(20, 96)">
+    <text x="0" y="12" font-family="ui-monospace, monospace" font-size="10" font-weight="700" fill="#C4B5FD" letter-spacing="0.6">5-SLOT MEMORY WINDOW</text>
+    <g transform="translate(0, 20)">
+      <rect x="0" y="0" width="48" height="30" rx="7" fill="#312E81" stroke="#818CF8" stroke-width="1.6"/>
+      <text x="24" y="19" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="800" fill="#E0E7FF">M1</text>
+
+      <rect x="58" y="0" width="48" height="30" rx="7" fill="#312E81" stroke="#818CF8" stroke-width="1.6"/>
+      <text x="82" y="19" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="800" fill="#E0E7FF">M2</text>
+
+      <rect x="116" y="0" width="48" height="30" rx="7" fill="#312E81" stroke="#38BDF8" stroke-width="1.6"/>
+      <text x="140" y="19" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="800" fill="#BAE6FD">M3</text>
+
+      <rect x="174" y="0" width="48" height="30" rx="7" fill="#1E1B2E" stroke="#F59E0B" stroke-width="1.8"/>
+      <text x="198" y="19" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="800" fill="#FDE68A">M4</text>
+
+      <rect x="232" y="0" width="48" height="30" rx="7" fill="#13101F" stroke="#475569" stroke-dasharray="4 3" stroke-width="1.5"/>
+      <text x="256" y="19" text-anchor="middle" font-family="ui-monospace, monospace" font-size="11" font-weight="700" fill="#64748B">M5</text>
+    </g>
+  </g>
+
+  <!-- Specificity Meter Footer -->
+  <rect x="20" y="168" width="280" height="12" rx="6" fill="#0F0B1A" stroke="#4C1D95"/>
+  <rect x="22" y="170" width="232" height="8" rx="4" fill="url(#pf-accent)"/>
+</svg>

@@ -1,273 +1,327 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script type="module" src="/games/_sdk/legacy-theme.js"></script>
-<meta charset="UTF-8" /><title>Frankie's Lunchbox Lab</title>
-<style>
-  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-  body {
-    margin: 0;
-    font-family: 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
-    background: radial-gradient(circle at top, #FFF8E3 0%, #F1DCAB 100%);
-    color: #3E230B;
-    height: 100vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .game-hud {
-    height: 54px;
-    background: linear-gradient(180deg, #F8DF9D 0%, #E3B353 100%);
-    border-bottom: 3px solid #B88025;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 18px;
-    font-weight: 900;
-    box-shadow: 0 4px 12px rgba(74, 42, 10, 0.15);
-  }
-  .tactile-btn, .tactile-icon {
-    position: relative;
-    cursor: pointer;
-    border: 3px solid #B67F22;
-    border-radius: 16px;
-    background: linear-gradient(180deg, #FFF5D6 0%, #F3CF7A 100%);
-    color: #4A2A0A;
-    font-weight: 900;
-    font-family: inherit;
-    box-shadow: 0 5px 0 #9E6B19, 0 8px 16px rgba(60, 35, 10, 0.18);
-    transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1),
-                box-shadow 110ms ease,
-                filter 110ms ease;
-    outline: none;
-  }
-  .tactile-btn:hover, .tactile-icon:hover,
-  .tactile-btn:focus-visible, .tactile-icon:focus-visible {
-    transform: translateY(-4px) scale(1.06);
-    box-shadow: 0 9px 0 #9E6B19, 0 0 18px rgba(255, 204, 64, 0.75), 0 14px 22px rgba(60, 35, 10, 0.24);
-    filter: brightness(1.06);
-  }
-  .tactile-btn:active, .tactile-icon:active, .tactile-pressed {
-    transform: translateY(4px) scale(0.94) !important;
-    box-shadow: 0 1px 0 #9E6B19, inset 0 3px 6px rgba(80, 42, 5, 0.28) !important;
-    filter: brightness(0.95) !important;
-  }
-  .btn-green {
-    background: linear-gradient(180deg, #5CE08E 0%, #24A159 100%);
-    border-color: #16733D;
-    color: #fff;
-    box-shadow: 0 5px 0 #125E31, 0 8px 16px rgba(20, 80, 45, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-green:hover { box-shadow: 0 9px 0 #125E31, 0 0 18px rgba(92, 224, 142, 0.75); }
-  .btn-blue {
-    background: linear-gradient(180deg, #67B8FF 0%, #2378D8 100%);
-    border-color: #17549E;
-    color: #fff;
-    box-shadow: 0 5px 0 #12437F, 0 8px 16px rgba(20, 60, 120, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-orange {
-    background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
-    border-color: #A8520B;
-    color: #fff;
-    box-shadow: 0 5px 0 #894207;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  @keyframes wobble {
-    0%, 100% { transform: rotate(0deg); }
-    25% { transform: rotate(-6deg); }
-    75% { transform: rotate(6deg); }
-  }
-  @keyframes popIn {
-    0% { transform: scale(0.4); opacity: 0; }
-    80% { transform: scale(1.12); opacity: 1; }
-    100% { transform: scale(1); opacity: 1; }
-  }
-  .speech-bubble {
-    background: #FFFDF8;
-    border: 3px solid #C8963E;
-    border-radius: 20px;
-    padding: 12px 18px;
-    font-size: 18px;
-    font-weight: 800;
-    box-shadow: 0 6px 16px rgba(60,35,10,0.12);
-    animation: popIn 240ms ease;
-  }
-</style>
-<script>
-  const XploreSFX = (() => {
-    let ctx = null;
-    const ensure = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      return ctx;
-    };
-    const tone = (freq, endFreq, dur, type = 'sine', gainVal = 0.14) => {
-      try {
-        const c = ensure();
-        const osc = c.createOscillator();
-        const g = c.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, c.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), c.currentTime + dur);
-        g.gain.setValueAtTime(gainVal, c.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-        osc.connect(g); g.connect(c.destination);
-        osc.start(); osc.stop(c.currentTime + dur);
-      } catch {}
-    };
-    return {
-      hover: () => tone(520, 660, 0.05, 'sine', 0.055),
-      click: () => tone(260, 140, 0.08, 'triangle', 0.14),
-      boing: () => tone(180, 620, 0.28, 'sine', 0.18),
-      splat: () => tone(210, 58, 0.32, 'sawtooth', 0.16),
-      burp:  () => tone(135, 72, 0.38, 'sawtooth', 0.18),
-      win:   () => {
-        tone(523, 523, 0.12, 'triangle', 0.16);
-        setTimeout(() => tone(659, 659, 0.12, 'triangle', 0.16), 110);
-        setTimeout(() => tone(784, 1046, 0.28, 'triangle', 0.2), 220);
-      },
-      speak: (text) => {
-        try {
-          if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 0.96; u.pitch = 1.12;
-            window.speechSynthesis.speak(u);
-          }
-        } catch {}
-      },
-      completeMilestone: async (gameSlug, coins = 15, label = 'Quest Complete!') => {
-        XploreSFX.win();
-        window.parent.postMessage({ type: 'XPLOREOS_MILESTONE', slug: gameSlug, coins, label }, '*');
-        try {
-          await fetch('http://127.0.0.1:4000/api/kid/milestone', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug: gameSlug, coins, label })
-          });
-        } catch {}
-      }
-    };
-  })();
-
-  window.XploreOS = { completeMilestone: XploreSFX.completeMilestone };
-
-  document.addEventListener('pointerenter', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.hover();
-  }, true);
-  document.addEventListener('pointerdown', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.click();
-  }, true);
-</script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Frankie's Lunchbox Lab</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .ll-layout {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.95fr);
+      gap: 14px;
+    }
+    .ll-mascot-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .ll-mascot-btn {
+      width: 72px;
+      height: 72px;
+      flex: none;
+      border-radius: 50%;
+      font-size: 40px;
+      padding: 0;
+    }
+    .ll-bubble {
+      flex: 1;
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      border-radius: var(--xg-radius);
+      padding: 10px 14px;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .ll-order-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ll-equation {
+      font-family: var(--xg-font-mono);
+      font-size: clamp(22px, 2.4vw, 32px);
+      font-weight: 900;
+      padding: 10px 16px;
+      border-radius: var(--xg-radius);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-accent);
+      text-align: center;
+      letter-spacing: 0.02em;
+    }
+    .ll-plates-grid {
+      flex: 1;
+      min-height: 220px;
+      display: grid;
+      gap: 12px;
+      align-items: end;
+      padding: 12px;
+      border-radius: var(--xg-radius);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) dashed var(--xg-border-strong);
+    }
+    .ll-plates-grid.is-single {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .ll-plates-grid.is-dual {
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+    .ll-plate-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+    .ll-plate-header {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--xg-surface);
+      border: 1px solid var(--xg-border);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .ll-plate-num {
+      font-family: var(--xg-font-mono);
+      font-size: 20px;
+      color: var(--xg-accent);
+    }
+    .ll-stack-stage {
+      width: 100%;
+      max-width: 240px;
+      min-height: 140px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      transform-origin: bottom center;
+    }
+    .ll-stack-stage.is-wobble-soft {
+      animation: llWobbleSoft 1.8s ease-in-out infinite;
+    }
+    .ll-stack-stage.is-wobble-hard {
+      animation: llWobbleHard 420ms ease-in-out infinite;
+    }
+    @keyframes llWobbleSoft {
+      0%, 100% { transform: rotate(-1.6deg); }
+      50% { transform: rotate(1.6deg); }
+    }
+    @keyframes llWobbleHard {
+      0%, 100% { transform: rotate(-4.5deg); }
+      50% { transform: rotate(4.5deg); }
+    }
+    @keyframes llDropIn {
+      0% { transform: translateY(-14px) scale(0.86); opacity: 0; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .ll-slices {
+      width: 100%;
+      display: flex;
+      flex-direction: column-reverse;
+      align-items: center;
+      gap: 4px;
+    }
+    .ll-slice {
+      width: 92%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 10px;
+      border: 2px solid var(--slice-color, var(--xg-accent));
+      background: var(--xg-surface);
+      color: var(--xg-ink);
+      font-weight: 800;
+      font-size: 14px;
+      transform: rotate(var(--slice-tilt, 0deg));
+      animation: llDropIn 160ms ease;
+    }
+    .ll-slice:not(.is-static):hover {
+      border-color: var(--xg-stop);
+      transform: scale(1.03);
+    }
+    .ll-slice-emoji { font-size: 18px; }
+    .ll-slice-val {
+      font-family: var(--xg-font-mono);
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--slice-color, var(--xg-accent));
+      color: #0f172a;
+      font-size: 12px;
+      font-weight: 900;
+    }
+    .ll-bun {
+      width: 86%;
+      height: 12px;
+      background: var(--xg-warn);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+    }
+    .ll-bun-top { border-radius: 16px 16px 4px 4px; height: 14px; }
+    .ll-bun-bot { border-radius: 4px 4px 12px 12px; }
+    .ll-platter {
+      width: 94%;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--xg-border-strong);
+    }
+    .ll-platter.is-primary {
+      background: var(--xg-accent);
+    }
+    .ll-compare-hub {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      align-self: center;
+      padding: 8px;
+      text-align: center;
+    }
+    .ll-compare-sign {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+      font-weight: 900;
+      background: var(--xg-surface);
+      border: 2px solid var(--xg-accent);
+    }
+    .ll-compare-note, .ll-goal-chip {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--xg-muted);
+    }
+    .ll-goal-chip {
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+    }
+    .ll-overflow {
+      font-size: 12px;
+      color: var(--xg-muted);
+      font-weight: 700;
+    }
+    .ll-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ll-actions .xg-btn-ok { flex: 1; }
+    .ll-pantry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .ll-snack-btn {
+      position: relative;
+      flex-direction: column;
+      padding: 12px 10px;
+      gap: 4px;
+      min-height: 92px;
+      border-color: var(--snack-accent, var(--xg-border-strong));
+    }
+    .ll-snack-key {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      font-size: 11px;
+      font-family: var(--xg-font-mono);
+      color: var(--xg-muted);
+    }
+    .ll-snack-emoji { font-size: 32px; line-height: 1; }
+    .ll-snack-name { font-size: 13px; }
+    .ll-snack-val {
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: var(--snack-accent, var(--xg-accent));
+      color: #0f172a;
+      font-family: var(--xg-font-mono);
+      font-size: 13px;
+      font-weight: 900;
+    }
+    .ll-hint {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-warn);
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .ll-hint-title {
+      color: var(--xg-warn);
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+    }
+    .ll-tenframe {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      max-width: 280px;
+    }
+    .ll-tf-cell {
+      height: 16px;
+      border-radius: 4px;
+      border: 1px solid var(--xg-border-strong);
+      background: var(--xg-surface);
+    }
+    .ll-tf-cell.is-on {
+      background: var(--xg-ok);
+      border-color: var(--xg-ok);
+    }
+    @media (max-width: 860px) {
+      .ll-layout { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-  <div class="game-hud">
-    <div>🐶 FRANKIE'S LUNCHBOX LAB</div>
-    <div id="progress">Order 1 of 3 ⭐</div>
-    <div style="background:#24A159;color:#fff;padding:4px 12px;border-radius:999px;">WIN = +15 🪙</div>
+  <div class="xg-app">
+    <header id="topBar"></header>
+    <main class="xg-main">
+      <div class="ll-layout">
+        <section class="xg-card">
+          <div class="ll-mascot-row">
+            <button id="mascotBtn" type="button" class="xg-btn ll-mascot-btn" title="Tickle customer!">🐶</button>
+            <div id="bubbleText" class="ll-bubble">Loading fresh lunch order...</div>
+          </div>
+          <div id="platesWrap" class="ll-plates-grid is-single"></div>
+          <div class="ll-actions">
+            <button id="undoBtn" type="button" class="xg-btn">↩️ Undo</button>
+            <button id="clearBtn" type="button" class="xg-btn xg-btn-warn">🧹 Reset</button>
+            <button id="serveBtn" type="button" class="xg-btn xg-btn-ok" data-testid="serve-btn">🍽️ Serve Lunch!</button>
+          </div>
+        </section>
+
+        <section class="xg-card">
+          <div class="ll-order-header">
+            <span id="orderBadge" class="xg-pill">Cafeteria Ticket</span>
+            <button id="hearBtn" type="button" class="xg-btn xg-btn-sm xg-btn-primary">🔊 Hear Order</button>
+          </div>
+          <div id="equationDisplay" class="ll-equation" data-testid="equation-display">—</div>
+          <div id="hintBox" class="ll-hint" hidden></div>
+          <div id="pantryGrid" class="ll-pantry-grid"></div>
+          <div id="statusBanner" class="xg-banner">Tap snacks to build the order!</div>
+        </section>
+      </div>
+    </main>
   </div>
-  <main style="flex:1;display:grid;grid-template-columns:1.1fr 1fr;gap:18px;padding:18px;align-items:center;">
-    <section style="display:flex;flex-direction:column;align-items:center;gap:12px;">
-      <div style="display:flex;align-items:center;gap:14px;">
-        <button id="mascot" class="tactile-icon" onclick="frankieTickle()" title="Tickle Frankie!"
-             style="width:86px;height:86px;font-size:50px;display:grid;place-items:center;border-radius:50%;">🐶</button>
-        <div id="bubble" class="speech-bubble">Loading silly order...</div>
-      </div>
-      <div style="background:#FFFDF7;border:4px dashed #C8963E;border-radius:22px;width:100%;min-height:205px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;align-items:center;">
-        <div style="font-weight:900;color:#7D5017;font-size:15px;">LUNCH TRAY COUNT: <span id="trayCount" style="font-size:24px;color:#1D74D8;">0</span></div>
-        <div id="trayItems" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px;"></div>
-        <div style="width:85%;height:16px;background:linear-gradient(180deg,#D9534F,#A9322E);border-radius:999px;border:2px solid #7A1E1B;"></div>
-      </div>
-      <div style="display:flex;gap:12px;">
-        <button class="tactile-btn btn-orange" style="padding:10px 18px;font-size:17px;" onclick="clearTray()">🧹 Oops, Clear Tray</button>
-        <button class="tactile-btn btn-green" style="padding:10px 24px;font-size:19px;" onclick="serveLunch()">🍽️ SERVE FRANKIE!</button>
-      </div>
-    </section>
-    <section style="background:#FDF3D7;border:4px solid #C8963E;border-radius:22px;padding:16px;display:flex;flex-direction:column;gap:12px;">
-      <div style="font-weight:900;font-size:18px;text-align:center;">TAP SILLY SNACKS TO ADD OR REMOVE!</div>
-      <div id="foodGrid" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;"></div>
-      <button class="tactile-btn btn-blue" style="padding:10px;font-size:16px;" onclick="readOrder()">🔊 Read Order Aloud</button>
-    </section>
-  </main>
-  <script>
-    const SNACKS = [
-      { emoji: '🥒', name: 'Giggle Pickles', val: 1 },
-      { emoji: '🥪', name: 'Slime Sandwiches', val: 2 },
-      { emoji: '🧁', name: 'Burp Berry Muffins', val: 5 },
-      { emoji: '🍕', name: 'Monster Pizza', val: 3 }
-    ];
-    const ORDERS = [
-      { a: 3, b: 4, story: 'Chef! I need 3 + 4 snacks before my tummy honks like a tuba!' },
-      { a: 5, b: 6, story: 'Yum! Put 5 + 6 snacks on my tray for supersonic tail wags!' },
-      { a: 8, b: 5, story: 'Mega Monster Lunch! Serve me 8 + 5 snacks without hitting the ceiling!' }
-    ];
-    let round = 0, tray = [];
-    const foodGrid = document.getElementById('foodGrid');
-    SNACKS.forEach((s) => {
-      const btn = document.createElement('button');
-      btn.className = 'tactile-icon';
-      btn.style.cssText = 'padding:14px;display:flex;flex-direction:column;align-items:center;gap:4px;';
-      btn.innerHTML = `<span style="font-size:36px">${s.emoji}</span><span style="font-size:14px">${s.name}</span><span style="background:#FFE083;padding:2px 10px;border-radius:999px;font-size:15px;">+${s.val}</span>`;
-      btn.onclick = () => addSnack(s);
-      foodGrid.appendChild(btn);
-    });
-    function loadRound() {
-      tray = []; renderTray();
-      const o = ORDERS[round];
-      document.getElementById('progress').textContent = `Order ${round + 1} of ${ORDERS.length} ⭐`;
-      document.getElementById('bubble').textContent = o.story;
-      document.getElementById('mascot').textContent = '🐶';
-      XploreSFX.speak(o.story);
-    }
-    function readOrder() { XploreSFX.speak(ORDERS[round].story); }
-    function frankieTickle() { XploreSFX.boing(); document.getElementById('mascot').textContent = '🤪'; document.getElementById('bubble').textContent = 'Hahaha! Watch the chef hat, that tickles my ears!'; }
-    function totalOnTray() { return tray.reduce((sum, item) => sum + item.val, 0); }
-    function addSnack(snack) {
-      tray.push(snack); XploreSFX.boing(); renderTray();
-      if (totalOnTray() > ORDERS[round].a + ORDERS[round].b + 4) {
-        XploreSFX.splat(); document.getElementById('mascot').textContent = '🙈';
-        document.getElementById('bubble').textContent = 'WHOA! That sandwich tower bonked the ceiling fan! Tap a snack on the tray to take some off!';
-      }
-    }
-    function renderTray() {
-      const wrap = document.getElementById('trayItems'); wrap.innerHTML = '';
-      tray.forEach((item, idx) => {
-        const chip = document.createElement('button'); chip.className = 'tactile-icon';
-        chip.style.cssText = 'padding:6px 10px;font-size:22px;animation:popIn 180ms ease;';
-        chip.textContent = `${item.emoji}+${item.val}`;
-        chip.onclick = () => { tray.splice(idx, 1); renderTray(); };
-        wrap.appendChild(chip);
-      });
-      const sum = totalOnTray(), target = ORDERS[round].a + ORDERS[round].b;
-      document.getElementById('trayCount').textContent = sum;
-      wrap.style.animation = sum > target ? 'wobble 320ms infinite' : 'none';
-    }
-    function clearTray() { tray = []; XploreSFX.splat(); renderTray(); }
-    function serveLunch() {
-      const sum = totalOnTray(), o = ORDERS[round], target = o.a + o.b;
-      if (sum === target) {
-        XploreSFX.burp(); document.getElementById('mascot').textContent = '😋';
-        document.getElementById('bubble').textContent = `CHOMP! *BURRRP!* Excuse me! ${o.a} + ${o.b} = ${target}! Delicious!`;
-        XploreSFX.speak(`Chomp! Excuse me! ${o.a} plus ${o.b} equals ${target}!`);
-        setTimeout(() => {
-          round++;
-          if (round >= ORDERS.length) {
-            window.XploreOS.completeMilestone('lunchbox-lab', 15, 'Master Monster Chef!');
-            document.getElementById('mascot').textContent = '🏆';
-            document.getElementById('bubble').textContent = 'YOU EARNED +15 MAGIC COINS! Starting bonus lunch shift!';
-            round = 0; setTimeout(loadRound, 2400);
-          } else loadRound();
-        }, 1900);
-      } else if (sum < target) {
-        XploreSFX.boing(); document.getElementById('mascot').textContent = '🥺';
-        document.getElementById('bubble').textContent = `My tummy is still rumbling! That's ${sum}, and ${o.a} + ${o.b} needs more snacks!`;
-      } else {
-        XploreSFX.splat(); document.getElementById('mascot').textContent = '🤯';
-        document.getElementById('bubble').textContent = `BLOOP! ${sum} is too many! Tap a snack on the tray to take a few off!`;
-      }
-    }
-    loadRound();
-  </script>
-</body></html>
+  <script type="module" src="/games/lunchbox-lab/app.js"></script>
+</body>
+</html>

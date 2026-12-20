@@ -27,7 +27,7 @@ try {
     "$stageDir\parent-dashboard", `
     "$stageDir\shell-dist", `
     "$stageDir\assets", `
-    "$stageDir\starter-games-overlay\_sdk", `
+    "$stageDir\starter-games-overlay", `
     "$stageDir\runners", `
     "$stageDir\etc\sway", `
     "$stageDir\etc\keyd", `
@@ -46,10 +46,13 @@ try {
   Copy-Item -Recurse -Force "packages\parent-dashboard\dist" "$stageDir\parent-dashboard\dist"
   Copy-Item -Recurse -Force "packages\xploreos-shell\dist\*" "$stageDir\shell-dist\"
   Copy-Item -Recurse -Force "packages\xploreos-shell\public\assets\*" "$stageDir\assets\"
-  Copy-Item -Force "packages\starter-games\_sdk\xploreos-sdk.js" "$stageDir\starter-games-overlay\_sdk\xploreos-sdk.js"
+  # Stage _sdk and ALL 12 starter games (skip huge 'guides' voice packs already in /usr/share/xploreos/starter-games/guides/)
+  Get-ChildItem -Path "packages\starter-games" -Force | Where-Object { $_.Name -ne "guides" } | ForEach-Object {
+    Copy-Item -Recurse -Force $_.FullName "$stageDir\starter-games-overlay\"
+  }
   Copy-Item -Recurse -Force "os\runners\*" "$stageDir\runners\"
   Copy-Item -Force "os\etc\sway\config" "$stageDir\etc\sway\config"
-  Copy-Item -Force "os\etc\keyd\default.conf" "$stageDir\etc\keyd\default.conf"
+  Copy-Item -Force "os\etc\keyd\*.conf" "$stageDir\etc\keyd\"
   Copy-Item -Force "os\etc\nftables\xploreos-sandbox.nft" "$stageDir\etc\nftables\xploreos-sandbox.nft"
   Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
   Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"

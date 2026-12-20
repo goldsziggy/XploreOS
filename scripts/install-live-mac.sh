@@ -42,7 +42,7 @@ mkdir -p "${INSTALL_ROOT}.new/agent/node_modules/.bin"
 ln -sfn "${INSTALL_ROOT}/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" "${INSTALL_ROOT}.new/agent/node_modules/.bin/gbot"
 chmod 0755 "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" 2>/dev/null || true
 
-# Merge starter-games with updated v0.3 SDK
+# Merge starter-games: preserve base guides from /usr/share/xploreos/starter-games while overlaying _sdk + ALL 12 games
 mkdir -p "${INSTALL_ROOT}.new/starter-games"
 if [[ -d /usr/share/xploreos/starter-games ]]; then
   cp -a /usr/share/xploreos/starter-games/. "${INSTALL_ROOT}.new/starter-games/"
@@ -52,8 +52,8 @@ if [[ -d "${INSTALL_ROOT}.new/starter-games-overlay" ]]; then
   rm -rf "${INSTALL_ROOT}.new/starter-games-overlay"
 fi
 # Also update _sdk inside /var/lib/xploreos/apps if present
-if [[ -f "${INSTALL_ROOT}.new/starter-games/_sdk/xploreos-sdk.js" && -d /var/lib/xploreos/apps/_sdk ]]; then
-  cp -f "${INSTALL_ROOT}.new/starter-games/_sdk/xploreos-sdk.js" /var/lib/xploreos/apps/_sdk/xploreos-sdk.js
+if [[ -d "${INSTALL_ROOT}.new/starter-games/_sdk" && -d /var/lib/xploreos/apps/_sdk ]]; then
+  cp -a "${INSTALL_ROOT}.new/starter-games/_sdk/." /var/lib/xploreos/apps/_sdk/
 fi
 
 # Atomic swap of /opt/xploreos-v03
@@ -69,12 +69,19 @@ mkdir -p "${RUNNERS_DIR}"
 cp -a "${INSTALL_ROOT}/runners/." "${RUNNERS_DIR}/"
 chmod 0755 "${RUNNERS_DIR}"/*.sh "${RUNNERS_DIR}"/*.py 2>/dev/null || true
 
-# Install updated OS configs (/etc/sway/config, /etc/keyd/default.conf, /etc/nftables, chromium policy)
+# Install updated OS configs (/etc/sway/config, /etc/keyd/*.conf, /etc/nftables, chromium policy)
 mkdir -p /etc/sway /etc/keyd /etc/nftables /etc/chromium/policies/managed /etc/xploreos
 sed \
   -e 's|/usr/libexec/xploreos/|/usr/local/libexec/xploreos/|g' \
   "${INSTALL_ROOT}/etc/sway/config" > /etc/sway/config
-cp -f "${INSTALL_ROOT}/etc/keyd/default.conf" /etc/keyd/default.conf
+for keyd_conf in "${INSTALL_ROOT}"/etc/keyd/*.conf; do
+  [[ -f "${keyd_conf}" ]] || continue
+  cp -f "${keyd_conf}" "/etc/keyd/$(basename "${keyd_conf}")"
+  chmod 0644 "/etc/keyd/$(basename "${keyd_conf}")"
+done
+if command -v keyd >/dev/null 2>&1; then
+  keyd reload 2>/dev/null || true
+fi
 cp -f "${INSTALL_ROOT}/etc/nftables/xploreos-sandbox.nft" /etc/nftables/xploreos-sandbox.nft
 chmod 0640 /etc/nftables/xploreos-sandbox.nft
 cp -f "${INSTALL_ROOT}/etc/chromium/policies/managed/xploreos.json" /etc/chromium/policies/managed/xploreos.json

@@ -36,6 +36,7 @@ interface ProfileRow {
   avatar_url: string;
   theme: string;
   visual_theme?: string;
+  mac_keyboard_mode?: number;
   daily_limit_minutes: number;
   apps_restricted: number;
   sort_order: number;
@@ -57,6 +58,7 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
       avatar_url TEXT NOT NULL,
       theme TEXT NOT NULL DEFAULT 'explorers',
       visual_theme TEXT NOT NULL DEFAULT 'obsidian',
+      mac_keyboard_mode INTEGER NOT NULL DEFAULT 1,
       daily_limit_minutes INTEGER NOT NULL DEFAULT 90,
       apps_restricted INTEGER NOT NULL DEFAULT 0,
       sort_order INTEGER NOT NULL DEFAULT 0,
@@ -79,6 +81,12 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
     'profiles',
     'visual_theme',
     "ALTER TABLE profiles ADD COLUMN visual_theme TEXT NOT NULL DEFAULT 'obsidian';"
+  );
+  addColumn(
+    sqlite,
+    'profiles',
+    'mac_keyboard_mode',
+    'ALTER TABLE profiles ADD COLUMN mac_keyboard_mode INTEGER NOT NULL DEFAULT 1;'
   );
   addColumn(
     sqlite,
@@ -180,6 +188,7 @@ function rowToChild(sqlite: SqlDb, row: ProfileRow): ChildProfile {
     avatarUrl: canonicalAvatarUrl(row.avatar_url),
     theme: isAgeTheme(row.theme) ? row.theme : 'explorers',
     visualTheme: resolveVisualTheme(row.visual_theme),
+    macKeyboardMode: row.mac_keyboard_mode === undefined ? true : row.mac_keyboard_mode !== 0,
     dailyLimitMinutes: row.daily_limit_minutes,
     appsRestricted: row.apps_restricted === 1,
     allowedAppSlugs: allows.map((item) => item.app_slug),
@@ -207,6 +216,7 @@ export function listPickerProfiles(sqlite: SqlDb): PickerProfile[] {
       ? {
           theme: (isAgeTheme(row.theme) ? row.theme : 'explorers') as AgeTheme,
           visualTheme: resolveVisualTheme(row.visual_theme) as VisualTheme,
+          macKeyboardMode: row.mac_keyboard_mode === undefined ? true : row.mac_keyboard_mode !== 0,
         }
       : {}),
   }));
@@ -261,6 +271,7 @@ export function createChild(
     avatarUrl?: unknown;
     theme?: unknown;
     visualTheme?: unknown;
+    macKeyboardMode?: unknown;
     dailyLimitMinutes?: unknown;
   },
   allAppSlugs: string[]
@@ -269,6 +280,7 @@ export function createChild(
   if (!displayName) return { ok: false, error: 'Name needs 1–24 letters' };
   const theme = isAgeTheme(input.theme) ? input.theme : 'explorers';
   const visualTheme = resolveVisualTheme(input.visualTheme);
+  const macKeyboardMode = input.macKeyboardMode === undefined ? 1 : input.macKeyboardMode ? 1 : 0;
   const daily = Number(input.dailyLimitMinutes ?? 90);
   if (!Number.isInteger(daily) || daily < 10 || daily > 480) {
     return { ok: false, error: 'Daily limit must be between 10 and 480 minutes' };
@@ -284,10 +296,10 @@ export function createChild(
   sqlite
     .prepare(
       `INSERT INTO profiles
-        (id, kind, display_name, avatar_url, theme, visual_theme, daily_limit_minutes, apps_restricted, sort_order, created_at)
-       VALUES (?, 'child', ?, ?, ?, ?, ?, 0, ?, ?)`
+        (id, kind, display_name, avatar_url, theme, visual_theme, mac_keyboard_mode, daily_limit_minutes, apps_restricted, sort_order, created_at)
+       VALUES (?, 'child', ?, ?, ?, ?, ?, ?, 0, ?, ?)`
     )
-    .run(id, displayName, avatar, theme, visualTheme, daily, Number(sortRow?.n ?? 0) + 1, Math.floor(Date.now() / 1000));
+    .run(id, displayName, avatar, theme, visualTheme, macKeyboardMode, daily, Number(sortRow?.n ?? 0) + 1, Math.floor(Date.now() / 1000));
   if (allAppSlugs.length > 0) {
     const insert = sqlite.prepare('INSERT OR IGNORE INTO profile_app_allows (profile_id, app_slug) VALUES (?, ?)');
     for (const slug of allAppSlugs) insert.run(id, slug);
@@ -305,6 +317,7 @@ export function updateChild(
     avatarUrl?: unknown;
     theme?: unknown;
     visualTheme?: unknown;
+    macKeyboardMode?: unknown;
     dailyLimitMinutes?: unknown;
   }
 ): { ok: true; child: ChildProfile } | { ok: false; error: string } {
@@ -321,6 +334,11 @@ export function updateChild(
         ? patch.visualTheme
         : null;
   if (!visualTheme) return { ok: false, error: 'Unknown visual theme' };
+  if (patch.macKeyboardMode !== undefined && typeof patch.macKeyboardMode !== 'boolean') {
+    return { ok: false, error: 'macKeyboardMode must be a boolean' };
+  }
+  const macKeyboardMode =
+    patch.macKeyboardMode === undefined ? existing.macKeyboardMode : patch.macKeyboardMode;
   const daily =
     patch.dailyLimitMinutes === undefined ? existing.dailyLimitMinutes : Number(patch.dailyLimitMinutes);
   if (!Number.isInteger(daily) || daily < 10 || daily > 480) {
@@ -336,10 +354,10 @@ export function updateChild(
   sqlite
     .prepare(
       `UPDATE profiles
-       SET display_name = ?, avatar_url = ?, theme = ?, visual_theme = ?, daily_limit_minutes = ?
+       SET display_name = ?, avatar_url = ?, theme = ?, visual_theme = ?, mac_keyboard_mode = ?, daily_limit_minutes = ?
        WHERE id = ? AND kind = 'child'`
     )
-    .run(displayName, avatar, theme, visualTheme, daily, id);
+    .run(displayName, avatar, theme, visualTheme, macKeyboardMode ? 1 : 0, daily, id);
   const child = getChild(sqlite, id);
   if (!child) return { ok: false, error: 'Child profile not found' };
   return { ok: true, child };

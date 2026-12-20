@@ -1,0 +1,509 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Next-Word Loom — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .loom-main {
+      flex: 1;
+      min-height: 0;
+      padding: 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+
+    /* Mission Prompt Banner */
+    .loom-mission {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface);
+    }
+    .loom-mission-text {
+      font-weight: 700;
+      font-size: var(--xg-label);
+      line-height: 1.3;
+    }
+    .loom-mission-sub {
+      font-size: 12.5px;
+      color: var(--xg-muted);
+      margin-top: 2px;
+    }
+
+    /* Top Track: Snap-Fit Token Bricks */
+    .loom-track-card {
+      flex: none;
+      padding: 10px 12px;
+      gap: 8px;
+    }
+    .loom-track-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--xg-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .token-track {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-height: 46px;
+    }
+    .tok-brick {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
+      font-weight: 700;
+      font-size: var(--xg-label);
+      box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+      transition: transform 110ms ease, border-color 110ms ease, background 110ms ease;
+    }
+    .tok-id {
+      font-family: var(--xg-font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(128, 128, 128, 0.18);
+      color: var(--xg-muted);
+    }
+    .tok-brick.kind-prefix {
+      border-color: var(--xg-accent);
+      background: rgba(56, 189, 248, 0.16);
+    }
+    .tok-brick.kind-root {
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.16);
+    }
+    .tok-brick.kind-suffix {
+      border-color: var(--xg-warn);
+      background: rgba(245, 158, 11, 0.18);
+    }
+    .tok-brick.kind-homograph {
+      border-color: var(--xg-warn);
+      background: rgba(245, 158, 11, 0.16);
+    }
+    .tok-brick.kind-context-anchor {
+      cursor: pointer;
+      border-color: var(--xg-accent);
+      border-width: 2px;
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      box-shadow: var(--xg-btn-shadow);
+    }
+    .tok-brick.kind-context-anchor .tok-id {
+      background: rgba(0, 0, 0, 0.18);
+      color: inherit;
+    }
+    .tok-brick.kind-context-anchor:hover {
+      transform: translateY(-2px);
+    }
+    .tok-brick.kind-slot {
+      border-style: dashed;
+      border-width: 2px;
+      border-color: var(--xg-accent);
+      background: rgba(56, 189, 248, 0.08);
+      min-width: 84px;
+      justify-content: center;
+      color: var(--xg-accent);
+    }
+    .tok-brick.kind-woven-ok {
+      border-color: var(--xg-ok);
+      background: var(--xg-ok);
+      color: #ffffff;
+    }
+    .tok-brick.kind-woven-ok .tok-id {
+      background: rgba(0, 0, 0, 0.22);
+      color: #ffffff;
+    }
+    .tok-brick.kind-woven-wild {
+      border-color: var(--xg-warn);
+      background: var(--xg-warn);
+      color: #0f172a;
+    }
+    .tok-brick.kind-woven-wild .tok-id {
+      background: rgba(0, 0, 0, 0.15);
+      color: #0f172a;
+    }
+    .tok-brick.kind-anchor-placed {
+      cursor: pointer;
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.18);
+    }
+    .morph-plus {
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      color: var(--xg-muted);
+      font-size: 14px;
+    }
+
+    /* Center Split: Crew-Dragon Telemetry Meter + Scene Stage */
+    .loom-center {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr);
+      gap: 12px;
+    }
+
+    /* SpaceX Crew-Dragon 4-Bar Probability Meter */
+    .meter-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+    .meter-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .meter-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--xg-muted);
+      font-family: var(--xg-font-mono);
+    }
+    .meter-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      justify-content: center;
+    }
+    .prob-row {
+      width: 100%;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: transform 90ms ease, border-color 110ms ease;
+    }
+    .prob-row:not(:disabled):hover {
+      border-color: var(--xg-accent);
+      transform: translateX(2px);
+    }
+    .prob-row:disabled {
+      cursor: not-allowed;
+      opacity: 0.88;
+    }
+    .prob-row.is-selected {
+      border-width: 2px;
+      border-color: var(--xg-ok);
+    }
+    .prob-row.is-wild-selected {
+      border-width: 2px;
+      border-color: var(--xg-warn);
+    }
+    .prob-row-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .prob-word {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 800;
+      font-size: var(--xg-label);
+    }
+    .prob-pct {
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 14px;
+      min-width: 56px;
+      text-align: right;
+    }
+    .prob-track {
+      position: relative;
+      height: 14px;
+      border-radius: 6px;
+      background: rgba(128, 128, 128, 0.18);
+      overflow: hidden;
+      background-image: repeating-linear-gradient(
+        to right,
+        transparent 0%,
+        transparent 24.5%,
+        rgba(128, 128, 128, 0.28) 24.5%,
+        rgba(128, 128, 128, 0.28) 25%
+      );
+    }
+    .prob-fill {
+      height: 100%;
+      border-radius: 6px;
+      transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease;
+    }
+    .prob-fill.band-high { background: var(--xg-ok); }
+    .prob-fill.band-mid { background: var(--xg-accent); }
+    .prob-fill.band-wild { background: var(--xg-warn); }
+
+    .prob-badge {
+      font-size: 10.5px;
+      font-weight: 800;
+      font-family: var(--xg-font-mono);
+      padding: 2px 6px;
+      border-radius: 999px;
+      text-transform: uppercase;
+    }
+    .prob-badge.band-high { background: rgba(16, 185, 129, 0.18); color: var(--xg-ok); }
+    .prob-badge.band-mid { background: rgba(56, 189, 248, 0.18); color: var(--xg-accent); }
+    .prob-badge.band-wild { background: rgba(245, 158, 11, 0.2); color: var(--xg-warn); }
+
+    .meter-scale {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--xg-font-mono);
+      font-size: 10.5px;
+      color: var(--xg-muted);
+      padding: 0 2px;
+    }
+
+    /* Hard Mode Anchor Bank inside Meter Card */
+    .anchor-bank {
+      margin-top: 4px;
+      padding-top: 8px;
+      border-top: var(--xg-border-width) solid var(--xg-border);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .anchor-bank-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .anchor-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 10px;
+      border-radius: 9px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      font-size: 13.5px;
+      font-weight: 700;
+      box-shadow: var(--xg-btn-shadow);
+    }
+    .anchor-chip.is-used {
+      background: var(--xg-ok);
+      color: #ffffff;
+      border-color: var(--xg-ok);
+    }
+
+    /* Dynamic SVG Scene Preview */
+    .scene-card {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .scene-stage {
+      flex: 1;
+      min-height: 150px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--xg-surface-2);
+    }
+    .scene-stage svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .scene-caption {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.35;
+      padding: 7px 10px;
+      border-radius: 9px;
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border);
+      min-height: 44px;
+    }
+    .target-spec-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    /* Bottom Control Rail */
+    .loom-controls {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 9px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface);
+    }
+    .slider-group {
+      flex: 1;
+      min-width: 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .slider-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 800;
+    }
+    .temp-slider {
+      width: 100%;
+      accent-color: var(--xg-accent);
+      cursor: pointer;
+      height: 22px;
+    }
+    .slider-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-family: var(--xg-font-mono);
+      color: var(--xg-muted);
+    }
+    .rail-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .shield-btn.is-on {
+      background: var(--xg-ok);
+      color: #ffffff;
+      border-color: var(--xg-ok);
+    }
+    .shield-btn.is-risk {
+      border-color: var(--xg-warn);
+      color: var(--xg-warn);
+    }
+
+    @keyframes popSnap {
+      0% { transform: scale(0.86); }
+      70% { transform: scale(1.06); }
+      100% { transform: scale(1); }
+    }
+    .pop-snap { animation: popSnap 200ms ease; }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header id="modeBar"></header>
+    <main class="loom-main">
+      <section class="loom-mission" id="missionBar">
+        <div>
+          <div class="loom-mission-text" id="missionText">Loading Next-Word Loom...</div>
+          <div class="loom-mission-sub" id="missionSub"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <button type="button" class="xg-btn xg-btn-sm" id="speakBtn" title="Read sentence aloud">🔊 Read</button>
+          <button type="button" class="xg-btn xg-btn-sm xg-btn-ok" id="nextBtn" style="display:none;">Next Round →</button>
+        </div>
+      </section>
+
+      <section class="xg-card loom-track-card">
+        <div class="loom-track-head">
+          <span id="trackLabel">Token Track (Word &amp; Sub-Word IDs)</span>
+          <span id="trackDomainPill" class="xg-pill">Starlight Orbit</span>
+        </div>
+        <div class="token-track" id="tokenTrack" aria-live="polite"></div>
+      </section>
+
+      <section class="loom-center">
+        <div class="xg-card meter-card">
+          <div class="meter-header">
+            <span class="meter-title" id="meterTitle">SOFTMAX PROBABILITY METER</span>
+            <span class="xg-pill" id="lockPill" style="display:none;">🔒 Clicks Locked — Steer via Anchors</span>
+          </div>
+          <div class="meter-grid" id="meterGrid"></div>
+          <div class="meter-scale"><span>0%</span><span>25%</span><span>50%</span><span>75%</span><span>100%</span></div>
+          <div class="anchor-bank" id="anchorBank" style="display:none;">
+            <div class="meter-title">STARTER ANCHOR TOKENS (SNAP 3 INTO TRACK)</div>
+            <div class="anchor-bank-grid" id="anchorBankGrid"></div>
+          </div>
+        </div>
+
+        <div class="xg-card scene-card">
+          <div class="meter-header">
+            <span class="meter-title">LIVE WOVEN SCENE</span>
+            <span class="xg-pill" id="sceneStatusPill">Ready</span>
+          </div>
+          <div class="target-spec-row" id="targetSpecRow" style="display:none;"></div>
+          <div class="scene-stage" id="sceneStage"></div>
+          <div class="scene-caption" id="sceneCaption">Weave a token to bring the scene to life!</div>
+        </div>
+      </section>
+
+      <footer class="loom-controls">
+        <div class="slider-group">
+          <div class="slider-label-row">
+            <span>🌡️ Surprise Slider (Temperature)</span>
+            <span class="xg-pill" id="tempReadout">T = 0.50 · Balanced</span>
+          </div>
+          <input
+            type="range"
+            id="tempSlider"
+            class="temp-slider"
+            min="0.1"
+            max="1.4"
+            step="0.05"
+            value="0.50"
+            aria-label="Surprise Temperature Slider"
+          />
+          <div class="slider-ticks">
+            <span>0.1 Calm</span>
+            <span id="sweetSpotLabel">0.6 Balanced</span>
+            <span>1.4 Wild</span>
+          </div>
+        </div>
+
+        <div class="rail-actions">
+          <button type="button" class="xg-btn shield-btn" id="repeatShieldBtn" aria-pressed="false">
+            🛡️ Repeat Shield: OFF
+          </button>
+          <button type="button" class="xg-btn xg-btn-primary" id="autoWeaveBtn">
+            ✨ Auto-Weave
+          </button>
+        </div>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

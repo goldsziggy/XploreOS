@@ -206,6 +206,7 @@ export class SystemControlsService {
   private readonly hasRunuser: boolean;
   private readonly hasBrightnessctl: boolean;
   private readonly hasNmcli: boolean;
+  private readonly hasKeyd: boolean;
   private readonly displayBacklightDev: SysfsBacklightDevice | null;
   private readonly keyboardBacklightDev: SysfsBacklightDevice | null;
   private readonly hasPowerSupplySysfs: boolean;
@@ -257,6 +258,7 @@ export class SystemControlsService {
       }
       this.hasBrightnessctl = findBinaryOnLinux('brightnessctl');
       this.hasNmcli = findBinaryOnLinux('nmcli');
+      this.hasKeyd = findBinaryOnLinux('keyd');
       this.displayBacklightDev = findSysfsDisplayBacklight();
       this.keyboardBacklightDev = findSysfsKeyboardBacklight();
       this.hasPowerSupplySysfs = existsSync('/sys/class/power_supply');
@@ -276,6 +278,7 @@ export class SystemControlsService {
       this.hasRunuser = false;
       this.hasBrightnessctl = false;
       this.hasNmcli = false;
+      this.hasKeyd = false;
       this.displayBacklightDev = null;
       this.keyboardBacklightDev = null;
       this.hasPowerSupplySysfs = false;
@@ -1215,6 +1218,34 @@ export class SystemControlsService {
     }
     this.persistState();
     return this.getState();
+  }
+
+  // =========================================================================
+  // Dual-Layer keyd Mac Keyboard Mode (Mac shortcuts vs standard PC mode)
+  // =========================================================================
+  async applyMacKeyboardMode(enabled: boolean, forceReload = false): Promise<boolean> {
+    if (process.platform !== 'linux' || !this.hasKeyd) {
+      return false;
+    }
+    const src = enabled ? '/etc/keyd/mac-mode.conf' : '/etc/keyd/pc-mode.conf';
+    const dst = '/etc/keyd/default.conf';
+    if (!existsSync(src)) {
+      return false;
+    }
+    try {
+      const nextContent = readFileSync(src, 'utf8');
+      if (!forceReload && existsSync(dst)) {
+        const curContent = readFileSync(dst, 'utf8');
+        if (curContent === nextContent) {
+          return true;
+        }
+      }
+      writeFileSync(dst, nextContent, 'utf8');
+      await execFileAsync('keyd', ['reload'], { timeout: 5_000 });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // =========================================================================

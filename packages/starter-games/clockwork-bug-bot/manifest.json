@@ -12,7 +12,7 @@
   "unlockCostCoins": 0,
   "sessionBlockMinutes": 15,
   "subjects": ["logic", "math"],
-  "gradePacks": ["K", "1"],
+  "gradePacks": ["K", "1", "2"],
   "webapp": {
     "mode": "local-bundle",
     "entryUrl": "/games/clockwork-bug-bot/index.html",

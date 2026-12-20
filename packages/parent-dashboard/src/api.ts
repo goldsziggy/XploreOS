@@ -98,6 +98,7 @@ export interface DashboardChild {
   avatarUrl: string;
   theme: AgeTheme;
   visualTheme?: VisualTheme;
+  macKeyboardMode?: boolean;
   dailyLimitMinutes: number;
   appsRestricted: boolean;
   allowedAppSlugs: string[];
@@ -146,6 +147,7 @@ export const DEFAULT_POLICIES: SystemPolicies = {
   bedtimeOverrideUntilMs: 0,
   dictationHotkey: 'right_cmd',
   dictationMode: 'both',
+  macKeyboardMode: true,
 };
 
 export const DEFAULT_DEVICE_CONTROLS: DeviceControlsState = {
@@ -958,6 +960,12 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     bedtimeOverrideUntilMs,
     dictationHotkey: normalizeDictationHotkey(rawPolicies.dictationHotkey),
     dictationMode: normalizeDictationMode(rawPolicies.dictationMode),
+    macKeyboardMode:
+      rawPolicies.macKeyboardMode !== undefined
+        ? Boolean(rawPolicies.macKeyboardMode)
+        : rawPolicies.mac_keyboard_mode !== undefined
+          ? Boolean(rawPolicies.mac_keyboard_mode)
+          : DEFAULT_POLICIES.macKeyboardMode,
   };
 
   const overrides: AdminOverridesState = {
@@ -1235,6 +1243,7 @@ export async function updateDashboardChild(
   patch: {
     theme?: AgeTheme;
     visualTheme?: VisualTheme;
+    macKeyboardMode?: boolean;
     dailyLimitMinutes?: number;
     displayName?: string;
     avatarUrl?: string;
@@ -1275,7 +1284,7 @@ export async function resumePausedPlay(bonusMinutes: number) {
   );
 }
 
-export async function updatePolicies(policies: SystemPolicies) {
+export async function updatePolicies(policies: Partial<SystemPolicies>) {
   return apiRequest<{ ok?: boolean; policies?: SystemPolicies }>('/api/admin/policies', {
     method: 'PUT',
     body: JSON.stringify(policies),

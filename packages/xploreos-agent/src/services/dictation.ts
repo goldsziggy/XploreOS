@@ -23,10 +23,36 @@ const execFileAsync = promisify(execFile);
 
 // Linux input-event-codes.h constants
 export const EV_KEY = 1;
+export const KEY_LEFTCTRL = 29;
+export const KEY_LEFTSHIFT = 42;
+export const KEY_RIGHTSHIFT = 54;
+export const KEY_LEFTALT = 56;
+export const KEY_CAPSLOCK = 58;
+export const KEY_RIGHTCTRL = 97;
 export const KEY_RIGHTALT = 100;
 export const KEY_LEFTMETA = 125; // Strictly ignored so Left Cmd shortcuts never collide!
 export const KEY_RIGHTMETA = 126;
 export const KEY_F13 = 183;
+
+const MODIFIER_KEY_CODES = new Set<number>([
+  KEY_LEFTCTRL,
+  KEY_LEFTSHIFT,
+  KEY_RIGHTSHIFT,
+  KEY_LEFTALT,
+  KEY_CAPSLOCK,
+  KEY_RIGHTCTRL,
+  KEY_RIGHTALT,
+  KEY_LEFTMETA,
+  KEY_RIGHTMETA,
+]);
+
+/**
+ * Returns true if the Linux evdev keycode is a pure modifier key
+ * (Shift 42/54, Ctrl 29/97, Alt 56/100, Meta 125/126, CapsLock 58).
+ */
+export function isModifierKeyCode(code: number): boolean {
+  return MODIFIER_KEY_CODES.has(code);
+}
 
 export const EVDEV_EVENT_SIZE_64 = 24;
 
@@ -733,9 +759,11 @@ export class HandyDictationService {
   private evdevProc: ChildProcess | null = null;
   private detectedEngine: DetectedSttEngine | null = null;
 
-  // Press/release & latch tracking
+  // Press/release, chord-cancel & latch tracking
   private pressStartedAtMs = 0;
   private lastQuickTapReleaseMs = 0;
+  private hotkeyHeld = false;
+  private chordCancelled = false;
   private lastEvdevKeyEvent: { code: number; value: number; atMs: number } | null = null;
 
   // Audio capture state
@@ -802,6 +830,8 @@ export class HandyDictationService {
       this.state.mode = input.mode;
     }
     this.lastQuickTapReleaseMs = 0;
+    this.hotkeyHeld = false;
+    this.chordCancelled = false;
 
     if (this.state.hotkey === 'disabled' && this.state.status === 'listening') {
       this.cancelCaptureToIdle();
@@ -827,6 +857,8 @@ export class HandyDictationService {
 
   async stop(): Promise<void> {
     this.started = false;
+    this.hotkeyHeld = false;
+    this.chordCancelled = false;
     this.detachEvdevListeners();
     this.clearTimers();
     this.killCaptureProcess();
@@ -849,17 +881,35 @@ export class HandyDictationService {
 
   /**
    * Processes a decoded Linux EV_KEY event `(code, value)` from evdev (or unit tests).
-   * Strictly ignores `KEY_LEFTMETA` (125) and repeat (`value === 2`).
+   * Strictly ignores `KEY_LEFTMETA` (125) and repeat (`value === 2`), and immediately
+   * aborts capture if any non-modifier key is pressed while the dictation hotkey is held
+   * (chord-cancel rule so `Right Cmd + Key` Mac shortcuts never trigger STT).
    */
   handleEvdevKeyEvent(code: number, value: number, nowMs = Date.now()): void {
     if (this.disposed) return;
     if (this.state.hotkey === 'disabled') return;
-    // Left Command MUST NEVER collide with macOS/Sway shortcuts (Cmd+S, Cmd+Z, Cmd+Space, Cmd+Tab)
-    if (code === KEY_LEFTMETA) return;
-    const expectedCode = HOTKEY_TO_CODE[this.state.hotkey];
-    if (code !== expectedCode) return;
     // Ignore auto-repeat
     if (value !== 0 && value !== 1) return;
+
+    const expectedCode = HOTKEY_TO_CODE[this.state.hotkey];
+
+    // Chord Cancel Rule: if the dictation hotkey is held and a non-modifier key is pressed
+    // (e.g. Right Cmd + ArrowLeft/Right/C/V/S/Z/Backspace), abort mic capture immediately!
+    if (this.hotkeyHeld && code !== expectedCode) {
+      if (value === 1 && !isModifierKeyCode(code)) {
+        const shouldCancel = !this.chordCancelled || this.state.status === 'listening';
+        this.chordCancelled = true;
+        this.lastQuickTapReleaseMs = 0;
+        if (shouldCancel) {
+          this.cancelCaptureToIdle();
+        }
+      }
+      return;
+    }
+
+    // Left Command MUST NEVER collide with macOS/Sway shortcuts (Cmd+S, Cmd+Z, Cmd+Space, Cmd+Tab)
+    if (code === KEY_LEFTMETA) return;
+    if (code !== expectedCode) return;
 
     // Deduplicate identical (code, value) bursts within 25ms when both physical and keyd virtual keyboards emit
     if (
@@ -871,6 +921,18 @@ export class HandyDictationService {
       return;
     }
     this.lastEvdevKeyEvent = { code, value, atMs: nowMs };
+
+    if (value === 1) {
+      this.hotkeyHeld = true;
+      this.chordCancelled = false;
+    } else {
+      this.hotkeyHeld = false;
+      if (this.chordCancelled) {
+        this.chordCancelled = false;
+        this.lastQuickTapReleaseMs = 0;
+        return;
+      }
+    }
 
     const mode = this.state.mode;
 
@@ -1199,7 +1261,7 @@ export class HandyDictationService {
             void this.ensureMacMicUnmuted(true);
             this.state.status = 'error';
             this.state.silentWarning = true;
-            this.state.error = 'Mic is muted or silent';
+            this.state.error = 'Mic silent — check volume';
             this.emitState();
             this.scheduleResetToIdle(ERROR_RESET_DELAY_MS);
             return;

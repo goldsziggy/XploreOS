@@ -72,6 +72,7 @@ export const systemPolicies = sqliteTable('system_policies', {
   bedtimeOverrideUntilMs: integer('bedtime_override_until_ms').default(0).notNull(),
   dictationHotkey: text('dictation_hotkey').default('right_cmd').notNull(),
   dictationMode: text('dictation_mode').default('both').notNull(),
+  macKeyboardMode: integer('mac_keyboard_mode', { mode: 'boolean' }).default(true).notNull(),
   parentPin: text('parent_pin').default('1234').notNull(),
   pinMustChange: integer('pin_must_change', { mode: 'boolean' }).default(true).notNull(),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),

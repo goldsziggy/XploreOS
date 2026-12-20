@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" width="320" height="200">
+  <defs>
+    <linearGradient id="vb-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0E1721"/>
+      <stop offset="100%" stop-color="#172536"/>
+    </linearGradient>
+    <linearGradient id="vb-shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="200" fill="url(#vb-bg)"/>
+  <!-- Subtle Radar Rings -->
+  <g fill="none" stroke="#38BDF8" stroke-opacity="0.12" stroke-width="1.2">
+    <circle cx="228" cy="108" r="34"/>
+    <circle cx="228" cy="108" r="60"/>
+    <circle cx="228" cy="108" r="86"/>
+  </g>
+  <!-- Top Badge -->
+  <rect x="18" y="16" width="144" height="20" rx="10" fill="#0A111A" stroke="#10B981" stroke-opacity="0.6"/>
+  <circle cx="30" cy="26" r="4" fill="#10B981"/>
+  <text x="41" y="30" font-family="ui-monospace, SFMono-Regular, monospace" font-size="10" font-weight="700" fill="#A7F3D0" letter-spacing="0.8">AI LAB · VERIFY</text>
+
+  <!-- Left: Evidence Checklist Card -->
+  <g transform="translate(20, 50)">
+    <rect width="146" height="122" rx="11" fill="#111C2A" stroke="#334155" stroke-width="1.8"/>
+    <!-- Row 1: Verified -->
+    <circle cx="22" cy="28" r="9" fill="#064E3B" stroke="#10B981" stroke-width="1.6"/>
+    <path d="M18 28 L21 31 L27 24" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="40" y="23" width="88" height="9" rx="4.5" fill="#E2E8F0" fill-opacity="0.85"/>
+
+    <!-- Row 2: Hallucination Flag -->
+    <circle cx="22" cy="61" r="9" fill="#451A03" stroke="#F59E0B" stroke-width="1.6"/>
+    <text x="22" y="65" text-anchor="middle" font-family="ui-monospace, monospace" font-size="12" font-weight="900" fill="#FDE68A">!</text>
+    <rect x="40" y="56" width="72" height="9" rx="4.5" fill="#F59E0B" fill-opacity="0.72"/>
+
+    <!-- Row 3: PII Redacted -->
+    <circle cx="22" cy="94" r="9" fill="#450A0A" stroke="#EF4444" stroke-width="1.6"/>
+    <path d="M18 90 L26 98 M26 90 L18 98" stroke="#FCA5A5" stroke-width="2" stroke-linecap="round"/>
+    <rect x="40" y="89" width="82" height="9" rx="4.5" fill="#1E293B" stroke="#EF4444" stroke-dasharray="3 2"/>
+  </g>
+
+  <!-- Right: Privacy Shield + Inspection Magnifier -->
+  <g transform="translate(228, 108)">
+    <path d="M0 -46 L38 -30 V4 C38 30 20 48 0 56 C-20 48 -38 30 -38 4 V-30 Z" fill="url(#vb-shield)" stroke="#A7F3D0" stroke-width="2.2"/>
+    <path d="M-13 2 L-3 12 L17 -10" fill="none" stroke="#ECFDF5" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Magnifying Lens Overlay -->
+    <circle cx="34" cy="30" r="18" fill="#0F172A" fill-opacity="0.86" stroke="#38BDF8" stroke-width="3"/>
+    <line x1="47" y1="43" x2="60" y2="56" stroke="#38BDF8" stroke-width="5" stroke-linecap="round"/>
+    <circle cx="30" cy="26" r="4" fill="#38BDF8" fill-opacity="0.5"/>
+  </g>
+</svg>

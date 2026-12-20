@@ -1,273 +1,266 @@
 <!doctype html>
 <html lang="en">
 <head>
-<script type="module" src="/games/_sdk/legacy-theme.js"></script>
-<meta charset="UTF-8" /><title>Sir Clanks-a-Lot's Clockwork Quest</title>
-<style>
-  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-  body {
-    margin: 0;
-    font-family: 'Nunito', 'Trebuchet MS', system-ui, sans-serif;
-    background: radial-gradient(circle at top, #FFF8E3 0%, #F1DCAB 100%);
-    color: #3E230B;
-    height: 100vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-  }
-  .game-hud {
-    height: 54px;
-    background: linear-gradient(180deg, #F8DF9D 0%, #E3B353 100%);
-    border-bottom: 3px solid #B88025;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 18px;
-    font-weight: 900;
-    box-shadow: 0 4px 12px rgba(74, 42, 10, 0.15);
-  }
-  .tactile-btn, .tactile-icon {
-    position: relative;
-    cursor: pointer;
-    border: 3px solid #B67F22;
-    border-radius: 16px;
-    background: linear-gradient(180deg, #FFF5D6 0%, #F3CF7A 100%);
-    color: #4A2A0A;
-    font-weight: 900;
-    font-family: inherit;
-    box-shadow: 0 5px 0 #9E6B19, 0 8px 16px rgba(60, 35, 10, 0.18);
-    transition: transform 130ms cubic-bezier(0.34, 1.56, 0.64, 1),
-                box-shadow 110ms ease,
-                filter 110ms ease;
-    outline: none;
-  }
-  .tactile-btn:hover, .tactile-icon:hover,
-  .tactile-btn:focus-visible, .tactile-icon:focus-visible {
-    transform: translateY(-4px) scale(1.06);
-    box-shadow: 0 9px 0 #9E6B19, 0 0 18px rgba(255, 204, 64, 0.75), 0 14px 22px rgba(60, 35, 10, 0.24);
-    filter: brightness(1.06);
-  }
-  .tactile-btn:active, .tactile-icon:active, .tactile-pressed {
-    transform: translateY(4px) scale(0.94) !important;
-    box-shadow: 0 1px 0 #9E6B19, inset 0 3px 6px rgba(80, 42, 5, 0.28) !important;
-    filter: brightness(0.95) !important;
-  }
-  .btn-green {
-    background: linear-gradient(180deg, #5CE08E 0%, #24A159 100%);
-    border-color: #16733D;
-    color: #fff;
-    box-shadow: 0 5px 0 #125E31, 0 8px 16px rgba(20, 80, 45, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-green:hover { box-shadow: 0 9px 0 #125E31, 0 0 18px rgba(92, 224, 142, 0.75); }
-  .btn-blue {
-    background: linear-gradient(180deg, #67B8FF 0%, #2378D8 100%);
-    border-color: #17549E;
-    color: #fff;
-    box-shadow: 0 5px 0 #12437F, 0 8px 16px rgba(20, 60, 120, 0.25);
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  .btn-orange {
-    background: linear-gradient(180deg, #FFB85C 0%, #E57A1E 100%);
-    border-color: #A8520B;
-    color: #fff;
-    box-shadow: 0 5px 0 #894207;
-    text-shadow: 0 1px 2px rgba(0,0,0,0.3);
-  }
-  @keyframes wobble {
-    0%, 100% { transform: rotate(0deg); }
-    25% { transform: rotate(-6deg); }
-    75% { transform: rotate(6deg); }
-  }
-  @keyframes popIn {
-    0% { transform: scale(0.4); opacity: 0; }
-    80% { transform: scale(1.12); opacity: 1; }
-    100% { transform: scale(1); opacity: 1; }
-  }
-  .speech-bubble {
-    background: #FFFDF8;
-    border: 3px solid #C8963E;
-    border-radius: 20px;
-    padding: 12px 18px;
-    font-size: 18px;
-    font-weight: 800;
-    box-shadow: 0 6px 16px rgba(60,35,10,0.12);
-    animation: popIn 240ms ease;
-  }
-</style>
-<script>
-  const XploreSFX = (() => {
-    let ctx = null;
-    const ensure = () => {
-      if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-      if (ctx.state === 'suspended') ctx.resume();
-      return ctx;
-    };
-    const tone = (freq, endFreq, dur, type = 'sine', gainVal = 0.14) => {
-      try {
-        const c = ensure();
-        const osc = c.createOscillator();
-        const g = c.createGain();
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, c.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), c.currentTime + dur);
-        g.gain.setValueAtTime(gainVal, c.currentTime);
-        g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
-        osc.connect(g); g.connect(c.destination);
-        osc.start(); osc.stop(c.currentTime + dur);
-      } catch {}
-    };
-    return {
-      hover: () => tone(520, 660, 0.05, 'sine', 0.055),
-      click: () => tone(260, 140, 0.08, 'triangle', 0.14),
-      boing: () => tone(180, 620, 0.28, 'sine', 0.18),
-      splat: () => tone(210, 58, 0.32, 'sawtooth', 0.16),
-      burp:  () => tone(135, 72, 0.38, 'sawtooth', 0.18),
-      win:   () => {
-        tone(523, 523, 0.12, 'triangle', 0.16);
-        setTimeout(() => tone(659, 659, 0.12, 'triangle', 0.16), 110);
-        setTimeout(() => tone(784, 1046, 0.28, 'triangle', 0.2), 220);
-      },
-      speak: (text) => {
-        try {
-          if ('speechSynthesis' in window) {
-            window.speechSynthesis.cancel();
-            const u = new SpeechSynthesisUtterance(text);
-            u.rate = 0.96; u.pitch = 1.12;
-            window.speechSynthesis.speak(u);
-          }
-        } catch {}
-      },
-      completeMilestone: async (gameSlug, coins = 15, label = 'Quest Complete!') => {
-        XploreSFX.win();
-        window.parent.postMessage({ type: 'XPLOREOS_MILESTONE', slug: gameSlug, coins, label }, '*');
-        try {
-          await fetch('http://127.0.0.1:4000/api/kid/milestone', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug: gameSlug, coins, label })
-          });
-        } catch {}
-      }
-    };
-  })();
-
-  window.XploreOS = { completeMilestone: XploreSFX.completeMilestone };
-
-  document.addEventListener('pointerenter', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.hover();
-  }, true);
-  document.addEventListener('pointerdown', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.tactile-btn, .tactile-icon')) XploreSFX.click();
-  }, true);
-</script>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Sir Clanks-a-Lot's Clockwork Quest</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    .cb-split {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.15fr);
+      gap: 14px;
+    }
+    .cb-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cb-bubble {
+      padding: 10px 14px;
+      border-radius: var(--xg-radius);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      font-weight: 700;
+      font-size: var(--xg-label);
+      text-align: center;
+    }
+    .cb-clock-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      margin: auto 0;
+    }
+    .cb-clock-svg {
+      width: 204px;
+      height: 204px;
+      color: var(--xg-ink);
+      cursor: grab;
+      touch-action: none;
+    }
+    .cb-clock-svg:active { cursor: grabbing; }
+    .cb-digital {
+      font-family: var(--xg-font-mono);
+      font-size: 20px;
+      font-weight: 900;
+      color: var(--xg-accent);
+    }
+    .cb-clock-controls {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .cb-grid-meta {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--xg-muted);
+    }
+    .cb-grid-wrap {
+      display: grid;
+      place-items: center;
+      flex: 1;
+      min-height: 0;
+    }
+    .cb-grid {
+      display: grid;
+      gap: 5px;
+      width: min(360px, 100%);
+      aspect-ratio: 1;
+    }
+    .cb-cell {
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      display: grid;
+      place-items: center;
+      font-size: clamp(18px, 2.3vw, 26px);
+      font-weight: 900;
+      transition: transform 140ms ease, background 140ms ease;
+    }
+    .cb-cell.is-mud {
+      background: rgba(180, 83, 9, 0.25);
+      border-color: var(--xg-warn);
+    }
+    .cb-cell.is-goal {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: var(--xg-warn);
+    }
+    .cb-cell.is-key {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--xg-accent);
+    }
+    .cb-cell.is-door-locked {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: var(--xg-stop);
+    }
+    .cb-cell.is-door-open {
+      background: rgba(16, 185, 129, 0.2);
+      border-color: var(--xg-ok);
+    }
+    .cb-cell.is-bridge {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--xg-accent);
+      color: var(--xg-accent);
+      font-family: var(--xg-font-mono);
+    }
+    .cb-cell.is-crank {
+      background: rgba(168, 85, 247, 0.2);
+      border-color: #a855f7;
+    }
+    .cb-cell.is-bot {
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      transform: scale(1.06);
+      border-color: var(--xg-ink);
+    }
+    .cb-queue {
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: var(--xg-border-width) dashed var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .cb-queue-empty {
+      font-size: 13px;
+      color: var(--xg-muted);
+      font-weight: 700;
+    }
+    .cb-q-chip {
+      padding: 3px 8px;
+      border-radius: 8px;
+      background: var(--xg-surface);
+      border: 1px solid var(--xg-border-strong);
+      font-weight: 800;
+      font-size: 14px;
+    }
+    .cb-q-chip.is-loop {
+      border-color: var(--xg-accent);
+      color: var(--xg-accent);
+      font-family: var(--xg-font-mono);
+      font-size: 12.5px;
+    }
+    .cb-loop-panel {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--xg-surface-2);
+      border: 1px solid var(--xg-accent);
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .cb-loop-select {
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: var(--xg-surface);
+      color: var(--xg-ink);
+      border: 1px solid var(--xg-border-strong);
+      font-weight: 800;
+    }
+    .cb-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cb-arrows {
+      display: flex;
+      gap: 6px;
+    }
+    .cb-arrows .xg-btn {
+      min-width: 48px;
+      padding: 6px 10px;
+      font-size: 20px;
+    }
+    .cb-run-btns {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    @media (max-width: 900px) {
+      .cb-split { grid-template-columns: 1fr; }
+    }
+  </style>
 </head>
 <body>
-  <div class="game-hud">
-    <div>🪲 SIR CLANKS-A-LOT'S CLOCKWORK QUEST</div>
-    <div id="phaseBadge">Step 1: Set Wake-Up Clock!</div>
-    <div style="background:#16733D;color:#fff;padding:4px 12px;border-radius:999px;">WIN = +15 🪙</div>
+  <div class="xg-app">
+    <header id="topBar"></header>
+    <main class="xg-main">
+      <div class="cb-split">
+        <section class="xg-card">
+          <div class="cb-panel-head">
+            <span id="phaseBadge" class="xg-pill warn">Step 1: Set Clock</span>
+            <span id="clockBadge" class="xg-pill">Clock Tower</span>
+            <button id="hearClockBtn" type="button" class="xg-btn xg-btn-sm xg-btn-primary">🔊 Hear Clue</button>
+          </div>
+          <div id="botBubble" class="cb-bubble">Loading clockwork quest...</div>
+          <div class="cb-clock-wrap">
+            <svg id="clockSvg" class="cb-clock-svg" viewBox="0 0 200 200" role="img" aria-label="Interactive Analog Clock">
+              <circle cx="100" cy="100" r="92" fill="var(--xg-surface-2)" stroke="var(--xg-border-strong)" stroke-width="6"/>
+              <g id="clockTicks"></g>
+              <line id="hourHand" x1="100" y1="100" x2="100" y2="58" stroke="var(--xg-ink)" stroke-width="8" stroke-linecap="round"/>
+              <line id="minHand" x1="100" y1="100" x2="100" y2="32" stroke="var(--xg-accent)" stroke-width="5" stroke-linecap="round"/>
+              <circle cx="100" cy="100" r="7" fill="var(--xg-accent)"/>
+            </svg>
+            <div id="digitalHint" class="cb-digital">Clock: 12:00</div>
+            <div id="clockControls" class="cb-clock-controls"></div>
+          </div>
+          <div id="statusBanner" class="xg-banner">Drag clock hands or use buttons, then Ring Bell!</div>
+        </section>
+
+        <section class="xg-card">
+          <div class="cb-panel-head">
+            <strong>Clockwork Maze</strong>
+            <span id="gridMeta" class="cb-grid-meta">5×5 Grid</span>
+          </div>
+          <div class="cb-grid-wrap">
+            <div id="gridBoard" class="cb-grid" data-testid="clockwork-grid"></div>
+          </div>
+          <div id="queueBar" class="cb-queue"></div>
+          <div id="loopPanel" class="cb-loop-panel" hidden>
+            <button id="loopToggleBtn" type="button" class="xg-btn xg-btn-sm">🔁 Record REPEAT Block</button>
+            <label>Repeat:
+              <select id="loopCount" class="cb-loop-select">
+                <option value="2">2×</option>
+                <option value="3" selected>3×</option>
+                <option value="4">4×</option>
+                <option value="5">5×</option>
+              </select>
+            </label>
+            <span id="loopDraft">Tap arrows while recording</span>
+            <button id="loopAddBtn" type="button" class="xg-btn xg-btn-sm xg-btn-primary" disabled>Add Loop</button>
+            <button id="loopClearBtn" type="button" class="xg-btn xg-btn-sm">Clear</button>
+          </div>
+          <div class="cb-controls">
+            <div id="arrowPad" class="cb-arrows">
+              <button type="button" class="xg-btn" data-cmd="U" aria-label="Up">⬆️</button>
+              <button type="button" class="xg-btn" data-cmd="D" aria-label="Down">⬇️</button>
+              <button type="button" class="xg-btn" data-cmd="L" aria-label="Left">⬅️</button>
+              <button type="button" class="xg-btn" data-cmd="R" aria-label="Right">➡️</button>
+            </div>
+            <div class="cb-run-btns">
+              <button id="undoQueueBtn" type="button" class="xg-btn xg-btn-sm">↩️ Undo</button>
+              <button id="clearQueueBtn" type="button" class="xg-btn xg-btn-sm xg-btn-warn">🧹 Clear</button>
+              <button id="marchBtn" type="button" class="xg-btn xg-btn-sm xg-btn-ok" data-testid="march-btn">▶️ March!</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
-  <main style="flex:1;display:grid;grid-template-columns:1fr 1.15fr;gap:18px;padding:18px;align-items:center;">
-    <section style="background:#FFFDF7;border:4px solid #C8963E;border-radius:22px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px;">
-      <div id="botBubble" class="speech-bubble" style="font-size:16px;text-align:center;">CLANK-SNORE! Set the Clock Tower to <b>3:30</b> to wind up my springs!</div>
-      <svg id="clockSvg" width="176" height="176" viewBox="0 0 200 200">
-        <circle cx="100" cy="100" r="90" fill="#FFF8DC" stroke="#B67F22" stroke-width="10"/>
-        <text x="100" y="34" text-anchor="middle" font-weight="900" font-size="20" fill="#4A2A0A">12</text>
-        <text x="170" y="107" text-anchor="middle" font-weight="900" font-size="20" fill="#4A2A0A">3</text>
-        <text x="100" y="180" text-anchor="middle" font-weight="900" font-size="20" fill="#4A2A0A">6</text>
-        <text x="30" y="107" text-anchor="middle" font-weight="900" font-size="20" fill="#4A2A0A">9</text>
-        <line id="hourHand" x1="100" y1="100" x2="100" y2="52" stroke="#4A2A0A" stroke-width="9" stroke-linecap="round"/>
-        <line id="minHand" x1="100" y1="100" x2="100" y2="28" stroke="#D97706" stroke-width="6" stroke-linecap="round"/>
-        <circle cx="100" cy="100" r="8" fill="#B67F22"/>
-      </svg>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
-        <button class="tactile-btn" style="padding:8px 14px;font-size:15px;" onclick="bumpHour()">🕐 Hour +1</button>
-        <button class="tactile-btn" style="padding:8px 14px;font-size:15px;" onclick="bumpHalf()">🕧 +30 Min</button>
-        <button class="tactile-btn btn-green" style="padding:8px 16px;font-size:15px;" onclick="checkClock()">🔔 RING BELL!</button>
-      </div>
-      <div id="digitalHint" style="font-weight:900;font-size:18px;color:#8C5811;">Current Clock: 12:00</div>
-    </section>
-    <section style="background:#FDF3D7;border:4px solid #C8963E;border-radius:22px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:10px;">
-      <div id="grid" style="display:grid;grid-template-columns:repeat(4,60px);grid-template-rows:repeat(4,60px);gap:6px;"></div>
-      <div id="queueBar" style="min-height:36px;background:#FFFDF8;border:2px dashed #C8963E;border-radius:12px;width:100%;padding:6px 10px;font-weight:900;font-size:18px;text-align:center;">Queue arrow steps below!</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
-        <button class="tactile-btn" style="padding:8px 14px;font-size:20px;" onclick="addCmd('⬆️')">⬆️</button>
-        <button class="tactile-btn" style="padding:8px 14px;font-size:20px;" onclick="addCmd('➡️')">➡️</button>
-        <button class="tactile-btn" style="padding:8px 14px;font-size:20px;" onclick="addCmd('⬇️')">⬇️</button>
-        <button class="tactile-btn" style="padding:8px 14px;font-size:20px;" onclick="addCmd('⬅️')">⬅️</button>
-        <button class="tactile-btn btn-orange" style="padding:8px 12px;font-size:15px;" onclick="resetQueue()">🧹 Clear</button>
-        <button class="tactile-btn btn-green" style="padding:8px 18px;font-size:16px;" onclick="runBot()">▶️ MARCH!</button>
-      </div>
-    </section>
-  </main>
-  <script>
-    let hour = 12, mins = 0, clockUnlocked = false;
-    const MUD = new Set(['1,0', '1,2', '2,2']), GOAL = '3,3';
-    let botPos = { x: 0, y: 0 }, splatted = false, cmds = [];
-    function updateClockHands() {
-      const hAngle = ((hour % 12) + mins / 60) * 30 - 90, mAngle = (mins / 60) * 360 - 90;
-      document.getElementById('hourHand').setAttribute('x2', 100 + 46 * Math.cos((hAngle * Math.PI) / 180));
-      document.getElementById('hourHand').setAttribute('y2', 100 + 46 * Math.sin((hAngle * Math.PI) / 180));
-      document.getElementById('minHand').setAttribute('x2', 100 + 68 * Math.cos((mAngle * Math.PI) / 180));
-      document.getElementById('minHand').setAttribute('y2', 100 + 68 * Math.sin((mAngle * Math.PI) / 180));
-      document.getElementById('digitalHint').textContent = `Current Clock: ${hour}:${mins === 0 ? '00' : '30'}`;
-    }
-    function bumpHour() { hour = (hour % 12) + 1; updateClockHands(); }
-    function bumpHalf() { mins = mins === 0 ? 30 : 0; updateClockHands(); }
-    function checkClock() {
-      if (hour === 3 && mins === 30) {
-        clockUnlocked = true; XploreSFX.win();
-        document.getElementById('phaseBadge').textContent = 'Step 2: March to the Golden Acorn! 🌰';
-        document.getElementById('botBubble').textContent = 'DING-DONG 3:30! My gears are wound! Guide me to the Golden Acorn without stepping in mud!';
-        XploreSFX.speak('Ding dong! 3 30! Now use the arrow buttons to march me to the golden acorn!');
-      } else {
-        XploreSFX.boing();
-        document.getElementById('botBubble').textContent = `SPROING! That says ${hour}:${mins === 0 ? '00' : '30'}! Point me to 3:30 so I do not put my boots on backwards!`;
-      }
-    }
-    function renderGrid() {
-      const g = document.getElementById('grid'); g.innerHTML = '';
-      for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
-        const key = `${x},${y}`, cell = document.createElement('div');
-        cell.style.cssText = 'border-radius:12px;border:2px solid #C8963E;background:#D9F99D;display:grid;place-items:center;font-size:28px;';
-        if (botPos.x === x && botPos.y === y) { cell.textContent = splatted ? '😵‍💫' : '🪲'; cell.style.background = '#FEF08A'; }
-        else if (key === GOAL) { cell.textContent = '🌰'; cell.style.background = '#FDE68A'; }
-        else if (MUD.has(key)) { cell.textContent = '💩'; cell.style.background = '#D6B892'; }
-        g.appendChild(cell);
-      }
-    }
-    function addCmd(arrow) {
-      if (!clockUnlocked) { XploreSFX.boing(); document.getElementById('botBubble').textContent = 'Ring the 3:30 Clock Tower bell on the left first to wake me up!'; return; }
-      if (cmds.length < 8) cmds.push(arrow);
-      document.getElementById('queueBar').textContent = cmds.join(' ');
-    }
-    function resetQueue() { cmds = []; splatted = false; botPos = { x: 0, y: 0 }; document.getElementById('queueBar').textContent = 'Queue arrow steps below!'; renderGrid(); }
-    async function runBot() {
-      if (!clockUnlocked || cmds.length === 0) return;
-      botPos = { x: 0, y: 0 }; splatted = false; renderGrid();
-      for (const c of cmds) {
-        await new Promise((r) => setTimeout(r, 420));
-        if (c === '⬆️' && botPos.y > 0) botPos.y--;
-        if (c === '⬇️' && botPos.y < 3) botPos.y++;
-        if (c === '⬅️' && botPos.x > 0) botPos.x--;
-        if (c === '➡️' && botPos.x < 3) botPos.x++;
-        XploreSFX.click();
-        const key = `${botPos.x},${botPos.y}`;
-        if (MUD.has(key)) {
-          splatted = true; XploreSFX.splat(); renderGrid();
-          document.getElementById('botBubble').textContent = 'SPLAT-BOING!! Mud on my shiny windshield! Hit Clear and steer around the mud puddles!';
-          return;
-        }
-        renderGrid();
-        if (key === GOAL) {
-          window.XploreOS.completeMilestone('clockwork-bug-bot', 15, 'Clockwork Navigator!');
-          document.getElementById('botBubble').textContent = 'HUZZAH! Golden Acorn captured! +15 MAGIC COINS added to your Piggy Bank!';
-          return;
-        }
-      }
-      document.getElementById('botBubble').textContent = 'Almost there! Add a few more arrows to reach the Golden Acorn!';
-    }
-    updateClockHands(); renderGrid();
-  </script>
-</body></html>
+  <script type="module" src="/games/clockwork-bug-bot/app.js"></script>
+</body>
+</html>

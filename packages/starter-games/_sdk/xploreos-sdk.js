@@ -1,8 +1,11 @@
 /**
- * Offline game SDK. Games post messages to the shell. The shell calls the agent
- * with the signed-in child. A page opened on its own gets a demo context so the
- * art can be reviewed without the agent.
+ * XploreOS v0.5 Offline Game SDK.
+ * Games communicate with the shell over postMessage; the shell bridges to
+ * xploreos-agent with the signed-in child. Opening a game standalone yields
+ * a rich demo context with `?visualTheme=...&theme=...&grade=...`.
  */
+
+import { installMacKeymap } from './shortcuts.js';
 
 const DEMO_VERSES_FLAG = 'demoVerse';
 const VALID_VISUAL_THEMES = ['obsidian', 'toybox', 'fieldcraft', 'maker'];
@@ -184,11 +187,96 @@ export function speak(text) {
   return speakImpl(text);
 }
 
+// Per-theme ElevenLabs .ogg low-latency Web Audio SFX cache
+const sfxCache = new Map();
+let sfxAudioCtx = null;
+
+function ensureAudioCtx() {
+  if (typeof window === 'undefined') return null;
+  if (!sfxAudioCtx) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (Ctor) sfxAudioCtx = new Ctor();
+  }
+  if (sfxAudioCtx && sfxAudioCtx.state === 'suspended') {
+    sfxAudioCtx.resume().catch(() => {});
+  }
+  return sfxAudioCtx;
+}
+
+function playFallbackBeep(cue, gain) {
+  const ctx = ensureAudioCtx();
+  if (!ctx || !(gain > 0)) return;
+  try {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    const now = ctx.currentTime;
+    const freqMap = {
+      'hover-tick': [520, 560, 0.035],
+      'press-detent': [340, 440, 0.07],
+      'window-snap': [420, 620, 0.12],
+      'coin-chime': [660, 990, 0.24],
+      'dictation-start': [480, 720, 0.12],
+      'dictation-stop': [620, 400, 0.12],
+      'lock-rattle': [210, 140, 0.16],
+      'theme-switch': [440, 660, 0.24],
+    };
+    const [f1, f2, dur] = freqMap[cue] || [420, 520, 0.08];
+    osc.type = cue === 'lock-rattle' ? 'triangle' : 'sine';
+    osc.frequency.setValueAtTime(f1, now);
+    osc.frequency.exponentialRampToValueAtTime(f2, now + dur);
+    g.gain.setValueAtTime(Math.min(0.14, gain * 0.12), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + dur);
+  } catch {
+    // ignore audio fallback error
+  }
+}
+
+function insertIntoFocusedIframeInput(rawText) {
+  if (typeof document === 'undefined') return false;
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+  let target = document.activeElement;
+  const isEditable = (el) =>
+    el &&
+    ((el instanceof HTMLTextAreaElement && !el.disabled && !el.readOnly) ||
+      (el instanceof HTMLInputElement && !el.disabled && !el.readOnly && !['button', 'checkbox', 'radio', 'range', 'hidden'].includes(el.type)));
+  if (!isEditable(target)) {
+    target = document.querySelector('textarea:not([disabled]), input[type="text"]:not([disabled]), input:not([type]):not([disabled])');
+  }
+  if (!isEditable(target)) return false;
+  target.focus();
+  const s = target.selectionStart ?? target.value.length;
+  const e = target.selectionEnd ?? target.value.length;
+  const before = target.value.slice(0, s);
+  const after = target.value.slice(e);
+  const lead = before.length > 0 && !/\s$/.test(before) && !/^[.,!?;:]/.test(text) ? ' ' : '';
+  const inserted = `${lead}${text}`;
+  const proto = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(target, before + inserted + after);
+  else target.value = before + inserted + after;
+  const caret = before.length + inserted.length;
+  try {
+    target.setSelectionRange(caret, caret);
+  } catch {}
+  try {
+    target.dispatchEvent(new InputEvent('input', { bubbles: true, data: inserted, inputType: 'insertText' }));
+  } catch {
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  target.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}
+
 function demoContext() {
   const params = new URLSearchParams(location.search);
   const theme = params.get('theme') === 'little' || params.get('theme') === 'adventurers' ? params.get('theme') : 'explorers';
   const visualTheme = resolveVisualTheme(params.get('visualTheme'));
-  const grade = params.get('grade') === '1' || params.get('grade') === '2' ? params.get('grade') : 'K';
+  const grade = params.get('grade') === '1' || params.get('grade') === '2' ? params.get('grade') : '1';
   const grades = { math: grade, reading: grade, writing: grade, bible: grade, science: grade, logic: grade, typing: grade };
   const verses = params.get(DEMO_VERSES_FLAG) === '1'
     ? [{
@@ -203,6 +291,7 @@ function demoContext() {
     displayName: 'Explorer',
     theme,
     visualTheme,
+    macKeyboardMode: params.get('macKeys') !== '0',
     tokens: buildVisualThemeTokens(theme, visualTheme),
     gradeBySubject: grades,
     readAloud: theme !== 'adventurers',
@@ -223,12 +312,21 @@ export function installSdk() {
   let seq = 1;
   const waiters = new Map();
   const themeListeners = new Set();
+  const dictationListeners = new Set();
+  const macKeyListeners = new Set();
   let pending = null;
   let currentTheme = 'explorers';
-  const alone = window.parent === window;
+  let currentVisualTheme = 'obsidian';
+  let macKeyboardMode = true;
+  const alone = typeof window !== 'undefined' ? window.parent === window : true;
+
+  if (typeof document !== 'undefined') {
+    installMacKeymap(document, () => macKeyboardMode);
+  }
 
   function notifyTheme(update) {
     if (update.theme) currentTheme = update.theme;
+    if (update.visualTheme) currentVisualTheme = resolveVisualTheme(update.visualTheme);
     applyThemeToDocument(update);
     for (const listener of themeListeners) {
       try {
@@ -242,42 +340,64 @@ export function installSdk() {
     }
   }
 
-  window.addEventListener('message', (event) => {
-    const data = event.data;
-    if (!data || typeof data !== 'object') return;
-    if (data.type === 'XPLOREOS_FLUSH') {
-      const job = pending;
-      pending = null;
-      const finish = (result) => {
-        window.parent.postMessage({ type: 'XPLOREOS_FLUSHED', requestId: data.requestId, result }, '*');
-      };
-      if (!job) finish(null);
-      else report(job.round, true).then(finish);
-      return;
-    }
-    if (data.type === 'XPLOREOS_AUDIO') {
-      applyAudioSettings(data.audio);
-      return;
-    }
-    if (data.type === 'XPLOREOS_THEME') {
-      const visualTheme = resolveVisualTheme(data.visualTheme);
-      const theme =
-        data.theme === 'little' || data.theme === 'explorers' || data.theme === 'adventurers'
-          ? data.theme
-          : currentTheme;
-      const tokens = data.tokens ?? buildVisualThemeTokens(theme, visualTheme);
-      notifyTheme({ visualTheme, theme, tokens });
-      return;
-    }
-    const resolve = data.requestId ? waiters.get(data.requestId) : null;
-    if (!resolve) return;
-    waiters.delete(data.requestId);
-    if (data.type === 'XPLOREOS_CONTEXT') resolve(data.context);
-    else if (data.type === 'XPLOREOS_SPOKEN') resolve();
-    else resolve(data.result ?? data);
-  });
+  if (typeof window !== 'undefined') {
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'XPLOREOS_FLUSH') {
+        const job = pending;
+        pending = null;
+        const finish = (result) => {
+          window.parent.postMessage({ type: 'XPLOREOS_FLUSHED', requestId: data.requestId, result }, '*');
+        };
+        if (!job) finish(null);
+        else report(job.round, true).then(finish);
+        return;
+      }
+      if (data.type === 'XPLOREOS_AUDIO') {
+        applyAudioSettings(data.audio);
+        return;
+      }
+      if (data.type === 'XPLOREOS_MAC_KEYMAP') {
+        macKeyboardMode = Boolean(data.enabled);
+        for (const fn of macKeyListeners) {
+          try { fn(macKeyboardMode); } catch {}
+        }
+        return;
+      }
+      if (data.type === 'XPLOREOS_DICTATION_TEXT' && typeof data.text === 'string' && data.text.trim()) {
+        const clean = data.text.trim();
+        let consumed = false;
+        for (const fn of dictationListeners) {
+          try {
+            if (fn(clean, data.transcriptId) === true) consumed = true;
+          } catch {}
+        }
+        if (!consumed) {
+          insertIntoFocusedIframeInput(clean);
+        }
+        return;
+      }
+      if (data.type === 'XPLOREOS_THEME') {
+        const visualTheme = resolveVisualTheme(data.visualTheme);
+        const theme =
+          data.theme === 'little' || data.theme === 'explorers' || data.theme === 'adventurers'
+            ? data.theme
+            : currentTheme;
+        const tokens = data.tokens ?? buildVisualThemeTokens(theme, visualTheme);
+        notifyTheme({ visualTheme, theme, tokens });
+        return;
+      }
+      const resolve = data.requestId ? waiters.get(data.requestId) : null;
+      if (!resolve) return;
+      waiters.delete(data.requestId);
+      if (data.type === 'XPLOREOS_CONTEXT') resolve(data.context);
+      else if (data.type === 'XPLOREOS_SPOKEN') resolve();
+      else resolve(data.result ?? data);
+    });
+  }
 
-  function ask(type, extra) {
+  function ask(type, extra, timeoutMs = 4500) {
     if (alone) return Promise.resolve(null);
     const requestId = `sdk-${seq++}`;
     return new Promise((resolve) => {
@@ -287,7 +407,7 @@ export function installSdk() {
         if (!waiters.has(requestId)) return;
         waiters.delete(requestId);
         resolve(null);
-      }, 4000);
+      }, timeoutMs);
     });
   }
 
@@ -296,13 +416,16 @@ export function installSdk() {
     const theme = raw?.theme === 'little' || raw?.theme === 'adventurers' ? raw.theme : 'explorers';
     const visualTheme = resolveVisualTheme(raw?.visualTheme);
     const tokens = raw?.tokens ?? buildVisualThemeTokens(theme, visualTheme);
+    macKeyboardMode = raw?.macKeyboardMode !== false;
     const context = {
       ...raw,
       theme,
       visualTheme,
+      macKeyboardMode,
       tokens,
     };
     currentTheme = theme;
+    currentVisualTheme = visualTheme;
     applyAudioSettings(context.audio);
     applyThemeToDocument({ visualTheme, theme, tokens });
     return context;
@@ -312,6 +435,22 @@ export function installSdk() {
     if (typeof listener !== 'function') return () => {};
     themeListeners.add(listener);
     return () => themeListeners.delete(listener);
+  }
+
+  function onDictation(listener) {
+    if (typeof listener !== 'function') return () => {};
+    dictationListeners.add(listener);
+    return () => dictationListeners.delete(listener);
+  }
+
+  function onMacKeymapChange(listener) {
+    if (typeof listener !== 'function') return () => {};
+    macKeyListeners.add(listener);
+    return () => macKeyListeners.delete(listener);
+  }
+
+  function isMacKeyboardMode() {
+    return macKeyboardMode;
   }
 
   async function report(round, fromFlush) {
@@ -346,25 +485,83 @@ export function installSdk() {
   }
 
   function gameSlug() {
-    const match = location.pathname.match(/\/(keyboard-meadow|greenhollow)(?:\/|$)/);
-    return match ? match[1] : 'greenhollow';
+    if (typeof location === 'undefined') return 'greenhollow';
+    const match = location.pathname.match(/\/games\/([a-z0-9-]+)(?:\/|$)/i);
+    return match ? match[1].toLowerCase() : 'greenhollow';
   }
 
   async function save(key, value) {
+    const slug = gameSlug();
     if (alone) {
-      sessionStorage.setItem(`xplore-save:${key}`, JSON.stringify(value));
+      try {
+        localStorage.setItem(`xplore-save:${slug}:${key}`, JSON.stringify(value));
+      } catch {
+        sessionStorage.setItem(`xplore-save:${slug}:${key}`, JSON.stringify(value));
+      }
       return;
     }
-    await ask('XPLOREOS_SAVE', { key, value, game: gameSlug() });
+    await ask('XPLOREOS_SAVE', { key, value, game: slug });
   }
 
   async function load(key) {
+    const slug = gameSlug();
     if (alone) {
-      const raw = sessionStorage.getItem(`xplore-save:${key}`);
-      return raw ? JSON.parse(raw) : null;
+      try {
+        const raw = localStorage.getItem(`xplore-save:${slug}:${key}`) ?? sessionStorage.getItem(`xplore-save:${slug}:${key}`);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
     }
-    const result = await ask('XPLOREOS_LOAD', { key, game: gameSlug() });
+    const result = await ask('XPLOREOS_LOAD', { key, game: slug });
     return result ? result.value : null;
+  }
+
+  function sfx(cue = 'press-detent') {
+    const gain = outputGain();
+    if (!(gain > 0)) return;
+    const ctx = ensureAudioCtx();
+    const url = `/assets/sfx/${currentVisualTheme}/${cue}.ogg`;
+    if (!ctx) return;
+
+    const playBuf = (buffer) => {
+      try {
+        const src = ctx.createBufferSource();
+        const g = ctx.createGain();
+        src.buffer = buffer;
+        if (cue === 'hover-tick' || cue === 'press-detent') {
+          src.playbackRate.value = 0.98 + Math.random() * 0.04;
+        }
+        g.gain.value = Math.min(1, gain * 0.85);
+        src.connect(g);
+        g.connect(ctx.destination);
+        src.start();
+      } catch {
+        playFallbackBeep(cue, gain);
+      }
+    };
+
+    const cached = sfxCache.get(url);
+    if (cached && cached !== 'loading') {
+      playBuf(cached);
+      return;
+    }
+    if (cached === 'loading') {
+      playFallbackBeep(cue, gain);
+      return;
+    }
+    sfxCache.set(url, 'loading');
+    fetch(url)
+      .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error('missing'))))
+      .then((ab) => ctx.decodeAudioData(ab))
+      .then((decoded) => {
+        sfxCache.set(url, decoded);
+        playBuf(decoded);
+      })
+      .catch(() => {
+        sfxCache.delete(url);
+        playFallbackBeep(cue, gain);
+      });
   }
 
   function speakLine(text) {
@@ -418,10 +615,61 @@ export function installSdk() {
   }
   speakImpl = speakLine;
 
+  async function startDictation() {
+    if (alone) return { ok: false, offline: true };
+    return (await ask('XPLOREOS_DICTATE_START', {})) || { ok: false };
+  }
+
+  async function stopDictation() {
+    if (alone) return { ok: false, text: '', offline: true };
+    return (await ask('XPLOREOS_DICTATE_STOP', {}, 12000)) || { ok: false, text: '' };
+  }
+
+  /**
+   * One-shot helper: starts local Moonshine STT for up to `durationMs` (or until stopped)
+   * and resolves with the recognized text.
+   */
+  async function dictate(durationMs = 4500) {
+    const started = await startDictation();
+    if (!started?.ok) return '';
+    await new Promise((r) => window.setTimeout(r, Math.max(800, durationMs)));
+    const stopped = await stopDictation();
+    return String(stopped?.text || '').trim();
+  }
+
+  async function exportDeskFile({ folder = 'My Stories', filename, content }) {
+    if (alone) return { ok: true, savedName: filename || 'export.doc', demo: true };
+    return (await ask('XPLOREOS_EXPORT_FILE', { folder, filename, content })) || { ok: false };
+  }
+
+  async function getTelemetry() {
+    if (alone) {
+      return {
+        hardwareModel: 'MacBookPro12,1 (Retina 13")',
+        cpuModel: 'Intel Core i5-5257U @ 2.70GHz',
+        cpuLoadPercent: 4,
+        memoryUsedMb: 1620,
+        memoryTotalMb: 16384,
+        storageUsedGb: 11.4,
+        storageTotalGb: 251,
+        fanRpm: 1300,
+        cpuTempC: 46,
+        batteryPercent: 84,
+        displayWidth: 2560,
+        displayHeight: 1600,
+      };
+    }
+    return (await ask('XPLOREOS_TELEMETRY', {})) || null;
+  }
+
+  async function askSparkyJson(prompt) {
+    if (alone) return null;
+    return await ask('XPLOREOS_ASK_SPARKY_JSON', { prompt }, 12000);
+  }
+
   function launch(slug) {
     if (alone) {
-      if (slug === 'keyboard-meadow') location.href = '/games/keyboard-meadow/index.html';
-      else if (slug === 'greenhollow') location.href = '/games/greenhollow/index.html';
+      location.href = `/games/${encodeURIComponent(slug)}/index.html`;
       return;
     }
     window.parent.postMessage({ type: 'XPLOREOS_LAUNCH', slug }, '*');
@@ -439,14 +687,16 @@ export function installSdk() {
 
   async function completeMilestone(slug, coins, label) {
     if (alone) return { ok: true, demo: true };
-    return ask('XPLOREOS_MILESTONE', { slug, coins, label });
+    return ask('XPLOREOS_MILESTONE', { slug: slug || gameSlug(), coins, label });
   }
 
-  window.addEventListener('pagehide', () => {
-    if (!pending || alone) return;
-    window.parent.postMessage({ type: 'XPLOREOS_REPORT', requestId: `flush-${seq++}`, round: pending.round }, '*');
-    pending = null;
-  });
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => {
+      if (!pending || alone) return;
+      window.parent.postMessage({ type: 'XPLOREOS_REPORT', requestId: `flush-${seq++}`, round: pending.round }, '*');
+      pending = null;
+    });
+  }
 
   const api = {
     ready,
@@ -455,14 +705,27 @@ export function installSdk() {
     save,
     load,
     speak: speakLine,
+    sfx,
+    dictate,
+    startDictation,
+    stopDictation,
+    onDictation,
+    exportDeskFile,
+    getTelemetry,
+    askSparkyJson,
     launch,
     setGuide,
     requestRecital,
     completeMilestone,
     outputGain,
     onThemeChange,
+    onMacKeymapChange,
+    isMacKeyboardMode,
+    gameSlug,
   };
-  window.XploreOS = api;
+  if (typeof window !== 'undefined') {
+    window.XploreOS = api;
+  }
   return api;
 }
 

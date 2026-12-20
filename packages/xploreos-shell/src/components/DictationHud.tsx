@@ -40,12 +40,12 @@ export const DictationHud: React.FC<DictationHudProps> = React.memo(({
 
   const statusText = isListening
     ? isSilentWarning
-      ? 'Mic is muted or silent'
+      ? 'Mic silent — check volume'
       : dictation.partialText?.trim() || 'Listening...'
     : isTranscribing
       ? 'Transcribing...'
       : isError
-        ? dictation.error || 'Dictation unavailable'
+        ? dictation.error || (isSilentWarning ? 'Mic silent — check volume' : 'Dictation unavailable')
         : heardText
           ? `\u2713 Heard: ${heardText}`
           : '\u2713 Heard';
