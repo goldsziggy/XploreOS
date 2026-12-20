@@ -33,11 +33,15 @@ export const EVDEV_EVENT_SIZE_64 = 24;
 const DEFAULT_DOUBLE_TAP_WINDOW_MS = 350;
 const QUICK_TAP_MAX_HOLD_MS = 220;
 const DEFAULT_MAX_RECORD_DURATION_MS = 60_000;
-const LEVEL_EMIT_INTERVAL_MS = 100;
-const INJECTED_RESET_DELAY_MS = 1_200;
+const LEVEL_EMIT_INTERVAL_MS = 120;
+const INJECTED_RESET_DELAY_MS = 2_200;
+const ERROR_RESET_DELAY_MS = 2_600;
+const EVDEV_DEDUP_WINDOW_MS = 25;
+const SILENT_WARNING_DELAY_MS = 650;
+export const SILENT_RMS_THRESHOLD = 0.0025;
+const MIC_HEALTH_CACHE_MS = 30_000;
 const PCM_SAMPLE_RATE = 16_000;
 const PCM_CHANNELS = 1;
-const PCM_BYTES_PER_SECOND = PCM_SAMPLE_RATE * PCM_CHANNELS * 2;
 
 export interface EvdevInputEvent {
   type: number;
@@ -95,7 +99,30 @@ export interface TranscribeBufferResult {
   ok: boolean;
   text: string;
   engine: DictationState['engine'];
+  transcriptId?: string;
+  peakRms?: number;
   error?: string;
+}
+
+export interface WavPcm16Analysis {
+  valid: boolean;
+  pcmOffset: number;
+  pcmByteLength: number;
+  sampleCount: number;
+  durationMs: number;
+  rawRms: number;
+  peakRms: number;
+  peakLinear: number;
+  displayLevel: number;
+  clippedFraction: number;
+  headerRepaired: boolean;
+  fixedBuffer: Buffer;
+}
+
+export interface LinuxAudioCaptureSpec {
+  command: string;
+  args: string[];
+  mode: 'wav-file';
 }
 
 interface DetectedSttEngine {
@@ -136,9 +163,9 @@ export function parseEvdevEvents(buf: Buffer): {
 }
 
 /**
- * Computes normalized 0..1 audio RMS amplitude from signed 16-bit little-endian PCM data.
+ * Computes raw linear 0..1 RMS amplitude from signed 16-bit little-endian PCM data.
  */
-export function computePcm16Rms(chunk: Buffer): number {
+export function computePcm16RawRms(chunk: Buffer): number {
   const sampleCount = Math.floor(chunk.length / 2);
   if (sampleCount === 0) return 0;
   let sumSquares = 0;
@@ -146,9 +173,298 @@ export function computePcm16Rms(chunk: Buffer): number {
     const sample = chunk.readInt16LE(i * 2) / 32768;
     sumSquares += sample * sample;
   }
-  const rms = Math.sqrt(sumSquares / sampleCount);
+  return Math.sqrt(sumSquares / sampleCount);
+}
+
+/**
+ * Computes normalized 0..1 perceptual display level from signed 16-bit little-endian PCM data.
+ * Returns exact 0 for true silence so the HUD never fakes audio activity on a muted mic.
+ */
+export function computePcm16Rms(chunk: Buffer): number {
+  const rms = computePcm16RawRms(chunk);
+  if (rms < 0.0005) return 0;
   // Apply gentle speech-level gain curve so quiet kid voices still animate the waveform pill
   return Math.min(1, Math.max(0, Number((Math.sqrt(rms) * 1.35).toFixed(3))));
+}
+
+/**
+ * Parses `/proc/asound/cards` to find the non-HDMI analog capture card index
+ * (e.g. Card 1 `HDA Intel PCH` / `Cirrus Logic CS4208` on 2015 MacBook Pro, skipping Card 0 HDMI).
+ */
+export function parseAlsaPchCardIndex(procAsoundCards: string): number | null {
+  const lines = procAsoundCards.split(/\r?\n/);
+  let fallbackNonHdmi: number | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^\s*(\d+)\s+\[([^\]]+)\]:\s*(.*)$/.exec(lines[i]);
+    if (!match) continue;
+    const cardIdx = Number(match[1]);
+    const nextLine = lines[i + 1] ?? '';
+    const desc = `${match[2]} ${match[3]} ${nextLine}`.toLowerCase();
+    if (desc.includes('hdmi')) continue;
+    if (desc.includes('pch') || desc.includes('cs4208') || desc.includes('cirrus') || desc.includes('analog')) {
+      return cardIdx;
+    }
+    if (fallbackNonHdmi === null) {
+      fallbackNonHdmi = cardIdx;
+    }
+  }
+  return fallbackNonHdmi;
+}
+
+/**
+ * Builds the Linux audio capture command writing directly to a `.wav` file path.
+ * PipeWire 1.6 `pw-record` corrupts stdout (`-`) into big-endian `.au` or clipped `-32768` samples,
+ * whereas writing directly to a `.wav` file path produces clean 16kHz mono signed 16-bit LE WAV audio.
+ */
+export function buildLinuxAudioCaptureCommand(opts: {
+  pwRecord: string | null;
+  arecord: string | null;
+  runuserBin: string | null;
+  isRoot: boolean;
+  runtimeDir: string;
+  runtimeDirExists: boolean;
+  wavPath: string;
+  sampleRate?: number;
+  channels?: number;
+}): LinuxAudioCaptureSpec | null {
+  const sampleRate = opts.sampleRate ?? PCM_SAMPLE_RATE;
+  const channels = opts.channels ?? PCM_CHANNELS;
+
+  if (opts.pwRecord) {
+    const pwArgs = [
+      '--format',
+      's16',
+      '--rate',
+      String(sampleRate),
+      '--channels',
+      String(channels),
+      opts.wavPath,
+    ];
+    if (opts.isRoot && opts.runuserBin && opts.runtimeDirExists) {
+      return {
+        command: opts.runuserBin,
+        args: [
+          '-u',
+          'kid',
+          '--',
+          'env',
+          `XDG_RUNTIME_DIR=${opts.runtimeDir}`,
+          `PIPEWIRE_RUNTIME_DIR=${opts.runtimeDir}`,
+          opts.pwRecord,
+          ...pwArgs,
+        ],
+        mode: 'wav-file',
+      };
+    }
+    return {
+      command: opts.pwRecord,
+      args: pwArgs,
+      mode: 'wav-file',
+    };
+  }
+
+  if (opts.arecord) {
+    const arecordArgs = [
+      '-q',
+      '-f',
+      'S16_LE',
+      '-r',
+      String(sampleRate),
+      '-c',
+      String(channels),
+      '-t',
+      'wav',
+      opts.wavPath,
+    ];
+    if (opts.isRoot && opts.runuserBin && opts.runtimeDirExists) {
+      return {
+        command: opts.runuserBin,
+        args: [
+          '-u',
+          'kid',
+          '--',
+          'env',
+          `XDG_RUNTIME_DIR=${opts.runtimeDir}`,
+          `PIPEWIRE_RUNTIME_DIR=${opts.runtimeDir}`,
+          opts.arecord,
+          ...arecordArgs,
+        ],
+        mode: 'wav-file',
+      };
+    }
+    return {
+      command: opts.arecord,
+      args: arecordArgs,
+      mode: 'wav-file',
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Inspects a RIFF/WAVE signed-16-bit PCM file, repairs placeholder/truncated RIFF & `data` chunk sizes
+ * if `pw-record` exited abruptly, and computes linear RMS, peak 100ms window RMS, and clip fraction.
+ */
+export function analyzeWavPcm16(wavBuffer: Buffer, sampleRate = PCM_SAMPLE_RATE): WavPcm16Analysis {
+  if (
+    wavBuffer.length < 44 ||
+    wavBuffer.toString('ascii', 0, 4) !== 'RIFF' ||
+    wavBuffer.toString('ascii', 8, 12) !== 'WAVE'
+  ) {
+    return {
+      valid: false,
+      pcmOffset: 0,
+      pcmByteLength: 0,
+      sampleCount: 0,
+      durationMs: 0,
+      rawRms: 0,
+      peakRms: 0,
+      peakLinear: 0,
+      displayLevel: 0,
+      clippedFraction: 0,
+      headerRepaired: false,
+      fixedBuffer: wavBuffer,
+    };
+  }
+
+  // Locate the 'data' chunk (usually at byte 36, but handle optional metadata chunks like LIST/JUNK)
+  let offset = 12;
+  let dataSizeOffset = -1;
+  let pcmOffset = 44;
+  while (offset + 8 <= wavBuffer.length) {
+    const id = wavBuffer.toString('ascii', offset, offset + 4);
+    const size = wavBuffer.readUInt32LE(offset + 4);
+    if (id === 'data') {
+      dataSizeOffset = offset + 4;
+      pcmOffset = offset + 8;
+      break;
+    }
+    if (size === 0 || size === 0xffffffff || offset + 8 + size > wavBuffer.length) {
+      break;
+    }
+    offset += 8 + size + (size % 2);
+  }
+
+  const availablePcmBytes = Math.max(0, Math.floor((wavBuffer.length - pcmOffset) / 2) * 2);
+  let headerRepaired = false;
+  let fixedBuffer = wavBuffer;
+
+  const expectedRiffSize = Math.max(36, pcmOffset - 8 + availablePcmBytes);
+  const currentRiffSize = wavBuffer.readUInt32LE(4);
+  const currentDataSize = dataSizeOffset >= 0 ? wavBuffer.readUInt32LE(dataSizeOffset) : 0;
+
+  if (
+    dataSizeOffset >= 0 &&
+    (currentRiffSize === 0 ||
+      currentRiffSize === 0xffffffff ||
+      currentRiffSize !== expectedRiffSize ||
+      currentDataSize === 0 ||
+      currentDataSize === 0xffffffff ||
+      currentDataSize !== availablePcmBytes)
+  ) {
+    fixedBuffer = Buffer.from(wavBuffer.subarray(0, pcmOffset + availablePcmBytes));
+    fixedBuffer.writeUInt32LE(expectedRiffSize, 4);
+    fixedBuffer.writeUInt32LE(availablePcmBytes, dataSizeOffset);
+    headerRepaired = true;
+  }
+
+  const pcm = fixedBuffer.subarray(pcmOffset, pcmOffset + availablePcmBytes);
+  const sampleCount = Math.floor(pcm.length / 2);
+  if (sampleCount === 0) {
+    return {
+      valid: true,
+      pcmOffset,
+      pcmByteLength: 0,
+      sampleCount: 0,
+      durationMs: 0,
+      rawRms: 0,
+      peakRms: 0,
+      peakLinear: 0,
+      displayLevel: 0,
+      clippedFraction: 0,
+      headerRepaired,
+      fixedBuffer,
+    };
+  }
+
+  let meanSum = 0;
+  for (let i = 0; i < sampleCount; i += 1) {
+    meanSum += pcm.readInt16LE(i * 2);
+  }
+  const meanSample = meanSum / sampleCount;
+
+  // If the Cirrus Logic CS4208 codec emitted a DC offset transient, apply a fast
+  // 1st-order DC-blocking high-pass filter (~13Hz cutoff @ 16kHz) in place before STT.
+  if (Math.abs(meanSample) > 800) {
+    if (fixedBuffer === wavBuffer) {
+      fixedBuffer = Buffer.from(wavBuffer);
+    }
+    const filteredPcm = fixedBuffer.subarray(pcmOffset, pcmOffset + availablePcmBytes);
+    let prevX = 0;
+    let prevY = 0;
+    for (let i = 0; i < sampleCount; i += 1) {
+      const x = filteredPcm.readInt16LE(i * 2);
+      const y = x - prevX + 0.995 * prevY;
+      prevX = x;
+      prevY = y;
+      const clamped = Math.max(-32768, Math.min(32767, Math.round(y)));
+      filteredPcm.writeInt16LE(clamped, i * 2);
+    }
+    headerRepaired = true;
+  }
+
+  const cleanPcm = fixedBuffer.subarray(pcmOffset, pcmOffset + availablePcmBytes);
+  const windowSamples = Math.max(1, Math.floor(sampleRate / 10)); // 100ms window
+  let totalSumSq = 0;
+  let windowSumSq = 0;
+  let windowCount = 0;
+  let peakRms = 0;
+  let peakAbs = 0;
+  let clippedCount = 0;
+
+  for (let i = 0; i < sampleCount; i += 1) {
+    const raw = cleanPcm.readInt16LE(i * 2);
+    const abs = Math.abs(raw);
+    if (abs > peakAbs) peakAbs = abs;
+    if (raw <= -32767 || raw >= 32767) clippedCount += 1;
+    const norm = raw / 32768;
+    const sq = norm * norm;
+    totalSumSq += sq;
+    windowSumSq += sq;
+    windowCount += 1;
+    if (windowCount >= windowSamples) {
+      const wRms = Math.sqrt(windowSumSq / windowCount);
+      if (wRms > peakRms) peakRms = wRms;
+      windowSumSq = 0;
+      windowCount = 0;
+    }
+  }
+  if (windowCount > 0) {
+    const wRms = Math.sqrt(windowSumSq / windowCount);
+    if (wRms > peakRms) peakRms = wRms;
+  }
+
+  const rawRms = Math.sqrt(totalSumSq / sampleCount);
+  const peakLinear = peakAbs / 32768;
+  const clippedFraction = clippedCount / sampleCount;
+  const displayLevel = peakRms < 0.0005 ? 0 : Math.min(1, Number((Math.sqrt(peakRms) * 1.35).toFixed(3)));
+  const durationMs = Math.round((sampleCount / sampleRate) * 1000);
+
+  return {
+    valid: true,
+    pcmOffset,
+    pcmByteLength: pcm.length,
+    sampleCount,
+    durationMs,
+    rawRms,
+    peakRms,
+    peakLinear,
+    displayLevel,
+    clippedFraction,
+    headerRepaired,
+    fixedBuffer,
+  };
 }
 
 /**
@@ -369,7 +685,7 @@ try:
   setup = struct.pack('HHHH80sI', 0x03, 0x1234, 0x5678, 1, name, 0)
   fcntl.ioctl(fd, UI_DEV_SETUP, setup)
   fcntl.ioctl(fd, UI_DEV_CREATE)
-  time.sleep(0.05)
+  time.sleep(0.08)
 
   def emit(ev_type, code, val):
     os.write(fd, struct.pack('qqHHi', 0, 0, ev_type, code, val))
@@ -420,12 +736,18 @@ export class HandyDictationService {
   // Press/release & latch tracking
   private pressStartedAtMs = 0;
   private lastQuickTapReleaseMs = 0;
+  private lastEvdevKeyEvent: { code: number; value: number; atMs: number } | null = null;
 
   // Audio capture state
   private captureProc: ChildProcess | null = null;
+  private captureWavPath: string | null = null;
   private pcmChunks: Buffer[] = [];
-  private pcmTotalBytes = 0;
   private latestRms = 0;
+  private sessionPeakRms = 0;
+  private tailPollInFlight = false;
+  private lastMicHealthCheckAtMs = 0;
+  private lastSessionText = '';
+  private lastSessionTranscriptId: string | undefined = undefined;
   private levelTimer: NodeJS.Timeout | null = null;
   private maxDurationTimer: NodeJS.Timeout | null = null;
   private resetToIdleTimer: NodeJS.Timeout | null = null;
@@ -450,6 +772,8 @@ export class HandyDictationService {
       mode: deps.initialMode ?? 'both',
       latched: false,
       level: 0,
+      peakRms: 0,
+      silentWarning: false,
       partialText: '',
       lastTranscript: '',
       engine: 'mock',
@@ -461,6 +785,13 @@ export class HandyDictationService {
 
   getState(): DictationState {
     return { ...this.state };
+  }
+
+  getLastSessionResult(): { text: string; transcriptId?: string } {
+    return {
+      text: this.lastSessionText,
+      transcriptId: this.lastSessionTranscriptId,
+    };
   }
 
   setConfig(input: { hotkey?: DictationHotkey; mode?: DictationMode }): DictationState {
@@ -488,6 +819,7 @@ export class HandyDictationService {
 
     if (!this.started && this.platform === 'linux') {
       this.attachLinuxEvdevListeners();
+      void this.ensureMacMicUnmuted(true);
     }
     this.started = true;
     this.emitState();
@@ -498,11 +830,13 @@ export class HandyDictationService {
     this.detachEvdevListeners();
     this.clearTimers();
     this.killCaptureProcess();
+    this.cleanupCaptureWavFile();
     this.state = {
       ...this.state,
       status: 'idle',
       latched: false,
       level: 0,
+      silentWarning: false,
       partialText: '',
     };
     this.emitState();
@@ -526,6 +860,17 @@ export class HandyDictationService {
     if (code !== expectedCode) return;
     // Ignore auto-repeat
     if (value !== 0 && value !== 1) return;
+
+    // Deduplicate identical (code, value) bursts within 25ms when both physical and keyd virtual keyboards emit
+    if (
+      this.lastEvdevKeyEvent &&
+      this.lastEvdevKeyEvent.code === code &&
+      this.lastEvdevKeyEvent.value === value &&
+      Math.abs(nowMs - this.lastEvdevKeyEvent.atMs) < EVDEV_DEDUP_WINDOW_MS
+    ) {
+      return;
+    }
+    this.lastEvdevKeyEvent = { code, value, atMs: nowMs };
 
     const mode = this.state.mode;
 
@@ -610,9 +955,14 @@ export class HandyDictationService {
   }
 
   /**
-   * Direct audio buffer transcription endpoint (for shell `Hold to Talk` webm/ogg/wav uploads).
+   * Direct audio buffer transcription endpoint (for WAV/WebM/OGG uploads and automated STT integration proofs).
+   * When `opts.inject` is true, also broadcasts `DICTATION_TEXT` over `/ws/kid` (or Wayland) like live dictation.
    */
-  async transcribeAudioBuffer(buf: Buffer, mimeType?: string): Promise<TranscribeBufferResult> {
+  async transcribeAudioBuffer(
+    buf: Buffer,
+    mimeType?: string,
+    opts?: { inject?: boolean; target?: 'dom' | 'wayland' }
+  ): Promise<TranscribeBufferResult> {
     if (!buf || buf.length === 0) {
       return { ok: false, text: '', engine: this.state.engine, error: 'Audio buffer is empty' };
     }
@@ -625,6 +975,7 @@ export class HandyDictationService {
     this.clearResetTimer();
     this.state.status = 'transcribing';
     this.state.level = 0;
+    this.state.silentWarning = false;
     this.state.error = null;
     this.emitState();
 
@@ -635,8 +986,11 @@ export class HandyDictationService {
 
     try {
       let targetWavPath = wavPath;
+      let peakRms: number | undefined;
       if (isAlready16kMonoPcmWav(buf)) {
-        await fs.writeFile(wavPath, buf);
+        const analysis = analyzeWavPcm16(buf);
+        peakRms = Number(analysis.peakRms.toFixed(4));
+        await fs.writeFile(wavPath, analysis.fixedBuffer);
       } else {
         await fs.writeFile(inPath, buf);
         if (this.transcribeWavOverride || engineInfo.engine === 'mock') {
@@ -644,6 +998,10 @@ export class HandyDictationService {
           targetWavPath = inPath;
         } else {
           await this.convertTo16kMonoWav(inPath, wavPath);
+          const converted = await fs.readFile(wavPath).catch(() => null);
+          if (converted) {
+            peakRms = Number(analyzeWavPcm16(converted).peakRms.toFixed(4));
+          }
         }
       }
 
@@ -651,24 +1009,36 @@ export class HandyDictationService {
       const text = cleanSttTranscript(rawText);
 
       if (!text) {
+        this.lastSessionText = '';
+        this.lastSessionTranscriptId = undefined;
         this.state.status = 'idle';
         this.state.partialText = '';
+        if (peakRms !== undefined) this.state.peakRms = peakRms;
         this.emitState();
-        return { ok: true, text: '', engine: engineInfo.engine };
+        return { ok: true, text: '', engine: engineInfo.engine, peakRms };
       }
 
+      if (opts?.inject) {
+        const transcriptId = await this.injectTranscript(text, opts.target, peakRms);
+        return { ok: true, text, engine: engineInfo.engine, transcriptId, peakRms };
+      }
+
+      const transcriptId = crypto.randomUUID();
+      this.lastSessionText = text;
+      this.lastSessionTranscriptId = transcriptId;
       this.state.lastTranscript = text;
       this.state.status = 'idle';
       this.state.partialText = '';
+      if (peakRms !== undefined) this.state.peakRms = peakRms;
       this.state.error = null;
       this.emitState();
-      return { ok: true, text, engine: engineInfo.engine };
+      return { ok: true, text, engine: engineInfo.engine, transcriptId, peakRms };
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Transcription failed';
       this.state.status = 'error';
       this.state.error = msg;
       this.emitState();
-      this.scheduleResetToIdle();
+      this.scheduleResetToIdle(ERROR_RESET_DELAY_MS);
       return { ok: false, text: '', engine: engineInfo.engine, error: msg };
     } finally {
       await fs.unlink(inPath).catch(() => {});
@@ -680,12 +1050,16 @@ export class HandyDictationService {
     if (this.disposed) return;
     this.clearTimers();
     this.killCaptureProcess();
+    this.cleanupCaptureWavFile();
     this.activeSessionId += 1;
     const sessionId = this.activeSessionId;
 
     this.pcmChunks = [];
-    this.pcmTotalBytes = 0;
     this.latestRms = 0;
+    this.sessionPeakRms = 0;
+    this.tailPollInFlight = false;
+    this.lastSessionText = '';
+    this.lastSessionTranscriptId = undefined;
 
     // Transition synchronously so rapid release / double-tap events never race getTargetSurface()
     this.state = {
@@ -693,19 +1067,27 @@ export class HandyDictationService {
       status: 'listening',
       latched,
       level: 0,
+      peakRms: 0,
+      silentWarning: false,
       partialText: '',
       error: null,
     };
     this.emitState();
 
     if (this.platform === 'linux') {
+      void this.ensureMacMicUnmuted(false);
       this.spawnLinuxAudioCapture(sessionId);
     }
 
     this.levelTimer = setInterval(() => {
       if (this.state.status !== 'listening' || this.activeSessionId !== sessionId) return;
-      this.state.level = this.latestRms;
-      this.emitState();
+      if (this.captureWavPath) {
+        void this.pollCaptureWavTail(sessionId);
+      } else {
+        this.state.level = this.latestRms;
+        this.state.peakRms = Number(this.sessionPeakRms.toFixed(4));
+        this.emitState();
+      }
     }, LEVEL_EMIT_INTERVAL_MS);
 
     this.maxDurationTimer = setTimeout(() => {
@@ -733,14 +1115,16 @@ export class HandyDictationService {
     this.activeSessionId += 1;
     this.clearTimers();
     this.killCaptureProcess();
+    this.cleanupCaptureWavFile();
     this.pcmChunks = [];
-    this.pcmTotalBytes = 0;
     this.latestRms = 0;
+    this.sessionPeakRms = 0;
     this.state = {
       ...this.state,
       status: 'idle',
       latched: false,
       level: 0,
+      silentWarning: false,
       partialText: '',
     };
     this.emitState();
@@ -752,13 +1136,17 @@ export class HandyDictationService {
       this.playWaylandDictationCue('dictation-stop');
     }
     this.clearTimers();
+    const recordedWavPath = this.captureWavPath;
+    this.captureWavPath = null;
     await this.stopCaptureProcessGracefully();
 
-    if (this.activeSessionId !== sessionId || this.disposed) return;
+    if (this.activeSessionId !== sessionId || this.disposed) {
+      if (recordedWavPath) await fs.unlink(recordedWavPath).catch(() => {});
+      return;
+    }
 
     const pcm = Buffer.concat(this.pcmChunks);
     this.pcmChunks = [];
-    this.pcmTotalBytes = 0;
     this.latestRms = 0;
 
     const engineInfo = this.detectedEngine ?? (await this.detectSttEngine());
@@ -768,43 +1156,100 @@ export class HandyDictationService {
     this.state.status = 'transcribing';
     this.state.latched = false;
     this.state.level = 0;
+    this.state.silentWarning = false;
     this.state.error = null;
     this.emitState();
 
-    const wavPath = path.join(os.tmpdir(), `xploreos-dictation-${crypto.randomUUID()}.wav`);
+    const wavPath = recordedWavPath ?? path.join(os.tmpdir(), `xploreos-dictation-${crypto.randomUUID()}.wav`);
     try {
-      const wavBuffer = buildWavFromPcm16(pcm);
-      await fs.writeFile(wavPath, wavBuffer);
+      let peakRms = 0;
+      if (recordedWavPath) {
+        const rawWav = await fs.readFile(recordedWavPath).catch(() => null);
+        if (!rawWav || rawWav.length < 44) {
+          console.warn('[xploreos-dictation] No WAV audio captured (missing or empty capture file)');
+          this.state.status = 'error';
+          this.state.silentWarning = true;
+          this.state.error = 'Mic capture unavailable — try again';
+          this.emitState();
+          this.scheduleResetToIdle(ERROR_RESET_DELAY_MS);
+          return;
+        }
+        const analysis = analyzeWavPcm16(rawWav);
+        peakRms = Number(analysis.peakRms.toFixed(4));
+        this.state.peakRms = peakRms;
+        console.info(
+          `[xploreos-dictation] Captured WAV: bytes=${rawWav.length} durationMs=${analysis.durationMs} rawRms=${analysis.rawRms.toFixed(4)} peakRms=${analysis.peakRms.toFixed(4)} peakLinear=${analysis.peakLinear.toFixed(3)} clipped=${(analysis.clippedFraction * 100).toFixed(1)}% repaired=${analysis.headerRepaired}`
+        );
+
+        if (analysis.headerRepaired) {
+          await fs.writeFile(wavPath, analysis.fixedBuffer);
+        }
+
+        if (this.platform === 'linux' && !this.transcribeWavOverride) {
+          if (analysis.sampleCount < 1600) {
+            this.state.status = 'idle';
+            this.state.partialText = '';
+            this.emitState();
+            return;
+          }
+          if (analysis.peakRms < SILENT_RMS_THRESHOLD) {
+            console.warn(
+              `[xploreos-dictation] Captured WAV is silent (peakRms=${analysis.peakRms.toFixed(5)} < ${SILENT_RMS_THRESHOLD}) — checking mic mute/gain`
+            );
+            void this.ensureMacMicUnmuted(true);
+            this.state.status = 'error';
+            this.state.silentWarning = true;
+            this.state.error = 'Mic is muted or silent';
+            this.emitState();
+            this.scheduleResetToIdle(ERROR_RESET_DELAY_MS);
+            return;
+          }
+        }
+      } else {
+        const wavBuffer = buildWavFromPcm16(pcm);
+        peakRms = Number(analyzeWavPcm16(wavBuffer).peakRms.toFixed(4));
+        this.state.peakRms = peakRms;
+        await fs.writeFile(wavPath, wavBuffer);
+      }
 
       const rawText = await this.runSttOnWav(wavPath, engineInfo);
       if (this.activeSessionId !== sessionId || this.disposed) return;
 
       const text = cleanSttTranscript(rawText);
       if (!text) {
+        console.info(`[xploreos-dictation] No speech recognized (peakRms=${peakRms.toFixed(4)})`);
+        this.lastSessionText = '';
+        this.lastSessionTranscriptId = undefined;
         this.state.status = 'idle';
         this.state.partialText = '';
         this.emitState();
         return;
       }
 
-      await this.injectTranscript(text);
+      await this.injectTranscript(text, undefined, peakRms);
     } catch (err) {
       if (this.activeSessionId !== sessionId || this.disposed) return;
       this.state.status = 'error';
       this.state.error = err instanceof Error ? err.message : 'Dictation transcription failed';
       this.emitState();
-      this.scheduleResetToIdle();
+      this.scheduleResetToIdle(ERROR_RESET_DELAY_MS);
     } finally {
       await fs.unlink(wavPath).catch(() => {});
     }
   }
 
-  private async injectTranscript(text: string): Promise<void> {
-    let target: 'dom' | 'wayland' = 'dom';
-    try {
-      target = await this.getTargetSurface();
-    } catch {
-      target = 'dom';
+  private async injectTranscript(
+    text: string,
+    targetOverride?: 'dom' | 'wayland',
+    peakRms?: number
+  ): Promise<string> {
+    let target: 'dom' | 'wayland' = targetOverride ?? 'dom';
+    if (!targetOverride) {
+      try {
+        target = await this.getTargetSurface();
+      } catch {
+        target = 'dom';
+      }
     }
 
     if (target === 'wayland') {
@@ -817,10 +1262,16 @@ export class HandyDictationService {
       }
     }
 
+    const transcriptId = crypto.randomUUID();
+    this.lastSessionText = text;
+    this.lastSessionTranscriptId = transcriptId;
+
     this.broadcastShellEvent({
       type: 'DICTATION_TEXT',
       text,
       target,
+      transcriptId,
+      ...(peakRms !== undefined ? { peakRms } : {}),
     });
 
     this.state = {
@@ -828,13 +1279,16 @@ export class HandyDictationService {
       status: 'injected',
       latched: false,
       level: 0,
+      silentWarning: false,
+      ...(peakRms !== undefined ? { peakRms } : {}),
       partialText: '',
       lastTranscript: text,
       targetSurface: target,
       error: null,
     };
     this.emitState();
-    this.scheduleResetToIdle();
+    this.scheduleResetToIdle(INJECTED_RESET_DELAY_MS);
+    return transcriptId;
   }
 
   private playWaylandDictationCue(cue: DictationSfxCue): void {
@@ -1115,6 +1569,140 @@ export class HandyDictationService {
     }
   }
 
+  /**
+   * Ensures the PipeWire default audio source and 2015 MacBook Pro CS4208 internal mic
+   * are unmuted with healthy capture gain. Runs on boot and lazily before recording (cached 30s)
+   * so there is ZERO idle subprocess churn.
+   */
+  private async ensureMacMicUnmuted(force = false): Promise<void> {
+    if (this.platform !== 'linux' || process.platform !== 'linux') return;
+    const now = Date.now();
+    if (!force && now - this.lastMicHealthCheckAtMs < MIC_HEALTH_CACHE_MS) return;
+    this.lastMicHealthCheckAtMs = now;
+
+    const wpctlBin = findBinary(['/usr/bin/wpctl', '/usr/local/bin/wpctl'], 'wpctl');
+    const runuserBin = findBinary(['/usr/sbin/runuser', '/sbin/runuser', '/usr/bin/runuser'], 'runuser');
+    const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+    const kidUid = resolveKidUid();
+    const runtimeDir = `/run/user/${kidUid}`;
+
+    const runKidCmd = async (bin: string, binArgs: string[]): Promise<string> => {
+      if (isRoot && runuserBin && existsSync(runtimeDir)) {
+        const { stdout } = await execFileAsync(
+          runuserBin,
+          [
+            '-u',
+            'kid',
+            '--',
+            'env',
+            `XDG_RUNTIME_DIR=${runtimeDir}`,
+            `PIPEWIRE_RUNTIME_DIR=${runtimeDir}`,
+            bin,
+            ...binArgs,
+          ],
+          { timeout: 1_500 }
+        );
+        return stdout;
+      }
+      const { stdout } = await execFileAsync(bin, binArgs, {
+        timeout: 1_500,
+        env: {
+          ...process.env,
+          XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || runtimeDir,
+          PIPEWIRE_RUNTIME_DIR: process.env.PIPEWIRE_RUNTIME_DIR || runtimeDir,
+        },
+      });
+      return stdout;
+    };
+
+    if (wpctlBin && existsSync(runtimeDir)) {
+      try {
+        const volOut = await runKidCmd(wpctlBin, ['get-volume', '@DEFAULT_AUDIO_SOURCE@']);
+        const muted = /\[MUTED\]/i.test(volOut);
+        const match = /Volume:\s*([0-9.]+)/i.exec(volOut);
+        const vol = match ? Number.parseFloat(match[1]) : 1;
+        if (muted) {
+          await runKidCmd(wpctlBin, ['set-mute', '@DEFAULT_AUDIO_SOURCE@', '0']).catch(() => {});
+        }
+        if (!Number.isFinite(vol) || vol < 0.75) {
+          await runKidCmd(wpctlBin, ['set-volume', '@DEFAULT_AUDIO_SOURCE@', '1.0']).catch(() => {});
+        }
+      } catch {
+        // PipeWire may still be starting during early boot
+      }
+    }
+
+    if (force) {
+      // Keep Cirrus Logic CS4208 HDA codec awake so push-to-talk captures never hit a wakeup DC pop
+      await fs.writeFile('/sys/module/snd_hda_intel/parameters/power_save', '0\n').catch(() => {});
+      await fs.writeFile('/sys/module/snd_hda_intel/parameters/power_save_controller', 'N\n').catch(() => {});
+      try {
+        const cardsText = await fs.readFile('/proc/asound/cards', 'utf8');
+        const pchCard = parseAlsaPchCardIndex(cardsText);
+        const amixerBin = findBinary(['/usr/bin/amixer', '/usr/local/bin/amixer'], 'amixer');
+        if (pchCard !== null && amixerBin) {
+          await execFileAsync(amixerBin, ['-c', String(pchCard), 'sset', 'Capture', 'cap'], {
+            timeout: 1_500,
+          }).catch(() => {});
+          // 85% (~+3dB) gives clear speech pickup on 2015 MacBook Pro without +12dB preamp clipping
+          await execFileAsync(amixerBin, ['-c', String(pchCard), 'sset', 'Capture', '85%'], {
+            timeout: 1_500,
+          }).catch(() => {});
+        }
+      } catch {
+        // Ignore on devices without ALSA PCH mixer
+      }
+    }
+  }
+
+  private async pollCaptureWavTail(sessionId: number): Promise<void> {
+    if (this.tailPollInFlight || !this.captureWavPath) return;
+    if (this.activeSessionId !== sessionId || this.state.status !== 'listening') return;
+    this.tailPollInFlight = true;
+    const wavPath = this.captureWavPath;
+    try {
+      const fh = await fs.open(wavPath, 'r');
+      try {
+        const stat = await fh.stat();
+        const pcmBytes = Math.max(0, stat.size - 44);
+        if (pcmBytes >= 64) {
+          const readLen = Math.min(3840, Math.floor(pcmBytes / 2) * 2); // last ~120ms of 16kHz s16le
+          const buf = Buffer.allocUnsafe(readLen);
+          const { bytesRead } = await fh.read(buf, 0, readLen, stat.size - readLen);
+          if (bytesRead >= 2 && this.activeSessionId === sessionId && this.state.status === 'listening') {
+            const slice = buf.subarray(0, Math.floor(bytesRead / 2) * 2);
+            const rawRms = computePcm16RawRms(slice);
+            const displayLevel = computePcm16Rms(slice);
+            this.latestRms = displayLevel;
+            if (rawRms > this.sessionPeakRms) this.sessionPeakRms = rawRms;
+          }
+        }
+      } finally {
+        await fh.close();
+      }
+    } catch {
+      // File may not exist for the first ~40ms before pw-record creates it
+    } finally {
+      this.tailPollInFlight = false;
+    }
+
+    if (this.activeSessionId !== sessionId || this.state.status !== 'listening') return;
+    const elapsedMs = Date.now() - this.pressStartedAtMs;
+    const isSilent = elapsedMs >= SILENT_WARNING_DELAY_MS && this.sessionPeakRms < SILENT_RMS_THRESHOLD;
+    this.state.level = this.latestRms;
+    this.state.peakRms = Number(this.sessionPeakRms.toFixed(4));
+    this.state.silentWarning = isSilent;
+    this.emitState();
+  }
+
+  private cleanupCaptureWavFile(): void {
+    const p = this.captureWavPath;
+    this.captureWavPath = null;
+    if (p) {
+      void fs.unlink(p).catch(() => {});
+    }
+  }
+
   private spawnLinuxAudioCapture(sessionId: number): void {
     const pwRecord = findBinary(['/usr/bin/pw-record', '/usr/local/bin/pw-record'], 'pw-record');
     const arecord = findBinary(['/usr/bin/arecord', '/usr/local/bin/arecord'], 'arecord');
@@ -1122,68 +1710,43 @@ export class HandyDictationService {
     const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
     const kidUid = resolveKidUid();
     const runtimeDir = `/run/user/${kidUid}`;
+    const wavPath = path.join(os.tmpdir(), `xploreos-rec-${crypto.randomUUID()}.wav`);
 
-    let cmd: string | null = null;
-    let args: string[] = [];
+    const spec = buildLinuxAudioCaptureCommand({
+      pwRecord,
+      arecord,
+      runuserBin,
+      isRoot,
+      runtimeDir,
+      runtimeDirExists: existsSync(runtimeDir),
+      wavPath,
+      sampleRate: PCM_SAMPLE_RATE,
+      channels: PCM_CHANNELS,
+    });
+    if (!spec) return;
 
-    if (pwRecord) {
-      if (isRoot && runuserBin && existsSync(runtimeDir)) {
-        cmd = runuserBin;
-        args = [
-          '-u',
-          'kid',
-          '--',
-          'env',
-          `XDG_RUNTIME_DIR=${runtimeDir}`,
-          `PIPEWIRE_RUNTIME_DIR=${runtimeDir}`,
-          pwRecord,
-          '--format',
-          's16',
-          '--rate',
-          String(PCM_SAMPLE_RATE),
-          '--channels',
-          String(PCM_CHANNELS),
-          '-',
-        ];
-      } else {
-        cmd = pwRecord;
-        args = [
-          '--format',
-          's16',
-          '--rate',
-          String(PCM_SAMPLE_RATE),
-          '--channels',
-          String(PCM_CHANNELS),
-          '-',
-        ];
-      }
-    } else if (arecord) {
-      cmd = arecord;
-      args = ['-q', '-f', 'S16_LE', '-r', String(PCM_SAMPLE_RATE), '-c', String(PCM_CHANNELS), '-t', 'raw', '-'];
-    }
-
-    if (!cmd) return;
-
-    const maxBytes = Math.ceil((this.maxRecordDurationMs / 1000) * PCM_BYTES_PER_SECOND);
-    const proc = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    this.captureWavPath = wavPath;
+    const proc = spawn(spec.command, spec.args, { stdio: ['ignore', 'ignore', 'pipe'] });
     this.captureProc = proc;
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      if (this.activeSessionId !== sessionId) return;
-      this.latestRms = computePcm16Rms(chunk);
-      if (this.pcmTotalBytes < maxBytes) {
-        const remaining = maxBytes - this.pcmTotalBytes;
-        const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-        this.pcmChunks.push(Buffer.from(slice));
-        this.pcmTotalBytes += slice.length;
+    let stderrBuf = '';
+    proc.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBuf.length < 512) {
+        stderrBuf += chunk.toString('utf8');
       }
     });
 
-    proc.on('error', () => {
+    proc.on('error', (err) => {
+      if (this.activeSessionId === sessionId) {
+        console.warn('[xploreos-dictation] Audio capture spawn error:', err.message);
+      }
       if (this.captureProc === proc) this.captureProc = null;
     });
 
-    proc.on('close', () => {
+    proc.on('close', (code) => {
+      if (this.activeSessionId === sessionId && code !== 0 && code !== null && stderrBuf.trim()) {
+        console.warn(`[xploreos-dictation] Audio capture exited code=${code}: ${stderrBuf.trim()}`);
+      }
       if (this.captureProc === proc) this.captureProc = null;
     });
   }
@@ -1228,7 +1791,7 @@ export class HandyDictationService {
           // ignore
         }
         resolve();
-      }, 450);
+      }, 650);
 
       proc.once('close', () => {
         clearTimeout(killTimer);
@@ -1438,15 +2001,16 @@ export class HandyDictationService {
     }
   }
 
-  private scheduleResetToIdle(): void {
+  private scheduleResetToIdle(delayMs = INJECTED_RESET_DELAY_MS): void {
     this.clearResetTimer();
     this.resetToIdleTimer = setTimeout(() => {
       if (this.state.status === 'injected' || this.state.status === 'error') {
         this.state.status = 'idle';
         this.state.level = 0;
+        this.state.silentWarning = false;
         this.emitState();
       }
-    }, INJECTED_RESET_DELAY_MS);
+    }, delayMs);
     this.resetToIdleTimer.unref?.();
   }
 

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { DeskFileEntry, MailContact, SanitizedMailCard } from '@xploreos/shared';
+import type { DeskFileEntry, DictationState, MailContact, SanitizedMailCard } from '@xploreos/shared';
 import { Check, ImagePlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
 import {
   AGENT_HTTP,
@@ -8,7 +8,9 @@ import {
   fetchKidMail,
   resolveLoopbackUrl,
   speakText,
+  startDictation,
   stopAllSpeech,
+  stopDictation,
   turnInWork,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
@@ -26,6 +28,9 @@ function splitSentences(text: string): string[] {
 
 export interface ClubhouseMailProps {
   refreshNonce: number;
+  focused?: boolean;
+  dictation?: DictationState;
+  onDictationTranscript?: (text: string, transcriptId?: string, preferredTarget?: HTMLElement | null) => void;
   onUnreadCountChange: (count: number) => void;
   onCoinsUpdated: (newBalance: number, delta: number, note?: string) => void;
   onNotify: (msg: string) => void;
@@ -33,6 +38,9 @@ export interface ClubhouseMailProps {
 
 export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
   refreshNonce,
+  focused = false,
+  dictation,
+  onDictationTranscript,
   onUnreadCountChange,
   onCoinsUpdated,
   onNotify,
@@ -60,6 +68,47 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const recordStartedAtRef = useRef<number>(0);
+
+  // Hold-to-Talk local Moonshine STT into mail note input
+  const [isDictating, setIsDictating] = useState(false);
+  const dictateStartedAtRef = useRef<number>(0);
+  const noteInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const stopMailDictation = useCallback(async () => {
+    if (!isDictating) return;
+    setIsDictating(false);
+    const res = await stopDictation();
+    if (res.ok && res.text?.trim()) {
+      if (onDictationTranscript) {
+        onDictationTranscript(res.text.trim(), res.transcriptId, noteInputRef.current);
+      } else {
+        setDraftBody((prev) => (prev.trim() ? `${prev.trim()} ${res.text!.trim()}` : res.text!.trim()));
+      }
+    }
+  }, [isDictating, onDictationTranscript]);
+
+  const startMailDictation = useCallback(async () => {
+    if (isDictating) {
+      void stopMailDictation();
+      return;
+    }
+    dictateStartedAtRef.current = Date.now();
+    setIsDictating(true);
+    setComposerFeedback(null);
+    const started = await startDictation();
+    if (!started.ok || started.offline) {
+      setIsDictating(false);
+      setComposerFeedback({ kind: 'info', text: 'Local dictation unavailable — type a note or tap a sticker.' });
+    }
+  }, [isDictating, stopMailDictation]);
+
+  useEffect(() => {
+    if (isDictating && dictation && (dictation.status === 'idle' || dictation.status === 'injected' || dictation.status === 'error')) {
+      setIsDictating(false);
+    }
+  }, [dictation, isDictating]);
+
+  const mailListeningActive = isDictating || (focused && dictation?.status === 'listening');
 
   const loadMail = useCallback(async () => {
     const data = await fetchKidMail();
@@ -571,6 +620,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
       {/* Compact Composer Input + Actions */}
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
         <textarea
+          ref={noteInputRef}
+          data-testid="mail-note-input"
           value={draftBody}
           onChange={(e) => setDraftBody(e.target.value)}
           placeholder={`Write to ${selectedContact?.displayName ?? 'family'}...`}
@@ -606,6 +657,17 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
           }}
         >
           <ImagePlus size={15} />
+        </button>
+        <button
+          type="button"
+          data-testid="mail-voice-clip-btn"
+          className={`xploreos-pill-btn ${isRecording ? 'xploreos-pill-amber' : ''}`}
+          style={{ padding: '8px 10px', fontSize: 12 }}
+          title={isRecording ? 'Stop voice clip recording' : 'Attach a voice clip recording'}
+          onClick={() => void startRecording()}
+        >
+          {isRecording ? <Square size={13} /> : <Volume2 size={14} />}
+          {isRecording && <span>{recordSecondsLeft}s</span>}
         </button>
         <button
           type="button"
@@ -681,20 +743,29 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         </div>
       )}
 
-      {/* Wide Hold-to-Talk Waveform Voice Bar */}
+      {/* Wide Hold-to-Talk Waveform Voice Bar (Local Moonshine STT into note box) */}
       <button
         type="button"
-        className={`xploreos-talk-bar ${isRecording ? 'listening' : ''}`}
-        onPointerDown={() => {
-          if (!isRecording) void startRecording();
+        data-testid="mail-mic-btn"
+        className={`xploreos-talk-bar ${mailListeningActive ? 'listening' : ''}`}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          if (isDictating) {
+            void stopMailDictation();
+          } else {
+            void startMailDictation();
+          }
         }}
         onPointerUp={() => {
-          if (isRecording && Date.now() - recordStartedAtRef.current > 400) stopRecording();
+          if (isDictating && Date.now() - dictateStartedAtRef.current > 280) {
+            void stopMailDictation();
+          }
         }}
-        onClick={() => {
-          if (isRecording && Date.now() - recordStartedAtRef.current <= 400) return;
+        onPointerCancel={() => {
+          if (isDictating) void stopMailDictation();
         }}
         style={{ width: '100%', flexShrink: 0 }}
+        title="Hold to dictate your postcard note (or hold Right ⌘)"
       >
         <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
           {WAVEFORM_BARS.map((h, i) => (
@@ -702,7 +773,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
               key={i}
               style={{
                 width: 2.5,
-                height: isRecording ? Math.min(22, h + 4) : h,
+                height: mailListeningActive ? Math.min(22, h + 4) : h,
                 borderRadius: 999,
                 background: i < 5 ? 'var(--xplore-accent-cyan)' : 'var(--xplore-semantic-warn)',
               }}
@@ -710,9 +781,9 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
           ))}
         </span>
         <span style={{ fontSize: 14, fontWeight: 500 }}>
-          {isRecording ? `Recording (${recordSecondsLeft}s)` : 'Hold to Talk'}
+          {mailListeningActive ? 'Listening...' : 'Hold to Talk'}
         </span>
-        <Mic size={16} color={isRecording ? 'var(--xplore-semantic-ok)' : 'currentColor'} />
+        <Mic size={16} color={mailListeningActive ? 'var(--xplore-semantic-ok)' : 'currentColor'} />
       </button>
 
       {/* Art Picker Popover */}

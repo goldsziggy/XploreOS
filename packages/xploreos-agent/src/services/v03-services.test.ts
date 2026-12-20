@@ -22,9 +22,14 @@ import {
   KEY_LEFTMETA,
   KEY_RIGHTALT,
   KEY_RIGHTMETA,
+  SILENT_RMS_THRESHOLD,
+  analyzeWavPcm16,
+  buildLinuxAudioCaptureCommand,
   buildSherpaOnnxArgs,
   buildWavFromPcm16,
+  computePcm16RawRms,
   computePcm16Rms,
+  parseAlsaPchCardIndex,
   parseEvdevEvents,
   resolveSttThreads,
   resolveThemeDictationSfxPath,
@@ -1107,4 +1112,117 @@ test('all 32 per-theme ElevenLabs SFX OGG assets exist, have valid Ogg headers, 
     }
   }
   assert.equal(checked, 32);
+});
+
+test('STT capture uses clean .wav file path (never PipeWire stdout), repairs headers, detects silence, dedups keyd, and emits DICTATION_TEXT', async () => {
+  // 1. pw-record capture MUST write directly to wavPath (never stdout '-') inside kid PipeWire runtime
+  const pwSpec = buildLinuxAudioCaptureCommand({
+    pwRecord: '/usr/bin/pw-record',
+    arecord: '/usr/bin/arecord',
+    runuserBin: '/usr/sbin/runuser',
+    isRoot: true,
+    runtimeDir: '/run/user/1001',
+    runtimeDirExists: true,
+    wavPath: '/tmp/xploreos-rec-test.wav',
+  });
+  assert.ok(pwSpec);
+  assert.equal(pwSpec.command, '/usr/sbin/runuser');
+  assert.equal(pwSpec.mode, 'wav-file');
+  assert.ok(pwSpec.args.includes('XDG_RUNTIME_DIR=/run/user/1001'));
+  assert.ok(pwSpec.args.includes('PIPEWIRE_RUNTIME_DIR=/run/user/1001'));
+  assert.equal(pwSpec.args[pwSpec.args.length - 1], '/tmp/xploreos-rec-test.wav');
+  assert.ok(!pwSpec.args.includes('-'), 'pw-record must NEVER pipe audio to stdout (-) due to PipeWire AU/clipping corruption');
+
+  const arecordSpec = buildLinuxAudioCaptureCommand({
+    pwRecord: null,
+    arecord: '/usr/bin/arecord',
+    runuserBin: '/usr/sbin/runuser',
+    isRoot: true,
+    runtimeDir: '/run/user/1001',
+    runtimeDirExists: true,
+    wavPath: '/tmp/xploreos-rec-test.wav',
+  });
+  assert.ok(arecordSpec);
+  assert.equal(arecordSpec.args[arecordSpec.args.length - 1], '/tmp/xploreos-rec-test.wav');
+  assert.ok(!arecordSpec.args.includes('-'));
+
+  // 2. ALSA card detection skips HDMI (Card 0) and picks MacBook Pro PCH / CS4208 (Card 1)
+  const macCards = [
+    ' 0 [HDMI           ]: HDA-Intel - HDA Intel HDMI',
+    '                      HDA Intel HDMI at 0xc1810000 irq 63',
+    ' 1 [PCH            ]: HDA-Intel - HDA Intel PCH',
+    '                      HDA Intel PCH at 0xc1814000 irq 64',
+  ].join('\n');
+  assert.equal(parseAlsaPchCardIndex(macCards), 1);
+
+  // 3. Silent WAV detection & RIFF placeholder header repair
+  const silentPcm = Buffer.alloc(6400, 0);
+  assert.equal(computePcm16RawRms(silentPcm), 0);
+  assert.equal(computePcm16Rms(silentPcm), 0);
+  const silentAnalysis = analyzeWavPcm16(buildWavFromPcm16(silentPcm));
+  assert.equal(silentAnalysis.valid, true);
+  assert.equal(silentAnalysis.peakRms, 0);
+  assert.ok(silentAnalysis.peakRms < SILENT_RMS_THRESHOLD);
+  assert.equal(silentAnalysis.displayLevel, 0);
+
+  const audiblePcm = Buffer.alloc(16000); // 0.5s @ 16kHz s16le
+  for (let i = 0; i < 8000; i += 1) {
+    audiblePcm.writeInt16LE(Math.round(Math.sin(i / 7) * 9000), i * 2);
+  }
+  const brokenHeaderWav = buildWavFromPcm16(audiblePcm);
+  brokenHeaderWav.writeUInt32LE(0xffffffff, 4); // Simulate abrupt exit before RIFF size rewrite
+  brokenHeaderWav.writeUInt32LE(0xffffffff, 40);
+  const repaired = analyzeWavPcm16(brokenHeaderWav);
+  assert.equal(repaired.valid, true);
+  assert.equal(repaired.headerRepaired, true);
+  assert.equal(repaired.fixedBuffer.readUInt32LE(4), 36 + audiblePcm.length);
+  assert.equal(repaired.fixedBuffer.readUInt32LE(40), audiblePcm.length);
+  assert.ok(repaired.peakRms > 0.15 && repaired.clippedFraction === 0);
+
+  // 4. Evdev duplicate-burst dedup (physical + keyd virtual keyboard) + inject=true WS emission
+  const wsEvents: ShellWsEvent[] = [];
+  const svc = new HandyDictationService({
+    broadcastShellEvent: (ev) => wsEvents.push(ev),
+    getTargetSurface: async () => 'dom',
+    initialHotkey: 'right_cmd',
+    initialMode: 'toggle',
+    platform: 'win32',
+    transcribeWavOverride: async () => 'Hi there, onward explorer.',
+  });
+  try {
+    await svc.start();
+    // Same keydown arriving 5ms apart from physical + keyd virtual kbd MUST NOT double-toggle
+    svc.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 1000);
+    assert.equal(svc.getState().status, 'listening');
+    svc.handleEvdevKeyEvent(KEY_RIGHTMETA, 1, 1005);
+    assert.equal(svc.getState().status, 'listening', 'duplicate evdev burst within 25ms must be ignored');
+    await svc.stop();
+
+    // Direct 16kHz WAV injection emits DICTATION_TEXT with transcriptId over /ws/kid
+    const res = await svc.transcribeAudioBuffer(repaired.fixedBuffer, 'audio/wav', { inject: true });
+    assert.equal(res.ok, true);
+    assert.equal(res.text, 'Hi there, onward explorer.');
+    assert.ok(res.transcriptId && res.transcriptId.length > 8);
+    assert.equal(svc.getState().status, 'injected');
+    const emitted = wsEvents.find(
+      (e): e is Extract<ShellWsEvent, { type: 'DICTATION_TEXT' }> =>
+        e.type === 'DICTATION_TEXT' && e.transcriptId === res.transcriptId
+    );
+    assert.ok(emitted, 'expected DICTATION_TEXT broadcast with matching transcriptId');
+    assert.equal(emitted.text, 'Hi there, onward explorer.');
+    assert.equal(emitted.target, 'dom');
+  } finally {
+    await svc.dispose();
+  }
+
+  // 5. Chromium policy & fallback kiosk runner include offline mic permission settings
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+  const chromiumPolicy = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'os/etc/chromium/policies/managed/xploreos.json'), 'utf8')
+  ) as Record<string, unknown>;
+  assert.equal(chromiumPolicy.AudioCaptureAllowed, true);
+  assert.ok(Array.isArray(chromiumPolicy.AudioCaptureAllowedUrls));
+  assert.ok((chromiumPolicy.AudioCaptureAllowedUrls as string[]).includes('http://127.0.0.1:4000'));
+  const fallbackSh = fs.readFileSync(path.join(repoRoot, 'os/runners/xploreos-shell-fallback.sh'), 'utf8');
+  assert.match(fallbackSh, /--use-fake-ui-for-media-stream/);
 });

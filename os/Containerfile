@@ -74,6 +74,7 @@ RUN set -eu; \
 # 4. Install locked OS configs, systemd units, greetd auto-login, tmpfiles & logind drop-in
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf
 COPY os/etc/modprobe.d/hid_apple.conf /etc/modprobe.d/hid_apple.conf
+COPY os/etc/modprobe.d/xploreos-audio.conf /etc/modprobe.d/xploreos-audio.conf
 COPY os/etc/UPower/UPower.conf /etc/UPower/UPower.conf
 COPY os/etc/greetd/config.toml /etc/greetd/config.toml
 COPY os/etc/pam.d/greetd-greeter /etc/pam.d/greetd-greeter

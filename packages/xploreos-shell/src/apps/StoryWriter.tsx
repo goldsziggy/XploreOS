@@ -1,17 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_VISUAL_THEME,
   THEME_TOKENS,
   type AgeTheme,
   type DeskFileEntry,
+  type DictationState,
   type VisualTheme,
 } from '@xploreos/shared';
-import { AlignLeft, FilePlus2, Grid3x3, Image as ImageIcon, Send, Square, Volume2, X } from 'lucide-react';
+import { AlignLeft, FilePlus2, Grid3x3, Image as ImageIcon, Mic, Send, Square, Volume2, X } from 'lucide-react';
 import {
   fetchDeskFiles,
   resolveLoopbackUrl,
   speakText,
+  startDictation,
   stopAllSpeech,
+  stopDictation,
   turnInWork,
   type StorySaveResult,
 } from '../utils/api';
@@ -61,6 +64,8 @@ export const StoryWriter: React.FC<{
   externalDocument?: ExternalStoryDoc | null;
   activePrompt?: ActiveWritingPrompt | null;
   artRefreshNonce?: number;
+  dictation?: DictationState;
+  onDictationTranscript?: (text: string, transcriptId?: string, preferredTarget?: HTMLElement | null) => void;
   onTitleChange?: (title: string) => void;
   onSave: (folder: 'My Stories' | 'School', filename: string, content: string) => Promise<StorySaveResult>;
   onNotify?: (msg: string) => void;
@@ -74,6 +79,8 @@ export const StoryWriter: React.FC<{
   externalDocument = null,
   activePrompt = null,
   artRefreshNonce = 0,
+  dictation,
+  onDictationTranscript,
   onTitleChange,
   onSave,
   onNotify,
@@ -99,6 +106,40 @@ export const StoryWriter: React.FC<{
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'bonus' | 'saved'; text: string } | null>(null);
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
   const [paperMode, setPaperMode] = useState<'lined' | 'grid'>('lined');
+  const [isTalking, setIsTalking] = useState<boolean>(false);
+  const talkStartedAtRef = useRef<number>(0);
+  const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const stopWriterDictation = useCallback(async () => {
+    if (!isTalking) return;
+    setIsTalking(false);
+    const res = await stopDictation();
+    if (res.ok && res.text?.trim() && onDictationTranscript) {
+      onDictationTranscript(res.text.trim(), res.transcriptId, bodyTextareaRef.current);
+    }
+  }, [isTalking, onDictationTranscript]);
+
+  const startWriterDictation = useCallback(async () => {
+    if (isTalking) {
+      void stopWriterDictation();
+      return;
+    }
+    talkStartedAtRef.current = Date.now();
+    setIsTalking(true);
+    const res = await startDictation();
+    if (!res.ok || res.offline) {
+      setIsTalking(false);
+      onNotify?.('Local dictation unavailable — hold Right ⌘ or type.');
+    }
+  }, [isTalking, onNotify, stopWriterDictation]);
+
+  useEffect(() => {
+    if (isTalking && dictation && (dictation.status === 'idle' || dictation.status === 'injected' || dictation.status === 'error')) {
+      setIsTalking(false);
+    }
+  }, [dictation, isTalking]);
+
+  const writerListeningActive = isTalking || (focused && dictation?.status === 'listening');
 
   useEffect(() => {
     setFontSize(paperFloor);
@@ -465,6 +506,33 @@ export const StoryWriter: React.FC<{
 
         <button
           type="button"
+          data-testid="writer-mic-btn"
+          className={`xploreos-keycap ${writerListeningActive ? 'active' : ''}`}
+          style={keycapThemeStyle(writerListeningActive)}
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (isTalking) {
+              void stopWriterDictation();
+            } else {
+              void startWriterDictation();
+            }
+          }}
+          onPointerUp={() => {
+            if (isTalking && Date.now() - talkStartedAtRef.current > 280) {
+              void stopWriterDictation();
+            }
+          }}
+          onPointerCancel={() => {
+            if (isTalking) void stopWriterDictation();
+          }}
+          title="Hold to dictate into your story (or hold Right ⌘)"
+        >
+          <Mic size={14} color={writerListeningActive ? 'var(--xplore-semantic-ok)' : undefined} />
+          <span>{writerListeningActive ? 'Listening...' : 'Hold to Talk'}</span>
+        </button>
+
+        <button
+          type="button"
           className="xploreos-keycap"
           style={keycapThemeStyle(false)}
           onClick={() => {
@@ -723,6 +791,8 @@ export const StoryWriter: React.FC<{
                 </div>
               ) : (
                 <textarea
+                  ref={bodyTextareaRef}
+                  data-testid="story-writer-body"
                   aria-label="Story Body"
                   value={body}
                   onChange={(e) => handleBodyChange(e.target.value)}

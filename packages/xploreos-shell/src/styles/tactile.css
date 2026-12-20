@@ -1111,8 +1111,13 @@ html.is-resizing .xploreos-window-body iframe {
   border-color: var(--xplore-semantic-ok);
 }
 
-.xploreos-dictation-hud.is-transcribing {
+.xploreos-dictation-hud.is-transcribing,
+.xploreos-dictation-hud.is-warning {
   border-color: var(--xplore-semantic-warn);
+}
+
+.xploreos-dictation-hud.has-actions {
+  pointer-events: auto;
 }
 
 .xploreos-context-menu {

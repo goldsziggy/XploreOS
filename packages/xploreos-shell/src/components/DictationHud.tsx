@@ -1,46 +1,88 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { DictationState } from '@xploreos/shared';
-import { Mic, AlertCircle, Check } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Check, Copy, Mic, Sparkles, X } from 'lucide-react';
 
 const BAR_WEIGHTS = [0.42, 0.72, 1.0, 0.84, 0.58, 0.92, 0.66, 0.45];
 
-export const DictationHud: React.FC<{
+export interface DictationHudProps {
   dictation: DictationState;
-}> = React.memo(({ dictation }) => {
-  if (dictation.status === 'idle') return null;
+  /** Non-null when speech was recognized with no open/focused editable input (empty desktop fallback). */
+  uninsertedTranscript?: string | null;
+  onInsertUninsertedToSparky?: (text: string) => void;
+  onDismissUninserted?: () => void;
+}
+
+export const DictationHud: React.FC<DictationHudProps> = React.memo(({
+  dictation,
+  uninsertedTranscript = null,
+  onInsertUninsertedToSparky,
+  onDismissUninserted,
+}) => {
+  const [copied, setCopied] = useState(false);
+
+  const hasFallbackTranscript = Boolean(uninsertedTranscript?.trim()) && dictation.status === 'idle';
+  if (dictation.status === 'idle' && !hasFallbackTranscript) return null;
 
   const isListening = dictation.status === 'listening';
   const isTranscribing = dictation.status === 'transcribing';
   const isError = dictation.status === 'error';
   const isInjected = dictation.status === 'injected';
+  const isSilentWarning = (isListening && Boolean(dictation.silentWarning)) || (isError && Boolean(dictation.silentWarning));
 
-  const level = Math.max(0.14, Math.min(1, dictation.level || (isListening ? 0.35 : 0.2)));
+  // True live mic-level meter — zero fake floor when audio is silent
+  const rawLevel = Math.max(0, Math.min(1, Number.isFinite(dictation.level) ? dictation.level : 0));
+
+  const heardText = (
+    (isInjected ? dictation.lastTranscript : null) ||
+    uninsertedTranscript ||
+    ''
+  ).trim();
 
   const statusText = isListening
-    ? dictation.partialText?.trim() || 'Listening...'
+    ? isSilentWarning
+      ? 'Mic is muted or silent'
+      : dictation.partialText?.trim() || 'Listening...'
     : isTranscribing
       ? 'Transcribing...'
       : isError
         ? dictation.error || 'Dictation unavailable'
-        : dictation.lastTranscript?.trim() || 'Inserted';
+        : heardText
+          ? `\u2713 Heard: ${heardText}`
+          : '\u2713 Heard';
 
-  const statusClass = isError
+  const statusClass = isError && !isSilentWarning
     ? 'is-error'
-    : isInjected
-      ? 'is-injected'
-      : isTranscribing
-        ? 'is-transcribing'
-        : 'is-listening';
+    : isSilentWarning
+      ? 'is-warning'
+      : isInjected || hasFallbackTranscript
+        ? 'is-injected'
+        : isTranscribing
+          ? 'is-transcribing'
+          : 'is-listening';
+
+  const showFallbackActions = Boolean(uninsertedTranscript?.trim()) && (isInjected || hasFallbackTranscript);
+
+  const handleCopy = () => {
+    const txt = uninsertedTranscript?.trim();
+    if (!txt) return;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(txt).catch(() => {});
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1400);
+  };
 
   return (
     <div
       data-testid="dictation-waveform-hud"
-      className={`xploreos-dictation-hud ${statusClass}`}
+      data-dictation-status={dictation.status}
+      data-silent-warning={isSilentWarning ? 'true' : 'false'}
+      className={`xploreos-dictation-hud ${statusClass}${showFallbackActions ? ' has-actions' : ''}`}
       role="status"
       aria-live="polite"
       tabIndex={-1}
     >
-      {/* Live Waveform Bars */}
+      {/* True Live Mic-Level Meter / Status Icon */}
       <div
         aria-hidden="true"
         style={{
@@ -51,17 +93,21 @@ export const DictationHud: React.FC<{
           flexShrink: 0,
         }}
       >
-        {isError ? (
+        {isSilentWarning ? (
+          <AlertTriangle size={18} color="var(--xplore-semantic-warn)" />
+        ) : isError ? (
           <AlertCircle size={18} color="var(--xplore-semantic-stop)" />
-        ) : isInjected ? (
+        ) : isInjected || hasFallbackTranscript ? (
           <Check size={18} color="var(--xplore-semantic-ok)" />
         ) : (
           BAR_WEIGHTS.map((weight, idx) => {
             const scale = isListening
-              ? Math.max(0.22, Math.min(1, level * weight + 0.14))
+              ? rawLevel <= 0.01
+                ? 0.12
+                : Math.max(0.16, Math.min(1, rawLevel * weight + 0.08))
               : isTranscribing
-                ? 0.38 + (idx % 3) * 0.16
-                : 0.25;
+                ? 0.34 + (idx % 3) * 0.16
+                : 0.16;
             return (
               <span
                 key={idx}
@@ -69,9 +115,14 @@ export const DictationHud: React.FC<{
                   width: 3,
                   height: 20,
                   borderRadius: 999,
-                  background: idx < 4 ? 'var(--xplore-accent-cyan)' : 'var(--xplore-semantic-warn)',
+                  background: isTranscribing
+                    ? 'var(--xplore-semantic-warn)'
+                    : idx < 4
+                      ? 'var(--xplore-accent-cyan)'
+                      : 'var(--xplore-semantic-ok)',
+                  opacity: isListening && rawLevel <= 0.01 ? 0.45 : 1,
                   transform: `scaleY(${scale.toFixed(2)})`,
-                  transition: 'transform 85ms ease',
+                  transition: 'transform 85ms ease, opacity 120ms ease',
                 }}
               />
             );
@@ -80,10 +131,15 @@ export const DictationHud: React.FC<{
       </div>
 
       <span
+        data-testid="dictation-hud-text"
         style={{
           fontSize: 13.5,
           fontWeight: 600,
-          color: isError ? 'var(--xplore-semantic-stop)' : 'var(--xplore-text-primary)',
+          color: isSilentWarning
+            ? 'var(--xplore-semantic-warn)'
+            : isError
+              ? 'var(--xplore-semantic-stop)'
+              : 'var(--xplore-text-primary)',
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
@@ -92,30 +148,87 @@ export const DictationHud: React.FC<{
         {statusText}
       </span>
 
-      <span
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-          padding: '2px 7px',
-          borderRadius: 6,
-          background: 'var(--xplore-surface-tile)',
-          border: '1px solid var(--xplore-border-hairline)',
-          fontSize: 11,
-          fontWeight: 600,
-          color: 'var(--xplore-text-muted)',
-          flexShrink: 0,
-        }}
-      >
-        <Mic size={11} />
-        {dictation.hotkey === 'right_cmd'
-          ? 'Right ⌘'
-          : dictation.hotkey === 'right_alt'
-            ? 'Right ⌥'
-            : dictation.hotkey === 'f13'
-              ? 'F13'
-              : 'Voice'}
-      </span>
+      {showFallbackActions ? (
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            flexShrink: 0,
+          }}
+        >
+          <button
+            type="button"
+            data-testid="dictation-hud-copy-btn"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={handleCopy}
+            className="xploreos-pill-btn"
+            style={{ padding: '3px 8px', fontSize: 11.5 }}
+            title="Copy transcript"
+          >
+            <Copy size={11} />
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+          {onInsertUninsertedToSparky && (
+            <button
+              type="button"
+              data-testid="dictation-hud-insert-btn"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() => onInsertUninsertedToSparky(uninsertedTranscript!)}
+              className="xploreos-pill-btn xploreos-pill-green"
+              style={{ padding: '3px 8px', fontSize: 11.5 }}
+              title="Open in Ask Sparky"
+            >
+              <Sparkles size={11} />
+              <span>Insert</span>
+            </button>
+          )}
+          {onDismissUninserted && (
+            <button
+              type="button"
+              aria-label="Dismiss transcript"
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={onDismissUninserted}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--xplore-text-muted)',
+                cursor: 'pointer',
+                display: 'grid',
+                placeItems: 'center',
+                padding: 2,
+              }}
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      ) : (
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: '2px 7px',
+            borderRadius: 6,
+            background: 'var(--xplore-surface-tile)',
+            border: '1px solid var(--xplore-border-hairline)',
+            fontSize: 11,
+            fontWeight: 600,
+            color: 'var(--xplore-text-muted)',
+            flexShrink: 0,
+          }}
+        >
+          <Mic size={11} />
+          {dictation.hotkey === 'right_cmd'
+            ? 'Right ⌘'
+            : dictation.hotkey === 'right_alt'
+              ? 'Right ⌥'
+              : dictation.hotkey === 'f13'
+                ? 'F13'
+                : 'Voice'}
+        </span>
+      )}
     </div>
   );
 });

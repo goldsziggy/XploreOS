@@ -583,50 +583,116 @@ export function stopBrowserTts(): void {
 }
 
 /**
- * Cleanly inserts dictated text at the active caret/selection of any focused
- * <input>, <textarea>, or [contenteditable] element, firing native input/change events
- * so React controlled state updates seamlessly across every app.
+ * Checks whether a DOM node is a visible, enabled, editable text target.
  */
-export function insertTextIntoActiveElement(rawText: string): boolean {
+export function isEditableElement(el: Element | null | undefined): el is HTMLElement {
+  if (!el || !(el instanceof HTMLElement) || !el.isConnected) return false;
+  if (el.offsetParent === null && window.getComputedStyle(el).position !== 'fixed') return false;
+  if (el instanceof HTMLTextAreaElement) {
+    return !el.disabled && !el.readOnly;
+  }
+  if (el instanceof HTMLInputElement) {
+    if (el.disabled || el.readOnly) return false;
+    const nonTextTypes = new Set([
+      'button',
+      'checkbox',
+      'color',
+      'file',
+      'hidden',
+      'image',
+      'radio',
+      'range',
+      'reset',
+      'submit',
+    ]);
+    return !nonTextTypes.has((el.type || 'text').toLowerCase());
+  }
+  return Boolean(el.isContentEditable);
+}
+
+/**
+ * Cleanly inserts dictated text at the active caret/selection of the focused
+ * (or resolved fallback) <input>, <textarea>, or [contenteditable] element,
+ * using the native prototype value setter and dispatching a genuine InputEvent
+ * so React 18 controlled inputs update reliably across every app.
+ */
+export function insertTextIntoActiveElement(
+  rawText: string,
+  fallbackTarget?: HTMLElement | null
+): boolean {
   const text = rawText.trim();
   if (!text || typeof document === 'undefined') return false;
-  const active = document.activeElement as HTMLElement | null;
-  if (!active) return false;
 
-  if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
-    if (active.disabled || active.readOnly) return false;
-    const start = active.selectionStart ?? active.value.length;
-    const end = active.selectionEnd ?? active.value.length;
-    const before = active.value.slice(0, start);
-    const after = active.value.slice(end);
+  const activeEl = document.activeElement as HTMLElement | null;
+  const target: HTMLElement | null = isEditableElement(activeEl)
+    ? activeEl
+    : isEditableElement(fallbackTarget)
+      ? fallbackTarget
+      : null;
+
+  if (!target) return false;
+
+  if (document.activeElement !== target) {
+    try {
+      target.focus({ preventScroll: false });
+    } catch {
+      target.focus();
+    }
+  }
+
+  if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+    if (target.disabled || target.readOnly) return false;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? target.value.length;
+    const before = target.value.slice(0, start);
+    const after = target.value.slice(end);
     const needsLeadingSpace = before.length > 0 && !/\s$/.test(before) && !/^[.,!?;:]/.test(text);
     const needsTrailingSpace = after.length > 0 && !/^\s/.test(after);
     const inserted = `${needsLeadingSpace ? ' ' : ''}${text}${needsTrailingSpace ? ' ' : ''}`;
     const nextValue = `${before}${inserted}${after}`;
 
-    const proto = active instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const proto = target instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
     if (setter) {
-      setter.call(active, nextValue);
+      setter.call(target, nextValue);
     } else {
-      active.value = nextValue;
+      target.value = nextValue;
     }
 
     const nextCaret = before.length + inserted.length;
     try {
-      active.setSelectionRange(nextCaret, nextCaret);
+      target.setSelectionRange(nextCaret, nextCaret);
     } catch {
       // Some input types don't support setSelectionRange
     }
-    active.dispatchEvent(new Event('input', { bubbles: true }));
-    active.dispatchEvent(new Event('change', { bubbles: true }));
+
+    try {
+      target.dispatchEvent(
+        new InputEvent('input', {
+          bubbles: true,
+          cancelable: false,
+          data: inserted,
+          inputType: 'insertText',
+        })
+      );
+    } catch {
+      target.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    target.dispatchEvent(new Event('change', { bubbles: true }));
     return true;
   }
 
-  if (active.isContentEditable) {
+  if (target.isContentEditable) {
     const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0) {
-      const range = sel.getRangeAt(0);
+    if (sel) {
+      let range: Range;
+      if (sel.rangeCount > 0 && target.contains(sel.anchorNode)) {
+        range = sel.getRangeAt(0);
+      } else {
+        range = document.createRange();
+        range.selectNodeContents(target);
+        range.collapse(false);
+      }
       range.deleteContents();
       const node = document.createTextNode(`${text} `);
       range.insertNode(node);
@@ -634,7 +700,18 @@ export function insertTextIntoActiveElement(rawText: string): boolean {
       range.collapse(true);
       sel.removeAllRanges();
       sel.addRange(range);
-      active.dispatchEvent(new Event('input', { bubbles: true }));
+      try {
+        target.dispatchEvent(
+          new InputEvent('input', {
+            bubbles: true,
+            cancelable: false,
+            data: `${text} `,
+            inputType: 'insertText',
+          })
+        );
+      } catch {
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       return true;
     }
   }
@@ -1761,6 +1838,8 @@ export const DEFAULT_DICTATION_STATE: DictationState = {
   mode: 'both',
   latched: false,
   level: 0,
+  peakRms: 0,
+  silentWarning: false,
   partialText: '',
   lastTranscript: '',
   engine: 'mock',
@@ -1790,9 +1869,10 @@ export async function startDictation(): Promise<{ ok: boolean; dictation?: Dicta
     });
     const json = await readJson(res);
     if (!res.ok) return { ok: false };
+    const rawState = json.dictation ?? json.state;
     const dictation =
-      json.dictation && typeof json.dictation === 'object'
-        ? { ...DEFAULT_DICTATION_STATE, ...(json.dictation as Partial<DictationState>) }
+      rawState && typeof rawState === 'object'
+        ? { ...DEFAULT_DICTATION_STATE, ...(rawState as Partial<DictationState>) }
         : undefined;
     return { ok: true, dictation };
   } catch {
@@ -1803,6 +1883,7 @@ export async function startDictation(): Promise<{ ok: boolean; dictation?: Dicta
 export async function stopDictation(): Promise<{
   ok: boolean;
   text?: string;
+  transcriptId?: string;
   dictation?: DictationState;
   offline?: boolean;
 }> {
@@ -1814,12 +1895,14 @@ export async function stopDictation(): Promise<{
     });
     const json = await readJson(res);
     if (!res.ok) return { ok: false };
+    const rawState = json.dictation ?? json.state;
     const dictation =
-      json.dictation && typeof json.dictation === 'object'
-        ? { ...DEFAULT_DICTATION_STATE, ...(json.dictation as Partial<DictationState>) }
+      rawState && typeof rawState === 'object'
+        ? { ...DEFAULT_DICTATION_STATE, ...(rawState as Partial<DictationState>) }
         : undefined;
-    const text = typeof json.text === 'string' ? json.text : dictation?.lastTranscript;
-    return { ok: true, text, dictation };
+    const text = typeof json.text === 'string' ? json.text : '';
+    const transcriptId = typeof json.transcriptId === 'string' ? json.transcriptId : undefined;
+    return { ok: true, text, transcriptId, dictation };
   } catch {
     return { ok: false, offline: true };
   }
@@ -1827,19 +1910,24 @@ export async function stopDictation(): Promise<{
 
 export async function uploadDictationAudio(
   audioBase64: string,
-  mimeType: string
-): Promise<{ ok: boolean; text?: string; error?: string; offline?: boolean }> {
+  mimeType: string,
+  opts?: { inject?: boolean }
+): Promise<{ ok: boolean; text?: string; transcriptId?: string; error?: string; offline?: boolean }> {
   try {
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/dictation/audio`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audioBase64, mimeType }),
+      body: JSON.stringify({ audioBase64, mimeType, inject: Boolean(opts?.inject) }),
     });
     const json = await readJson(res);
     if (!res.ok || json.ok === false) {
       return { ok: false, error: typeof json.error === 'string' ? json.error : 'Transcription failed' };
     }
-    return { ok: true, text: typeof json.text === 'string' ? json.text : '' };
+    return {
+      ok: true,
+      text: typeof json.text === 'string' ? json.text : '',
+      transcriptId: typeof json.transcriptId === 'string' ? json.transcriptId : undefined,
+    };
   } catch {
     return { ok: false, offline: true };
   }

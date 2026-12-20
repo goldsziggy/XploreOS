@@ -39,6 +39,7 @@ exec "${CHROMIUM_BIN}" \
   --user-data-dir="${PROFILE_DIR}" \
   --app="${SHELL_URL}" \
   --kiosk \
+  --use-fake-ui-for-media-stream \
   --no-first-run \
   --disable-pinch \
   --overscroll-history-navigation=0 \

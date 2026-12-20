@@ -31,6 +31,7 @@ import {
   LayoutGrid,
   Lock,
   Mail,
+  Mic,
   Monitor,
   Moon,
   Palette,
@@ -77,6 +78,7 @@ import {
   fetchPickerProfiles,
   focusExternalWindow,
   insertTextIntoActiveElement,
+  isEditableElement,
   launchExternalWindow,
   normalizeDeviceControls,
   postPresence,
@@ -89,6 +91,8 @@ import {
   setShellProfileId,
   setSpeechAudioState,
   speakText,
+  startDictation,
+  stopDictation,
   trashDeskFile,
   unlockParent,
 } from './utils/api';
@@ -375,8 +379,17 @@ export const App: React.FC = () => {
   // Unified Wayland External Windows & Telemetry & Dictation
   const [externalWindows, setExternalWindows] = useState<UnifiedWindowEntry[]>([]);
   const [dictation, setDictation] = useState<DictationState>(DEFAULT_DICTATION_STATE);
+  const [uninsertedTranscript, setUninsertedTranscript] = useState<string | null>(null);
+  const [spotlightDictating, setSpotlightDictating] = useState<boolean>(false);
   const [telemetrySnapshot, setTelemetrySnapshot] = useState<SystemTelemetry | null>(null);
   const prevDictationStatusRef = useRef<DictationState['status']>('idle');
+  const lastFocusedEditableRef = useRef<HTMLElement | null>(null);
+  const lastHandledTranscriptRef = useRef<{ id?: string; text: string; at: number } | null>(null);
+  const uninsertedTimerRef = useRef<number | null>(null);
+  const spotlightTalkStartedAtRef = useRef<number>(0);
+  const focusedWindowRef = useRef<AppWindowId | null>(focusedWindow);
+  focusedWindowRef.current = focusedWindow;
+  const showSpotlightRef = useRef<boolean>(false);
 
   // Today Checklist Drawer & Personalization
   const [todayCollapsed, setTodayCollapsed] = useState<boolean>(false);
@@ -421,6 +434,7 @@ export const App: React.FC = () => {
   const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
   const [trashDockDropActive, setTrashDockDropActive] = useState<boolean>(false);
   const [showSpotlight, setShowSpotlight] = useState<boolean>(false);
+  showSpotlightRef.current = showSpotlight;
   const [spotlightQuery, setSpotlightQuery] = useState<string>('');
   const [showSystemMenu, setShowSystemMenu] = useState<boolean>(false);
   const [sleepCurtain, setSleepCurtain] = useState<boolean>(false);
@@ -508,6 +522,147 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToastBanner(null), durationMs);
   }, []);
 
+  // Track the most recently focused editable input across the desktop so dictation never drops text
+  useEffect(() => {
+    const onFocusIn = (ev: FocusEvent) => {
+      const target = ev.target as Element | null;
+      if (isEditableElement(target)) {
+        lastFocusedEditableRef.current = target;
+      }
+    };
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn, true);
+      if (uninsertedTimerRef.current !== null) window.clearTimeout(uninsertedTimerRef.current);
+    };
+  }, []);
+
+  const resolveDictationTarget = useCallback((): HTMLElement | null => {
+    if (typeof document === 'undefined') return null;
+
+    // 1. Currently active editable element
+    const active = document.activeElement;
+    if (isEditableElement(active)) return active;
+
+    // 2. Quick Find (Spotlight) input when open
+    if (showSpotlightRef.current) {
+      const spot = document.querySelector<HTMLElement>('[data-testid="spotlight-input"]');
+      if (isEditableElement(spot)) return spot;
+    }
+
+    const frontWindow = focusedWindowRef.current;
+
+    // 3. Last focused editable element if still visible and inside the frontmost window
+    const last = lastFocusedEditableRef.current;
+    if (isEditableElement(last)) {
+      if (!frontWindow) return last;
+      const winEl = last.closest<HTMLElement>('[data-window-id]');
+      if (!winEl || winEl.dataset.windowId === frontWindow) {
+        return last;
+      }
+    }
+
+    // 4. Primary text input of the frontmost open window
+    const windowSelectors: Record<string, string> = {
+      grokbot: '[data-testid="grokbot-input"]',
+      writer: '[data-testid="story-writer-body"], [data-testid="story-writer"] textarea',
+      mail: '[data-testid="mail-note-input"], [data-testid="clubhouse-mail"] textarea, [data-testid="clubhouse-mail"] input[type="text"]',
+      finder: '[data-testid="xplore-finder"] input:not([disabled])',
+    };
+    if (frontWindow && windowSelectors[frontWindow]) {
+      const candidate = document.querySelector<HTMLElement>(windowSelectors[frontWindow]);
+      if (isEditableElement(candidate)) return candidate;
+    }
+
+    // 5. Fallback: any visible editable element inside the focused MacWindow
+    const focusedWindowInputs = document.querySelectorAll<HTMLElement>(
+      '.xploreos-window[data-focused="true"] textarea, .xploreos-window[data-focused="true"] input'
+    );
+    for (const el of Array.from(focusedWindowInputs)) {
+      if (isEditableElement(el)) return el;
+    }
+
+    return null;
+  }, []);
+
+  const deliverDictatedTranscript = useCallback(
+    (rawText: string, transcriptId?: string, preferredTarget?: HTMLElement | null): boolean => {
+      const clean = rawText.trim();
+      if (!clean) return false;
+      const now = Date.now();
+      const prev = lastHandledTranscriptRef.current;
+      if (prev) {
+        if (transcriptId && prev.id && prev.id === transcriptId) return true;
+        if (prev.text === clean && now - prev.at < 450) return true;
+      }
+      lastHandledTranscriptRef.current = { id: transcriptId, text: clean, at: now };
+
+      const target = isEditableElement(preferredTarget) ? preferredTarget : resolveDictationTarget();
+      const inserted = insertTextIntoActiveElement(clean, target);
+      if (inserted) {
+        setUninsertedTranscript(null);
+        if (uninsertedTimerRef.current !== null) {
+          window.clearTimeout(uninsertedTimerRef.current);
+          uninsertedTimerRef.current = null;
+        }
+        return true;
+      }
+
+      // No open/focused input (empty desktop): keep transcript visible in DictationHud with Copy / Insert buttons
+      setUninsertedTranscript(clean);
+      if (uninsertedTimerRef.current !== null) window.clearTimeout(uninsertedTimerRef.current);
+      uninsertedTimerRef.current = window.setTimeout(() => {
+        setUninsertedTranscript(null);
+        uninsertedTimerRef.current = null;
+      }, 8500);
+      return false;
+    },
+    [resolveDictationTarget]
+  );
+
+  const deliverDictatedTranscriptRef = useRef(deliverDictatedTranscript);
+  deliverDictatedTranscriptRef.current = deliverDictatedTranscript;
+
+  const dismissUninsertedTranscript = useCallback(() => {
+    setUninsertedTranscript(null);
+    if (uninsertedTimerRef.current !== null) {
+      window.clearTimeout(uninsertedTimerRef.current);
+      uninsertedTimerRef.current = null;
+    }
+  }, []);
+
+  const stopSpotlightDictation = useCallback(async () => {
+    if (!spotlightDictating) return;
+    setSpotlightDictating(false);
+    const res = await stopDictation();
+    if (res.ok && res.text?.trim()) {
+      const spotInput = document.querySelector<HTMLElement>('[data-testid="spotlight-input"]');
+      deliverDictatedTranscript(res.text.trim(), res.transcriptId, spotInput);
+    }
+  }, [deliverDictatedTranscript, spotlightDictating]);
+
+  const startSpotlightDictation = useCallback(async () => {
+    if (spotlightDictating) {
+      void stopSpotlightDictation();
+      return;
+    }
+    spotlightTalkStartedAtRef.current = Date.now();
+    setSpotlightDictating(true);
+    const started = await startDictation();
+    if (!started.ok || started.offline) {
+      setSpotlightDictating(false);
+    }
+  }, [spotlightDictating, stopSpotlightDictation]);
+
+  useEffect(() => {
+    if (
+      spotlightDictating &&
+      (dictation.status === 'idle' || dictation.status === 'injected' || dictation.status === 'error')
+    ) {
+      setSpotlightDictating(false);
+    }
+  }, [dictation.status, spotlightDictating]);
+
   const triggerHardwareOsd = useCallback((kind: HardwareOsdKind, controls: DeviceControlsState) => {
     setHardwareOsd({ kind, controls });
     if (osdTimerRef.current !== null) window.clearTimeout(osdTimerRef.current);
@@ -545,6 +700,20 @@ export const App: React.FC = () => {
     setMinimizedWindows((prev) => prev.filter((w) => w !== id));
     setWindowOrder((prev) => [...prev.filter((w) => w !== id), id]);
   }, []);
+
+  const handleInsertUninsertedToSparky = useCallback(
+    (text: string) => {
+      dismissUninsertedTranscript();
+      openOrFocus('grokbot');
+      window.setTimeout(() => {
+        const input = document.querySelector<HTMLElement>('[data-testid="grokbot-input"]');
+        if (input) {
+          insertTextIntoActiveElement(text, input);
+        }
+      }, 120);
+    },
+    [dismissUninsertedTranscript, openOrFocus]
+  );
 
   const handleWindowSnapOrMaximize = useCallback(() => {
     const currentTheme = activeChildRef.current?.theme ?? 'explorers';
@@ -1339,7 +1508,7 @@ export const App: React.FC = () => {
           }
           case 'DICTATION_TEXT': {
             if (msg.target === 'dom' && msg.text) {
-              insertTextIntoActiveElement(msg.text);
+              deliverDictatedTranscriptRef.current(msg.text, msg.transcriptId);
             }
             break;
           }
@@ -2767,7 +2936,12 @@ export const App: React.FC = () => {
       })()}
 
       {/* Dictation Waveform HUD (Non-Focus-Stealing) */}
-      <DictationHud dictation={dictation} />
+      <DictationHud
+        dictation={dictation}
+        uninsertedTranscript={uninsertedTranscript}
+        onInsertUninsertedToSparky={handleInsertUninsertedToSparky}
+        onDismissUninserted={dismissUninsertedTranscript}
+      />
 
       {/* Theme-Aware Toast Banner */}
       {toastBanner && (
@@ -2935,6 +3109,7 @@ export const App: React.FC = () => {
               artRefreshNonce={filesRefreshNonce}
               streamUpdate={grokbotStreamUpdate}
               dictation={dictation}
+              onDictationTranscript={deliverDictatedTranscript}
               onBuddyInfoChange={handleBuddyInfoChange}
               onCoinsUpdated={handleCoinsSynced}
               onSendToStoryWriter={handleSendToStoryWriter}
@@ -2972,6 +3147,8 @@ export const App: React.FC = () => {
               externalDocument={externalStoryDoc}
               activePrompt={activeWritingPrompt}
               artRefreshNonce={filesRefreshNonce}
+              dictation={dictation}
+              onDictationTranscript={deliverDictatedTranscript}
               onTitleChange={setWriterWindowTitle}
               onSave={handleStorySave}
               onNotify={handleStoryNotify}
@@ -3039,6 +3216,9 @@ export const App: React.FC = () => {
           <Suspense fallback={<WindowLazyFallback />}>
             <ClubhouseMail
               refreshNonce={mailRefreshNonce}
+              focused={focusedWindow === 'mail' && !showSpotlight}
+              dictation={dictation}
+              onDictationTranscript={deliverDictatedTranscript}
               onUnreadCountChange={setUnreadMailCount}
               onCoinsUpdated={handleCoinsSynced}
               onNotify={handleGrokbotNotify}
@@ -3223,6 +3403,7 @@ export const App: React.FC = () => {
           >
             <Search size={18} color="var(--xplore-text-muted)" />
             <input
+              data-testid="spotlight-input"
               autoFocus
               value={spotlightQuery}
               onChange={(e) => setSpotlightQuery(e.target.value)}
@@ -3238,6 +3419,32 @@ export const App: React.FC = () => {
                 color: 'var(--xplore-text-primary)',
               }}
             />
+            <button
+              type="button"
+              data-testid="spotlight-mic-btn"
+              className={`xploreos-pill-btn ${spotlightDictating || dictation.status === 'listening' ? 'xploreos-pill-green' : ''}`}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                if (spotlightDictating) {
+                  void stopSpotlightDictation();
+                } else {
+                  void startSpotlightDictation();
+                }
+              }}
+              onPointerUp={() => {
+                if (spotlightDictating && Date.now() - spotlightTalkStartedAtRef.current > 280) {
+                  void stopSpotlightDictation();
+                }
+              }}
+              onPointerCancel={() => {
+                if (spotlightDictating) void stopSpotlightDictation();
+              }}
+              style={{ padding: '4px 9px', fontSize: 12, flexShrink: 0 }}
+              title="Hold to dictate your search (or hold Right ⌘)"
+            >
+              <Mic size={13} />
+              <span>{spotlightDictating || dictation.status === 'listening' ? 'Listening...' : 'Talk'}</span>
+            </button>
             <span
               style={{
                 fontSize: 11,

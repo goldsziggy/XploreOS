@@ -33,6 +33,7 @@ try {
     "$stageDir\etc\keyd", `
     "$stageDir\etc\nftables", `
     "$stageDir\etc\pam.d", `
+    "$stageDir\etc\modprobe.d", `
     "$stageDir\etc\systemd\system", `
     "$stageDir\etc\chromium\policies\managed" | Out-Null
 
@@ -52,6 +53,7 @@ try {
   Copy-Item -Force "os\etc\nftables\xploreos-sandbox.nft" "$stageDir\etc\nftables\xploreos-sandbox.nft"
   Copy-Item -Force "os\etc\chromium\policies\managed\xploreos.json" "$stageDir\etc\chromium\policies\managed\xploreos.json"
   Copy-Item -Force "os\etc\pam.d\greetd-greeter" "$stageDir\etc\pam.d\greetd-greeter"
+  Copy-Item -Force "os\etc\modprobe.d\xploreos-audio.conf" "$stageDir\etc\modprobe.d\xploreos-audio.conf"
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
 
   # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files

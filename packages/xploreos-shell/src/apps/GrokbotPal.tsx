@@ -20,7 +20,6 @@ import {
   startDictation,
   stopAllSpeech,
   stopDictation,
-  uploadDictationAudio,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -174,6 +173,7 @@ export interface GrokbotPalProps {
   artRefreshNonce?: number;
   streamUpdate?: GrokbotStreamUpdate | null;
   dictation?: DictationState;
+  onDictationTranscript?: (text: string, transcriptId?: string, preferredTarget?: HTMLElement | null) => void;
   onBuddyInfoChange?: (info: { enabled: boolean; displayName: string; avatarUrl: string; bedtimeLocked: boolean }) => void;
   onCoinsUpdated?: (newBalance: number, delta: number, note?: string) => void;
   onSendToStoryWriter: (draftText: string, suggestedTitle: string) => void;
@@ -190,6 +190,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   artRefreshNonce = 0,
   streamUpdate = null,
   dictation,
+  onDictationTranscript,
   onBuddyInfoChange,
   onCoinsUpdated,
   onSendToStoryWriter,
@@ -206,13 +207,9 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   const [artFiles, setArtFiles] = useState<DeskFileEntry[]>([]);
   const [selectedArt, setSelectedArt] = useState<DeskFileEntry | null>(null);
 
-  // Hold-to-Talk state (Daemon Dictation + Browser Audio Upload fallback)
+  // Hold-to-Talk state (strictly routed through local xploreos-agent Moonshine STT daemon)
   const [isTalking, setIsTalking] = useState(false);
   const talkStartedAtRef = useRef<number>(0);
-  const usingDaemonDictationRef = useRef<boolean>(false);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const mediaStreamRef = useRef<MediaStream | null>(null);
-  const audioChunksRef = useRef<Blob[]>([]);
 
   // Single-channel Read Aloud state
   const [readingMsgId, setReadingMsgId] = useState<string | null>(null);
@@ -300,7 +297,6 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   useEffect(() => {
     return () => {
       stopReading();
-      mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [stopReading]);
 
@@ -446,31 +442,21 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
     [displayName, onSendToStoryWriter]
   );
 
-  // Hold-to-Talk: triggers daemon dictation (/api/kid/dictation/start & stop) with browser audio fallback
+  // Hold-to-Talk: strictly routed through local xploreos-agent Moonshine STT (/api/kid/dictation/start & stop)
   const stopHoldToTalk = useCallback(async () => {
     if (!isTalking) return;
     setIsTalking(false);
-    uiSfx.dictationStop();
 
-    if (usingDaemonDictationRef.current) {
-      usingDaemonDictationRef.current = false;
-      const res = await stopDictation();
-      if (res.ok && res.text?.trim()) {
+    const res = await stopDictation();
+    if (res.ok && res.text?.trim()) {
+      if (onDictationTranscript) {
+        onDictationTranscript(res.text.trim(), res.transcriptId, inputRef.current);
+      } else {
         setDraftText((prev) => (prev.trim() ? `${prev.trim()} ${res.text!.trim()}` : res.text!.trim()));
         inputRef.current?.focus();
       }
-      return;
     }
-
-    const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== 'inactive') {
-      try {
-        rec.stop();
-      } catch {
-        // ignore
-      }
-    }
-  }, [isTalking]);
+  }, [isTalking, onDictationTranscript]);
 
   const startHoldToTalk = useCallback(async () => {
     if (isNapping || isHourlyLimitReached || isThinkingNow) return;
@@ -479,61 +465,24 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       return;
     }
     talkStartedAtRef.current = Date.now();
-    inputRef.current?.focus();
-    uiSfx.dictationStart();
     setIsTalking(true);
     setComposerHint(null);
 
-    // Try system dictation daemon first
     const started = await startDictation();
     if (started.ok && !started.offline) {
-      usingDaemonDictationRef.current = true;
       return;
     }
 
-    // Fallback: record browser audio & upload to /api/kid/dictation/audio
-    usingDaemonDictationRef.current = false;
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.mediaDevices?.getUserMedia &&
-      typeof MediaRecorder !== 'undefined'
-    ) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaStreamRef.current = stream;
-        const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
-        const recorder = new MediaRecorder(stream, { mimeType: mime });
-        mediaRecorderRef.current = recorder;
-        audioChunksRef.current = [];
-        recorder.ondataavailable = (ev) => {
-          if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
-        };
-        recorder.onstop = () => {
-          stream.getTracks().forEach((t) => t.stop());
-          mediaStreamRef.current = null;
-          const blob = new Blob(audioChunksRef.current, { type: mime });
-          const reader = new FileReader();
-          reader.onloadend = async () => {
-            const raw = String(reader.result ?? '');
-            const base64 = raw.includes(',') ? raw.split(',')[1] : raw;
-            if (!base64) return;
-            const uploaded = await uploadDictationAudio(base64, mime);
-            if (uploaded.ok && uploaded.text?.trim()) {
-              setDraftText((prev) => (prev.trim() ? `${prev.trim()} ${uploaded.text!.trim()}` : uploaded.text!.trim()));
-            }
-          };
-          reader.readAsDataURL(blob);
-        };
-        recorder.start();
-        return;
-      } catch {
-        // No mic available
-      }
-    }
-
     setIsTalking(false);
-    setComposerHint('Hold Right ⌘ to dictate, or type your question.');
+    setComposerHint('Local dictation service is offline — type your question or try again.');
   }, [isHourlyLimitReached, isNapping, isTalking, isThinkingNow, stopHoldToTalk]);
+
+  // Keep local talking button state synced when external Right ⌘ or auto-stop ends listening
+  useEffect(() => {
+    if (isTalking && dictation && (dictation.status === 'idle' || dictation.status === 'injected' || dictation.status === 'error')) {
+      setIsTalking(false);
+    }
+  }, [dictation, isTalking]);
 
   const listeningActive = isTalking || dictation?.status === 'listening';
 
@@ -1119,16 +1068,21 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           data-testid="grokbot-mic-btn"
           className={`xploreos-talk-bar ${listeningActive ? 'listening' : ''}`}
           disabled={isNapping || isHourlyLimitReached || isThinkingNow}
-          onPointerDown={() => {
-            if (!isTalking) void startHoldToTalk();
+          onPointerDown={(e) => {
+            e.preventDefault();
+            if (isTalking) {
+              void stopHoldToTalk();
+            } else {
+              void startHoldToTalk();
+            }
           }}
           onPointerUp={() => {
-            if (isTalking && Date.now() - talkStartedAtRef.current > 360) {
+            if (isTalking && Date.now() - talkStartedAtRef.current > 280) {
               void stopHoldToTalk();
             }
           }}
-          onClick={() => {
-            if (isTalking && Date.now() - talkStartedAtRef.current <= 360) return;
+          onPointerCancel={() => {
+            if (isTalking) void stopHoldToTalk();
           }}
           style={talkBarThemeStyle}
           title="Hold to speak (or press Right ⌘ anywhere)"

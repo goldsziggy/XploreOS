@@ -3181,21 +3181,53 @@ kidServer.get('/api/kid/dictation/state', async () => {
 
 kidServer.post<{ Body?: { target?: 'dom' | 'wayland' } }>('/api/kid/dictation/start', async () => {
   const state = await dictationService!.startManualListening();
-  return { ok: true, state };
+  return { ok: true, dictation: state, state };
 });
 
 kidServer.post('/api/kid/dictation/stop', async () => {
   const state = await dictationService!.stopManualListening();
-  return { ok: true, text: state.lastTranscript, state };
+  const last = dictationService!.getLastSessionResult();
+  return {
+    ok: true,
+    text: last.text,
+    transcriptId: last.transcriptId,
+    dictation: state,
+    state,
+  };
 });
 
-kidServer.post<{ Body?: { audioBase64?: string; mimeType?: string } }>('/api/kid/dictation/audio', async (req, reply) => {
+kidServer.post('/api/kid/dictation/toggle', async () => {
+  const cur = dictationService!.getState();
+  if (cur.status === 'listening') {
+    const state = await dictationService!.stopManualListening();
+    const last = dictationService!.getLastSessionResult();
+    return { ok: true, text: last.text, transcriptId: last.transcriptId, dictation: state, state };
+  }
+  const state = await dictationService!.startManualListening();
+  return { ok: true, dictation: state, state };
+});
+
+kidServer.post<{
+  Body?: { audioBase64?: string; mimeType?: string; inject?: boolean; target?: 'dom' | 'wayland' };
+}>('/api/kid/dictation/audio', async (req, reply) => {
   const b64 = String(req.body?.audioBase64 ?? '').trim();
   if (!b64) return reply.code(400).send({ ok: false, error: 'Missing audioBase64' });
   const cleaned = b64.includes(',') ? b64.split(',').pop()! : b64;
   const buf = Buffer.from(cleaned, 'base64');
-  const res = await dictationService!.transcribeAudioBuffer(buf, req.body?.mimeType);
-  return { ok: res.ok, text: res.text, state: dictationService!.getState(), error: res.error };
+  const res = await dictationService!.transcribeAudioBuffer(buf, req.body?.mimeType, {
+    inject: Boolean(req.body?.inject),
+    target: req.body?.target,
+  });
+  const state = dictationService!.getState();
+  return {
+    ok: res.ok,
+    text: res.text,
+    transcriptId: res.transcriptId,
+    peakRms: res.peakRms,
+    dictation: state,
+    state,
+    error: res.error,
+  };
 });
 
 kidServer.post<{ Body?: { theme?: string; visualTheme?: string; guideId?: string; wallpaper?: string } }>(

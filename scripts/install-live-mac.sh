@@ -83,6 +83,18 @@ if [[ -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" ]]; then
   cp -f "${INSTALL_ROOT}/etc/pam.d/greetd-greeter" /etc/pam.d/greetd-greeter
   chmod 0644 /etc/pam.d/greetd-greeter
 fi
+if [[ -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" ]]; then
+  mkdir -p /etc/modprobe.d
+  cp -f "${INSTALL_ROOT}/etc/modprobe.d/xploreos-audio.conf" /etc/modprobe.d/xploreos-audio.conf
+  chmod 0644 /etc/modprobe.d/xploreos-audio.conf
+fi
+# Disable CS4208 idle codec power-save live to eliminate mic wakeup DC pops on 2015 MacBook Pro
+if [[ -w /sys/module/snd_hda_intel/parameters/power_save ]]; then
+  echo 0 > /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || true
+fi
+if [[ -w /sys/module/snd_hda_intel/parameters/power_save_controller ]]; then
+  echo N > /sys/module/snd_hda_intel/parameters/power_save_controller 2>/dev/null || true
+fi
 
 # Use Wayland Chromium shell serving live v0.3 shell-dist from http://127.0.0.1:4000/
 # (stored in kid-readable RUNNERS_DIR so /etc/xploreos remains 0750 root-only)

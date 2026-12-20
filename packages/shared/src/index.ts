@@ -177,6 +177,8 @@ export const DictationStateSchema = z.object({
   mode: DictationModeSchema.default('both'),
   latched: z.boolean().default(false),
   level: z.number().min(0).max(1).default(0),
+  peakRms: z.number().min(0).max(1).optional(),
+  silentWarning: z.boolean().optional(),
   partialText: z.string().default(''),
   lastTranscript: z.string().default(''),
   engine: z.enum(['whisper-cpp', 'sherpa-onnx', 'faster-whisper', 'mock']).default('mock'),
@@ -382,6 +384,8 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('DICTATION_TEXT'),
     text: z.string(),
     target: z.enum(['dom', 'wayland']),
+    transcriptId: z.string().optional(),
+    peakRms: z.number().min(0).max(1).optional(),
   }),
   z.object({
     type: z.literal('WINDOWS_UPDATED'),
