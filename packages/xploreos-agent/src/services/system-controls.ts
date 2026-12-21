@@ -421,12 +421,16 @@ export class SystemControlsService {
 
   async init(): Promise<void> {
     if (this.mode !== 'linux') return;
-    await this.refreshFromSystem(true);
-    // Enforce parent maxVolumePercent ceiling at boot
-    const maxCap = clampInt(this.getMaxVolumePercent(), 0, 100);
-    if (this.volumePercent > maxCap) {
-      await this.setVolume(maxCap, maxCap);
-    }
+    // Do not block :4000 cold-boot bind on wpctl/nmcli/runuser probes; persisted SQLite state
+    // is already loaded synchronously in constructor, so refresh live hardware in the background.
+    void this.refreshFromSystem(true)
+      .then(async () => {
+        const maxCap = clampInt(this.getMaxVolumePercent(), 0, 100);
+        if (this.volumePercent > maxCap) {
+          await this.setVolume(maxCap, maxCap);
+        }
+      })
+      .catch(() => {});
   }
 
   private resolveKidRuntimeDir(): string {

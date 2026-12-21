@@ -1,6 +1,8 @@
 [Unit]
 Description=XploreOS 2015 MacBook Pro False BD PROCHOT Thermal Safety Guard
-After=multi-user.target thermald.service
+DefaultDependencies=no
+After=systemd-modules-load.service local-fs.target
+Before=sysinit.target basic.target systemd-resolved.service xploreos-firstboot.service xploreos-agent.service greetd.service
 
 [Service]
 Type=oneshot
@@ -8,4 +10,4 @@ ExecStart=/usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py
 RemainAfterExit=no
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=sysinit.target

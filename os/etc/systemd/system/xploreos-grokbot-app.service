@@ -1,6 +1,6 @@
 [Unit]
 Description=XploreOS Headless Grokbot Thick Client Session (Root-Isolated Wayland)
-After=network-online.target
+After=xploreos-agent.service network-online.target
 Wants=network-online.target
 
 [Service]
@@ -14,7 +14,8 @@ EnvironmentFile=-/etc/xploreos/grokbot.env
 Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
 Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
 ExecStart=/usr/libexec/xploreos/launch-grokbot-client.sh
-Nice=10
+Nice=15
+IOSchedulingClass=idle
 Restart=on-failure
 RestartSec=5
 KillMode=control-group

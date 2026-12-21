@@ -97,18 +97,27 @@ def read_battery_temp_mc() -> int | None:
     return None
 
 
-def ensure_msr_module() -> None:
-    if os.path.exists("/dev/cpu/0/msr"):
-        return
-    try:
-        subprocess.run(
-            ["modprobe", "msr"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        pass
+def ensure_kernel_modules() -> None:
+    if not os.path.exists("/dev/cpu/0/msr"):
+        try:
+            subprocess.run(
+                ["modprobe", "msr"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
+    if read_coretemp_pkg_mc() is None:
+        try:
+            subprocess.run(
+                ["modprobe", "coretemp"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
 
 
 def main() -> int:
@@ -116,7 +125,7 @@ def main() -> int:
         print("[xploreos-prochot-guard] Non-Apple hardware; skipping.")
         return 0
 
-    ensure_msr_module()
+    ensure_kernel_modules()
     msr_paths = sorted(glob.glob("/dev/cpu/[0-9]*/msr"))
     if not msr_paths:
         print("[xploreos-prochot-guard] /dev/cpu/*/msr unavailable; skipping.")

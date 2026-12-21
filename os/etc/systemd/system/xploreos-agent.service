@@ -1,7 +1,7 @@
 [Unit]
 Description=XploreOS Root Control Daemon, CDR Mail Proxy & MCP Server
-After=network-online.target nftables.service xploreos-firstboot.service
-Wants=network-online.target xploreos-firstboot.service xploreos-grokbot-app.service
+After=local-fs.target nftables.service xploreos-firstboot.service
+Wants=xploreos-firstboot.service
 
 [Service]
 Type=simple

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
@@ -56,11 +57,146 @@ const ALLOWED_LIVE_RPCS = new Set([
   'ListGrokBotAgents',
   'ListGrokBotTranscriptEntries',
   'SendGrokBotUserMessage',
+  'GetGrokBotSendStatus',
   'WatchGrokBotTranscripts',
   'InterruptGrokBotAgentRun',
   'SuggestGrokBotReplies',
   'ResolveGrokBotAttachmentReads',
+  'UpdateGrokBotAgent',
+  'CreateGrokBotAgent',
 ]);
+
+const SAFE_STORAGE_SALT = 'saltysalt';
+const LINUX_BASIC_TEXT_PASSWORD = 'peanuts';
+const SAFE_STORAGE_IV = Buffer.alloc(16, 32);
+
+export interface SandSecretsAuth {
+  accessToken: string;
+  refreshToken?: string;
+  teamId?: string;
+  appVersion?: string;
+  accountKey?: string;
+}
+
+function decryptElectronSafeStorage(encryptedBase64: string): string {
+  const encrypted = Buffer.from(encryptedBase64, 'base64');
+  if (encrypted.length <= 3) {
+    throw new Error('Encrypted Safe Storage payload is truncated');
+  }
+  const prefix = encrypted.subarray(0, 3).toString('latin1');
+  let password: string;
+  if (prefix === 'v10') {
+    password = LINUX_BASIC_TEXT_PASSWORD;
+  } else if (prefix === 'v11' && process.platform === 'linux') {
+    password = execFileSync(
+      'secret-tool',
+      [
+        'lookup',
+        'xdg:schema',
+        'chrome_libsecret_os_crypt_password_v2',
+        'application',
+        'Grok Bot',
+      ],
+      { encoding: 'utf8', timeout: 2_500, stdio: ['ignore', 'pipe', 'ignore'] }
+    ).trimEnd();
+  } else {
+    throw new Error(`Unsupported Safe Storage prefix: ${prefix}`);
+  }
+  const key = crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
+  const decipher = crypto.createDecipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
+  return Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]).toString('utf8');
+}
+
+/**
+ * Reads and decrypts the active OAuth access/refresh token + optional teamId from the
+ * root-isolated Grok Bot Thick Client `sand-secrets.json` profile so Temporal server-hosted
+ * bots can be messaged directly via `api2.cursor.sh` Connect-RPC (`SendGrokBotUserMessage`)
+ * even when `grok-bot-cli` (`gbot send`) hits HTTP 409 on legacy box gateway routes.
+ */
+export function readSandSecretsAuth(profileDir?: string): SandSecretsAuth | null {
+  if (process.env.XPLOREOS_DISABLE_SAND_SECRETS === '1') return null;
+  const dir = profileDir?.trim();
+  if (!dir) return null;
+
+  const grokBotDir = path.join(dir, 'Grok Bot');
+  const secretsPath = path.join(grokBotDir, 'sand-secrets.json');
+  if (!existsSync(secretsPath)) return null;
+
+  try {
+    const stored = JSON.parse(readFileSync(secretsPath, 'utf8')) as Record<string, unknown>;
+    if (!stored || typeof stored !== 'object') return null;
+    if (stored.version != null && stored.version !== 1) return null;
+
+    let accountsRoot: Record<string, unknown> | null = null;
+    if (typeof stored['cursor-accounts'] === 'string') {
+      accountsRoot = JSON.parse(stored['cursor-accounts']) as Record<string, unknown>;
+    } else if (stored['cursor-accounts'] && typeof stored['cursor-accounts'] === 'object') {
+      accountsRoot = stored['cursor-accounts'] as Record<string, unknown>;
+    }
+    const accountsMap =
+      accountsRoot && typeof accountsRoot.accounts === 'object' && accountsRoot.accounts !== null
+        ? (accountsRoot.accounts as Record<string, Record<string, unknown>>)
+        : {};
+    const activeKey =
+      typeof accountsRoot?.active === 'string' && Object.prototype.hasOwnProperty.call(accountsMap, accountsRoot.active)
+        ? accountsRoot.active
+        : Object.keys(accountsMap)[0];
+    if (!activeKey) return null;
+
+    const activeAccount = accountsMap[activeKey];
+    if (!activeAccount || typeof activeAccount !== 'object') return null;
+
+    const encAccess = activeAccount['cursor-access-token'];
+    if (typeof encAccess !== 'string' || !encAccess) return null;
+    const accessToken = decryptElectronSafeStorage(encAccess).trim();
+    if (!accessToken) return null;
+
+    let refreshToken: string | undefined;
+    const encRefresh = activeAccount['cursor-refresh-token'];
+    if (typeof encRefresh === 'string' && encRefresh) {
+      try {
+        const dec = decryptElectronSafeStorage(encRefresh).trim();
+        if (dec) refreshToken = dec;
+      } catch {
+        // Optional refresh token
+      }
+    }
+
+    let teamId: string | undefined;
+    const encTeam = activeAccount['cursor-selected-team-id'];
+    if (typeof encTeam === 'string' && encTeam) {
+      try {
+        const dec = decryptElectronSafeStorage(encTeam).trim();
+        if (/^[1-9][0-9]*$/.test(dec)) teamId = dec;
+      } catch {
+        // Optional team ID
+      }
+    }
+
+    let appVersion: string | undefined;
+    const statusPath = path.join(grokBotDir, 'desktop-status.json');
+    if (existsSync(statusPath)) {
+      try {
+        const status = JSON.parse(readFileSync(statusPath, 'utf8')) as Record<string, unknown>;
+        if (typeof status.appVersion === 'string' && status.appVersion.trim()) {
+          appVersion = status.appVersion.trim();
+        }
+      } catch {
+        // Optional version
+      }
+    }
+
+    return {
+      accessToken,
+      ...(refreshToken ? { refreshToken } : {}),
+      ...(teamId ? { teamId } : {}),
+      ...(appVersion ? { appVersion } : {}),
+      accountKey: activeKey,
+    };
+  } catch {
+    return null;
+  }
+}
 
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -528,14 +664,22 @@ function normalizeApiBase(raw?: string): string {
   return trimmed;
 }
 
-function decodeTranscriptBody(entry: Record<string, unknown>): {
+export function decodeTranscriptBody(entry: Record<string, unknown>): {
   role: 'kid' | 'bot' | null;
   text: string;
   attachmentPaths: string[];
   entryId: string;
+  seq: number | null;
 } {
   const entryKind = String(entry.entryKind ?? entry.entry_kind ?? '').toLowerCase();
-  const entryId = String(entry.entryId ?? entry.entry_id ?? entry.seq ?? crypto.randomUUID());
+  const seqRaw = entry.seq;
+  const seqNum =
+    typeof seqRaw === 'number' && Number.isFinite(seqRaw)
+      ? seqRaw
+      : typeof seqRaw === 'string' && /^\d+$/.test(seqRaw.trim())
+        ? Number(seqRaw.trim())
+        : null;
+  let entryId = String(entry.entryId ?? entry.entry_id ?? entry.seq ?? crypto.randomUUID());
   let bodyRaw = '';
 
   if (typeof entry.body === 'string' && entry.body.length > 0) {
@@ -561,38 +705,77 @@ function decodeTranscriptBody(entry: Record<string, unknown>): {
   if (bodyRaw.trim().startsWith('{')) {
     try {
       const obj = JSON.parse(bodyRaw) as Record<string, unknown>;
+      if (typeof obj.id === 'string' && obj.id.trim()) {
+        entryId = obj.id.trim();
+      }
+
+      const objKind = String(obj.kind ?? '').toLowerCase();
       const rawRole = String(obj.role ?? obj.authorRole ?? obj.sender ?? obj.type ?? '').toLowerCase();
-      if (rawRole.includes('user') || rawRole.includes('human') || rawRole === 'kid') {
+
+      // Temporal Grok Bot transcript entries:
+      // - Bot reply:   { kind: "send-message", id: "tbs0", message: { type: "text", content: "..." } }
+      // - User prompt: { kind: "message", role: "user", id: "...", content: "..." }
+      if (objKind === 'send-message' || entryKind === 'send-message') {
+        parsedRole = 'bot';
+        if (obj.message && typeof obj.message === 'object' && !Array.isArray(obj.message)) {
+          const msgObj = obj.message as Record<string, unknown>;
+          if (typeof msgObj.content === 'string') {
+            text = msgObj.content;
+          } else if (typeof msgObj.text === 'string') {
+            text = msgObj.text;
+          } else if (typeof msgObj.caption === 'string') {
+            text = msgObj.caption;
+          }
+          if (typeof msgObj.path === 'string' && msgObj.path.trim()) {
+            attachmentPaths.push(msgObj.path.trim());
+          }
+        }
+      } else if (objKind === 'message' || entryKind === 'message') {
+        if (rawRole === 'user' || rawRole === 'human' || rawRole === 'kid') {
+          parsedRole = 'kid';
+        } else if (rawRole === 'assistant' || rawRole === 'bot' || rawRole === 'agent') {
+          parsedRole = 'bot';
+        }
+      } else if (rawRole.includes('user') || rawRole.includes('human') || rawRole === 'kid') {
         parsedRole = 'kid';
       } else if (rawRole.includes('assistant') || rawRole.includes('bot') || rawRole.includes('agent')) {
         parsedRole = 'bot';
       }
 
-      if (typeof obj.text === 'string') {
-        text = obj.text;
-      } else if (typeof obj.content === 'string') {
-        text = obj.content;
-      } else if (typeof obj.message === 'string') {
-        text = obj.message;
-      } else if (Array.isArray(obj.content)) {
-        text = obj.content
-          .map((part) => {
-            if (typeof part === 'string') return part;
-            if (part && typeof part === 'object') {
-              const p = part as Record<string, unknown>;
-              if (typeof p.text === 'string') return p.text;
-            }
-            return '';
-          })
-          .filter(Boolean)
-          .join('\n');
-      } else if (Array.isArray(obj.blocks)) {
-        text = obj.blocks
-          .map((b) => (b && typeof b === 'object' && typeof (b as Record<string, unknown>).text === 'string'
-            ? String((b as Record<string, unknown>).text)
-            : ''))
-          .filter(Boolean)
-          .join('\n');
+      if (!text) {
+        if (typeof obj.text === 'string') {
+          text = obj.text;
+        } else if (typeof obj.content === 'string') {
+          text = obj.content;
+        } else if (typeof obj.message === 'string') {
+          text = obj.message;
+        } else if (obj.message && typeof obj.message === 'object' && !Array.isArray(obj.message)) {
+          const msgObj = obj.message as Record<string, unknown>;
+          if (typeof msgObj.content === 'string') {
+            text = msgObj.content;
+          } else if (typeof msgObj.text === 'string') {
+            text = msgObj.text;
+          }
+        } else if (Array.isArray(obj.content)) {
+          text = obj.content
+            .map((part) => {
+              if (typeof part === 'string') return part;
+              if (part && typeof part === 'object') {
+                const p = part as Record<string, unknown>;
+                if (typeof p.text === 'string') return p.text;
+              }
+              return '';
+            })
+            .filter(Boolean)
+            .join('\n');
+        } else if (Array.isArray(obj.blocks)) {
+          text = obj.blocks
+            .map((b) => (b && typeof b === 'object' && typeof (b as Record<string, unknown>).text === 'string'
+              ? String((b as Record<string, unknown>).text)
+              : ''))
+            .filter(Boolean)
+            .join('\n');
+        }
       }
 
       const rawAtts = obj.attachmentPaths ?? obj.attachment_paths ?? obj.attachments;
@@ -619,6 +802,7 @@ function decodeTranscriptBody(entry: Record<string, unknown>): {
     if (entryKind.includes('user') || entryKind.includes('human')) {
       parsedRole = 'kid';
     } else if (
+      entryKind === 'send-message' ||
       entryKind.includes('assistant') ||
       entryKind.includes('bot') ||
       entryKind.includes('agent') ||
@@ -629,7 +813,7 @@ function decodeTranscriptBody(entry: Record<string, unknown>): {
     }
   }
 
-  return { role: parsedRole, text, attachmentPaths, entryId };
+  return { role: parsedRole, text, attachmentPaths, entryId, seq: seqNum };
 }
 
 export class GrokbotBridgeService {
@@ -666,6 +850,7 @@ export class GrokbotBridgeService {
   private activeAgeTheme: AgeTheme = 'explorers';
   private readonly profileAgeThemes = new Map<string, AgeTheme>();
   private readonly profileThreadCursors = new Map<string, string>();
+  private readonly temporalAgentIds = new Set<string>();
   private cliProbe: GrokBotCliProbeResult | null = null;
   private envXdgConfigHome: string | undefined;
   private mockAgents: GrokbotRemoteAgent[] = createDefaultMockAgents();
@@ -786,6 +971,20 @@ export class GrokbotBridgeService {
     };
   }
 
+  private resolveGrokbotProfileDir(): string | undefined {
+    return this.envXdgConfigHome || resolveDefaultGrokbotXdgConfigHome();
+  }
+
+  private resolveSandSecretsAuth(): SandSecretsAuth | null {
+    return readSandSecretsAuth(this.resolveGrokbotProfileDir());
+  }
+
+  private hasEffectiveConnectRpcAuth(row: typeof schema.grokbotConfig.$inferSelect): boolean {
+    if (row.accessToken.trim() || row.refreshToken.trim()) return true;
+    const sandAuth = this.resolveSandSecretsAuth();
+    return Boolean(sandAuth?.accessToken || sandAuth?.refreshToken);
+  }
+
   private buildCliCredentials(): GrokBotCliCredentials {
     const row = this.getConfigRow();
     const bundle = row ? parseHardeningBundle(row.cloudHardeningJson) : null;
@@ -793,8 +992,7 @@ export class GrokbotBridgeService {
     const apiBase = row?.apiBase.trim() || process.env.CURSOR_API_BASE_URL?.trim() || undefined;
     const gatewayUrl = bundle?.gatewayUrl || process.env.GROK_BOT_GATEWAY_URL?.trim() || undefined;
     const gatewayToken = bundle?.gatewayToken || process.env.GROK_BOT_GATEWAY_TOKEN?.trim() || undefined;
-    const xdgConfigHome =
-      this.envXdgConfigHome || resolveDefaultGrokbotXdgConfigHome();
+    const xdgConfigHome = this.resolveGrokbotProfileDir();
     return {
       ...(accessToken ? { accessToken } : {}),
       ...(apiBase ? { apiBase } : {}),
@@ -862,11 +1060,11 @@ export class GrokbotBridgeService {
         .run();
     }
 
-    // Probe installed grok-bot-cli (bounded to 3s so boot stays fast while populating version immediately)
+    // Probe installed grok-bot-cli asynchronously (bounded to 300ms on cold boot so :4000 binds instantaneously)
     const probePromise = this.cliAdapter.probeCli(this.buildCliCredentials()).catch(() => null);
     this.cliProbe = await Promise.race([
       probePromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 300)),
     ]);
     void probePromise.then((p) => {
       if (p) this.cliProbe = p;
@@ -1016,9 +1214,11 @@ export class GrokbotBridgeService {
       (bundle.gatewayUrl && bundle.gatewayToken) ||
         (process.env.GROK_BOT_GATEWAY_URL?.trim() && process.env.GROK_BOT_GATEWAY_TOKEN?.trim())
     );
+    const sandAuth = this.resolveSandSecretsAuth();
     const hasCredentials = Boolean(
       row.accessToken.trim() ||
         row.refreshToken.trim() ||
+        sandAuth?.accessToken ||
         hasGatewayCreds ||
         this.cliProbe?.appSessionUsable ||
         this.cliProbe?.gatewayAuthPresent
@@ -1266,6 +1466,9 @@ export class GrokbotBridgeService {
         ? latestBot.suggestedReplies
         : DEFAULT_WELCOME_SUGGESTIONS;
 
+    const offlineFallbackActive =
+      cfg.mode === 'live' && Boolean(cfg.lastError && /offline fallback/i.test(cfg.lastError));
+
     return {
       enabled: cfg.enabled,
       mode: cfg.mode,
@@ -1276,6 +1479,8 @@ export class GrokbotBridgeService {
       maxMessagesPerHour: cfg.maxMessagesPerHour,
       isThinking: this.isThinking,
       bedtimeLocked: isBedtimeLockedNow(this.getPolicies()),
+      offlineFallbackActive,
+      syncWarning: cfg.mode === 'live' ? (cfg.lastError ?? null) : null,
       messages,
       suggestedReplies,
       starterPrompts: GROKBOT_STARTER_PROMPTS,
@@ -1303,8 +1508,11 @@ export class GrokbotBridgeService {
   // Connect-RPC Transport (Strict Allowlist + OAuth Refresh on 401)
   // =========================================================================
 
-  private async refreshAccessToken(row: typeof schema.grokbotConfig.$inferSelect): Promise<string | null> {
-    const refreshToken = row.refreshToken.trim();
+  private async refreshAccessToken(
+    row: typeof schema.grokbotConfig.$inferSelect,
+    refreshTokenOverride?: string
+  ): Promise<string | null> {
+    const refreshToken = (refreshTokenOverride ?? row.refreshToken).trim();
     if (!refreshToken) return null;
 
     const url = `${normalizeApiBase(row.apiBase)}/oauth/token`;
@@ -1329,18 +1537,20 @@ export class GrokbotBridgeService {
       const newRefresh = typeof data.refresh_token === 'string' ? data.refresh_token.trim() : refreshToken;
       if (!newAccess) return null;
 
-      this.db
-        .update(schema.grokbotConfig)
-        .set({
-          accessToken: newAccess,
-          refreshToken: newRefresh,
-          lastError: null,
-          updatedAt: new Date(),
-        })
-        .where(eq(schema.grokbotConfig.id, 'default'))
-        .run();
+      if (!refreshTokenOverride || row.accessToken.trim() || row.refreshToken.trim()) {
+        this.db
+          .update(schema.grokbotConfig)
+          .set({
+            accessToken: newAccess,
+            refreshToken: newRefresh,
+            lastError: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(schema.grokbotConfig.id, 'default'))
+          .run();
 
-      await this.persistEnvFileBestEffort(this.requireConfigRow());
+        await this.persistEnvFileBestEffort(this.requireConfigRow());
+      }
       return newAccess;
     } catch {
       return null;
@@ -1350,16 +1560,24 @@ export class GrokbotBridgeService {
   private async callConnectRpc<TResp>(
     method: string,
     payload: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    opts?: { suppressLastError?: boolean }
   ): Promise<TResp> {
     if (!ALLOWED_LIVE_RPCS.has(method)) {
       throw new Error(`RPC method "${method}" is blocked by XploreOS GrokBot allowlist`);
     }
 
     let row = this.requireConfigRow();
-    let token = row.accessToken.trim();
-    if (!token && row.refreshToken.trim()) {
-      const refreshed = await this.refreshAccessToken(row);
+    const sandAuth = this.resolveSandSecretsAuth();
+    let token = row.accessToken.trim() || sandAuth?.accessToken?.trim() || '';
+    const effectiveRefreshToken = row.refreshToken.trim() || sandAuth?.refreshToken?.trim() || '';
+    const usingSandSecretRefresh = !row.refreshToken.trim() && Boolean(sandAuth?.refreshToken?.trim());
+
+    if (!token && effectiveRefreshToken) {
+      const refreshed = await this.refreshAccessToken(
+        row,
+        usingSandSecretRefresh ? effectiveRefreshToken : undefined
+      );
       if (refreshed) {
         token = refreshed;
         row = this.requireConfigRow();
@@ -1370,6 +1588,10 @@ export class GrokbotBridgeService {
     }
 
     const endpoint = `${normalizeApiBase(row.apiBase)}/aiserver.v1.GrokBotService/${method}`;
+    const clientVersion =
+      process.env.SAND_CLIENT_VERSION?.trim() || sandAuth?.appVersion || '1.14.0';
+    const boxNamespace = process.env.SAND_BOX_NAMESPACE?.trim() || 'prod';
+
     const execute = async (bearer: string) =>
       fetch(endpoint, {
         method: 'POST',
@@ -1377,14 +1599,21 @@ export class GrokbotBridgeService {
           'Content-Type': 'application/json',
           'Connect-Protocol-Version': '1',
           Authorization: `Bearer ${bearer}`,
+          'x-cursor-client-type': 'sand',
+          'x-cursor-client-version': clientVersion,
+          'x-sand-box-namespace': boxNamespace,
+          ...(sandAuth?.teamId ? { 'x-cursor-team-id': sandAuth.teamId } : {}),
         },
         body: JSON.stringify(payload),
         signal: signal ?? AbortSignal.timeout(25_000),
       });
 
     let resp = await execute(token);
-    if (resp.status === 401 && row.refreshToken.trim()) {
-      const refreshed = await this.refreshAccessToken(row);
+    if (resp.status === 401 && effectiveRefreshToken) {
+      const refreshed = await this.refreshAccessToken(
+        row,
+        usingSandSecretRefresh ? effectiveRefreshToken : undefined
+      );
       if (refreshed) {
         resp = await execute(refreshed);
       }
@@ -1393,11 +1622,15 @@ export class GrokbotBridgeService {
     if (!resp.ok) {
       const detail = await resp.text().catch(() => '');
       const errMsg = `GrokBotService/${method} failed (HTTP ${resp.status})${detail ? `: ${detail.slice(0, 180)}` : ''}`;
-      this.recordLastError(errMsg);
+      if (!opts?.suppressLastError) {
+        this.recordLastError(errMsg);
+      }
       throw new Error(errMsg);
     }
 
-    this.recordLastError(null);
+    if (!opts?.suppressLastError) {
+      this.recordLastError(null);
+    }
     return (await resp.json()) as TResp;
   }
 
@@ -1454,13 +1687,13 @@ export class GrokbotBridgeService {
           cliVersion,
         };
       } catch (cliErr) {
-        const hasRpcTokens = Boolean(row.accessToken.trim() || row.refreshToken.trim());
+        const hasRpcTokens = this.hasEffectiveConnectRpcAuth(row);
         if (!hasRpcTokens) {
           const msg = cliErr instanceof Error ? cliErr.message : 'grok-bot-cli list failed';
           this.recordLastError(msg);
           throw cliErr;
         }
-        // Fall through to Connect-RPC fallback when OAuth tokens are configured
+        // Fall through to Connect-RPC fallback when OAuth / Thick Client tokens are present
       }
     }
 
@@ -1640,9 +1873,38 @@ export class GrokbotBridgeService {
       bot = { ...updated };
       agents = this.mockAgents.map((a) => ({ ...a }));
     } else {
-      bot = await this.cliAdapter.updateBot(cleanRef, parsed, this.buildCliCredentials());
-      this.recordLastError(null);
-      agents = await this.cliAdapter.listBots(this.buildCliCredentials()).catch(() => [bot]);
+      try {
+        bot = await this.cliAdapter.updateBot(cleanRef, parsed, this.buildCliCredentials());
+        this.recordLastError(null);
+        agents = await this.cliAdapter.listBots(this.buildCliCredentials()).catch(() => [bot]);
+      } catch (cliErr) {
+        if (!this.hasEffectiveConnectRpcAuth(row)) {
+          throw cliErr;
+        }
+        const rpcResp = await this.callConnectRpc<{ agent?: Record<string, unknown> }>(
+          'UpdateGrokBotAgent',
+          {
+            id: cleanRef,
+            ...(parsed.name !== undefined ? { name: parsed.name.trim() } : {}),
+            ...(parsed.title !== undefined ? { title: parsed.title.trim() } : {}),
+            ...(parsed.description !== undefined ? { description: parsed.description.trim() } : {}),
+            ...(parsed.avatarShape !== undefined ? { avatarShape: parsed.avatarShape } : {}),
+            ...(parsed.avatarColor !== undefined ? { avatarColor: parsed.avatarColor } : {}),
+            partialUpdate: true,
+          }
+        );
+        const raw = rpcResp.agent ?? {};
+        bot = {
+          agentId: String(raw.agentId ?? raw.id ?? cleanRef).trim(),
+          name: String(raw.name ?? parsed.name ?? cleanRef).trim(),
+          ...(typeof raw.title === 'string' && raw.title.trim() ? { title: raw.title.trim() } : {}),
+          description: String(raw.description ?? parsed.description ?? '').trim(),
+          kind: 'bot',
+          status: 'ready',
+          source: 'live',
+        };
+        agents = [bot];
+      }
     }
 
     this.rememberAgentNames([bot, ...agents]);
@@ -1811,22 +2073,44 @@ export class GrokbotBridgeService {
         targetProfileId,
         input.hintAttemptCount
       );
-      const preferCli = guardrails.engine !== 'connect-rpc' && this.cliAdapter.isAvailable();
+      const preferCli =
+        guardrails.engine !== 'connect-rpc' &&
+        this.cliAdapter.isAvailable() &&
+        !this.temporalAgentIds.has(targetAgentId);
+      const canUseConnectRpc = this.hasEffectiveConnectRpcAuth(cfg);
 
       if (preferCli) {
-        const res = await this.cliAdapter.sendAndPoll({
-          target: targetAgentId,
-          prompt: outboundPrompt,
-          creds: this.buildCliCredentials(),
-        });
-        rawReply = res.text;
-      } else if (cfg.accessToken.trim() || cfg.refreshToken.trim()) {
+        try {
+          const res = await this.cliAdapter.sendAndPoll({
+            target: targetAgentId,
+            prompt: outboundPrompt,
+            creds: this.buildCliCredentials(),
+          });
+          rawReply = res.text;
+        } catch (cliErr) {
+          const errMsg = cliErr instanceof Error ? cliErr.message : String(cliErr);
+          if (/\b409\b|runs on the server/i.test(errMsg)) {
+            this.temporalAgentIds.add(targetAgentId);
+          }
+          if (!canUseConnectRpc) {
+            throw cliErr;
+          }
+          const res = await this.runConnectRpcTurn(
+            cfg,
+            targetAgentId,
+            outboundPrompt,
+            () => {},
+            AbortSignal.timeout(45_000)
+          );
+          rawReply = res.text;
+        }
+      } else if (canUseConnectRpc) {
         const res = await this.runConnectRpcTurn(
           cfg,
           targetAgentId,
           outboundPrompt,
           () => {},
-          AbortSignal.timeout(25_000)
+          AbortSignal.timeout(45_000)
         );
         rawReply = res.text;
       } else {
@@ -2026,6 +2310,7 @@ export class GrokbotBridgeService {
     let rawBotText = '';
     let rawSuggestions: string[] = [];
     let botAttachments: GrokbotAttachment[] = [];
+    let botRemoteEntryId: string | null = null;
     let status: GrokbotMessage['status'] = 'complete';
     let emittedAnyStreamChunk = false;
 
@@ -2058,6 +2343,7 @@ export class GrokbotBridgeService {
         rawBotText = liveResult.text;
         rawSuggestions = liveResult.suggestedReplies;
         botAttachments = liveResult.attachments;
+        botRemoteEntryId = liveResult.remoteEntryId ?? null;
         status = liveResult.interrupted ? 'interrupted' : 'complete';
       } else {
         const mockResult = await this.runMockTurn(
@@ -2152,7 +2438,7 @@ export class GrokbotBridgeService {
       .insert(schema.grokbotMessages)
       .values({
         id: botMsgId,
-        remoteEntryId: null,
+        remoteEntryId: botRemoteEntryId,
         role: 'bot',
         textSanitized,
         attachmentsJson: JSON.stringify(botAttachments),
@@ -2196,7 +2482,7 @@ export class GrokbotBridgeService {
 
     const cfg = this.requireConfigRow();
     const companion = this.resolveEffectiveCompanion(this.activeProfileId);
-    if (cfg.mode === 'live' && companion.agentId && (cfg.accessToken || cfg.refreshToken)) {
+    if (cfg.mode === 'live' && companion.agentId && this.hasEffectiveConnectRpcAuth(cfg)) {
       await this.callConnectRpc('InterruptGrokBotAgentRun', {
         agentId: companion.agentId,
         reason: 'kid_stop_button',
@@ -2271,7 +2557,7 @@ export class GrokbotBridgeService {
       }
     }
 
-    if (!cfg.accessToken && !cfg.refreshToken) {
+    if (!this.hasEffectiveConnectRpcAuth(cfg)) {
       return this.getMessages(60);
     }
 
@@ -2332,7 +2618,8 @@ export class GrokbotBridgeService {
             text: m.textSanitized.slice(0, 300),
           })),
         },
-        signal
+        signal,
+        { suppressLastError: true }
       );
 
       return sanitizeSuggestedReplies(
@@ -2398,6 +2685,7 @@ export class GrokbotBridgeService {
     suggestedReplies: string[];
     attachments: GrokbotAttachment[];
     interrupted: boolean;
+    remoteEntryId?: string | null;
   }> {
     const pinnedAgentId = companion.agentId.trim();
     const buddyName = companion.displayName.trim() || DEFAULT_DISPLAY_NAME;
@@ -2413,10 +2701,16 @@ export class GrokbotBridgeService {
       hintAttemptCount
     );
     const preferredEngine = guardrails.engine === 'connect-rpc' ? 'connect-rpc' : 'grok-bot-cli';
+    const canUseConnectRpc = this.hasEffectiveConnectRpcAuth(cfg);
     let lastFallbackReason: string | null = null;
 
-    // 1. Primary live engine: grok-bot-cli subprocess inside root agent network context
-    if (preferredEngine === 'grok-bot-cli' && this.cliAdapter.isAvailable()) {
+    // 1. Primary live engine: grok-bot-cli subprocess for box-hosted bots.
+    //    Skip directly to Temporal Connect-RPC if this bot already returned 409 ("runs on the server").
+    if (
+      preferredEngine === 'grok-bot-cli' &&
+      this.cliAdapter.isAvailable() &&
+      !(canUseConnectRpc && this.temporalAgentIds.has(pinnedAgentId))
+    ) {
       try {
         const res = await this.cliAdapter.sendAndPoll({
           target: pinnedAgentId,
@@ -2431,7 +2725,7 @@ export class GrokbotBridgeService {
           this.setThreadCursor(companion.profileId, res.cursor);
         }
         if (res.interrupted || signal.aborted) {
-          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };
         }
 
         this.recordLastError(null);
@@ -2439,32 +2733,35 @@ export class GrokbotBridgeService {
           res.attachmentPaths.length > 0
             ? await this.resolveAndSanitizeRemoteAttachments(res.attachmentPaths, signal, pinnedAgentId)
             : [];
-        const suggestions =
-          cfg.accessToken.trim() || cfg.refreshToken.trim()
-            ? await this.fetchSuggestedRepliesLive(res.text, signal)
-            : [];
+        const suggestions = canUseConnectRpc
+          ? await this.fetchSuggestedRepliesLive(res.text, signal)
+          : [];
 
         return {
           text: res.text,
           suggestedReplies: suggestions.length > 0 ? suggestions : DEFAULT_WELCOME_SUGGESTIONS,
           attachments,
           interrupted: false,
+          remoteEntryId: res.cursor ?? null,
         };
       } catch (err) {
         if (signal.aborted) {
-          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };
         }
         lastFallbackReason = err instanceof Error ? err.message : 'grok-bot-cli unavailable';
+        if (/\b409\b|runs on the server/i.test(lastFallbackReason)) {
+          this.temporalAgentIds.add(pinnedAgentId);
+        }
       }
     }
 
-    // 2. Fallback engine: direct Connect-RPC when OAuth tokens are present
-    if (cfg.accessToken.trim() || cfg.refreshToken.trim()) {
+    // 2. Temporal Server-Bot Connect-RPC engine (works with SQLite OAuth OR native Thick Client sand-secrets.json)
+    if (canUseConnectRpc) {
       try {
         return await this.runConnectRpcTurn(cfg, pinnedAgentId, promptText, onChunk, signal);
       } catch (err) {
         if (signal.aborted) {
-          return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+          return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };
         }
         lastFallbackReason = err instanceof Error ? err.message : 'Connect-RPC unavailable';
       }
@@ -2487,6 +2784,7 @@ export class GrokbotBridgeService {
     return {
       ...mockRes,
       attachments: [],
+      remoteEntryId: null,
     };
   }
 
@@ -2501,25 +2799,36 @@ export class GrokbotBridgeService {
     suggestedReplies: string[];
     attachments: GrokbotAttachment[];
     interrupted: boolean;
+    remoteEntryId?: string | null;
   }> {
     const pinnedAgentId = targetAgentId.trim();
 
-    // Snapshot latest remote entry IDs before sending so we detect the new bot reply cleanly
+    // Snapshot latest remote entry IDs & seq before sending so we detect the new bot reply cleanly
     const beforeResp = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
       'ListGrokBotTranscriptEntries',
       { agentId: pinnedAgentId, limit: 20, sessionId: '' },
       signal
     ).catch(() => ({ entries: [] }));
 
-    const seenEntryIds = new Set<string>(
-      (beforeResp.entries ?? []).map((e) => decodeTranscriptBody(e).entryId)
-    );
+    const seenEntryIds = new Set<string>();
+    let beforeMaxSeq = 0;
+    for (const raw of beforeResp.entries ?? []) {
+      const dec = decodeTranscriptBody(raw);
+      seenEntryIds.add(dec.entryId);
+      if (dec.seq !== null && dec.seq > beforeMaxSeq) {
+        beforeMaxSeq = dec.seq;
+      }
+    }
 
-    await this.callConnectRpc(
+    const messageId = crypto.randomUUID();
+    const sendResp = await this.callConnectRpc<{
+      dispatched?: boolean;
+      refusal?: { failureCode?: string; message?: string };
+    }>(
       'SendGrokBotUserMessage',
       {
         agentId: pinnedAgentId,
-        messageId: crypto.randomUUID(),
+        messageId,
         text: promptText,
         sentAtMs: String(Date.now()),
         sessionId: '',
@@ -2527,37 +2836,58 @@ export class GrokbotBridgeService {
       signal
     );
 
-    // Poll ListGrokBotTranscriptEntries (fast & resilient across Connect-RPC unary JSON) up to 25s
-    const deadline = Date.now() + 25_000;
+    if (sendResp?.refusal?.message || sendResp?.refusal?.failureCode) {
+      throw new Error(
+        `Grok Bot refused message (${sendResp.refusal.failureCode || 'refused'}): ${sendResp.refusal.message || 'rejected'}`
+      );
+    }
+
+    // Poll ListGrokBotTranscriptEntries up to 45s for the Temporal server bot reply
+    const deadline = Date.now() + 45_000;
     while (Date.now() < deadline) {
       if (signal.aborted) {
-        return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+        return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };
       }
-      await sleepWithSignal(700, signal);
+      await sleepWithSignal(750, signal);
       if (signal.aborted) {
-        return { text: '', suggestedReplies: [], attachments: [], interrupted: true };
+        return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };
       }
 
       const poll = await this.callConnectRpc<{ entries?: Array<Record<string, unknown>> }>(
         'ListGrokBotTranscriptEntries',
-        { agentId: pinnedAgentId, limit: 20, sessionId: '' },
+        { agentId: pinnedAgentId, limit: 25, sessionId: '' },
         signal
       );
 
-      for (const rawEntry of [...(poll.entries ?? [])].reverse()) {
-        const decoded = decodeTranscriptBody(rawEntry);
-        if (decoded.role === 'bot' && decoded.text.trim() && !seenEntryIds.has(decoded.entryId)) {
+      // Sort newest -> oldest by seq (falling back to reverse array order) so we reliably pick the fresh bot reply
+      const decodedEntries = (poll.entries ?? [])
+        .map((raw, idx) => ({ decoded: decodeTranscriptBody(raw), idx }))
+        .sort((a, b) => {
+          const seqA = a.decoded.seq ?? a.idx;
+          const seqB = b.decoded.seq ?? b.idx;
+          return seqB - seqA;
+        });
+      for (const { decoded } of decodedEntries) {
+        const isNewSeq = beforeMaxSeq === 0 || decoded.seq === null || decoded.seq > beforeMaxSeq;
+        if (
+          decoded.role === 'bot' &&
+          decoded.text.trim() &&
+          !seenEntryIds.has(decoded.entryId) &&
+          isNewSeq
+        ) {
           onChunk(decoded.text, decoded.text);
           const attachments =
             decoded.attachmentPaths.length > 0
               ? await this.resolveAndSanitizeRemoteAttachments(decoded.attachmentPaths, signal, pinnedAgentId)
               : [];
           const suggestions = await this.fetchSuggestedRepliesLive(decoded.text, signal);
+          this.recordLastError(null);
           return {
             text: decoded.text,
             suggestedReplies: suggestions.length > 0 ? suggestions : DEFAULT_WELCOME_SUGGESTIONS,
             attachments,
             interrupted: false,
+            remoteEntryId: decoded.entryId,
           };
         }
       }

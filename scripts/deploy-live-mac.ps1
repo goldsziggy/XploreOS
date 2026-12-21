@@ -81,6 +81,8 @@ try {
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-fand.service" "$stageDir\etc\systemd\system\xploreos-fand.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-grokbot-app.service" "$stageDir\etc\systemd\system\xploreos-grokbot-app.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-agent.service" "$stageDir\etc\systemd\system\xploreos-agent.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-firstboot.service" "$stageDir\etc\systemd\system\xploreos-firstboot.service"
 
   # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files
   $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)

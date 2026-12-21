@@ -12,8 +12,17 @@ if [[ -r /etc/xploreos/shell.env ]]; then
   # shellcheck disable=SC1091
   source /etc/xploreos/shell.env || true
 fi
-# Launch immediately on #0E1117 so BootSplashOverlay mounts with zero blink while
-# xploreos-agent /api/kid/bootstrap warms up concurrently behind the splash.
+# Wait for xploreos-agent loopback (:4000) while Sway swaybg holds the XploreOS
+# #0E1117 boot splash on screen so Chromium/Tauri never lands on ERR_CONNECTION_REFUSED
+# and xploreos-shell-fallback.sh always resolves /api/kid/tls-spki cleanly.
+if command -v curl >/dev/null 2>&1; then
+  for _ in $(seq 1 200); do
+    if curl -fsS --connect-timeout 1 -m 1 http://127.0.0.1:4000/api/kid/controls >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.15
+  done
+fi
 
 # Safe default for 2015 Intel Haswell/Broadwell i915 Wayland; allow opt-in DMABUF testing
 if [[ "${XPLOREOS_DMABUF:-0}" == "1" ]]; then

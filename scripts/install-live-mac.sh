@@ -104,11 +104,152 @@ if [[ -d "${INSTALL_ROOT}/plymouth/xploreos" ]]; then
   mkdir -p /etc/plymouth
   cat > /etc/plymouth/plymouthd.conf <<'EOF'
 [Daemon]
-Theme=xploreos
+Theme=bgrt
 ShowDelay=0
 DeviceTimeout=8
 EOF
   chmod 0644 /etc/plymouth/plymouthd.conf
+
+  # Build non-destructive initramfs cpio overlay replacing the Fedora Plymouth watermark
+  # right where the Fedora logo appears during early kernel boot (uses stock two-step.so),
+  # and ensure fast/quiet 2015 MacBook Pro boot args (iommu=pt) on the active BLS entry.
+  if [[ -f "${INSTALL_ROOT}/plymouth/xploreos/watermark.png" ]] && command -v cpio >/dev/null 2>&1 && [[ -d /boot/loader/entries ]]; then
+    PLY_STAGE="/tmp/xploreos-plymouth-overlay-root"
+    PLY_IMG="/tmp/xploreos-plymouth-overlay.img"
+    rm -rf "${PLY_STAGE}" "${PLY_IMG}"
+    mkdir -p \
+      "${PLY_STAGE}/etc/plymouth" \
+      "${PLY_STAGE}/usr/share/plymouth/themes/spinner" \
+      "${PLY_STAGE}/usr/share/plymouth/themes/bgrt" \
+      "${PLY_STAGE}/usr/share/pixmaps"
+    cat > "${PLY_STAGE}/etc/plymouth/plymouthd.conf" <<'EOF'
+[Daemon]
+Theme=bgrt
+ShowDelay=0
+DeviceTimeout=8
+EOF
+    cp -f "${INSTALL_ROOT}/plymouth/xploreos/watermark.png" "${PLY_STAGE}/usr/share/plymouth/themes/spinner/watermark.png"
+    cp -f "${INSTALL_ROOT}/plymouth/xploreos/watermark.png" "${PLY_STAGE}/usr/share/pixmaps/fedora-logo-small.png"
+    if [[ -f "${INSTALL_ROOT}/plymouth/xploreos/system-logo-white.png" ]]; then
+      cp -f "${INSTALL_ROOT}/plymouth/xploreos/system-logo-white.png" "${PLY_STAGE}/usr/share/pixmaps/system-logo-white.png"
+    fi
+    if [[ -f "${INSTALL_ROOT}/plymouth/xploreos/bgrt-override.plymouth" ]]; then
+      cp -f "${INSTALL_ROOT}/plymouth/xploreos/bgrt-override.plymouth" "${PLY_STAGE}/usr/share/plymouth/themes/bgrt/bgrt.plymouth"
+    fi
+    if [[ -f "${INSTALL_ROOT}/plymouth/xploreos/spinner-override.plymouth" ]]; then
+      cp -f "${INSTALL_ROOT}/plymouth/xploreos/spinner-override.plymouth" "${PLY_STAGE}/usr/share/plymouth/themes/spinner/spinner.plymouth"
+    fi
+    find "${PLY_STAGE}" -type d -exec chmod 0755 {} +
+    find "${PLY_STAGE}" -type f -exec chmod 0644 {} +
+    (cd "${PLY_STAGE}" && find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort | cpio -o -H newc --owner=0:0 --quiet > "${PLY_IMG}")
+    if [[ -s "${PLY_IMG}" ]] && cpio -it < "${PLY_IMG}" 2>/dev/null | grep -q 'usr/share/plymouth/themes/spinner/watermark.png'; then
+      BOOT_WAS_RO=0
+      if awk '$2 == "/boot" && $4 ~ /(^|,)ro(,|$)/ { found=1 } END { exit(found ? 0 : 1) }' /proc/mounts 2>/dev/null; then
+        BOOT_WAS_RO=1
+        mount -o remount,rw /boot 2>/dev/null || true
+      fi
+      if [[ -w /boot ]]; then
+        install -m 0644 "${PLY_IMG}" /boot/xploreos-plymouth-overlay.img
+        mkdir -p /var/lib/xploreos/bls-backup
+        python3 - <<'PY' || true
+import glob, os, re, shutil
+
+cmdline = ""
+try:
+    with open("/proc/cmdline", "r", encoding="utf-8") as f:
+        cmdline = f.read().strip()
+except OSError:
+    pass
+
+m = re.search(r"(ostree=\S+)", cmdline)
+active_ostree = m.group(1) if m else ""
+
+entries = sorted(glob.glob("/boot/loader/entries/ostree-*.conf"))
+target = None
+if active_ostree:
+    for p in entries:
+        with open(p, "r", encoding="utf-8") as f:
+            if active_ostree in f.read():
+                target = p
+                break
+if not target and entries:
+    # Highest version entry
+    def entry_ver(p):
+        with open(p, "r", encoding="utf-8") as f:
+            txt = f.read()
+        vm = re.search(r"^version\s+(\d+)", txt, re.M)
+        return int(vm.group(1)) if vm else 0
+    target = max(entries, key=entry_ver)
+
+if target:
+    backup = os.path.join("/var/lib/xploreos/bls-backup", os.path.basename(target) + ".orig")
+    if not os.path.exists(backup):
+        shutil.copy2(target, backup)
+    with open(target, "r", encoding="utf-8") as f:
+        lines = f.read().splitlines()
+
+    overlay_line = "initrd /boot/xploreos-plymouth-overlay.img"
+    wanted_kargs = [
+        "iommu=pt",
+        "rhgb",
+        "quiet",
+        "loglevel=3",
+        "rd.systemd.show_status=auto",
+        "rd.udev.log_level=3",
+        "vt.global_cursor_default=0",
+    ]
+
+    new_lines = []
+    has_overlay = False
+    has_primary_initrd = False
+    for line in lines:
+        if line.strip() == overlay_line:
+            has_overlay = True
+            new_lines.append(line)
+            continue
+        if line.startswith("title Fedora Linux"):
+            new_lines.append(line.replace("Fedora Linux", "XploreOS", 1))
+            continue
+        if line.startswith("options "):
+            tokens = line.split()
+            existing = set(tokens[1:])
+            for arg in wanted_kargs:
+                if arg not in existing:
+                    tokens.append(arg)
+            new_lines.append(" ".join(tokens))
+            continue
+        new_lines.append(line)
+        if line.startswith("initrd ") and "/boot/ostree/" in line:
+            has_primary_initrd = True
+
+    if has_primary_initrd and not has_overlay:
+        # Insert overlay initrd immediately after the primary ostree initrd line
+        final_lines = []
+        inserted = False
+        for line in new_lines:
+            final_lines.append(line)
+            if not inserted and line.startswith("initrd ") and "/boot/ostree/" in line:
+                final_lines.append(overlay_line)
+                inserted = True
+        new_lines = final_lines
+
+    out_text = "\n".join(new_lines) + "\n"
+    if "linux " in out_text and "options " in out_text and "/boot/ostree/" in out_text:
+        tmp = target + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(out_text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, target)
+        print(f"[deploy] Updated active BLS entry {target} with XploreOS Plymouth overlay & fast boot kargs.")
+PY
+        sync
+      fi
+      if [[ "${BOOT_WAS_RO}" == "1" ]]; then
+        mount -o remount,ro /boot 2>/dev/null || true
+      fi
+    fi
+    rm -rf "${PLY_STAGE}" "${PLY_IMG}"
+  fi
 fi
 
 # Install updated runner scripts into /usr/local/libexec/xploreos and global /usr/local/bin/gbot wrapper
@@ -418,12 +559,26 @@ if [[ ! -x /usr/local/bin/sherpa-onnx-offline || ! -f "${STT_DIR}/tokens.txt" ]]
   rm -rf "${STT_TMP}"
 fi
 
+# Install fast-boot xploreos-agent.service (no network-online.target wait!) & xploreos-firstboot.service
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-agent.service" ]]; then
+  cp -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-agent.service" /etc/systemd/system/xploreos-agent.service
+  chmod 0644 /etc/systemd/system/xploreos-agent.service
+fi
+if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-firstboot.service" ]]; then
+  sed \
+    -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+    "${INSTALL_ROOT}/etc/systemd/system/xploreos-firstboot.service" \
+    > /etc/systemd/system/xploreos-firstboot.service
+  chmod 0644 /etc/systemd/system/xploreos-firstboot.service
+fi
+
+# Mask unneeded Fedora appstream metadata refresh (burns 66s CPU & 431 MB RAM on every boot)
+systemctl mask fedora-atomic-desktop-appstream-cache-refresh.service 2>/dev/null || true
+systemctl mask fedora-atomic-desktop-appstream-cache-refresh.timer 2>/dev/null || true
+
 # Configure systemd drop-in for xploreos-agent to run v0.3 live overlay
 mkdir -p /etc/systemd/system/xploreos-agent.service.d
 cat > /etc/systemd/system/xploreos-agent.service.d/v03-live.conf <<EOF
-[Unit]
-Wants=xploreos-grokbot-app.service
-
 [Service]
 WorkingDirectory=${INSTALL_ROOT}/agent
 Environment=XPLOREOS_SHELL_DIST_DIR=${INSTALL_ROOT}/shell-dist
@@ -503,6 +658,8 @@ fi
 systemctl daemon-reload
 systemctl restart mbp2015-acpi.service 2>/dev/null || true
 if [[ -f /etc/systemd/system/xploreos-prochot-guard.service ]]; then
+  # Migrate from old multi-user.target.wants -> early sysinit.target.wants so 3.1 GHz CPU unlocks at t=1.5s
+  rm -f /etc/systemd/system/multi-user.target.wants/xploreos-prochot-guard.service
   systemctl enable --now xploreos-prochot-guard.service || true
 fi
 if [[ "${USE_XPLOREOS_FAND}" == "1" && -f /etc/systemd/system/xploreos-fand.service ]]; then

@@ -126,4 +126,42 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
       assert.doesNotMatch(text, staleUserFacingPattern, `Found stale user-facing Sparky string in ${rel}`);
     }
   });
+
+  it('ships XploreOS Plymouth watermark overlay assets and fast/race-free cold-boot systemd configs', () => {
+    const plymouthDir = 'os/usr/share/plymouth/themes/xploreos';
+    assertNonEmptyFile(path.join(plymouthDir, 'watermark.png'));
+    assertNonEmptyFile(path.join(plymouthDir, 'system-logo-white.png'));
+    assertNonEmptyFile(path.join(plymouthDir, 'bgrt-override.plymouth'));
+    assertNonEmptyFile(path.join(plymouthDir, 'spinner-override.plymouth'));
+
+    const bgrtOverride = fs.readFileSync(path.join(REPO_ROOT, plymouthDir, 'bgrt-override.plymouth'), 'utf8');
+    assert.match(bgrtOverride, /BackgroundStartColor=0x0e1117/i);
+    assert.match(bgrtOverride, /ModuleName=two-step/);
+
+    // launch-shell.sh must wait for loopback :4000 behind swaybg to prevent ERR_CONNECTION_REFUSED
+    const launchShell = fs.readFileSync(path.join(REPO_ROOT, 'os/runners/launch-shell.sh'), 'utf8');
+    assert.match(launchShell, /127\.0\.0\.1:4000\/api\/kid\/controls/);
+
+    // BD PROCHOT guard must unlock CPU in early boot (sysinit.target), never After=multi-user.target
+    const prochotUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-prochot-guard.service'),
+      'utf8'
+    );
+    assert.match(prochotUnit, /WantedBy=sysinit\.target/);
+    assert.match(prochotUnit, /Before=.*sysinit\.target/);
+    assert.doesNotMatch(prochotUnit, /After=multi-user\.target/);
+
+    // xploreos-agent.service must not block loopback :4000 on network-online.target
+    const agentUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-agent.service'),
+      'utf8'
+    );
+    assert.doesNotMatch(agentUnit, /network-online\.target/);
+
+    // first-boot-provision.sh must fast-path exit on subsequent boots before restorecon -RF
+    const firstboot = fs.readFileSync(path.join(REPO_ROOT, 'os/runners/first-boot-provision.sh'), 'utf8');
+    const sentinelIdx = firstboot.indexOf('if [[ -f "${SENTINEL}"');
+    const restoreconIdx = firstboot.lastIndexOf('restorecon -RF');
+    assert.ok(sentinelIdx > 0 && restoreconIdx > sentinelIdx, 'Expected sentinel fast-path before restorecon');
+  });
 });

@@ -734,6 +734,23 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         {!loading && isOffline && (
           <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
         )}
+        {!loading && !isOffline && state.offlineFallbackActive && (
+          <span
+            data-testid="grokbot-offline-fallback-badge"
+            title={state.syncWarning ?? 'Cloud bot unreachable; replying locally'}
+            style={{
+              fontSize: 11,
+              fontWeight: 600,
+              color: 'var(--xplore-semantic-warn)',
+              background: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid var(--xplore-semantic-warn)',
+              borderRadius: 999,
+              padding: '2px 9px',
+            }}
+          >
+            Offline Fallback · Not synced to Grok Bot
+          </span>
+        )}
       </div>
 
       {/* Generous Negative-Space Q&A Stream */}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,7 +18,11 @@ import {
   extractGbotError,
   resolveGbotBinPath,
 } from './grokbot-cli-adapter.js';
-import { GrokbotBridgeService } from './grokbot-bridge.js';
+import {
+  GrokbotBridgeService,
+  decodeTranscriptBody,
+  readSandSecretsAuth,
+} from './grokbot-bridge.js';
 import {
   createChild,
   ensureProfileWorld,
@@ -682,5 +687,224 @@ test('GrokBotCliAdapter strips NODE_ENV=production from gbot child env and rewri
     } else {
       process.env.NODE_ENV = prevNodeEnv;
     }
+  }
+});
+
+test('decodeTranscriptBody parses Temporal send-message and user message base64 entries', () => {
+  const botBody = Buffer.from(
+    JSON.stringify({
+      kind: 'send-message',
+      id: 'tbs42',
+      message: { type: 'text', content: 'Hi Explorer! How many hops from 7 to 10?' },
+    }),
+    'utf8'
+  ).toString('base64');
+
+  const decodedBot = decodeTranscriptBody({
+    seq: '12',
+    entryKind: 'send-message',
+    body: botBody,
+  });
+  assert.equal(decodedBot.role, 'bot');
+  assert.equal(decodedBot.entryId, 'tbs42');
+  assert.equal(decodedBot.seq, 12);
+  assert.equal(decodedBot.text, 'Hi Explorer! How many hops from 7 to 10?');
+
+  const userBody = Buffer.from(
+    JSON.stringify({
+      kind: 'message',
+      role: 'user',
+      id: 'u11',
+      content: 'Why is the sky blue?',
+    }),
+    'utf8'
+  ).toString('base64');
+
+  const decodedUser = decodeTranscriptBody({
+    seq: '11',
+    entryKind: 'message',
+    body: userBody,
+  });
+  assert.equal(decodedUser.role, 'kid');
+  assert.equal(decodedUser.entryId, 'u11');
+  assert.equal(decodedUser.seq, 11);
+  assert.equal(decodedUser.text, 'Why is the sky blue?');
+});
+
+test('readSandSecretsAuth decrypts Linux v10 Safe Storage credentials and routes 409 Temporal bots via Connect-RPC', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xploreos-sand-secrets-'));
+  const grokBotDir = path.join(tmpDir, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+
+  const encryptV10 = (plaintext: string) => {
+    const key = crypto.pbkdf2Sync('peanuts', 'saltysalt', 1, 16, 'sha1');
+    const cipher = crypto.createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 32));
+    const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+    return Buffer.concat([Buffer.from('v10', 'latin1'), body]).toString('base64');
+  };
+
+  fs.writeFileSync(
+    path.join(grokBotDir, 'sand-secrets.json'),
+    JSON.stringify({
+      version: 1,
+      'cursor-accounts': JSON.stringify({
+        active: 'acct-1',
+        accounts: {
+          'acct-1': {
+            'cursor-access-token': encryptV10('tok-live-temporal-secret'),
+            'cursor-refresh-token': encryptV10('ref-live-temporal-secret'),
+            'cursor-selected-team-id': encryptV10('4242'),
+          },
+        },
+      }),
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(grokBotDir, 'desktop-status.json'),
+    JSON.stringify({ signedIn: true, appVersion: '1.14.0' }),
+    'utf8'
+  );
+
+  const origFetch = globalThis.fetch;
+  try {
+    const parsed = readSandSecretsAuth(tmpDir);
+    assert.ok(parsed);
+    assert.equal(parsed.accessToken, 'tok-live-temporal-secret');
+    assert.equal(parsed.refreshToken, 'ref-live-temporal-secret');
+    assert.equal(parsed.teamId, '4242');
+    assert.equal(parsed.appVersion, '1.14.0');
+
+    const { sqlite, db } = createFullTestDb();
+    let balance = 45;
+    let sendCount = 0;
+    const calledRpcs: Array<{ method: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
+
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const urlStr = String(url);
+      const method = urlStr.split('/').pop() || '';
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      calledRpcs.push({ method, headers, body });
+
+      if (method === 'ListGrokBotTranscriptEntries') {
+        const entries =
+          sendCount === 0
+            ? [
+                {
+                  seq: '1',
+                  entryKind: 'send-message',
+                  body: Buffer.from(
+                    JSON.stringify({
+                      kind: 'send-message',
+                      id: 'tbs0',
+                      message: { type: 'text', content: 'Hi! Old greeting.' },
+                    })
+                  ).toString('base64'),
+                },
+              ]
+            : [
+                {
+                  seq: '1',
+                  entryKind: 'send-message',
+                  body: Buffer.from(
+                    JSON.stringify({
+                      kind: 'send-message',
+                      id: 'tbs0',
+                      message: { type: 'text', content: 'Hi! Old greeting.' },
+                    })
+                  ).toString('base64'),
+                },
+                {
+                  seq: '2',
+                  entryKind: 'send-message',
+                  body: Buffer.from(
+                    JSON.stringify({
+                      kind: 'send-message',
+                      id: 'tbs-new-1',
+                      message: {
+                        type: 'text',
+                        content: 'Cloud temporal reply from xploreOS bot! What planet should we visit next?',
+                      },
+                    })
+                  ).toString('base64'),
+                },
+              ];
+        return new Response(JSON.stringify({ entries }), { status: 200 });
+      }
+      if (method === 'SendGrokBotUserMessage') {
+        sendCount += 1;
+        return new Response(JSON.stringify({ dispatched: true }), { status: 200 });
+      }
+      if (method === 'SuggestGrokBotReplies') {
+        return new Response(JSON.stringify({ suggestions: [{ prompt: 'Visit Mars!' }] }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+
+    const fakeAdapter = {
+      isAvailable: () => true,
+      probeCli: async () => ({
+        available: true,
+        binPath: '/usr/local/bin/gbot',
+        version: '0.12.5',
+        gatewayAuthPresent: true,
+        appSessionUsable: true,
+        resolvedStore: 'live',
+        doctorOk: true,
+        error: null,
+      }),
+      sendAndPoll: async () => {
+        throw new Error(
+          "sendPrompt failed: 409 This Bot runs on the server, and this version of the app can't message it. Update the app and try again."
+        );
+      },
+      killActiveProcess: () => false,
+    } as unknown as GrokBotCliAdapter;
+
+    const envFile = path.join(tmpDir, 'grokbot.env');
+    fs.writeFileSync(
+      envFile,
+      `GROKBOT_MODE=live\nGROKBOT_ALLOWED_AGENT_ID=587cb99b-17d1-4440-a3f3-289b6c2b5619\nGROKBOT_XDG_CONFIG_HOME=${tmpDir}\n`,
+      'utf8'
+    );
+
+    const bridge = new GrokbotBridgeService({
+      db,
+      mediaDir: path.join(tmpDir, 'media'),
+      envFilePath: envFile,
+      getPolicies: createTestPolicies,
+      getPiggyBankBalance: () => balance,
+      addLedgerEntry: (delta) => {
+        balance += delta;
+        return balance;
+      },
+      broadcastShellEvent: () => {},
+      cliAdapter: fakeAdapter,
+    });
+    await bridge.init();
+
+    const res = await bridge.sendKidMessage({ text: 'Hello from XploreOS!' });
+    assert.equal(sendCount, 1, 'Expected SendGrokBotUserMessage to be dispatched once');
+    assert.match(res.botMessage.textSanitized, /Cloud temporal reply from xploreOS bot!/);
+    assert.equal(res.state.offlineFallbackActive, false);
+    assert.equal(bridge.getPublicConfig().lastError, null);
+
+    // Verify Grok Bot Thick Client headers & auth token were forwarded
+    const sendCall = calledRpcs.find((c) => c.method === 'SendGrokBotUserMessage');
+    assert.ok(sendCall);
+    assert.equal(sendCall.headers.Authorization, 'Bearer tok-live-temporal-secret');
+    assert.equal(sendCall.headers['x-cursor-client-type'], 'sand');
+    assert.equal(sendCall.headers['x-cursor-client-version'], '1.14.0');
+    assert.equal(sendCall.headers['x-cursor-team-id'], '4242');
+
+    // Verify remoteEntryId was persisted in SQLite
+    const savedRow = sqlite
+      .prepare('SELECT remote_entry_id FROM grokbot_messages WHERE id = ?')
+      .get(res.botMessage.id) as { remote_entry_id: string | null };
+    assert.equal(savedRow.remote_entry_id, 'tbs-new-1');
+  } finally {
+    globalThis.fetch = origFetch;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

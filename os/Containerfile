@@ -191,11 +191,44 @@ RUN set -eu; \
     printf 'd /var/usrlocal/share/xploreos 0755 root root -\nL /var/usrlocal/share/xploreos/branding - - - - /usr/share/xploreos/branding\n' \
       > /usr/lib/tmpfiles.d/xploreos-branding.conf; \
     chmod 0644 /usr/lib/tmpfiles.d/xploreos-branding.conf; \
-    if command -v plymouth-set-default-theme >/dev/null 2>&1; then \
-      plymouth-set-default-theme xploreos || true; \
+    if [ -f /usr/share/plymouth/themes/xploreos/watermark.png ]; then \
+      mkdir -p /usr/share/plymouth/themes/spinner /usr/share/plymouth/themes/bgrt /usr/share/pixmaps; \
+      cp -f /usr/share/plymouth/themes/xploreos/watermark.png /usr/share/plymouth/themes/spinner/watermark.png; \
+      cp -f /usr/share/plymouth/themes/xploreos/watermark.png /usr/share/pixmaps/fedora-logo-small.png; \
+      if [ -f /usr/share/plymouth/themes/xploreos/system-logo-white.png ]; then \
+        cp -f /usr/share/plymouth/themes/xploreos/system-logo-white.png /usr/share/pixmaps/system-logo-white.png; \
+      fi; \
+      if [ -f /usr/share/plymouth/themes/xploreos/bgrt-override.plymouth ]; then \
+        cp -f /usr/share/plymouth/themes/xploreos/bgrt-override.plymouth /usr/share/plymouth/themes/bgrt/bgrt.plymouth; \
+      fi; \
+      if [ -f /usr/share/plymouth/themes/xploreos/spinner-override.plymouth ]; then \
+        cp -f /usr/share/plymouth/themes/xploreos/spinner-override.plymouth /usr/share/plymouth/themes/spinner/spinner.plymouth; \
+      fi; \
+      chmod 0644 /usr/share/plymouth/themes/spinner/watermark.png /usr/share/pixmaps/fedora-logo-small.png /usr/share/pixmaps/system-logo-white.png /usr/share/plymouth/themes/bgrt/bgrt.plymouth /usr/share/plymouth/themes/spinner/spinner.plymouth 2>/dev/null || true; \
     fi; \
-    printf '[Daemon]\nTheme=xploreos\nShowDelay=0\nDeviceTimeout=8\n' > /etc/plymouth/plymouthd.conf; \
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then \
+      plymouth-set-default-theme xploreos || plymouth-set-default-theme bgrt || true; \
+    fi; \
+    printf '[Daemon]\nTheme=bgrt\nShowDelay=0\nDeviceTimeout=8\n' > /etc/plymouth/plymouthd.conf; \
     chmod 0644 /etc/plymouth/plymouthd.conf; \
+    # Bake the XploreOS Plymouth watermark overlay directly onto any kernel initramfs in /usr/lib/modules/*/initramfs.img
+    if command -v cpio >/dev/null 2>&1 && [ -f /usr/share/plymouth/themes/xploreos/watermark.png ]; then \
+      PLY_STAGE="/tmp/xploreos-ply-build"; \
+      rm -rf "${PLY_STAGE}"; \
+      mkdir -p "${PLY_STAGE}/etc/plymouth" "${PLY_STAGE}/usr/share/plymouth/themes/spinner" "${PLY_STAGE}/usr/share/plymouth/themes/bgrt" "${PLY_STAGE}/usr/share/pixmaps"; \
+      cp -f /etc/plymouth/plymouthd.conf "${PLY_STAGE}/etc/plymouth/plymouthd.conf"; \
+      cp -f /usr/share/plymouth/themes/spinner/watermark.png "${PLY_STAGE}/usr/share/plymouth/themes/spinner/watermark.png"; \
+      cp -f /usr/share/pixmaps/fedora-logo-small.png "${PLY_STAGE}/usr/share/pixmaps/fedora-logo-small.png"; \
+      cp -f /usr/share/pixmaps/system-logo-white.png "${PLY_STAGE}/usr/share/pixmaps/system-logo-white.png"; \
+      cp -f /usr/share/plymouth/themes/bgrt/bgrt.plymouth "${PLY_STAGE}/usr/share/plymouth/themes/bgrt/bgrt.plymouth"; \
+      cp -f /usr/share/plymouth/themes/spinner/spinner.plymouth "${PLY_STAGE}/usr/share/plymouth/themes/spinner/spinner.plymouth"; \
+      (cd "${PLY_STAGE}" && find . -mindepth 1 | sed 's|^\./||' | LC_ALL=C sort | cpio -o -H newc --owner=0:0 --quiet > /tmp/xploreos-ply.cpio); \
+      for initrd_img in /usr/lib/modules/*/initramfs.img; do \
+        [ -f "${initrd_img}" ] && cat /tmp/xploreos-ply.cpio >> "${initrd_img}"; \
+      done; \
+      rm -rf "${PLY_STAGE}" /tmp/xploreos-ply.cpio; \
+    fi; \
+    systemctl mask fedora-atomic-desktop-appstream-cache-refresh.service || true; \
     printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json; \
     chmod 0644 /etc/xploreos/thermal.json; \
     printf '#!/bin/sh\nif [ "$1" = "post" ]; then\n  /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py || true\n  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true\nfi\nexit 0\n' \

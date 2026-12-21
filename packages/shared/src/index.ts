@@ -714,6 +714,8 @@ export const GrokbotKidStateSchema = z.object({
   maxMessagesPerHour: z.number().int().positive(),
   isThinking: z.boolean(),
   bedtimeLocked: z.boolean(),
+  offlineFallbackActive: z.boolean().optional(),
+  syncWarning: z.string().nullable().optional(),
   messages: z.array(GrokbotMessageSchema),
   suggestedReplies: z.array(z.string()),
   starterPrompts: z.array(GrokbotStarterPromptSchema),

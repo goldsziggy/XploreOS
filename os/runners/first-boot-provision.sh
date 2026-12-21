@@ -7,6 +7,13 @@ set -euo pipefail
 STATE_ROOT="/var/lib/xploreos"
 STARTER_SRC="/usr/share/xploreos/starter-games"
 KID_HOME="/var/home/kid"
+SENTINEL="${STATE_ROOT}/.firstboot-provisioned"
+
+# Fast-path on subsequent boots (< 20ms): skip recursive restorecon -RF, starter-game
+# copying, and firewall-cmd reloads once the appliance has already been provisioned.
+if [[ -f "${SENTINEL}" && -d "${STATE_ROOT}/apps" && -d "${KID_HOME}/profiles/child-explorer/Desk" ]]; then
+  exit 0
+fi
 
 mkdir -p \
   "${STATE_ROOT}/backups" \
