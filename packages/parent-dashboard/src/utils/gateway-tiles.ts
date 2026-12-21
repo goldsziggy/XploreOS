@@ -80,7 +80,7 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     shortcut: '5',
     pivots: [
       { id: 'catalog', label: 'Catalog' },
-      { id: 'emu-url', label: 'WebApp & Retro' },
+      { id: 'emu-url', label: 'EmuBrowser' },
       { id: 'zip-upload', label: '.ZIP Upload' },
     ],
   },

@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { desc, eq, gte, and, inArray, sql } from 'drizzle-orm';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,6 +148,7 @@ import {
   synthesizeGamePackage,
 } from './services/game-packaging.js';
 import { GamepadService } from './services/gamepads.js';
+import { EmuBrowserService } from './services/emubrowser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -156,6 +157,7 @@ const AGENT_PKG_DIR = path.resolve(__dirname, '..');
 const KID_PORT = Number(process.env.XPLOREOS_KID_PORT ?? 4000);
 const ADMIN_PORT = Number(process.env.XPLOREOS_ADMIN_PORT ?? 8443);
 const DB_PATH = process.env.XPLOREOS_DB_PATH ?? './xploreos-dev.sqlite';
+const DATA_DIR = process.env.XPLOREOS_DATA_DIR ?? path.dirname(path.resolve(DB_PATH));
 const DESK_ROOT = process.env.XPLOREOS_DESK_ROOT ?? './dev-kid-desk';
 const BACKUP_ROOT = process.env.XPLOREOS_BACKUP_ROOT ?? './dev-xploreos-backups';
 const APPS_ROOT = process.env.XPLOREOS_APPS_ROOT ?? './dev-xploreos-apps';
@@ -588,6 +590,7 @@ function parseAppRow(row: typeof schema.apps.$inferSelect): AppManifest {
     ...(base.flatpak ? { flatpak: base.flatpak } : {}),
     ...(base.subjects ? { subjects: base.subjects } : {}),
     ...(base.gradePacks ? { gradePacks: base.gradePacks } : {}),
+    ...(base.packageSpec ? { packageSpec: base.packageSpec } : {}),
   };
 }
 
@@ -1617,6 +1620,27 @@ const bridge: XploreOsStateBridge = {
 const initialPolicies = bridge.getPolicies();
 economy.setFreeExploreMode(initialPolicies.freeExploreMode);
 
+const emuBrowserService = new EmuBrowserService({
+  dataDir: DATA_DIR,
+  appsRoot: APPS_ROOT,
+  kidPort: KID_PORT,
+  listApps: () => bridge.listApps(),
+  upsertWebApp: (input) => bridge.upsertWebApp(input),
+  deleteAppRow: (slug) => {
+    const res = db.delete(schema.apps).where(eq(schema.apps.slug, slug)).run();
+    try {
+      sqlite.prepare('DELETE FROM profile_app_allows WHERE app_slug = ?').run(slug);
+    } catch {
+      // Ignore if profile_app_allows table does not exist
+    }
+    return res.changes > 0;
+  },
+  broadcastCatalogUpdated: (slug) => {
+    bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', ...(slug ? { slug } : {}) });
+  },
+  recordLog: recordSystemLog,
+});
+
 const tailscaleService = new TailscaleService({
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
   getCurrentCertSans: () => deviceTls.sans ?? [],
@@ -1959,6 +1983,29 @@ const MIME_BY_EXT: Record<string, string> = {
   '.wav': 'audio/wav',
   '.m4a': 'audio/mp4',
   '.wasm': 'application/wasm',
+  '.zip': 'application/zip',
+  '.7z': 'application/x-7z-compressed',
+  '.jsdos': 'application/octet-stream',
+  '.gba': 'application/octet-stream',
+  '.gb': 'application/octet-stream',
+  '.gbc': 'application/octet-stream',
+  '.smc': 'application/octet-stream',
+  '.sfc': 'application/octet-stream',
+  '.nes': 'application/octet-stream',
+  '.n64': 'application/octet-stream',
+  '.z64': 'application/octet-stream',
+  '.v64': 'application/octet-stream',
+  '.md': 'application/octet-stream',
+  '.gen': 'application/octet-stream',
+  '.chd': 'application/octet-stream',
+  '.nds': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.cue': 'text/plain; charset=utf-8',
+  '.iso': 'application/octet-stream',
+  '.gg': 'application/octet-stream',
+  '.a26': 'application/octet-stream',
+  '.vb': 'application/octet-stream',
+  '.data': 'application/octet-stream',
   '.txt': 'text/plain; charset=utf-8',
 };
 
@@ -2350,20 +2397,25 @@ kidServer.get<{ Params: { slug: string; slotId: string } }>(
   }
 );
 
-function readParentToken(req: FastifyRequest): string {
+function readParentToken(req: FastifyRequest, allowQueryToken = false): string {
   const header = req.headers['x-parent-token'];
   const fromHeader = Array.isArray(header) ? header[0] : header;
   if (typeof fromHeader === 'string' && fromHeader) return fromHeader;
   const body = req.body as { token?: string } | undefined;
-  return typeof body?.token === 'string' ? body.token : '';
+  if (typeof body?.token === 'string' && body.token) return body.token;
+  if (allowQueryToken) {
+    const query = req.query as { token?: string } | undefined;
+    if (typeof query?.token === 'string' && query.token) return query.token;
+  }
+  return '';
 }
 
-function requireParent(req: FastifyRequest, reply: FastifyReply): boolean {
+function requireParent(req: FastifyRequest, reply: FastifyReply, allowQueryToken = false): boolean {
   if (systemControls.mustChangePin()) {
     reply.code(409).send({ ok: false, mustChangePin: true, error: 'Choose a new Parent PIN before continuing' });
     return false;
   }
-  if (!parentTokenOk(readParentToken(req))) {
+  if (!parentTokenOk(readParentToken(req, allowQueryToken))) {
     reply.code(401).send({ ok: false, error: 'Parent PIN required' });
     return false;
   }
@@ -3123,7 +3175,7 @@ kidServer.get<{ Params: { folder: string; name: string }; Querystring: { subpath
   }
 );
 
-async function serveAppBundleAsset(slug: string, wildcardPath: string) {
+async function resolveAppBundleFile(slug: string, wildcardPath: string) {
   if (!/^[a-z0-9-]+$/.test(slug)) return null;
   const relRaw = (wildcardPath || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
   if (!relRaw || relRaw.includes('..') || relRaw.includes('\0')) return null;
@@ -3139,14 +3191,27 @@ async function serveAppBundleAsset(slug: string, wildcardPath: string) {
     try {
       const stat = await fs.stat(target);
       const finalFile = stat.isDirectory() ? path.join(target, 'index.html') : target;
-      const buffer = await fs.readFile(finalFile);
+      const finalStat = stat.isDirectory() ? await fs.stat(finalFile) : stat;
+      if (!finalStat.isFile()) continue;
       const ext = path.extname(finalFile).toLowerCase();
-      return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+      return {
+        filePath: finalFile,
+        size: finalStat.size,
+        contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+      };
     } catch {
       // try next root
     }
   }
   return null;
+}
+
+async function sendAppBundleReply(slug: string, wildcardPath: string, reply: FastifyReply) {
+  const asset = await resolveAppBundleFile(slug, wildcardPath);
+  if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
+  reply.header('Content-Type', asset.contentType);
+  reply.header('Content-Length', String(asset.size));
+  return reply.send(createReadStream(asset.filePath));
 }
 
 async function serveStarterFile(relRaw: string) {
@@ -3175,17 +3240,25 @@ kidServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) => {
 });
 
 kidServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) => {
-  const asset = await serveAppBundleAsset(req.params.slug, 'index.html');
-  if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
-  reply.header('Content-Type', asset.contentType);
-  return reply.send(asset.buffer);
+  return sendAppBundleReply(req.params.slug, 'index.html', reply);
 });
 
 kidServer.get<{ Params: { slug: string; '*': string } }>('/apps/:slug/*', async (req, reply) => {
-  const asset = await serveAppBundleAsset(req.params.slug, req.params['*'] || 'index.html');
-  if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
-  reply.header('Content-Type', asset.contentType);
-  return reply.send(asset.buffer);
+  return sendAppBundleReply(req.params.slug, req.params['*'] || 'index.html', reply);
+});
+
+// Air-gapped read-through EmulatorJS / js-dos runtime cache on kid loopback (:4000)
+kidServer.get<{ Params: { '*': string } }>('/emubrowser-runtime/*', async (req, reply) => {
+  try {
+    const asset = await emuBrowserService.resolveRuntimeAsset(req.params['*'] ?? '');
+    reply.header('Content-Type', asset.contentType);
+    reply.header('Cache-Control', 'public, max-age=86400');
+    return reply.send(asset.buffer);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Runtime asset unavailable';
+    const isBadPath = /invalid|unsafe|disallowed|malformed|escapes/i.test(msg);
+    return reply.code(isBadPath ? 400 : 404).send({ ok: false, error: msg });
+  }
 });
 
 kidServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async (req, reply) => {
@@ -4055,6 +4128,7 @@ kidServer.setNotFoundHandler(async (req, reply) => {
     urlPath.startsWith('/ws') ||
     urlPath.startsWith('/games/') ||
     urlPath.startsWith('/apps/') ||
+    urlPath.startsWith('/emubrowser-runtime/') ||
     urlPath.startsWith('/media/') ||
     urlPath.startsWith('/desk-media/')
   ) {
@@ -4141,7 +4215,8 @@ adminServer.addHook('onRequest', async (req, reply) => {
   }
 
   if (!isAdminWs && !adminPathNeedsAuth(req.url, req.method)) return;
-  const token = readAdminRequestToken(req, isAdminWs);
+  const isAdminCover = pathOnly === '/api/admin/emubrowser/cover' && req.method === 'GET';
+  const token = readAdminRequestToken(req, isAdminWs || isAdminCover);
   if (!verifySessionToken(token, adminSessionSecret)) {
     return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
   }
@@ -4672,6 +4747,95 @@ function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, pa
 
 mountParentCurriculumRoutes(kidServer, '/api/kid/parent', true);
 mountParentCurriculumRoutes(adminServer, '/api/admin', false);
+
+function mountParentEmuBrowserRoutes(server: FastifyInstance, prefix: string, parentGate: boolean): void {
+  const allowParent = (req: FastifyRequest, reply: FastifyReply, allowQueryToken = false): boolean => {
+    if (!parentGate) return true;
+    return requireParent(req, reply, allowQueryToken);
+  };
+
+  server.get<{ Querystring: { console?: string; q?: string; refresh?: string } }>(
+    `${prefix}/emubrowser/catalog`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const forceRefresh = req.query?.refresh === '1' || req.query?.refresh === 'true';
+      return emuBrowserService.getCatalog({
+        consoleId: req.query?.console,
+        q: req.query?.q,
+        forceRefresh,
+      });
+    }
+  );
+
+  server.get<{ Querystring: { path?: string; token?: string } }>(
+    `${prefix}/emubrowser/cover`,
+    async (req, reply) => {
+      if (!allowParent(req, reply, true)) return;
+      const coverPath = String(req.query?.path ?? '').trim();
+      if (!coverPath) {
+        return reply.code(400).send({ ok: false, error: 'Missing cover path query parameter' });
+      }
+      try {
+        const asset = await emuBrowserService.getCachedEmuBrowserCover(coverPath);
+        reply.header('Content-Type', asset.contentType);
+        reply.header('Cache-Control', 'public, max-age=86400');
+        return reply.send(asset.buffer);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Cover unavailable';
+        const isBadPath = /invalid|must start with|traversal|unsafe|unsupported|unexpected|fragment|malformed/i.test(msg);
+        return reply.code(isBadPath ? 400 : 404).send({ ok: false, error: msg });
+      }
+    }
+  );
+
+  server.post<{
+    Body?: {
+      token?: string;
+      pagePath?: string;
+      economyTier?: EconomyTier;
+      unlockCostCoins?: number;
+      earnCoinsPer15Min?: number;
+      titleOverride?: string;
+      slugOverride?: string;
+    };
+  }>(`${prefix}/emubrowser/install`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    try {
+      const { token: _token, ...payload } = req.body ?? {};
+      const result = await emuBrowserService.installEmuBrowserGame({
+        pagePath: String(payload.pagePath ?? ''),
+        ...(payload.economyTier ? { economyTier: payload.economyTier } : {}),
+        ...(typeof payload.unlockCostCoins === 'number' ? { unlockCostCoins: payload.unlockCostCoins } : {}),
+        ...(typeof payload.earnCoinsPer15Min === 'number' ? { earnCoinsPer15Min: payload.earnCoinsPer15Min } : {}),
+        ...(payload.titleOverride ? { titleOverride: payload.titleOverride } : {}),
+        ...(payload.slugOverride ? { slugOverride: payload.slugOverride } : {}),
+      });
+      return result;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to install EmuBrowser game',
+      });
+    }
+  });
+
+  server.post<{ Body?: { token?: string; slug?: string } }>(
+    `${prefix}/emubrowser/uninstall`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const slug = String(req.body?.slug ?? '').trim();
+      const result = await emuBrowserService.uninstallEmuBrowserGame(slug, { allowAnySideloaded: false });
+      if (!result.ok) {
+        return reply.code(result.status).send({ ok: false, error: result.error });
+      }
+      return result;
+    }
+  );
+}
+
+mountParentEmuBrowserRoutes(kidServer, '/api/kid/parent', true);
+mountParentEmuBrowserRoutes(kidServer, '/api/parent', true);
+mountParentEmuBrowserRoutes(adminServer, '/api/admin', false);
 
 function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {
   reply.header(
@@ -5917,6 +6081,14 @@ adminServer.patch<{
   return { ok: true, app: updated };
 });
 
+adminServer.delete<{ Params: { slug: string } }>('/api/admin/apps/:slug', async (req, reply) => {
+  const result = await emuBrowserService.uninstallEmuBrowserGame(req.params.slug, { allowAnySideloaded: true });
+  if (!result.ok) {
+    return reply.code(result.status).send({ ok: false, error: result.error });
+  }
+  return result;
+});
+
 adminServer.get('/api/admin/contacts', async () => {
   return { contacts: bridge.listContacts() };
 });
@@ -6076,6 +6248,15 @@ adminServer.post<{
   };
 });
 
+// Serve installed local-bundle app artwork & assets on :8443 so /apps/<slug>/cover.<ext> renders in Parent Console
+adminServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) => {
+  return sendAppBundleReply(req.params.slug, 'index.html', reply);
+});
+
+adminServer.get<{ Params: { slug: string; '*': string } }>('/apps/:slug/*', async (req, reply) => {
+  return sendAppBundleReply(req.params.slug, req.params['*'] || 'index.html', reply);
+});
+
 // Serve shared XploreOS artwork/avatar assets on :8443 if not in parent-dashboard/dist/assets
 adminServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
   const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -6106,6 +6287,7 @@ adminServer.setNotFoundHandler(async (req, reply) => {
     urlPath.startsWith('/api/') ||
     urlPath.startsWith('/ws') ||
     urlPath.startsWith('/mcp') ||
+    urlPath.startsWith('/apps/') ||
     urlPath.startsWith('/media/')
   ) {
     return reply.code(404).send({ ok: false, error: `Not found: ${req.method} ${urlPath}` });

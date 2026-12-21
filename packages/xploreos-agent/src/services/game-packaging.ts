@@ -20,6 +20,7 @@ const SLOT_ID_RE = /^[a-zA-Z0-9_-]{1,48}$/;
 export interface PackageSynthesisHints {
   platform?: string;
   mediaType?: GameMediaType;
+  frontCoverUrl?: string;
   releaseYear?: number;
   genre?: string;
   platformLabel?: string;
@@ -899,12 +900,18 @@ export function detectMediaType(app: Partial<AppManifest>, hints?: PackageSynthe
 
   // Explicit platform or ROM extension detection
   if (/\b(snes|super\s*nintendo|super\s*famicom)\b|\.(sfc|smc)\b/.test(haystack)) return 'snes-cart';
-  if (/\b(gba|game\s*boy\s*advance)\b|\.gba\b/.test(haystack)) return 'gba-cart';
-  if (/\b(n64|nintendo\s*64)\b|\.(z64|n64|v64)\b/.test(haystack)) return 'n64-cart';
-  if (/\b(genesis|mega\s*drive|megadrive)\b|\.(md|gen|smd)\b/.test(haystack)) return 'genesis-cart';
-  if (/\b(nes|famicom|8-?bit)\b|\.nes\b/.test(haystack)) return 'nes-cart';
   if (
-    /\b(dosbox|wine98|scummvm|cd-?rom|psx|ps1|playstation|win95|jumpstart|putt-?putt|freddi\s*fish|pajama\s*sam|zoombinis|gizmos|magic\s*school\s*bus)\b|\.(iso|cue|chd|cdi)\b/.test(
+    /\b(gba|game\s*boy\s*advance|gameboy|game\s*boy|gbc|gamegear|game\s*gear|nds|nintendo\s*ds|virtualboy|virtual\s*boy)\b|\.(gba|gb|gbc|gg|nds|vb)\b/.test(
+      haystack
+    )
+  ) {
+    return 'gba-cart';
+  }
+  if (/\b(n64|nintendo\s*64)\b|\.(z64|n64|v64)\b/.test(haystack)) return 'n64-cart';
+  if (/\b(genesis|mega\s*drive|megadrive|sega\s*md)\b|\.(md|gen|smd)\b/.test(haystack)) return 'genesis-cart';
+  if (/\b(nes|famicom|atari2600|atari\s*2600|8-?bit)\b|\.(nes|a26)\b/.test(haystack)) return 'nes-cart';
+  if (
+    /\b(dosbox|js-?dos|ms-?dos|dos|wine98|scummvm|cd-?rom|psx|ps1|playstation|saturn|sega\s*saturn|win95|jumpstart|putt-?putt|freddi\s*fish|pajama\s*sam|zoombinis|gizmos|magic\s*school\s*bus)\b|\.(jsdos|iso|cue|chd|cdi)\b/.test(
       haystack
     )
   ) {
@@ -972,9 +979,12 @@ export function synthesizeGamePackage(app: AppManifest, hints?: PackageSynthesis
   const mediaType = detectMediaType(app, hints);
   const meta = CONSOLE_META[mediaType];
 
-  const baseCover = hints?.backScreenshots?.[0]
-    ? app.iconUrl || builtin?.frontCoverUrl || '/assets/icon-launchpad.jpg'
-    : existing?.frontCoverUrl || app.iconUrl || builtin?.frontCoverUrl || '/assets/icon-launchpad.jpg';
+  const baseCover =
+    hints?.frontCoverUrl ||
+    existing?.frontCoverUrl ||
+    app.iconUrl ||
+    builtin?.frontCoverUrl ||
+    '/assets/icon-launchpad.jpg';
 
   const controlsMap =
     hints?.controlsMap && hints.controlsMap.length > 0

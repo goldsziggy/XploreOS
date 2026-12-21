@@ -2944,3 +2944,576 @@
     display: none !important;
   }
 }
+
+/* ============================================================================
+ * Native EmuBrowser Retro Library Selector (Light & Dark Mode, Zero Blur)
+ * ============================================================================ */
+
+.emub-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.emub-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.emub-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.emub-search-icon {
+  position: absolute;
+  left: 12px;
+  color: var(--gw-ink-dim);
+  pointer-events: none;
+}
+
+.emub-search-input {
+  width: 100%;
+  height: 40px;
+  padding: 0 36px 0 36px;
+  border-radius: var(--gw-radius-ctrl);
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.88rem;
+  outline: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.emub-search-input:focus {
+  border-color: var(--gw-sky);
+  background: var(--gw-surface);
+}
+
+.emub-search-input::placeholder {
+  color: var(--gw-ink-dim);
+}
+
+.emub-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.emub-search-clear:hover {
+  background: var(--gw-surface-hover);
+  color: var(--gw-ink);
+}
+
+.emub-tier-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.emub-tier-bar-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--gw-ink-muted);
+  flex-shrink: 0;
+}
+
+.emub-tier-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.emub-tier-pill {
+  padding: 5px 11px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.emub-tier-pill:hover {
+  background: var(--gw-surface-hover);
+  color: var(--gw-ink);
+}
+
+.emub-tier-pill.tier-play.active {
+  background: var(--gw-amber-soft);
+  border-color: var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.emub-tier-pill.tier-learn.active {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.emub-tier-pill.tier-create.active {
+  background: var(--gw-sky-soft);
+  border-color: var(--gw-sky-border);
+  color: var(--gw-sky);
+}
+
+.emub-console-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 1px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gw-scrollbar) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.emub-console-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.emub-console-chip:hover {
+  background: var(--gw-surface-hover);
+  border-color: var(--gw-border-strong);
+  color: var(--gw-ink);
+}
+
+.emub-console-chip.active {
+  background: var(--gw-sky-soft);
+  border-color: var(--gw-sky);
+  color: var(--gw-sky);
+}
+
+.emub-console-chip.is-installed-chip.active {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald);
+  color: var(--gw-emerald-bright);
+}
+
+.emub-chip-count {
+  font-family: var(--gw-font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: var(--gw-radius-pill);
+  background: var(--gw-surface);
+  color: var(--gw-ink-muted);
+}
+
+.emub-console-chip.active .emub-chip-count {
+  background: var(--gw-surface);
+  color: inherit;
+}
+
+.emub-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--gw-radius-ctrl);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.emub-notice.warn {
+  background: var(--gw-amber-soft);
+  border: 1px solid var(--gw-amber-border);
+  color: var(--gw-amber-alert-ink);
+}
+
+.emub-notice.error {
+  background: var(--gw-rose-soft);
+  border: 1px solid var(--gw-rose-border);
+  color: var(--gw-rose-alert-ink);
+}
+
+/* Poster Grid: 2-col on 390px mobile, scaling up cleanly to 4-5 col desktop */
+.emub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.emub-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  overflow: hidden;
+  min-width: 0;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.emub-card:hover {
+  border-color: var(--gw-border-strong);
+}
+
+.emub-card.is-installed {
+  border-color: var(--gw-emerald-border);
+}
+
+.emub-card.is-installing {
+  border-color: var(--gw-amber);
+}
+
+.emub-poster {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  background: var(--gw-surface-elevated);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.emub-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+.emub-poster-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-muted);
+  text-align: center;
+}
+
+.emub-poster-monogram {
+  font-family: var(--gw-font-mono);
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--gw-ink);
+}
+
+.emub-poster-fallback-sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--gw-ink-dim);
+}
+
+.emub-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: var(--gw-radius-pill);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.25;
+}
+
+.emub-badge-console {
+  top: 7px;
+  left: 7px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.emub-badge-installed {
+  top: 7px;
+  right: 7px;
+  background: var(--gw-emerald);
+  color: var(--gw-emerald-on-solid);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.emub-installing-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 13, 17, 0.86);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  text-align: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.emub-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px 10px;
+  flex: 1;
+  min-width: 0;
+}
+
+.emub-card-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--gw-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.05em;
+}
+
+.emub-card-actions {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.emub-btn-grow {
+  flex: 1;
+  justify-content: center;
+}
+
+.emub-icon-only {
+  padding-left: 8px;
+  padding-right: 8px;
+  flex-shrink: 0;
+}
+
+.emub-installing-bar {
+  margin-top: auto;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--gw-amber-soft);
+  border: 1px solid var(--gw-amber-border);
+  text-align: center;
+}
+
+.emub-installing-text {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--gw-amber-bright);
+}
+
+.emub-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gw-border-subtle);
+}
+
+.emub-skeleton-box {
+  background: var(--gw-surface-elevated);
+}
+
+.emub-skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--gw-surface-elevated);
+}
+
+.emub-skeleton-line.short {
+  width: 62%;
+}
+
+/* Custom Rule Quick Sheet (Zero backdrop-filter) */
+.emub-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--gw-surface-overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.emub-sheet {
+  width: 100%;
+  max-width: 460px;
+  border-radius: 20px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow-float);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.emub-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.emub-sheet-kicker {
+  font-family: var(--gw-font-mono);
+  font-size: 0.68rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  color: var(--gw-sky);
+  text-transform: uppercase;
+}
+
+.emub-sheet-title {
+  margin: 3px 0 0;
+  font-size: 1rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+}
+
+.emub-sheet-tier-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.emub-sheet-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+/* Collapsible Advanced Manual URL / Retro .ISO Details */
+.emub-advanced-details {
+  border-radius: var(--gw-radius-card);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow-card);
+  overflow: hidden;
+}
+
+.emub-advanced-summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 13px 16px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--gw-ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.emub-advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.emub-advanced-summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 6px;
+  color: var(--gw-ink-muted);
+  transition: transform 0.15s ease;
+}
+
+.emub-advanced-details[open] > .emub-advanced-summary::before {
+  transform: rotate(90deg);
+}
+
+.emub-advanced-hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--gw-ink-muted);
+}
+
+.emub-advanced-body {
+  padding: 0 12px 12px;
+}
+
+.emub-advanced-body > .panel-card {
+  border: none;
+  box-shadow: none;
+  padding: 6px 4px 4px;
+  background: transparent;
+}
+
+@media (min-width: 640px) {
+  .emub-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .emub-sheet-backdrop {
+    align-items: center;
+  }
+}
+
+@media (min-width: 900px) {
+  .emub-toolbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .emub-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1100px) {
+  .emub-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}

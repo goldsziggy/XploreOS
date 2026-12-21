@@ -94,7 +94,18 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
     const isLocked = isPlay && !isUnlocked;
     const cost = app.unlockCostCoins || 20;
     const earn = app.earnCoinsPer15Min || 15;
-    const isProcedural = app.runner === 'webapp' && app.webapp?.mode === 'local-bundle';
+    const isProcedural =
+      app.runner === 'webapp' &&
+      app.webapp?.mode === 'local-bundle' &&
+      spec.mediaType === 'xplore-module';
+    const effectiveControls =
+      spec.controlsMap && spec.controlsMap.length > 0
+        ? spec.controlsMap
+        : fallbackGamePackageSpec(app).controlsMap;
+    const realScreenshots = spec.backScreenshots
+      .filter((u) => Boolean(u) && u !== spec.frontCoverUrl && u !== app.iconUrl)
+      .slice(0, 4)
+      .map((u) => resolveLoopbackUrl(u));
 
     useEffect(() => {
       uiSfx.preloadPackaging();
@@ -169,7 +180,7 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
           label: `Slot ${nextNum}`,
           updatedAt: new Date().toISOString(),
           playMinutes: Math.max(1, progress.roundsCompleted * 2),
-          summary: `${tierLabel} adventure`,
+          summary: isProcedural ? `${tierLabel} adventure` : `${spec.platformLabel} save`,
           thumbnailUrl: null,
           tier: isProcedural ? selectedTier : undefined,
         };
@@ -355,7 +366,30 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
               </div>
             )}
 
-            {/* Visual MacBook Pro & USB Gamepad Controls Map */}
+            {/* Real Back-of-Box Screenshots for Retro Cartridges & CD-ROMs */}
+            {!isProcedural && realScreenshots.length > 0 && (
+              <div className="xgl-section-card" data-testid="openbox-screenshots">
+                <div className="xgl-section-heading">
+                  <span>Back-of-Box Screenshots</span>
+                  <span>{realScreenshots.length} captured</span>
+                </div>
+                <div className="xgl-screenshots-grid">
+                  {realScreenshots.map((src, idx) => (
+                    <div key={`${src}-${idx}`} className="xgl-screenshot-thumb">
+                      <img
+                        src={src}
+                        alt={`${app.title} screenshot ${idx + 1}`}
+                        loading="lazy"
+                        decoding="async"
+                        draggable={false}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Visual Keyboard & USB Gamepad Controls Map */}
             <div className="xgl-section-card" data-testid="openbox-controls-map">
               <div className="xgl-section-heading">
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -392,7 +426,7 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
                 })()}
               </div>
               <div className="xgl-controls-grid">
-                {spec.controlsMap.slice(0, 4).map((ctrl, idx) => (
+                {effectiveControls.slice(0, 4).map((ctrl, idx) => (
                   <div key={idx} className="xgl-control-item">
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, flexWrap: 'wrap' }}>
                       <span className="xgl-keycap">{ctrl.keys}</span>

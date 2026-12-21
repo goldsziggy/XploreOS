@@ -8,6 +8,11 @@ import type {
   DeskFolder,
   DeviceControlsState,
   DictationState,
+  EmuBrowserCatalogItem,
+  EmuBrowserCatalogResponse,
+  EmuBrowserConsoleId,
+  EmuBrowserInstallRequest,
+  EmuBrowserInstallResult,
   GamePackageSpec,
   GameProgressSummary,
   GameSaveSlot,
@@ -2193,6 +2198,86 @@ export async function setParentThermalProfile(
     ok: res.ok,
     thermal: extractThermalTelemetry(res.json),
     error: res.error,
+  };
+}
+
+export async function fetchParentEmuBrowserCatalog(
+  token: string,
+  opts?: {
+    consoleId?: EmuBrowserConsoleId | 'all';
+    q?: string;
+    refresh?: boolean;
+  }
+): Promise<{ ok: boolean; catalog?: EmuBrowserCatalogResponse; error?: string }> {
+  const params = new URLSearchParams();
+  if (opts?.consoleId && opts.consoleId !== 'all') {
+    params.set('console', opts.consoleId);
+  }
+  const trimmedQ = opts?.q?.trim();
+  if (trimmedQ) {
+    params.set('q', trimmedQ);
+  }
+  if (opts?.refresh) {
+    params.set('refresh', '1');
+  }
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const res = await parentJson(token, `/api/kid/parent/emubrowser/catalog${qs}`, 'GET', undefined, 45_000);
+  if (!res.ok) {
+    return { ok: false, error: res.error ?? 'Could not load EmuBrowser catalog.' };
+  }
+  const raw = res.json;
+  const items = Array.isArray(raw.items) ? (raw.items as EmuBrowserCatalogItem[]) : [];
+  const catalog: EmuBrowserCatalogResponse = {
+    consoles: Array.isArray(raw.consoles) ? (raw.consoles as EmuBrowserCatalogResponse['consoles']) : [],
+    items,
+    totalCount: typeof raw.totalCount === 'number' ? raw.totalCount : items.length,
+    fetchedAt: typeof raw.fetchedAt === 'string' ? raw.fetchedAt : new Date().toISOString(),
+    stale: Boolean(raw.stale),
+    ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {}),
+  };
+  return { ok: true, catalog };
+}
+
+export function getParentEmuBrowserCoverUrl(
+  token: string,
+  coverPath: string | null | undefined
+): string | null {
+  if (!coverPath) return null;
+  const trimmed = coverPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/apps/') || trimmed.startsWith('/assets/')) {
+    return resolveLoopbackUrl(trimmed);
+  }
+  const params = new URLSearchParams({ path: trimmed });
+  if (token) params.set('token', token);
+  return `${AGENT_HTTP}/api/kid/parent/emubrowser/cover?${params.toString()}`;
+}
+
+export async function installParentEmuBrowserGame(
+  token: string,
+  payload: EmuBrowserInstallRequest
+): Promise<{ ok: boolean; result?: EmuBrowserInstallResult; error?: string }> {
+  const res = await parentJson(token, '/api/kid/parent/emubrowser/install', 'POST', payload, 180_000);
+  if (!res.ok) {
+    return { ok: false, error: res.error ?? 'Could not install game offline.' };
+  }
+  return {
+    ok: true,
+    result: res.json as unknown as EmuBrowserInstallResult,
+  };
+}
+
+export async function uninstallParentEmuBrowserGame(
+  token: string,
+  slug: string
+): Promise<{ ok: boolean; slug?: string; error?: string }> {
+  const res = await parentJson(token, '/api/kid/parent/emubrowser/uninstall', 'POST', { slug }, 20_000);
+  if (!res.ok) {
+    return { ok: false, error: res.error ?? 'Could not remove game.' };
+  }
+  return {
+    ok: true,
+    slug: typeof res.json.slug === 'string' ? res.json.slug : slug,
   };
 }
 

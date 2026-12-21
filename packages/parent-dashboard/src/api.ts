@@ -9,6 +9,11 @@ import type {
   DictationMode,
   DictationState,
   EconomyTier,
+  EmuBrowserCatalogItem,
+  EmuBrowserCatalogResponse,
+  EmuBrowserConsoleId,
+  EmuBrowserInstallRequest,
+  EmuBrowserInstallResult,
   GamepadsState,
   GrokbotAttachment,
   GrokbotBotCreateInput,
@@ -357,6 +362,7 @@ function normalizeApp(raw: Record<string, unknown>): AppManifest {
     webapp: (raw.webapp ?? manifestObj.webapp) as AppManifest['webapp'],
     retro: (raw.retro ?? manifestObj.retro) as AppManifest['retro'],
     flatpak: (raw.flatpak ?? manifestObj.flatpak) as AppManifest['flatpak'],
+    packageSpec: (raw.packageSpec ?? manifestObj.packageSpec) as AppManifest['packageSpec'],
   };
 }
 
@@ -1668,6 +1674,84 @@ export async function patchApp(
       body: JSON.stringify(patch),
     }
   );
+}
+
+/* ============================================================================
+ * Native EmuBrowser Library Catalog, Cover Proxy & 1-Click Offline Installer
+ * ============================================================================ */
+
+export async function fetchEmuBrowserCatalog(opts?: {
+  consoleId?: EmuBrowserConsoleId | 'all';
+  q?: string;
+  refresh?: boolean;
+}): Promise<EmuBrowserCatalogResponse> {
+  const params = new URLSearchParams();
+  if (opts?.consoleId && opts.consoleId !== 'all') {
+    params.set('console', opts.consoleId);
+  }
+  const trimmedQ = opts?.q?.trim();
+  if (trimmedQ) {
+    params.set('q', trimmedQ);
+  }
+  if (opts?.refresh) {
+    params.set('refresh', '1');
+  }
+  const qs = params.toString() ? `?${params.toString()}` : '';
+  const raw = await apiRequest<Partial<EmuBrowserCatalogResponse>>(
+    `/api/admin/emubrowser/catalog${qs}`
+  );
+  return {
+    consoles: Array.isArray(raw.consoles) ? raw.consoles : [],
+    items: Array.isArray(raw.items) ? (raw.items as EmuBrowserCatalogItem[]) : [],
+    totalCount: typeof raw.totalCount === 'number' ? raw.totalCount : Array.isArray(raw.items) ? raw.items.length : 0,
+    fetchedAt: typeof raw.fetchedAt === 'string' ? raw.fetchedAt : new Date().toISOString(),
+    stale: Boolean(raw.stale),
+    ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {}),
+  };
+}
+
+export function getEmuBrowserCoverUrl(coverPath: string | null | undefined): string | null {
+  if (!coverPath) return null;
+  const trimmed = coverPath.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/apps/') || trimmed.startsWith('/assets/')) {
+    return trimmed;
+  }
+  const params = new URLSearchParams({ path: trimmed });
+  let token = dashboardToken;
+  if (!token) {
+    try {
+      token = sessionStorage.getItem('xploreos.dashboardToken');
+    } catch {
+      token = null;
+    }
+  }
+  if (token) {
+    params.set('token', token);
+  }
+  return `/api/admin/emubrowser/cover?${params.toString()}`;
+}
+
+export async function installEmuBrowserGame(
+  payload: EmuBrowserInstallRequest
+): Promise<EmuBrowserInstallResult> {
+  return apiRequest<EmuBrowserInstallResult>('/api/admin/emubrowser/install', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function uninstallEmuBrowserGame(
+  slug: string
+): Promise<{ ok: boolean; slug?: string }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/emubrowser/uninstall', {
+    method: 'POST',
+    body: JSON.stringify({ slug }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    slug: typeof raw.slug === 'string' ? raw.slug : slug,
+  };
 }
 
 export async function simulateInboundEmail(payload?: {

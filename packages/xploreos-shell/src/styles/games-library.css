@@ -583,6 +583,7 @@
   position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
+  flex-shrink: 0;
   background: #101521;
   overflow: hidden;
 }
@@ -603,7 +604,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 24%;
+  object-position: center;
   display: block;
 }
 
@@ -789,6 +790,28 @@
 }
 
 /* Controls Map Keycaps */
+.xgl-screenshots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.xgl-screenshot-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0d121d;
+  border: 1px solid var(--xplore-border-hairline);
+}
+
+.xgl-screenshot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .xgl-controls-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

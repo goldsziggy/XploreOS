@@ -47,17 +47,54 @@ export interface GamesLibraryProps {
 const AI_LAB_SLUGS = new Set(['token-loom', 'prompt-foundry', 'verification-bureau', 'torque-contraptions', 'clockwork-bug-bot']);
 const CART_MEDIA_TYPES = new Set(['snes-cart', 'nes-cart', 'gba-cart', 'n64-cart', 'genesis-cart']);
 
+function consoleShelfLabel(app: AppManifest): string | null {
+  const spec = app.packageSpec ?? fallbackGamePackageSpec(app);
+  if (spec.mediaType === 'xplore-module' && app.runner !== 'retro') return null;
+  const label = (spec.platformLabel || '').toLowerCase();
+  if (label.includes('super nintendo') || label.includes('snes') || label.includes('super 16-bit')) return 'SNES';
+  if (label.includes('game boy advance') || label.includes('gba')) return 'GBA';
+  if (label.includes('game boy')) return 'Game Boy';
+  if (label.includes('nintendo ds') || label.includes('nds')) return 'NDS';
+  if (label.includes('nintendo 64') || label.includes('n64')) return 'N64';
+  if (label.includes('genesis') || label.includes('mega drive')) return 'Genesis';
+  if (label.includes('playstation') || label.includes('ps1') || label.includes('psx')) return 'PS1';
+  if (label.includes('saturn')) return 'Saturn';
+  if (label.includes('game gear')) return 'Game Gear';
+  if (label.includes('atari')) return 'Atari 2600';
+  if (label.includes('virtual boy')) return 'Virtual Boy';
+  if (label.includes('ms-dos') || label === 'dos' || label.includes('dos ')) return 'DOS';
+  if (label.includes('nintendo entertainment') || /\bnes\b/.test(label)) return 'NES';
+  switch (spec.mediaType) {
+    case 'snes-cart':
+      return 'SNES';
+    case 'nes-cart':
+      return 'NES';
+    case 'gba-cart':
+      return 'GBA';
+    case 'n64-cart':
+      return 'N64';
+    case 'genesis-cart':
+      return 'Genesis';
+    case 'cd-jewel':
+      return 'CD-ROM';
+    default:
+      return null;
+  }
+}
+
 function mediaStripLabel(app: AppManifest): string {
+  const consoleTag = consoleShelfLabel(app);
+  if (consoleTag) return consoleTag.toUpperCase();
   const mt = app.packageSpec?.mediaType ?? fallbackGamePackageSpec(app).mediaType;
   switch (mt) {
     case 'snes-cart':
-      return '16-BIT CART';
+      return 'SNES';
     case 'nes-cart':
-      return '8-BIT CART';
+      return 'NES';
     case 'gba-cart':
-      return 'GBA CART';
+      return 'GBA';
     case 'n64-cart':
-      return 'N64 CART';
+      return 'N64';
     case 'genesis-cart':
       return 'GENESIS';
     case 'cd-jewel':
@@ -86,6 +123,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
     onViewChange,
   }) => {
     const [category, setCategory] = useState<LibraryCategory>('all');
+    const [selectedConsole, setSelectedConsole] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
     const [inspectedSlug, setInspectedSlug] = useState<string | null>(null);
@@ -118,15 +156,31 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
       return { all: gameApps.length, learn, ai, play, 'cd-rom': cd, carts };
     }, [gameApps, specFor]);
 
+    const consoleShelves = useMemo(() => {
+      const counts = new Map<string, number>();
+      for (const app of gameApps) {
+        const label = consoleShelfLabel(app);
+        if (!label) continue;
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+      return Array.from(counts.entries())
+        .map(([label, count]) => ({ label, count }))
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    }, [gameApps]);
+
     const filteredApps = useMemo(() => {
       const q = searchQuery.trim().toLowerCase();
       return gameApps.filter((app) => {
         const spec = specFor(app);
-        if (category === 'learn' && app.economyTier !== 'learn') return false;
-        if (category === 'ai' && !AI_LAB_SLUGS.has(app.slug)) return false;
-        if (category === 'play' && app.economyTier !== 'play') return false;
-        if (category === 'cd-rom' && spec.mediaType !== 'cd-jewel') return false;
-        if (category === 'carts' && !CART_MEDIA_TYPES.has(spec.mediaType)) return false;
+        if (selectedConsole) {
+          if (consoleShelfLabel(app) !== selectedConsole) return false;
+        } else {
+          if (category === 'learn' && app.economyTier !== 'learn') return false;
+          if (category === 'ai' && !AI_LAB_SLUGS.has(app.slug)) return false;
+          if (category === 'play' && app.economyTier !== 'play') return false;
+          if (category === 'cd-rom' && spec.mediaType !== 'cd-jewel') return false;
+          if (category === 'carts' && !CART_MEDIA_TYPES.has(spec.mediaType)) return false;
+        }
 
         if (!q) return true;
         return (
@@ -134,10 +188,11 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
           app.subtitle.toLowerCase().includes(q) ||
           app.slug.toLowerCase().includes(q) ||
           spec.genre.toLowerCase().includes(q) ||
-          spec.platformLabel.toLowerCase().includes(q)
+          spec.platformLabel.toLowerCase().includes(q) ||
+          (consoleShelfLabel(app)?.toLowerCase().includes(q) ?? false)
         );
       });
-    }, [category, gameApps, searchQuery, specFor]);
+    }, [category, gameApps, searchQuery, selectedConsole, specFor]);
 
     // Default hero selection
     const heroApp = useMemo(() => {
@@ -218,18 +273,29 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
 
     // Group shelves nicely on the default "All Games" view with no search query
     const shelves = useMemo(() => {
-      if (category !== 'all' || searchQuery.trim()) {
-        return [{ id: 'filtered', title: searchQuery.trim() ? `Matches for "${searchQuery.trim()}"` : 'Collection', items: filteredApps }];
+      if (selectedConsole || category !== 'all' || searchQuery.trim()) {
+        const heading = searchQuery.trim()
+          ? `Matches for "${searchQuery.trim()}"`
+          : selectedConsole
+            ? `${selectedConsole} Collection`
+            : 'Collection';
+        return [{ id: 'filtered', title: heading, items: filteredApps }];
       }
-      const gradeAndLearn = filteredApps.filter((a) => a.economyTier === 'learn' && !AI_LAB_SLUGS.has(a.slug));
+      const isRetroMedia = (app: AppManifest) =>
+        specFor(app).mediaType !== 'xplore-module' || app.runner === 'retro';
+      const gradeAndLearn = filteredApps.filter(
+        (a) => a.economyTier === 'learn' && !AI_LAB_SLUGS.has(a.slug) && !isRetroMedia(a)
+      );
       const aiAndLogic = filteredApps.filter((a) => AI_LAB_SLUGS.has(a.slug));
-      const arcadeAndClassic = filteredApps.filter((a) => a.economyTier !== 'learn' || a.runner === 'retro');
+      const arcadeAndClassic = filteredApps.filter(
+        (a) => isRetroMedia(a) || (a.economyTier !== 'learn' && !AI_LAB_SLUGS.has(a.slug))
+      );
       return [
         { id: 'learn-lab', title: 'Learn Lab · Grade K–2 (+15 Coins)', items: gradeAndLearn },
         { id: 'ai-lab', title: 'AI, Logic & STEM Modules (+15 Coins)', items: aiAndLogic },
-        { id: 'arcade-classics', title: 'Arcade Cartridges & 90s Classics', items: arcadeAndClassic },
+        { id: 'arcade-classics', title: 'Retro & Arcade Classics', items: arcadeAndClassic },
       ].filter((s) => s.items.length > 0);
-    }, [category, filteredApps, searchQuery]);
+    }, [category, filteredApps, searchQuery, selectedConsole, specFor]);
 
     // Level 2: LaunchBox Open Box Detail Inspector
     if (inspectedApp) {
@@ -325,10 +391,11 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
                   key={item.id}
                   type="button"
                   data-testid={`games-cat-${item.id}`}
-                  className={`xgl-nav-btn ${category === item.id ? 'active' : ''}`}
+                  className={`xgl-nav-btn ${!selectedConsole && category === item.id ? 'active' : ''}`}
                   onMouseEnter={() => uiSfx.hoverPop()}
                   onClick={() => {
                     uiSfx.clickThunk();
+                    setSelectedConsole(null);
                     setCategory(item.id);
                   }}
                 >
@@ -340,6 +407,34 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
                 </button>
               ))}
             </nav>
+
+            {consoleShelves.length > 0 && (
+              <>
+                <div className="xgl-nav-label">Consoles</div>
+                <nav className="xgl-nav-list" aria-label="Installed Consoles">
+                  {consoleShelves.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      data-testid={`games-console-${c.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                      className={`xgl-nav-btn ${selectedConsole === c.label ? 'active' : ''}`}
+                      onMouseEnter={() => uiSfx.hoverPop()}
+                      onClick={() => {
+                        uiSfx.clickThunk();
+                        setSelectedConsole((prev) => (prev === c.label ? null : c.label));
+                        setCategory('all');
+                      }}
+                    >
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                        <Gamepad2 size={13} />
+                        {c.label}
+                      </span>
+                      <span className="xgl-nav-count">{c.count}</span>
+                    </button>
+                  ))}
+                </nav>
+              </>
+            )}
 
             <div className="xgl-sidebar-footer">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -475,6 +570,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
                             <img
                               src={resolveLoopbackUrl(spec.frontCoverUrl || app.iconUrl)}
                               alt={app.title}
+                              loading="lazy"
                               decoding="async"
                               draggable={false}
                               style={{ opacity: isLocked ? 0.72 : 1 }}

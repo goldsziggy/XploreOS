@@ -41,6 +41,7 @@ import { CertTrustHelp } from './CertTrustHelp';
 import { ChildThemeCard } from './ChildThemeCard';
 import { CurriculumStore } from './CurriculumStore';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
+import { EmuBrowserSelector } from './EmuBrowserSelector';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
 import { GrokbotBotsPanel } from './GrokbotBotsPanel';
 import { GrokbotCard } from './GrokbotCard';
@@ -694,16 +695,32 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {tileId === 'games' && activeTab === 'emu-url' && (
-          <SideloadAppsCard
-            apps={overview.apps}
-            compact={false}
-            section="emu-url"
-            unlockedSlugs={overview.overrides?.unlockedSlugs ?? overview.piggyBank.unlockedSlugs}
-            freeExploreMode={freeExploreMode}
-            windows={overview.windows}
-            onRefresh={onRefresh}
-            onToast={onToast}
-          />
+          <div className="stack-col">
+            <EmuBrowserSelector
+              connected={connected}
+              apps={overview.apps}
+              onRefresh={onRefresh}
+              onToast={onToast}
+            />
+            <details className="emub-advanced-details" data-testid="emub-advanced-manual">
+              <summary className="emub-advanced-summary">
+                <span>Advanced: Manual URL or Retro .ISO</span>
+                <span className="emub-advanced-hint">Custom WebApp allowlist or DOSBox / Wine98 / ScummVM ISO</span>
+              </summary>
+              <div className="emub-advanced-body">
+                <SideloadAppsCard
+                  apps={overview.apps}
+                  compact={false}
+                  section="emu-url"
+                  unlockedSlugs={overview.overrides?.unlockedSlugs ?? overview.piggyBank.unlockedSlugs}
+                  freeExploreMode={freeExploreMode}
+                  windows={overview.windows}
+                  onRefresh={onRefresh}
+                  onToast={onToast}
+                />
+              </div>
+            </details>
+          </div>
         )}
 
         {tileId === 'games' && activeTab === 'zip-upload' && (

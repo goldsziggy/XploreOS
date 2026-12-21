@@ -85,6 +85,7 @@ import {
   fetchSystemTelemetry,
   parentJson,
   resetParentGrokbotSession,
+  resolveLoopbackUrl,
   restartParentGrokbotApp,
   scanWifiNetworks,
   setParentFreeExplore,
@@ -100,6 +101,7 @@ import {
 import { HomeschoolParent } from './HomeschoolParent';
 import { LearningDesk } from './LearningDesk';
 import { ParentCurriculumSection } from './ParentCurriculumSection';
+import { ParentEmuBrowserPanel } from './ParentEmuBrowserPanel';
 
 type StatusTone = 'neutral' | 'ok' | 'warn' | 'alert';
 
@@ -1408,7 +1410,7 @@ export const ParentMode: React.FC<{
     {
       id: 'games',
       title: 'Games',
-      subtitle: 'Per-child app catalog & restrictions',
+      subtitle: 'EmuBrowser library, app catalog & per-child access',
       badgeText: `${allowedAppsCount} apps`,
       tone: 'neutral',
       accentBg: 'rgba(251, 146, 60, 0.16)',
@@ -3797,12 +3799,36 @@ export const ParentMode: React.FC<{
             {activeTile === 'games' ? (
               <>
                 <div className="pm-pivot-bar" role="tablist" aria-label="Games views">
-                  <button type="button" role="tab" aria-selected className="pm-pivot-tab active">
-                    Allowed Apps ({allowedAppsCount}/{totalApps})
-                  </button>
+                  {[
+                    { id: 'default', label: `Allowed Apps (${allowedAppsCount}/${totalApps})`, testId: 'parent-games-tab-allowed' },
+                    { id: 'emubrowser', label: 'EmuBrowser Library', testId: 'parent-games-tab-emubrowser' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      data-testid={tab.testId}
+                      aria-selected={pivotTab === tab.id}
+                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+                      onClick={() => setPivotTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
 
-                {!child ? (
+                {pivotTab === 'emubrowser' ? (
+                  <ParentEmuBrowserPanel
+                    token={token}
+                    apps={overview?.apps ?? []}
+                    onStatus={(msg) => setStatusNote(msg)}
+                    onError={(msg) => setError(msg)}
+                    onCatalogChanged={async () => {
+                      await reload();
+                      onChanged();
+                    }}
+                  />
+                ) : !child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -3875,7 +3901,7 @@ export const ParentMode: React.FC<{
                                 style={{ width: 17, height: 17, accentColor: 'var(--xplore-accent-cyan, #38BDF8)', flexShrink: 0 }}
                               />
                               <img
-                                src={app.iconUrl}
+                                src={resolveLoopbackUrl(app.iconUrl)}
                                 alt=""
                                 width={34}
                                 height={34}

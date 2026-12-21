@@ -2216,6 +2216,7 @@ export const App: React.FC = () => {
             context.visualTheme = effVisualTheme;
             context.macKeyboardMode = macKeyboardModeRef.current;
             context.tokens = cssTokens;
+            if (child?.id) context.profileId = child.id;
             reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context });
           })
           .catch(() => reply(source, { type: 'XPLOREOS_CONTEXT', requestId, context: fallbackContext() }));
@@ -3072,6 +3073,7 @@ export const App: React.FC = () => {
     if (!raw) return null;
     const params = new URLSearchParams();
     params.set('theme', ageTheme);
+    if (activeChild?.id) params.set('profileId', activeChild.id);
     if (activeGameLaunchOpts.tier) params.set('tier', activeGameLaunchOpts.tier);
     if (activeGameLaunchOpts.slotId) params.set('slot', activeGameLaunchOpts.slotId);
     const join = raw.includes('?') ? '&' : '?';
@@ -3962,7 +3964,17 @@ export const App: React.FC = () => {
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
           noPadding
-          onFocus={() => focusWindow('active-game')}
+          onFocus={() => {
+            focusWindow('active-game');
+            window.requestAnimationFrame(() => {
+              try {
+                gameFrameRef.current?.focus();
+                gameFrameRef.current?.contentWindow?.focus();
+              } catch {
+                // Ignore focus restrictions
+              }
+            });
+          }}
           onClose={() => closeWindow('active-game')}
           onMinimize={() => minimizeWindow('active-game')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
@@ -3972,6 +3984,17 @@ export const App: React.FC = () => {
               ref={gameFrameRef}
               src={activeGameEntryUrl}
               title={activeGame.title}
+              allow="gamepad; autoplay; fullscreen"
+              allowFullScreen
+              onLoad={(ev) => {
+                const frameEl = ev.currentTarget;
+                try {
+                  frameEl.focus();
+                  frameEl.contentWindow?.focus();
+                } catch {
+                  // Ignore focus restrictions
+                }
+              }}
               style={{
                 width: '100%',
                 height: '100%',
