@@ -63,6 +63,8 @@ import { ThermalControlPanel } from './ThermalControlPanel';
 import { TileIcon } from './TileIcon';
 import { TypingSkillsCard } from './TypingSkillsCard';
 import { WeeklySchedulePacing } from './WeeklySchedulePacing';
+import { WorksheetIngestTab } from './WorksheetIngestTab';
+import { WorksheetReviewSection } from './WorksheetReviewCard';
 
 interface TileWorkspaceProps {
   tileId: GatewayTileId;
@@ -616,10 +618,31 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {tileId === 'today-school' && activeTab === 'review' && (
-          <HomeschoolPanels
+          <div className="stack-col">
+            <WorksheetReviewSection
+              key={`ws-review-${selectedChildId}`}
+              profileId={selectedChildId}
+              childName={activeChild?.displayName}
+              connected={connected}
+              onRefresh={onRefresh}
+              onToast={onToast}
+            />
+            <HomeschoolPanels
+              profileId={selectedChildId}
+              apps={overview.apps}
+              section="review"
+              onToast={onToast}
+            />
+          </div>
+        )}
+
+        {tileId === 'today-school' && activeTab === 'worksheets' && (
+          <WorksheetIngestTab
+            key={`ws-ingest-${selectedChildId}`}
             profileId={selectedChildId}
-            apps={overview.apps}
-            section="review"
+            childName={activeChild?.displayName}
+            connected={connected}
+            onRefresh={onRefresh}
             onToast={onToast}
           />
         )}

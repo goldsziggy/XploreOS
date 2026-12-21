@@ -84,6 +84,18 @@ export interface CurriculumCommandResult {
   childName: string;
 }
 
+export interface WorksheetFollowupCommandResult {
+  kind: 'worksheet_followup';
+  title: string;
+  subtitle: string;
+  mode: 'same_challenge' | 'next_challenge';
+  parentNote: string;
+  mcpPreview: string;
+  commandText: string;
+  profileId?: string;
+  childName: string;
+}
+
 export type ParsedCommandResult =
   | {
       kind: 'mutation';
@@ -99,7 +111,8 @@ export type ParsedCommandResult =
       tab?: string;
       openGrokbotAuth?: boolean;
     }
-  | CurriculumCommandResult;
+  | CurriculumCommandResult
+  | WorksheetFollowupCommandResult;
 
 export interface JumpSuggestion {
   id: string;
@@ -144,6 +157,14 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
     tileId: 'today-school',
     tab: 'review',
     keywords: ['school', 'homeschool', 'today', 'checklist', 'review', 'typing', 'records', 'print', 'verse'],
+  },
+  {
+    id: 'worksheets',
+    label: 'Worksheets & Fillable PDFs',
+    subtitle: 'Snap worksheet photo, upload PDF & adaptive follow-ups',
+    tileId: 'today-school',
+    tab: 'worksheets',
+    keywords: ['worksheet', 'worksheets', 'snap', 'photo', 'scan', 'fillable', 'pdf', 'acroform', 'math sheet', 'print'],
   },
   {
     id: 'curriculum-store',
@@ -279,7 +300,11 @@ export function parseGatewayCommand(
     };
   }
 
-  // 1b. Curriculum Store & 41-Week Pacing (Plane B `mcp:parent_store` staged proposals)
+  // 1b. Adaptive Fillable PDF Worksheet Follow-Up ("Make Leo a Next Challenge PDF...", "reinforcing 8+7")
+  const worksheetFollowup = parseWorksheetFollowupCommand(input, context);
+  if (worksheetFollowup) return worksheetFollowup;
+
+  // 1c. Curriculum Store & 41-Week Pacing (Plane B `mcp:parent_store` staged proposals)
   const curriculum = parseCurriculumCommand(input, context);
   if (curriculum) return curriculum;
 
@@ -633,6 +658,59 @@ export function parseCurriculumCommand(
   }
 
   return null;
+}
+
+export function parseWorksheetFollowupCommand(
+  rawInput: string,
+  context: CommandContext
+): WorksheetFollowupCommandResult | null {
+  const input = rawInput.trim();
+  if (!input) return null;
+
+  const mentionsWorksheet =
+    /\b(worksheet|math\s+sheet|practice\s+sheet|fillable\s+pdf|follow-?up\s+pdf|challenge\s+pdf|pdf)\b/i.test(
+      input
+    );
+  const mentionsChallengeMode =
+    /\b(next\s+challenge|same\s+challenge|same\s+level|level\s+up|step\s+up|harder|reinforc(?:e|ing)|more\s+practice|another\s+(?:worksheet|sheet|pdf))\b/i.test(
+      input
+    );
+  const mentionsCreateIntent =
+    /\b(make|generate|create|build|give|assign|draft|prep|prepare)\b/i.test(input);
+
+  if (!mentionsWorksheet || (!mentionsChallengeMode && !mentionsCreateIntent)) {
+    return null;
+  }
+  // Avoid matching generic "open worksheets" or "import pdf" navigation/curriculum phrases
+  if (/\b(open|show|go\s+to|import|enroll)\b/i.test(input) && !mentionsChallengeMode) {
+    return null;
+  }
+
+  const target = matchTargetChild(input, context);
+  const isSameChallenge =
+    /\b(same\s+challenge|same\s+level|reinforc(?:e|ing)|review\s+missed|practice\s+missed|similar\s+level|missed\s+sums)\b/i.test(
+      input
+    ) && !/\b(next\s+challenge|level\s+up|step\s+up|harder)\b/i.test(input);
+
+  const mode: 'same_challenge' | 'next_challenge' = isSameChallenge
+    ? 'same_challenge'
+    : 'next_challenge';
+  const modeLabel = mode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge';
+
+  return {
+    kind: 'worksheet_followup',
+    title: `Generate ${modeLabel} PDF for ${target.displayName}`,
+    subtitle:
+      mode === 'same_challenge'
+        ? 'GrokBot builds a reinforcing fillable worksheet + Answer Key for preview'
+        : 'GrokBot builds a level-up fillable worksheet + Answer Key for preview',
+    mode,
+    parentNote: input,
+    mcpPreview: `worksheet.generate_followup(mode="${mode}", child="${target.displayName}")`,
+    commandText: input,
+    profileId: target.id,
+    childName: target.displayName,
+  };
 }
 
 export function getJumpSuggestions(rawQuery: string): JumpSuggestion[] {

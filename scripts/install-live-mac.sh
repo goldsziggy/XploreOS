@@ -38,6 +38,24 @@ rm -rf "${INSTALL_ROOT}.new/agent/node_modules/@xploreos/shared"
 cp -a "${INSTALL_ROOT}.new/shared" "${INSTALL_ROOT}.new/agent/node_modules/@xploreos/shared"
 rm -rf "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli"
 cp -a "${INSTALL_ROOT}.new/grok-bot-cli" "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli"
+if [[ -d "${INSTALL_ROOT}.new/agent-extra-modules" ]]; then
+  for extra_pkg in "${INSTALL_ROOT}.new/agent-extra-modules"/*; do
+    [[ -e "${extra_pkg}" ]] || continue
+    extra_base="$(basename "${extra_pkg}")"
+    if [[ "${extra_base}" == @* ]]; then
+      mkdir -p "${INSTALL_ROOT}.new/agent/node_modules/${extra_base}"
+      for scoped_pkg in "${extra_pkg}"/*; do
+        [[ -e "${scoped_pkg}" ]] || continue
+        scoped_base="$(basename "${scoped_pkg}")"
+        rm -rf "${INSTALL_ROOT}.new/agent/node_modules/${extra_base}/${scoped_base}"
+        cp -a "${scoped_pkg}" "${INSTALL_ROOT}.new/agent/node_modules/${extra_base}/${scoped_base}"
+      done
+    else
+      rm -rf "${INSTALL_ROOT}.new/agent/node_modules/${extra_base}"
+      cp -a "${extra_pkg}" "${INSTALL_ROOT}.new/agent/node_modules/${extra_base}"
+    fi
+  done
+fi
 mkdir -p "${INSTALL_ROOT}.new/agent/node_modules/.bin"
 ln -sfn "${INSTALL_ROOT}/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" "${INSTALL_ROOT}.new/agent/node_modules/.bin/gbot"
 chmod 0755 "${INSTALL_ROOT}.new/agent/node_modules/grok-bot-cli/dist/bin/gbot.mjs" 2>/dev/null || true
@@ -534,6 +552,18 @@ if command -v flatpak >/dev/null 2>&1 && flatpak remotes --columns=name 2>/dev/n
     echo "[deploy] Installing DuckStation Flatpak for native hardware-accelerated PS1 & mouse support..."
     flatpak install -y --noninteractive flathub org.duckstation.DuckStation || \
       echo "[deploy] WARNING: Could not install org.duckstation.DuckStation (offline?); browser fallback will be used."
+  fi
+fi
+
+# Ensure tesseract + tesseract-langpack-eng are installed for local worksheet OCR (idempotent)
+if ! rpm -q tesseract >/dev/null 2>&1 || ! rpm -q tesseract-langpack-eng >/dev/null 2>&1; then
+  echo "[deploy] Installing tesseract + tesseract-langpack-eng for local worksheet OCR..."
+  if command -v rpm-ostree >/dev/null 2>&1; then
+    rpm-ostree install --idempotent --allow-inactive --apply-live -y tesseract tesseract-langpack-eng 2>/dev/null || \
+      echo "[deploy] WARNING: Could not live-layer tesseract via rpm-ostree; offline OCR will wait for next reboot/image."
+  elif command -v dnf5 >/dev/null 2>&1; then
+    dnf5 install -y --setopt=install_weak_deps=False tesseract tesseract-langpack-eng 2>/dev/null || \
+      echo "[deploy] WARNING: Could not install tesseract via dnf5; skipping."
   fi
 fi
 

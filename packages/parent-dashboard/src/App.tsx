@@ -11,6 +11,7 @@ import {
   type GrokbotSessionStatus,
   type PinKeypadKey,
   type ThermalTelemetry,
+  type WorksheetAdminDetail,
 } from '@xploreos/shared';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import './styles/auth-keypad.css';
@@ -48,6 +49,7 @@ import { loadGrokbotOnboardingSkipped } from './components/GrokbotOnboardingWiza
 import { QuickOverridesSheet } from './components/QuickOverridesSheet';
 import { TileWorkspace } from './components/TileWorkspace';
 import { TopGatewayBar } from './components/TopGatewayBar';
+import { WorksheetBlueprintPreview } from './components/WorksheetBlueprintPreview';
 import { useColorScheme } from './hooks/useColorScheme';
 import {
   formatThermalLabel,
@@ -135,6 +137,10 @@ export default function App() {
 
   const [quickOverridesOpen, setQuickOverridesOpen] = useState(false);
   const [grokbotAuthModalOpen, setGrokbotAuthModalOpen] = useState(false);
+  const [commandBlueprint, setCommandBlueprint] = useState<{
+    detail: WorksheetAdminDetail;
+    childName: string;
+  } | null>(null);
   const [grokbotOnboardingSkipped, setGrokbotOnboardingSkipped] = useState<boolean>(() =>
     loadGrokbotOnboardingSkipped()
   );
@@ -1052,7 +1058,38 @@ export default function App() {
         connected={connected}
         onApplyAction={handleApplyCommandAction}
         onNavigate={handleCommandNavigate}
+        onOpenWorksheetBlueprint={(detail, childName) =>
+          setCommandBlueprint({
+            detail,
+            childName: childName ?? activeChild?.displayName ?? 'Explorer',
+          })
+        }
       />
+
+      {/* CommandPill Adaptive Worksheet Blueprint Preview Modal */}
+      {commandBlueprint && (
+        <div
+          className="ws-blueprint-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Compass PDF Blueprint Preview"
+          data-testid="command-worksheet-blueprint-modal"
+        >
+          <div className="ws-blueprint-modal-sheet">
+            <WorksheetBlueprintPreview
+              detail={commandBlueprint.detail}
+              childName={commandBlueprint.childName}
+              backLabel="Close Preview"
+              connected={connected}
+              onBack={() => setCommandBlueprint(null)}
+              onAssigned={() => {
+                void refreshCurrent();
+              }}
+              onToast={pushToast}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Pinnable Bottom Tab Bar */}
       <BottomTabBar

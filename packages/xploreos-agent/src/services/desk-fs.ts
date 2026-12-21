@@ -370,8 +370,8 @@ export class ChrootedDeskFs {
       throw new Error('Invalid filename');
     }
     const ext = path.extname(cleanName).toUpperCase();
-    if (ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG') {
-      throw new Error('Unsupported extension (only .DOC, .DECK, and .PNG allowed)');
+    if (ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG' && ext !== '.PDF') {
+      throw new Error('Unsupported extension (only .DOC, .DECK, .PNG, and .PDF allowed)');
     }
     const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
       folder,
@@ -404,7 +404,7 @@ export class ChrootedDeskFs {
       throw new Error('Invalid folder name');
     }
     const ext = path.extname(cleanName).toUpperCase();
-    if (ext === '.DOC' || ext === '.DECK' || ext === '.PNG') {
+    if (ext === '.DOC' || ext === '.DECK' || ext === '.PNG' || ext === '.PDF') {
       throw new Error('Folder name cannot end with a file extension');
     }
     const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
@@ -460,7 +460,7 @@ export class ChrootedDeskFs {
           visibleCount += 1;
         } else {
           const ext = path.extname(child).toUpperCase();
-          if (ext === '.DOC' || ext === '.DECK' || ext === '.PNG') visibleCount += 1;
+          if (ext === '.DOC' || ext === '.DECK' || ext === '.PNG' || ext === '.PDF') visibleCount += 1;
         }
       }
       return {
@@ -478,14 +478,14 @@ export class ChrootedDeskFs {
 
     if (!stat.isFile()) return null;
     const ext = path.extname(name).toUpperCase();
-    if (ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG') return null;
+    if (ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG' && ext !== '.PDF') return null;
 
     const entry: DeskFileEntry = {
       name,
       folder,
       subpath: normalizedSubpath,
       isDirectory: false,
-      extension: ext as '.DOC' | '.DECK' | '.PNG',
+      extension: ext as '.DOC' | '.DECK' | '.PNG' | '.PDF',
       sizeBytes: stat.size,
       createdAt: stat.birthtime.toISOString(),
       updatedAt: stat.mtime.toISOString(),
@@ -494,7 +494,7 @@ export class ChrootedDeskFs {
     if (ext === '.DOC' || ext === '.DECK') {
       const text = await fs.readFile(fullPath, 'utf8').catch(() => '');
       entry.previewText = text.slice(0, 8000);
-    } else {
+    } else if (ext === '.PNG') {
       const baseUrl = `/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`;
       entry.previewImageUrl = normalizedSubpath
         ? `${baseUrl}?subpath=${encodeURIComponent(normalizedSubpath)}`
@@ -570,7 +570,7 @@ export class ChrootedDeskFs {
   ): Promise<{
     buffer: Buffer;
     contentType: string;
-    extension: '.DOC' | '.DECK' | '.PNG';
+    extension: '.DOC' | '.DECK' | '.PNG' | '.PDF';
     name: string;
     folder: RealDeskFolder;
     subpath: string;
@@ -583,20 +583,110 @@ export class ChrootedDeskFs {
       profileId: pid,
     });
     const buffer = await fs.readFile(fullPath);
-    const ext = path.extname(fullPath).toUpperCase() as '.DOC' | '.DECK' | '.PNG';
+    const ext = path.extname(fullPath).toUpperCase() as '.DOC' | '.DECK' | '.PNG' | '.PDF';
     return {
       buffer,
       contentType:
         ext === '.PNG'
           ? 'image/png'
-          : ext === '.DECK'
-            ? 'application/json; charset=utf-8'
-            : 'text/plain; charset=utf-8',
+          : ext === '.PDF'
+            ? 'application/pdf'
+            : ext === '.DECK'
+              ? 'application/json; charset=utf-8'
+              : 'text/plain; charset=utf-8',
       extension: ext,
       name: path.basename(fullPath),
       folder,
       subpath: normalizedSubpath,
     };
+  }
+
+  /**
+   * Safe binary read for `.pdf` / `.png` files under the child's Desk.
+   * Accepts either `(folder, name, subpath?, profileId?)` or a Desk-relative path
+   * like `"School/Addition_Bridging_Ten.pdf"`.
+   */
+  async readDeskBinaryFile(
+    pathOrFolder: string,
+    name?: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<{
+    buffer: Buffer;
+    contentType: string;
+    extension: '.PNG' | '.PDF';
+    name: string;
+    folder: RealDeskFolder;
+    subpath: string;
+  }> {
+    let targetFolder = pathOrFolder;
+    let targetName = name ?? '';
+    let targetSubpath = subpath;
+
+    if (!targetName) {
+      const cleaned = String(pathOrFolder ?? '')
+        .replace(/\\/g, '/')
+        .replace(/^\/+/, '')
+        .replace(/^Desk\//i, '');
+      const parts = cleaned.split('/').filter(Boolean);
+      if (parts.length < 2) {
+        throw new Error('Invalid Desk binary path');
+      }
+      targetFolder = parts[0];
+      targetName = parts[parts.length - 1];
+      targetSubpath = parts.length > 2 ? parts.slice(1, -1).join('/') : '';
+    }
+
+    const file = await this.readFile(targetFolder, targetName, targetSubpath, profileId);
+    if (file.extension !== '.PDF' && file.extension !== '.PNG') {
+      throw new Error('Only binary .PDF and .PNG files are allowed on this endpoint');
+    }
+    return {
+      ...file,
+      extension: file.extension,
+    };
+  }
+
+  /**
+   * Writes a `.pdf` file safely into a writable Desk folder (default `School`),
+   * applying `chmod 0644` and `chown kid:kid` when running as root on Linux.
+   */
+  async savePdfBuffer(
+    folder: WritableDeskFolder,
+    filename: string,
+    pdfBytes: Uint8Array | Buffer,
+    subpath?: string,
+    profileId?: string
+  ): Promise<{ filename: string; fullPath: string; deskRelativePath: string }> {
+    const pid = this.normalizeProfileId(profileId);
+    const validFolder = this.assertWritableFolder(folder);
+    const base = this.assertNoTraversal(filename);
+    const stripped =
+      base
+        .replace(/\.pdf$/i, '')
+        .replace(/[^a-zA-Z0-9._ -]/g, '_')
+        .replace(/\s+/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 68) || 'Worksheet';
+    const normalized = `${stripped}.pdf`;
+    const { fullPath, normalizedSubpath } = this.resolveSafeFile(validFolder, normalized, {
+      subpath,
+      sanitizeForWrite: true,
+      profileId: pid,
+    });
+    await fs.mkdir(path.dirname(fullPath), { recursive: true });
+    await fs.writeFile(fullPath, pdfBytes);
+    if (process.platform !== 'win32') {
+      await fs.chmod(fullPath, 0o644).catch(() => {});
+    }
+    await this.chownForKid(path.dirname(fullPath));
+    await this.chownForKid(fullPath);
+    const outName = path.basename(fullPath);
+    const deskRelativePath = normalizedSubpath
+      ? `${validFolder}/${normalizedSubpath}/${outName}`
+      : `${validFolder}/${outName}`;
+    return { filename: outName, fullPath, deskRelativePath };
   }
 
   async saveStoryDoc(
@@ -735,7 +825,7 @@ export class ChrootedDeskFs {
       });
     } else {
       const origExt = path.extname(source.cleanName).toUpperCase();
-      if (origExt !== '.DOC' && origExt !== '.DECK' && origExt !== '.PNG') {
+      if (origExt !== '.DOC' && origExt !== '.DECK' && origExt !== '.PNG' && origExt !== '.PDF') {
         throw new Error('Unsupported file extension');
       }
       const rawNew = this.assertNoTraversal(newName);
@@ -793,7 +883,7 @@ export class ChrootedDeskFs {
     const parentDir = path.dirname(source.fullPath);
     const isDir = stat.isDirectory();
     const ext = isDir ? '' : path.extname(source.cleanName).toUpperCase();
-    if (!isDir && ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG') {
+    if (!isDir && ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG' && ext !== '.PDF') {
       throw new Error('Unsupported file extension');
     }
     const stem = isDir
@@ -986,14 +1076,14 @@ export class ChrootedDeskFs {
     }
 
     const ext = path.extname(cleanName).toUpperCase();
-    if (ext !== '.DOC' && ext !== '.PNG') {
+    if (ext !== '.DOC' && ext !== '.DECK' && ext !== '.PNG' && ext !== '.PDF') {
       throw new Error('Unsupported extension');
     }
 
     const targetFolder: WritableDeskFolder =
       explicitTargetFolder && WRITABLE_DESK_FOLDERS.includes(explicitTargetFolder)
         ? explicitTargetFolder
-        : record?.originalFolder ?? (ext === '.PNG' ? 'My Art' : 'My Stories');
+        : record?.originalFolder ?? (ext === '.PNG' ? 'My Art' : ext === '.PDF' ? 'School' : 'My Stories');
     const targetSubpath = record?.originalSubpath ?? '';
 
     const trashPath = this.resolveSafeFile('Trash', cleanName, { profileId: pid }).fullPath;

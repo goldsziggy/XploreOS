@@ -28,6 +28,8 @@ import {
   type ThermalTelemetry,
   type VisualTheme,
   type WifiNetwork,
+  type WorksheetAdminDetail,
+  type WorksheetAttemptSummary,
 } from '@xploreos/shared';
 import {
   ArrowLeft,
@@ -41,6 +43,7 @@ import {
   Coins,
   Cpu,
   Fan,
+  FileText,
   Gamepad2,
   Globe,
   GraduationCap,
@@ -52,6 +55,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Printer,
   RefreshCw,
   RotateCcw,
   Search,
@@ -63,6 +67,7 @@ import {
   Terminal,
   Thermometer,
   Trash2,
+  Upload,
   UserPlus,
   Wifi,
   WifiOff,
@@ -72,6 +77,8 @@ import {
 } from 'lucide-react';
 import type { ParentOverview } from '../utils/api';
 import {
+  AGENT_HTTP,
+  agentFetch,
   assignParentGrokbotBot,
   clearParentGrokbotTranscript,
   clearParentLocks,
@@ -725,6 +732,624 @@ const PARENT_MODE_STYLES = `
   gap: 6px;
 }
 `;
+
+function readFileAsBase64Local(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read file'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      resolve(comma >= 0 ? result.slice(comma + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+async function worksheetParentFetch<T>(
+  token: string,
+  subpath: string,
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  body?: unknown
+): Promise<{ ok: boolean; data?: T; error?: string }> {
+  const headers: Record<string, string> = {
+    'x-parent-token': token,
+    Authorization: `Bearer ${token}`,
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const init: RequestInit = {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  };
+
+  const candidates = [
+    `${AGENT_HTTP}/api/admin/worksheets${subpath}`,
+    `${AGENT_HTTP}/api/kid/parent/worksheets${subpath}`,
+  ];
+
+  for (let i = 0; i < candidates.length; i += 1) {
+    try {
+      const res = await agentFetch(candidates[i], init);
+      if (res.status === 404 && i === 0) continue;
+      const text = await res.text();
+      let parsed: Record<string, unknown> = {};
+      if (text) {
+        try {
+          parsed = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          parsed = { message: text };
+        }
+      }
+      if (!res.ok) {
+        const msg =
+          typeof parsed.error === 'string' && parsed.error.trim()
+            ? parsed.error
+            : typeof parsed.message === 'string' && parsed.message.trim()
+              ? parsed.message
+              : `HTTP ${res.status}`;
+        return { ok: false, error: msg };
+      }
+      return { ok: true, data: parsed as unknown as T };
+    } catch (err) {
+      if (i === candidates.length - 1) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+      }
+    }
+  }
+  return { ok: false, error: 'Worksheets endpoint unavailable' };
+}
+
+const ParentWorksheetsSection: React.FC<{
+  token: string;
+  childId: string;
+  childName: string;
+  onStatusNote: (msg: string) => void;
+  onError: (msg: string) => void;
+  onChanged: () => void;
+}> = ({ token, childId, childName, onStatusNote, onError, onChanged }) => {
+  const [worksheets, setWorksheets] = useState<WorksheetAdminDetail[]>([]);
+  const [attempts, setAttempts] = useState<WorksheetAttemptSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [activeDetail, setActiveDetail] = useState<WorksheetAdminDetail | null>(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [coinsDraft, setCoinsDraft] = useState(15);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await worksheetParentFetch<{
+        worksheets?: WorksheetAdminDetail[];
+        attempts?: WorksheetAttemptSummary[];
+      }>(token, `?profileId=${encodeURIComponent(childId)}`, 'GET');
+      if (!res.ok) {
+        onError(res.error ?? 'Could not load worksheets.');
+        return;
+      }
+      setWorksheets(Array.isArray(res.data?.worksheets) ? res.data.worksheets : []);
+      setAttempts(Array.isArray(res.data?.attempts) ? res.data.attempts : []);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, childId, onError]);
+
+  useEffect(() => {
+    setActiveDetail(null);
+    void loadAll();
+  }, [loadAll]);
+
+  const openDetail = (detail: WorksheetAdminDetail) => {
+    setActiveDetail(detail);
+    setTitleDraft(detail.worksheet.title);
+    setCoinsDraft(detail.worksheet.rewardCoins ?? 15);
+  };
+
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setUploading(true);
+    try {
+      const picked = Array.from(fileList);
+      const files = await Promise.all(
+        picked.map(async (file) => ({
+          filename: file.name,
+          mimeType:
+            file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+          dataBase64: await readFileAsBase64Local(file),
+        }))
+      );
+      const res = await worksheetParentFetch<WorksheetAdminDetail>(token, '/ingest', 'POST', {
+        profileId: childId,
+        filename: picked[0].name,
+        mimeType: files[0].mimeType,
+        files,
+        rewardCoins: 15,
+      });
+      if (!res.ok || !res.data?.worksheet) {
+        onError(res.error ?? 'Could not scan worksheet.');
+        return;
+      }
+      setWorksheets((prev) => [
+        res.data!,
+        ...prev.filter((w) => w.worksheet.id !== res.data!.worksheet.id),
+      ]);
+      openDetail(res.data);
+      onStatusNote(`Detected ${res.data.worksheet.fields.length} fillable fields in "${res.data.worksheet.title}".`);
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleAssign = async (detail: WorksheetAdminDetail) => {
+    const id = detail.worksheet.id;
+    setBusyId(`assign:${id}`);
+    try {
+      const res = await worksheetParentFetch<{ ok: boolean; detail: WorksheetAdminDetail }>(
+        token,
+        `/${encodeURIComponent(id)}/assign`,
+        'POST',
+        {
+          title: titleDraft.trim() || detail.worksheet.title,
+          rewardCoins: coinsDraft,
+          addToChecklist: true,
+        }
+      );
+      if (!res.ok || !res.data?.detail) {
+        onError(res.error ?? 'Could not assign worksheet.');
+        return;
+      }
+      const next = res.data.detail;
+      setActiveDetail(next);
+      setWorksheets((prev) => prev.map((w) => (w.worksheet.id === id ? next : w)));
+      onStatusNote(`Assigned "${next.worksheet.title}" to Today (+${coinsDraft} Coins).`);
+      onChanged();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleApproveAttempt = async (attempt: WorksheetAttemptSummary, rewardCoins: number) => {
+    setBusyId(`approve:${attempt.worksheetId}`);
+    try {
+      const res = await worksheetParentFetch<{
+        ok: boolean;
+        detail: WorksheetAdminDetail;
+        balance: number;
+      }>(token, `/${encodeURIComponent(attempt.worksheetId)}/approve`, 'POST', {
+        attemptId: attempt.attemptId,
+        coins: rewardCoins,
+      });
+      if (!res.ok) {
+        onError(res.error ?? 'Could not approve worksheet.');
+        return;
+      }
+      onStatusNote(`Approved worksheet & granted +${rewardCoins} Coins to ${childName}.`);
+      await loadAll();
+      onChanged();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleGenerateFollowup = async (
+    attempt: WorksheetAttemptSummary,
+    mode: 'same_challenge' | 'next_challenge'
+  ) => {
+    setBusyId(`followup:${attempt.worksheetId}:${mode}`);
+    try {
+      const res = await worksheetParentFetch<WorksheetAdminDetail>(
+        token,
+        `/${encodeURIComponent(attempt.worksheetId)}/generate-followup`,
+        'POST',
+        { attemptId: attempt.attemptId, mode }
+      );
+      if (!res.ok || !res.data?.worksheet) {
+        onError(res.error ?? 'Could not generate adaptive follow-up PDF.');
+        return;
+      }
+      setWorksheets((prev) => [res.data!, ...prev]);
+      openDetail(res.data);
+      onStatusNote(
+        `Generated ${mode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge'} PDF blueprint for ${childName}.`
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    setBusyId(`delete:${id}`);
+    try {
+      const res = await worksheetParentFetch<{ ok: boolean }>(
+        token,
+        `/${encodeURIComponent(id)}`,
+        'DELETE'
+      );
+      if (!res.ok) {
+        onError(res.error ?? 'Could not delete worksheet.');
+        return;
+      }
+      setWorksheets((prev) => prev.filter((w) => w.worksheet.id !== id));
+      if (activeDetail?.worksheet.id === id) setActiveDetail(null);
+      onStatusNote('Deleted worksheet.');
+      onChanged();
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const detailById = new Map<string, WorksheetAdminDetail>();
+  for (const item of worksheets) detailById.set(item.worksheet.id, item);
+
+  const submittedAttempts: WorksheetAttemptSummary[] = [...attempts];
+  for (const item of worksheets) {
+    if (
+      item.latestAttempt &&
+      !submittedAttempts.some((a) => a.attemptId === item.latestAttempt!.attemptId) &&
+      (item.worksheet.status === 'submitted' || item.worksheet.status === 'approved')
+    ) {
+      submittedAttempts.push(item.latestAttempt);
+    }
+  }
+
+  if (activeDetail) {
+    const ws = activeDetail.worksheet;
+    const isBlueprint = ws.sourceType === 'grokbot_generated' && Boolean(activeDetail.blueprint);
+    const qsTok = token ? `?token=${encodeURIComponent(token)}` : '';
+    const pageUrl = `${AGENT_HTTP}/api/kid/parent/worksheets/${encodeURIComponent(ws.id)}/page/0.png${qsTok}`;
+    const printUrl = `${AGENT_HTTP}/api/kid/parent/worksheets/${encodeURIComponent(ws.id)}/print-pdf?includeKey=1${token ? `&token=${encodeURIComponent(token)}` : ''}`;
+    const isAssigned = ws.status !== 'draft_confirm';
+
+    return (
+      <div className="pm-subcard" data-testid="pm-worksheet-confirm" style={{ gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="pm-back-pill"
+            onClick={() => setActiveDetail(null)}
+          >
+            <ArrowLeft size={14} /> Back to Worksheets
+          </button>
+          <span
+            style={{
+              ...tonePillStyle('ok'),
+              padding: '4px 11px',
+              borderRadius: 999,
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            ✓ {ws.fields.length} Fillable Fields · Answer Key Saved
+          </span>
+        </div>
+
+        {isBlueprint && activeDetail.blueprint ? (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: 'rgba(16, 185, 129, 0.12)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              display: 'grid',
+              gap: 4,
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 700 }}>
+              Codex Diff · GrokBot AI Blueprint ({activeDetail.blueprint.challengeMode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge'})
+            </div>
+            <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-text-secondary, #D1D5DB)' }}>
+              {ws.fields.length} AcroForm fields · Key stored · ✓ Schema Compiled &amp; Ready
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+              {activeDetail.blueprint.pedagogicalRationale}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="pm-bento-2">
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 600 }}>
+            Worksheet Title
+            <input
+              className="pm-input"
+              value={titleDraft}
+              onChange={(ev) => setTitleDraft(ev.target.value)}
+            />
+          </label>
+          <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 600 }}>
+            Reward Coins
+            <input
+              type="number"
+              className="pm-input"
+              min={0}
+              max={50}
+              step={5}
+              value={coinsDraft}
+              onChange={(ev) => setCoinsDraft(Math.max(0, Math.min(50, Number(ev.target.value) || 0)))}
+            />
+          </label>
+        </div>
+
+        {/* Daylight Ivory Preview with Cyan AcroForm Overlays */}
+        <div
+          style={{
+            position: 'relative',
+            borderRadius: 12,
+            overflow: 'hidden',
+            background: '#FAF7F0',
+            color: '#111827',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            minHeight: 220,
+          }}
+        >
+          <img
+            src={pageUrl}
+            alt={ws.title}
+            style={{ width: '100%', display: 'block', maxHeight: 420, objectFit: 'contain' }}
+            onError={(ev) => {
+              (ev.currentTarget as HTMLImageElement).style.display = 'none';
+            }}
+          />
+          {ws.fields
+            .filter((f) => f.page === 0)
+            .map((field) => (
+              <div
+                key={field.id}
+                style={{
+                  position: 'absolute',
+                  left: `${field.rectPct.x * 100}%`,
+                  top: `${field.rectPct.y * 100}%`,
+                  width: `${field.rectPct.w * 100}%`,
+                  height: `${field.rectPct.h * 100}%`,
+                  border: '2px solid #06B6D4',
+                  background: 'rgba(56, 189, 248, 0.2)',
+                  borderRadius: 5,
+                  pointerEvents: 'none',
+                }}
+              />
+            ))}
+        </div>
+
+        <div className="pm-box-grid-2">
+          <button
+            type="button"
+            data-testid="pm-ws-assign-btn"
+            className="xploreos-pill-btn xploreos-pill-green"
+            disabled={busyId === `assign:${ws.id}`}
+            onClick={() => void handleAssign(activeDetail)}
+          >
+            <Coins size={15} />
+            {busyId === `assign:${ws.id}`
+              ? 'Assigning…'
+              : isAssigned
+                ? `Assigned to Today · +${coinsDraft}c`
+                : `Assign to Today · +${coinsDraft} Coins`}
+          </button>
+
+          <a
+            href={printUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="xploreos-pill-btn"
+            style={{ textDecoration: 'none', justifyContent: 'center' }}
+          >
+            <Printer size={15} />
+            Print PDF + Key
+          </a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div data-testid="pm-worksheets-section" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,application/pdf"
+        multiple
+        style={{ display: 'none' }}
+        onChange={(ev) => void handleUploadFiles(ev.target.files)}
+      />
+
+      {/* Capture / Upload Bar */}
+      <div className="pm-subcard" style={{ gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+          <div>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>Fillable PDF Worksheets ({childName})</div>
+            <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+              Upload a worksheet photo or PDF to detect blanks, confirm AcroForm boxes &amp; assign to Today.
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="pm-ws-upload-btn"
+              className="xploreos-pill-btn xploreos-pill-green"
+              disabled={uploading}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload size={14} />
+              {uploading ? 'Scanning Blanks…' : 'Upload PDF or Image'}
+            </button>
+            <button
+              type="button"
+              className="xploreos-pill-btn"
+              disabled={loading}
+              onClick={() => void loadAll()}
+            >
+              <RefreshCw size={14} />
+              Refresh
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Submitted Worksheets Review & Adaptive Follow-Up */}
+      {submittedAttempts.length > 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ fontSize: 12, fontWeight: 750, letterSpacing: '0.07em', color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+            SUBMITTED WORKSHEETS · REVIEW &amp; ADAPTIVE FOLLOW-UP
+          </div>
+          {submittedAttempts.map((att) => {
+            const detail = detailById.get(att.worksheetId);
+            const title = detail?.worksheet.title ?? att.worksheetTitle ?? 'Worksheet';
+            const rewardCoins = detail?.worksheet.rewardCoins ?? att.rewardCoins ?? 15;
+            const isApproved = Boolean(att.approvedAt || detail?.worksheet.status === 'approved');
+            const missed = att.missedPromptsSummary.join(' & ');
+
+            return (
+              <div key={att.attemptId} className="pm-subcard" data-testid={`pm-ws-review-${att.worksheetId}`} style={{ gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        background: '#DC2626',
+                        color: '#FFFFFF',
+                        fontSize: 11,
+                        fontWeight: 800,
+                      }}
+                    >
+                      PDF
+                    </span>
+                    <strong style={{ fontSize: 14 }}>{title}</strong>
+                  </div>
+                  <span
+                    className="pm-tabular"
+                    style={{
+                      ...tonePillStyle('ok'),
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {att.correctCount}/{att.autoGradableCount || att.fieldResults.length} Correct · {att.totalHintCount} Compass Hints
+                  </span>
+                </div>
+
+                {missed ? (
+                  <div style={{ fontSize: 12.5, color: 'var(--xplore-semantic-warn, #F59E0B)', fontWeight: 650 }}>
+                    Missed: {missed}
+                  </div>
+                ) : null}
+
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    data-testid={`pm-ws-approve-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-green"
+                    disabled={isApproved || busyId === `approve:${att.worksheetId}`}
+                    onClick={() => void handleApproveAttempt(att, rewardCoins)}
+                  >
+                    {isApproved ? <Check size={14} /> : <Coins size={14} />}
+                    {isApproved
+                      ? `Approved · +${rewardCoins} Coins`
+                      : busyId === `approve:${att.worksheetId}`
+                        ? 'Approving…'
+                        : `Approve · Grant +${rewardCoins} Coins`}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid={`pm-ws-same-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-amber"
+                    disabled={busyId !== null}
+                    onClick={() => void handleGenerateFollowup(att, 'same_challenge')}
+                  >
+                    <Sparkles size={14} />
+                    {busyId === `followup:${att.worksheetId}:same_challenge`
+                      ? 'Generating…'
+                      : 'Same Challenge'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid={`pm-ws-next-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-blue"
+                    disabled={busyId !== null}
+                    onClick={() => void handleGenerateFollowup(att, 'next_challenge')}
+                  >
+                    <Sparkles size={14} />
+                    {busyId === `followup:${att.worksheetId}:next_challenge`
+                      ? 'Generating…'
+                      : 'Next Challenge'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {/* Drafts & Assigned Worksheets */}
+      <div className="pm-subcard" style={{ gap: 8 }}>
+        <div style={{ fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 7 }}>
+          <FileText size={15} />
+          Drafts &amp; Assigned Worksheets ({worksheets.length})
+        </div>
+        {worksheets.length === 0 ? (
+          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+            No worksheets yet. Upload a PDF or photo above to create a fillable worksheet.
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 8 }}>
+            {worksheets.map((item) => {
+              const ws = item.worksheet;
+              return (
+                <div
+                  key={ws.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    padding: '9px 11px',
+                    borderRadius: 11,
+                    background: 'var(--xplore-surface-input, #171E2B)',
+                    border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 700 }}>{ws.title}</div>
+                    <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                      {ws.subject} · Grade {ws.gradeBand} · {ws.fields.length} fields · +{ws.rewardCoins}c · {ws.status}
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="xploreos-pill-btn"
+                      onClick={() => openDetail(item)}
+                    >
+                      {ws.status === 'draft_confirm' ? 'Confirm & Assign' : 'Inspect'}
+                    </button>
+                    <button
+                      type="button"
+                      className="pm-icon-btn"
+                      aria-label={`Delete ${ws.title}`}
+                      disabled={busyId === `delete:${ws.id}`}
+                      onClick={() => void handleDelete(ws.id)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const ParentMode: React.FC<{
   token: string;
@@ -2636,6 +3261,7 @@ export const ParentMode: React.FC<{
               <>
                 {renderPivotBar('Today and School views', [
                   { id: 'default', label: 'Homeschool' },
+                  { id: 'worksheets', label: 'Worksheets' },
                   { id: 'learning', label: 'Learning Desk' },
                   { id: 'store', label: 'Curriculum Store' },
                   { id: 'pacing', label: '41-Week Pacing' },
@@ -2643,6 +3269,18 @@ export const ParentMode: React.FC<{
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : pivotTab === 'worksheets' ? (
+                  <ParentWorksheetsSection
+                    token={token}
+                    childId={child.id}
+                    childName={child.displayName}
+                    onStatusNote={(msg) => setStatusNote(msg)}
+                    onError={(msg) => setError(msg)}
+                    onChanged={() => {
+                      void reload();
+                      onChanged();
+                    }}
+                  />
                 ) : pivotTab === 'store' ? (
                   <ParentCurriculumSection
                     token={token}

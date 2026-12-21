@@ -62,6 +62,36 @@ describe('resolveChecklistLaunchTarget', () => {
     });
   });
 
+  it('routes assigned worksheet tasks directly to XplorePreview with worksheetId', () => {
+    const ws = resolveChecklistLaunchTarget({
+      id: 'item-ws-1',
+      kind: 'turn_in',
+      title: 'Bridging Ten PDF',
+      subject: 'math',
+      tool: 'xplore-preview',
+      worksheetId: 'ws-bridging-10',
+    });
+    assert.deepEqual(ws, {
+      type: 'target',
+      target: 'xplore-preview',
+      label: 'Bridging Ten PDF',
+      worksheetId: 'ws-bridging-10',
+    });
+
+    const toolOnly = resolveChecklistLaunchTarget({
+      id: 'item-ws-2',
+      kind: 'turn_in',
+      title: 'Math Worksheet',
+      subject: 'math',
+      tool: 'xplore-preview',
+    });
+    assert.deepEqual(toolOnly, {
+      type: 'target',
+      target: 'xplore-preview',
+      label: 'Math Worksheet',
+    });
+  });
+
   it('falls back to Apps Launcher for unknown custom tasks so clicks always open an OS window', () => {
     const custom = resolveChecklistLaunchTarget({
       id: 'item-5',

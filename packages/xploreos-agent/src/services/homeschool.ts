@@ -69,6 +69,7 @@ interface ItemRow {
   target_minutes: number | null;
   target_count: number | null;
   tool: string | null;
+  worksheet_id?: string | null;
   status: string;
   progress_minutes: number;
   progress_count: number;
@@ -156,6 +157,7 @@ export function ensureHomeschoolSchema(sqlite: SqlDb): void {
       target_minutes INTEGER,
       target_count INTEGER,
       tool TEXT,
+      worksheet_id TEXT,
       status TEXT NOT NULL DEFAULT 'open',
       progress_minutes REAL NOT NULL DEFAULT 0,
       progress_count INTEGER NOT NULL DEFAULT 0,
@@ -188,6 +190,16 @@ export function ensureHomeschoolSchema(sqlite: SqlDb): void {
     );
     CREATE INDEX IF NOT EXISTS work_submission_profile ON work_submission(profile_id, status, created_at);
   `);
+
+  // Safe idempotent column migration for existing databases
+  try {
+    const dayItemCols = sqlite.prepare('PRAGMA table_info(checklist_day_item)').all() as Array<{ name: string }>;
+    if (!dayItemCols.some((c) => c.name === 'worksheet_id')) {
+      sqlite.exec('ALTER TABLE checklist_day_item ADD COLUMN worksheet_id TEXT;');
+    }
+  } catch {
+    // Ignore on read-only or ephemeral test states
+  }
 }
 
 export function budgetChecklistCoins(input: {
@@ -309,8 +321,8 @@ export function saveDayPlan(
   const keep = new Set<string>();
   const upsert = sqlite.prepare(
     `INSERT INTO checklist_day_item
-      (id, profile_id, day, template_id, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool, status, progress_minutes, progress_count, coins_awarded, submission_id, parent_note, sticker_id, announce, updated_at)
-     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      (id, profile_id, day, template_id, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool, worksheet_id, status, progress_minutes, progress_count, coins_awarded, submission_id, parent_note, sticker_id, announce, updated_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   cleaned.items.forEach((item, index) => {
     const prior = item.id ? existing.find((row) => row.id === item.id) : undefined;
@@ -319,7 +331,7 @@ export function saveDayPlan(
     if (prior) {
       sqlite
         .prepare(
-          `UPDATE checklist_day_item SET sort_order = ?, kind = ?, title = ?, subject = ?, coins = ?, app_slug = ?, skill_id = ?, target_minutes = ?, target_count = ?, tool = ?, updated_at = ?
+          `UPDATE checklist_day_item SET sort_order = ?, kind = ?, title = ?, subject = ?, coins = ?, app_slug = ?, skill_id = ?, target_minutes = ?, target_count = ?, tool = ?, worksheet_id = ?, updated_at = ?
            WHERE id = ? AND profile_id = ?`
         )
         .run(
@@ -333,6 +345,7 @@ export function saveDayPlan(
           item.targetMinutes ?? null,
           item.targetCount ?? null,
           item.tool ?? null,
+          item.worksheetId ?? prior.worksheet_id ?? null,
           now,
           id,
           profileId
@@ -352,6 +365,7 @@ export function saveDayPlan(
         item.targetMinutes ?? null,
         item.targetCount ?? null,
         item.tool ?? null,
+        item.worksheetId ?? null,
         'open',
         0,
         0,
@@ -979,6 +993,7 @@ function toView(row: ItemRow): ChecklistItemView {
     targetMinutes: row.target_minutes,
     targetCount: row.target_count,
     tool: row.tool,
+    worksheetId: row.worksheet_id ?? null,
     status: row.status as ChecklistStatus,
     progressMinutes: row.progress_minutes,
     progressCount: row.progress_count,
@@ -1065,6 +1080,11 @@ function cleanDraft(raw: unknown): ChecklistItemDraft | { error: string } {
     targetMinutes,
     targetCount,
     tool: tool || null,
+    worksheetId: typeof row.worksheetId === 'string' && row.worksheetId.trim()
+      ? row.worksheetId.trim().slice(0, 80)
+      : typeof row.worksheet_id === 'string' && row.worksheet_id.trim()
+        ? row.worksheet_id.trim().slice(0, 80)
+        : null,
   };
 }
 

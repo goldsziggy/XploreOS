@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
 import type { DeskFileEntry, DeskFolder } from '@xploreos/shared';
 import {
   ChevronLeft,
@@ -24,6 +26,8 @@ import {
 } from 'lucide-react';
 import { ContextMenu, type ContextMenuState } from '../components/ContextMenu';
 import {
+  AGENT_HTTP,
+  agentFetch,
   createDeskFolder,
   duplicateDeskEntry,
   fetchDeskDocContent,
@@ -39,6 +43,100 @@ import {
   type DeskFileInfo,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
+
+const QuickLookPdfPreview: React.FC<{ entry: DeskFileEntry }> = ({ entry }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [totalPages, setTotalPages] = useState<number>(1);
+
+  useEffect(() => {
+    let cancelled = false;
+    let loadingTask: PDFDocumentLoadingTask | null = null;
+    let renderTask: RenderTask | null = null;
+
+    setStatus('loading');
+    void (async () => {
+      try {
+        const params = new URLSearchParams({
+          folder: entry.folder,
+          name: entry.name,
+          subpath: entry.subpath ?? '',
+        });
+        const res = await agentFetch(`${AGENT_HTTP}/api/kid/files/binary?${params.toString()}`);
+        if (!res.ok) throw new Error('Could not fetch PDF');
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (cancelled) return;
+
+        loadingTask = pdfjsLib.getDocument({ data: bytes });
+        const pdfDoc = await loadingTask.promise;
+        if (cancelled) return;
+        setTotalPages(pdfDoc.numPages);
+
+        const page = await pdfDoc.getPage(1);
+        if (cancelled) return;
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+
+        const baseVp = page.getViewport({ scale: 1 });
+        const scale = Math.min(1.4, 420 / Math.max(1, baseVp.width));
+        const vp = page.getViewport({ scale });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(vp.width * dpr);
+        canvas.height = Math.floor(vp.height * dpr);
+        canvas.style.width = `${Math.round(vp.width)}px`;
+        canvas.style.height = `${Math.round(vp.height)}px`;
+
+        renderTask = page.render({
+          canvas,
+          viewport: vp,
+          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+          background: '#FAF7F0',
+        });
+        await renderTask.promise;
+        if (!cancelled) setStatus('ready');
+      } catch {
+        if (!cancelled) setStatus('error');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      try {
+        renderTask?.cancel();
+      } catch {
+        // ignore
+      }
+      if (loadingTask) void loadingTask.destroy();
+    };
+  }, [entry.folder, entry.name, entry.subpath]);
+
+  return (
+    <div className="xpv-quicklook-pdf-wrap" data-testid="quicklook-pdf-preview">
+      {status === 'loading' && (
+        <div style={{ textAlign: 'center', color: 'var(--xplore-text-muted)', padding: 24 }}>
+          Rendering page 1…
+        </div>
+      )}
+      {status === 'error' && (
+        <div style={{ textAlign: 'center', color: 'var(--xplore-text-muted)', padding: 24 }}>
+          Could not render PDF preview. Open in XplorePreview to view.
+        </div>
+      )}
+      <canvas
+        ref={canvasRef}
+        className="xpv-quicklook-pdf-canvas"
+        style={{ display: status === 'error' ? 'none' : 'block' }}
+      />
+      {status === 'ready' && (
+        <div style={{ fontSize: 12, color: 'var(--xplore-text-muted)', fontWeight: 600 }}>
+          Page 1 of {totalPages}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const FAVORITE_FOLDERS: Array<{ id: DeskFolder; label: string }> = [
   { id: 'My Art', label: 'My Art' },
@@ -77,6 +175,7 @@ export interface XploreFinderProps {
   refreshNonce: number;
   onFolderChange?: (folder: DeskFolder) => void;
   onOpenDocument: (entry: DeskFileEntry, fullContent: string) => void;
+  onOpenPdf?: (entry: DeskFileEntry) => void;
   onFilesMutated: () => void;
   onNotify: (msg: string) => void;
 }
@@ -89,6 +188,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
   refreshNonce,
   onFolderChange,
   onOpenDocument,
+  onOpenPdf,
   onFilesMutated,
   onNotify,
 }) => {
@@ -229,6 +329,14 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
         navigateTo(entry.folder, nextSub);
         return;
       }
+      if (entry.extension === '.PDF' || /\.pdf$/i.test(entry.name)) {
+        if (onOpenPdf) {
+          onOpenPdf(entry);
+        } else {
+          void openQuickLook(entry);
+        }
+        return;
+      }
       if (entry.extension === '.DOC' || entry.extension === '.DECK') {
         const content = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText, entry.subpath);
         onOpenDocument(entry, content || entry.previewText || '');
@@ -236,7 +344,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
         void openQuickLook(entry);
       }
     },
-    [navigateTo, onOpenDocument, openQuickLook]
+    [navigateTo, onOpenDocument, onOpenPdf, openQuickLook]
   );
 
   const handleCreateFolder = useCallback(async () => {
@@ -355,7 +463,8 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
     async (entry: DeskFileEntry) => {
       if (entry.folder !== 'Trash') return;
       uiSfx.clickThunk();
-      const targetFolder: DeskFolder = entry.extension === '.PNG' ? 'My Art' : 'My Stories';
+      const targetFolder: DeskFolder =
+        entry.extension === '.PNG' ? 'My Art' : entry.extension === '.PDF' ? 'School' : 'My Stories';
       const res = await restoreDeskFile(entry.name, targetFolder);
       if (res.ok) {
         await loadFiles();
@@ -483,7 +592,11 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
       items: [
         {
           id: 'open',
-          label: entry.isDirectory ? 'Open Folder' : 'Open',
+          label: entry.isDirectory
+            ? 'Open Folder'
+            : entry.extension === '.PDF'
+              ? 'Open in XplorePreview'
+              : 'Open',
           icon: <FileText size={14} />,
           shortcut: '↵',
           onSelect: () => void handleOpenEntry(entry),
@@ -740,11 +853,16 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
               style={{ padding: '4px 9px', fontSize: 12 }}
               onClick={() => {
                 uiSfx.clickThunk();
-                const tool = primarySelected.extension === '.PNG' ? 'paint' : 'story-writer';
+                const tool =
+                  primarySelected.extension === '.PNG'
+                    ? 'paint'
+                    : primarySelected.extension === '.PDF'
+                      ? 'xplore-preview'
+                      : 'story-writer';
                 void turnInWork({
                   tool,
-                  title: primarySelected.name.replace(/\.(DOC|PNG)$/i, ''),
-                  subject: tool === 'paint' ? 'science' : 'writing',
+                  title: primarySelected.name.replace(/\.(DOC|PNG|PDF)$/i, ''),
+                  subject: tool === 'paint' ? 'science' : tool === 'xplore-preview' ? 'math' : 'writing',
                   folder: primarySelected.folder,
                   filename: primarySelected.name,
                 }).then((res) => onNotify(res.ok ? `Turned in ${primarySelected.name}` : res.error ?? 'Could not turn in'));
@@ -1004,6 +1122,27 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           </div>
                         )}
                       </div>
+                    ) : entry.extension === '.PDF' ? (
+                      <div className="xpv-finder-pdf-card" data-testid={`finder-pdf-badge-${entry.name}`}>
+                        <span className="xpv-finder-pdf-badge">PDF</span>
+                        <div className="xpv-finder-pdf-lines" aria-hidden="true">
+                          <span className="xpv-finder-pdf-line" style={{ width: '92%' }} />
+                          <span className="xpv-finder-pdf-line" style={{ width: '76%' }} />
+                          <span className="xpv-finder-pdf-line" style={{ width: '84%' }} />
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 9,
+                            fontWeight: 600,
+                            color: '#475569',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          Worksheet
+                        </div>
+                      </div>
                     ) : entry.extension === '.DECK' ? (
                       <div
                         style={{
@@ -1153,6 +1292,10 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                       <Folder size={17} color="var(--xplore-semantic-warn)" />
                     ) : entry.extension === '.PNG' ? (
                       <ImageIcon size={17} color="var(--xplore-accent-cyan)" />
+                    ) : entry.extension === '.PDF' ? (
+                      <span className="xpv-finder-pdf-badge" style={{ fontSize: 9, padding: '2px 5px' }}>
+                        PDF
+                      </span>
                     ) : (
                       <FileText size={17} color="var(--xplore-text-muted)" />
                     )}
@@ -1230,7 +1373,17 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr', gap: 6, fontSize: 12.5 }}>
               <span style={{ color: 'var(--xplore-text-muted)' }}>Kind</span>
-              <span>{infoEntry.isDirectory ? 'Folder' : infoEntry.extension === '.PNG' ? 'PNG Image' : 'Story Document'}</span>
+              <span>
+                {infoEntry.isDirectory
+                  ? 'Folder'
+                  : infoEntry.extension === '.PNG'
+                    ? 'PNG Image'
+                    : infoEntry.extension === '.PDF'
+                      ? 'PDF Worksheet'
+                      : infoEntry.extension === '.DECK'
+                        ? 'Slide Deck'
+                        : 'Story Document'}
+              </span>
               <span style={{ color: 'var(--xplore-text-muted)' }}>Location</span>
               <span>{infoEntry.folder}{infoEntry.subpath ? `/${infoEntry.subpath}` : ''}</span>
               <span style={{ color: 'var(--xplore-text-muted)' }}>Size</span>
@@ -1305,6 +1458,8 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                   decoding="async"
                   style={{ width: '100%', maxHeight: 280, objectFit: 'contain', borderRadius: 10, background: 'var(--xplore-paper-ivory)' }}
                 />
+              ) : quickLookEntry.extension === '.PDF' ? (
+                <QuickLookPdfPreview entry={quickLookEntry} />
               ) : quickLookLoading ? (
                 <div style={{ textAlign: 'center', color: 'var(--xplore-text-muted)', padding: 24 }}>Loading...</div>
               ) : (
@@ -1339,13 +1494,29 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                   const speech =
                     quickLookEntry.extension === '.DOC'
                       ? quickLookText || quickLookEntry.previewText || quickLookEntry.name
-                      : `Drawing ${quickLookEntry.name.replace(/\.png$/i, '')}`;
+                      : quickLookEntry.extension === '.PDF'
+                        ? `PDF Worksheet ${quickLookEntry.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ')}`
+                        : `Drawing ${quickLookEntry.name.replace(/\.png$/i, '')}`;
                   void speakText(speech);
                 }}
               >
                 <Volume2 size={14} /> Read Aloud
               </button>
               <div style={{ display: 'flex', gap: 8 }}>
+                {quickLookEntry.extension === '.PDF' && onOpenPdf && (
+                  <button
+                    type="button"
+                    data-testid="quicklook-open-preview-btn"
+                    className="xploreos-pill-btn xploreos-pill-green"
+                    onClick={() => {
+                      const target = quickLookEntry;
+                      closeQuickLook();
+                      onOpenPdf(target);
+                    }}
+                  >
+                    Open in XplorePreview
+                  </button>
+                )}
                 {quickLookEntry.extension === '.DOC' && (
                   <button
                     type="button"

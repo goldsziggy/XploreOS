@@ -8,6 +8,7 @@ export interface ChecklistLaunchItem {
   appSlug?: string | null;
   skillId?: string | null;
   tool?: string | null;
+  worksheetId?: string | null;
   status?: string;
 }
 
@@ -17,6 +18,7 @@ export type ChecklistLaunchResolution =
       target: string;
       label: string;
       prefillStoryTitle?: string;
+      worksheetId?: string;
     }
   | {
       type: 'launcher';
@@ -59,6 +61,9 @@ function normalizeToolSlug(rawTool: string): string {
   if (tool === 'finder' || tool === 'files' || tool === 'desk') {
     return SHELL_APP_SLUGS.finder;
   }
+  if (tool === 'xplore-preview' || tool === 'preview' || tool === 'pdf' || tool === 'worksheet') {
+    return 'xplore-preview';
+  }
   return tool;
 }
 
@@ -74,7 +79,18 @@ export function resolveChecklistLaunchTarget(
   const lowerTitle = title.toLowerCase();
   const subject = (item.subject || '').trim().toLowerCase();
 
-  // 1. Explicit appSlug on the checklist item (e.g. lunchbox-lab, keyboard-meadow)
+  // 0. Assigned worksheet PDF item -> launch XplorePreview directly
+  const explicitWorksheetId = item.worksheetId?.trim();
+  if (explicitWorksheetId) {
+    return {
+      type: 'target',
+      target: 'xplore-preview',
+      label: title || 'Worksheet',
+      worksheetId: explicitWorksheetId,
+    };
+  }
+
+  // 1. Explicit appSlug on the checklist item (e.g. lunchbox-lab, keyboard-meadow, xplore-preview)
   const explicitAppSlug = item.appSlug?.trim().toLowerCase();
   if (explicitAppSlug) {
     const normalized = normalizeToolSlug(explicitAppSlug);
@@ -86,7 +102,7 @@ export function resolveChecklistLaunchTarget(
     };
   }
 
-  // 2. Explicit tool on turn-in or creative tasks (e.g. story-writer, tuxpaint)
+  // 2. Explicit tool on turn-in or creative tasks (e.g. story-writer, tuxpaint, xplore-preview)
   const explicitTool = item.tool?.trim().toLowerCase();
   if (explicitTool) {
     const normalized = normalizeToolSlug(explicitTool);

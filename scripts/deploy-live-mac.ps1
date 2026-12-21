@@ -22,6 +22,7 @@ try {
   Write-Host "[2/4] Staging v0.3 release bundle..."
   New-Item -ItemType Directory -Force -Path `
     "$stageDir\agent", `
+    "$stageDir\agent-extra-modules", `
     "$stageDir\shared", `
     "$stageDir\grok-bot-cli", `
     "$stageDir\parent-dashboard", `
@@ -52,6 +53,36 @@ try {
   Copy-Item -Force "packages\shared\package.json" "$stageDir\shared\package.json"
   Copy-Item -Recurse -Force "packages\xploreos-agent\node_modules\grok-bot-cli\dist" "$stageDir\grok-bot-cli\dist"
   Copy-Item -Force "packages\xploreos-agent\node_modules\grok-bot-cli\package.json" "$stageDir\grok-bot-cli\package.json"
+  # Stage pure-JS pdf-lib & its transitive deps so live Fedora Atomic overlays run without bootc rebuild
+  node -e "
+    const fs = require('fs'), path = require('path');
+    const seen = new Set();
+    const outRoot = process.argv[1];
+    function copyPkg(pkgDir) {
+      const real = fs.realpathSync(pkgDir);
+      if (seen.has(real)) return;
+      seen.add(real);
+      const pkgJson = JSON.parse(fs.readFileSync(path.join(real, 'package.json'), 'utf8'));
+      const dest = path.join(outRoot, ...pkgJson.name.split('/'));
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.cpSync(real, dest, { recursive: true, dereference: true });
+      const deps = Object.keys(pkgJson.dependencies || {});
+      for (const dep of deps) {
+        let cur = real;
+        let found = null;
+        for (let i = 0; i < 6; i++) {
+          const cand = path.join(cur, 'node_modules', ...dep.split('/'));
+          if (fs.existsSync(cand)) { found = cand; break; }
+          const parent = path.dirname(cur);
+          if (parent === cur) break;
+          cur = parent;
+        }
+        if (found) copyPkg(found);
+      }
+    }
+    copyPkg(path.resolve('packages/xploreos-agent/node_modules/pdf-lib'));
+  " "$stageDir\agent-extra-modules"
+  if ($LASTEXITCODE -ne 0) { throw "Failed to stage pdf-lib dependencies" }
   Copy-Item -Recurse -Force "packages\parent-dashboard\dist" "$stageDir\parent-dashboard\dist"
   Copy-Item -Recurse -Force "packages\xploreos-shell\dist\*" "$stageDir\shell-dist\"
   Copy-Item -Recurse -Force "packages\xploreos-shell\public\assets\*" "$stageDir\assets\"

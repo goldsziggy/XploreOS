@@ -7,6 +7,7 @@ import {
   Check,
   ChevronLeft,
   Clock,
+  FileText,
   FlaskConical,
   Keyboard,
   Palette,
@@ -87,6 +88,7 @@ export interface CheckItem {
   appSlug?: string | null;
   skillId?: string | null;
   tool?: string | null;
+  worksheetId?: string | null;
   status: string;
   progressMinutes: number;
   progressCount: number;
@@ -390,9 +392,16 @@ export const DailyChecklist: React.FC<{
             items.map((item) => {
               const isDone = item.status === 'done' || item.status === 'approved';
               const isWaiting = item.status === 'awaiting_parent' || item.status === 'turned_in' || item.status === 'sent_back';
-              const canClaim = Boolean(list) && item.kind === 'offline' && (item.status === 'open' || item.status === 'sent_back');
+              const isWorksheetPdf = Boolean(
+                item.worksheetId || item.tool === 'xplore-preview' || item.appSlug === 'xplore-preview'
+              );
+              const canClaim =
+                Boolean(list) &&
+                item.kind === 'offline' &&
+                !isWorksheetPdf &&
+                (item.status === 'open' || item.status === 'sent_back');
               const visual = subjectVisual(item.subject);
-              const iconAccent: SubjectAccent = isDone ? 'emerald' : isWaiting ? 'amber' : visual.accent;
+              const iconAccent: SubjectAccent = isDone ? 'emerald' : isWaiting ? 'amber' : isWorksheetPdf ? 'sky' : visual.accent;
               const launchItem = () => {
                 if (!onLaunchItem) return;
                 uiSfx.clickThunk();
@@ -405,7 +414,8 @@ export const DailyChecklist: React.FC<{
                   className={`check-item status-${item.status} ${isDone ? 'is-done' : isWaiting ? 'is-waiting' : ''}`}
                   data-kind={item.kind}
                   data-testid={`checklist-item-${item.id}`}
-                  data-app-slug={item.appSlug ?? item.tool ?? ''}
+                  data-app-slug={item.appSlug ?? item.tool ?? (isWorksheetPdf ? 'xplore-preview' : '')}
+                  data-worksheet-id={item.worksheetId ?? ''}
                   role={onLaunchItem ? 'button' : undefined}
                   tabIndex={onLaunchItem ? 0 : undefined}
                   title={onLaunchItem ? `Open ${item.title}` : undefined}
@@ -421,12 +431,15 @@ export const DailyChecklist: React.FC<{
                   style={{ cursor: onLaunchItem ? 'pointer' : 'default' }}
                 >
                   <div className="check-box-top">
-                    <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
-                    {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting) && (
+                    <span className={`check-title ${isDone ? 'is-done' : ''}`}>
+                      {item.title}
+                      {isWorksheetPdf && !/\bpdf\b/i.test(item.title) ? ' · PDF' : ''}
+                    </span>
+                    {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting || isWorksheetPdf) && (
                       <span className="check-meta">
-                        {isWaiting ? STATUS_LABEL[item.status] : ''}
-                        {item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressMinutes}/${item.targetMinutes}m` : ''}
-                        {item.targetCount && !item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressCount}/${item.targetCount}` : ''}
+                        {isWaiting ? STATUS_LABEL[item.status] : isWorksheetPdf ? 'Fillable PDF Worksheet' : ''}
+                        {item.targetMinutes ? `${isWaiting || isWorksheetPdf ? ' · ' : ''}${item.progressMinutes}/${item.targetMinutes}m` : ''}
+                        {item.targetCount && !item.targetMinutes ? `${isWaiting || isWorksheetPdf ? ' · ' : ''}${item.progressCount}/${item.targetCount}` : ''}
                         {item.parentNote ? ` · ${item.parentNote}` : ''}
                       </span>
                     )}
@@ -437,6 +450,8 @@ export const DailyChecklist: React.FC<{
                         <Check size={14} strokeWidth={3} />
                       ) : isWaiting ? (
                         <Clock size={13} />
+                      ) : isWorksheetPdf ? (
+                        <FileText size={14} />
                       ) : (
                         visual.icon
                       )}

@@ -211,5 +211,28 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'store'));
     const pacingJump = getJumpSuggestions('pacing');
     assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'pacing'));
+    const wsJump = getJumpSuggestions('worksheet');
+    assert.ok(wsJump.some((s) => s.tileId === 'today-school' && s.tab === 'worksheets'));
+  });
+
+  it('parses natural-language adaptive worksheet follow-up commands for GrokBot Blueprint preview', () => {
+    const nextCmd = parseGatewayCommand(
+      "Make Leo a Next Challenge PDF from today's math sheet",
+      BASE_CONTEXT
+    );
+    assert.ok(nextCmd && nextCmd.kind === 'worksheet_followup');
+    assert.equal(nextCmd.mode, 'next_challenge');
+    assert.equal(nextCmd.profileId, 'child-leo');
+    assert.equal(nextCmd.childName, 'Leo');
+    assert.match(nextCmd.mcpPreview, /worksheet\.generate_followup/);
+
+    const sameCmd = parseGatewayCommand(
+      'Give Maya another worksheet at the same level reinforcing 8+7',
+      BASE_CONTEXT
+    );
+    assert.ok(sameCmd && sameCmd.kind === 'worksheet_followup');
+    assert.equal(sameCmd.mode, 'same_challenge');
+    assert.equal(sameCmd.profileId, 'child-maya');
+    assert.equal(sameCmd.childName, 'Maya');
   });
 });

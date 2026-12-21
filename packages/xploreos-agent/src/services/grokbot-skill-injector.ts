@@ -877,6 +877,16 @@ export class GrokbotSkillInjector {
       if (ctx.activeWindow?.trim()) {
         directives.push(`Active window: ${ctx.activeWindow.trim().slice(0, 64)}.`);
       }
+      if (
+        ctx.activeWindow?.toLowerCase().includes('preview') ||
+        (ctx.canvasStateSnapshot &&
+          typeof ctx.canvasStateSnapshot === 'object' &&
+          (ctx.canvasStateSnapshot as Record<string, unknown>).appSlug === 'xplore-preview')
+      ) {
+        directives.push(
+          'Fillable PDF Tutor (06-fillable-pdf-tutor): Use pdf.get_active_worksheet, pdf.get_active_field, pdf.pulse_field, and pdf.show_scaffold. Strictly Socratic: NEVER reveal answers or claim to see an answer key.'
+        );
+      }
       if (ctx.canvasStateSnapshot) {
         const compactSnap = JSON.stringify(ctx.canvasStateSnapshot).slice(0, 480);
         directives.push(`Canvas state snapshot: ${compactSnap}`);
@@ -941,6 +951,27 @@ export class GrokbotSkillInjector {
           // ignore
         }
       }
+    }
+
+    // Also copy supplementary skill modules (e.g. 06-fillable-pdf-tutor.md) if present in skillPackDir
+    try {
+      const injectedFilenames = new Set(injectedModules.map((m) => m.filename));
+      for (const entry of readdirSync(this.skillPackDir)) {
+        if (!entry.endsWith('.md') || injectedFilenames.has(entry)) continue;
+        const srcPath = path.join(this.skillPackDir, entry);
+        const destPath = path.join(packTargetDir, entry);
+        const content = readFileSync(srcPath, 'utf8').trim();
+        writeFileSync(destPath, `${content}\n`, { encoding: 'utf8', mode: 0o600 });
+        if (process.platform !== 'win32') {
+          try {
+            chmodSync(destPath, 0o600);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    } catch {
+      // Non-fatal if skillPackDir is unavailable
     }
 
     const mcpConfigPath = path.join(botWorkspaceDir, 'mcp-servers.json');

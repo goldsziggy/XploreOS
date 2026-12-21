@@ -77,6 +77,7 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
       { id: 'store', label: 'Store' },
       { id: 'pacing', label: 'Pacing' },
       { id: 'review', label: 'Review' },
+      { id: 'worksheets', label: 'Worksheets' },
       { id: 'checklist', label: 'Checklist' },
       { id: 'typing', label: 'Typing' },
       { id: 'records', label: 'Records' },

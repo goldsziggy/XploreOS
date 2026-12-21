@@ -40,6 +40,14 @@ import { importBundledFixturePdf, importTimberdoodlePdf } from './curriculum-pdf
 import { parseWhenText } from './curriculum-scheduler.js';
 import { loadChecklist } from './homeschool.js';
 import { determineSocraticRung, sanitizeSvgStamp } from './grokbot-skill-injector.js';
+import {
+  getActiveWorksheetForChild,
+  getSocraticHintSeedForField,
+  getWorksheetKidSafe,
+  incrementWorksheetHintCounter,
+  type WorksheetStoreService,
+} from './worksheet-store.js';
+import type { WorksheetDocument, WorksheetFieldSpec } from '@xploreos/shared';
 
 export const KID_PARENT_REQUEST_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -74,6 +82,11 @@ export const KID_TUTOR_TOOLS = [
   'school.stage_submission',
   'scrunchmap.start_hunt',
   'compass.set_bearing',
+  // Fillable PDF Worksheet Tutor (Xplore Preview)
+  'pdf.get_active_worksheet',
+  'pdf.get_active_field',
+  'pdf.pulse_field',
+  'pdf.show_scaffold',
 ] as const;
 export type KidTutorToolName = (typeof KID_TUTOR_TOOLS)[number];
 const KID_TUTOR_TOOL_SET = new Set<string>(KID_TUTOR_TOOLS);
@@ -87,6 +100,10 @@ export const PARENT_STORE_TOOLS = [
   'schedule.balance_days',
   'schedule.queue_projects',
   'curriculum.analyze_telemetry',
+  // Fillable PDF Worksheet Ops (Admin Plane B Only)
+  'worksheet.extract_schema',
+  'worksheet.generate_followup',
+  'worksheet.assign_to_today',
 ] as const;
 export type ParentStoreToolName = (typeof PARENT_STORE_TOOLS)[number];
 const PARENT_STORE_TOOL_SET = new Set<string>(PARENT_STORE_TOOLS);
@@ -171,6 +188,8 @@ export interface CurriculumMcpDeps {
   isLearningAppAllowed?: (profileId: string, appId: string) => boolean;
   /** Extra roots when locating the bundled Maximilian PDF fixture. */
   fixtureRoots?: string[];
+  /** Optional fillable PDF worksheet service for Plane B parent tools (`worksheet.*`). */
+  worksheetService?: WorksheetStoreService;
 }
 
 export interface KidAskInput {
@@ -566,7 +585,7 @@ export class CurriculumMcpHost {
       }
     }
 
-    const compactTag = `[mcp: ${toolName}]`;
+    const compactTag = built.displayTag ?? `[mcp: ${toolName}]`;
     const command: CanvasMcpCommand = {
       commandId: `cmd-${crypto.randomUUID()}`,
       appSlug,
@@ -662,6 +681,15 @@ export class CurriculumMcpHost {
         return 'planet.generate_svg_stamp';
       }
       return 'planet.query_lore';
+    }
+    if (appSlug === 'xplore-preview') {
+      if (low.includes('scaffold') || low.includes('model') || low.includes('ten frame') || low.includes('number line')) {
+        return 'pdf.show_scaffold';
+      }
+      if (low.includes('worksheet') && !low.includes('help') && !low.includes('nudge') && !low.includes('stuck')) {
+        return 'pdf.get_active_worksheet';
+      }
+      return 'pdf.pulse_field';
     }
     return 'canvas.get_state';
   }
@@ -761,6 +789,121 @@ export class CurriculumMcpHost {
     }
   }
 
+  private resolveActiveWorksheetAndField(
+    profileId: string,
+    state: Record<string, unknown>,
+    args: Record<string, unknown>
+  ): { worksheet: WorksheetDocument | null; field: WorksheetFieldSpec | null } {
+    let worksheet: WorksheetDocument | null = null;
+    try {
+      const requestedWsId = String(args.worksheetId ?? state.worksheetId ?? '').trim();
+      if (requestedWsId) {
+        const found = getWorksheetKidSafe(this.deps.sqlite, requestedWsId);
+        if (found && found.childId === profileId) {
+          worksheet = found;
+        }
+      }
+      if (!worksheet) {
+        worksheet = getActiveWorksheetForChild(this.deps.sqlite, profileId);
+      }
+    } catch {
+      worksheet = null;
+    }
+
+    if (!worksheet || worksheet.fields.length === 0) {
+      return { worksheet, field: null };
+    }
+
+    const requestedFieldId = String(
+      args.fieldId ?? state.activeFieldId ?? state.focusedFieldId ?? state.fieldId ?? ''
+    ).trim();
+    const requestedIndex = Math.floor(Number(args.fieldIndex ?? state.activeFieldIndex ?? state.fieldIndex));
+
+    const byId = requestedFieldId
+      ? worksheet.fields.find((f) => f.id === requestedFieldId)
+      : undefined;
+    const byIdx =
+      !byId && Number.isFinite(requestedIndex) && requestedIndex > 0
+        ? worksheet.fields.find((f) => f.index === requestedIndex)
+        : undefined;
+    const firstEmpty =
+      !byId && !byIdx
+        ? worksheet.fields.find((f) => !String(worksheet!.savedValues[f.id] ?? '').trim())
+        : undefined;
+
+    return {
+      worksheet,
+      field: byId ?? byIdx ?? firstEmpty ?? worksheet.fields[0] ?? null,
+    };
+  }
+
+  private buildSocraticPdfHint(
+    worksheet: WorksheetDocument | null,
+    field: WorksheetFieldSpec | null,
+    rung: 1 | 2 | 3
+  ): string {
+    // 1. Prefer safe pre-authored Socratic hint seeds (NEVER touches acceptedAnswers!)
+    if (worksheet && field) {
+      try {
+        const seed = getSocraticHintSeedForField(this.deps.sqlite, worksheet.id, field.id, rung);
+        if (seed.hint) {
+          return clampSpokenWords(sanitizeHintNoSpoil(seed.hint, seed.hint), 28);
+        }
+      } catch {
+        // Fallback cleanly if table not initialized
+      }
+    }
+
+    const promptSummary = String(field?.promptSummary ?? '').trim();
+    const addMatch = /\b(\d{1,3})\s*\+\s*(\d{1,3})\b/.exec(promptSummary);
+    if (addMatch) {
+      const a = Number(addMatch[1]);
+      const b = Number(addMatch[2]);
+      if (field?.kind === 'carry_box') {
+        return 'Add the ones column first — if it makes 10 or more, tuck 1 new ten into the amber carry box!';
+      }
+      if (a >= 10 || b >= 10) {
+        return rung === 1
+          ? `Add the ones column of ${a} + ${b} first — does it make 10 or more so we carry a ten?`
+          : rung === 2
+            ? `Try hopping by tens first from ${a}, then bridge the remaining ones on your number line!`
+            : `Check your tens column and any carried ten on ${a} + ${b} — how many tens do you count?`;
+      }
+      const bigger = Math.max(a, b);
+      const smaller = Math.min(a, b);
+      const toTen = bigger < 10 ? 10 - bigger : 2;
+      return rung === 1
+        ? `Start at ${bigger} on ${a} + ${b} — how many hops do you need to make 10 first?`
+        : rung === 2
+          ? `Split ${smaller} so ${Math.min(toTen, smaller)} helps ${bigger} reach 10 — how many dots are still left to add?`
+          : `Want to bridge ${bigger} up to 10 first, or count on ${smaller} hops one by one?`;
+    }
+
+    const subMatch = /\b(\d{1,3})\s*-\s*(\d{1,3})\b/.exec(promptSummary);
+    if (subMatch) {
+      const a = Number(subMatch[1]);
+      const b = Number(subMatch[2]);
+      return rung === 1
+        ? `Start at ${a} and picture hopping back ${b} steps — what friendly ten do you cross?`
+        : `Think of ${a} - ${b} as the gap from ${b} up to ${a} — how many hops reach the next ten?`;
+    }
+
+    if (field?.kind === 'carry_box') {
+      return 'Check the ones column below — when the ones add up to 10 or more, carry 1 ten into this amber box!';
+    }
+    if (field?.kind === 'choice_bubble') {
+      return 'Read the story clue once more — are we putting two groups together or taking some away?';
+    }
+    if (field?.kind === 'text_line') {
+      return 'Say the word out loud slowly and check the Word Bank — which sound chunk matches the middle sound?';
+    }
+
+    const numTag = field ? `box #${field.index}` : 'this box';
+    return rung === 1
+      ? `Look closely at the clues beside ${numTag} — what is the very first step you notice?`
+      : `Break ${numTag} into one tiny step at a time — what part do you already know for sure?`;
+  }
+
   private executeDeterministicKidTool(ctx: {
     profileId: string;
     appSlug: string;
@@ -771,7 +914,7 @@ export class CurriculumMcpHost {
     enrollmentId: string | null;
     socraticRung: 1 | 2 | 3;
     now: number;
-  }): { args: Record<string, unknown>; spokenHint: string; followUpQuestion?: string } {
+  }): { args: Record<string, unknown>; spokenHint: string; followUpQuestion?: string; displayTag?: string } {
     const { toolName, state, args, prompt, socraticRung } = ctx;
 
     switch (toolName) {
@@ -1271,6 +1414,121 @@ export class CurriculumMcpHost {
           spokenHint: `Slide your finger along ${label} on your desk map — what coastline or mountain range do you meet first?`,
         };
       }
+
+      // ---------------------------------------------------------------------
+      // Fillable PDF Worksheet Socratic Tutor Tools (`xplore-preview`)
+      // STRICTLY ZERO answer-key exposure!
+      // ---------------------------------------------------------------------
+      case 'pdf.get_active_worksheet': {
+        const { worksheet } = this.resolveActiveWorksheetAndField(ctx.profileId, state, args);
+        if (!worksheet) {
+          return {
+            args: { hasWorksheet: false },
+            spokenHint: 'Open a worksheet from Today or your School folder, and I will help you think through any box!',
+          };
+        }
+        const filledCount = worksheet.fields.filter((f) =>
+          Boolean(String(worksheet.savedValues[f.id] ?? '').trim())
+        ).length;
+        return {
+          args: {
+            hasWorksheet: true,
+            worksheetId: worksheet.id,
+            title: worksheet.title,
+            subject: worksheet.subject,
+            gradeBand: worksheet.gradeBand,
+            skillTag: worksheet.skillTag,
+            pageCount: worksheet.pageCount,
+            fieldCount: worksheet.fields.length,
+            filledCount,
+          },
+          spokenHint: `You are working on "${worksheet.title}" (${filledCount} of ${worksheet.fields.length} boxes filled) — which box would you like to explore?`,
+        };
+      }
+
+      case 'pdf.get_active_field': {
+        const { worksheet, field } = this.resolveActiveWorksheetAndField(ctx.profileId, state, args);
+        if (!worksheet || !field) {
+          return {
+            args: { hasField: false },
+            spokenHint: 'Tap any answer box on your worksheet so I can see which problem you are solving!',
+          };
+        }
+        const currentValue = String(worksheet.savedValues[field.id] ?? '');
+        return {
+          args: {
+            hasField: true,
+            worksheetId: worksheet.id,
+            fieldId: field.id,
+            fieldIndex: field.index,
+            kind: field.kind,
+            page: field.page,
+            promptSummary: field.promptSummary,
+            currentValue,
+          },
+          spokenHint: `You are focused on #${field.index}${field.promptSummary ? ` (${field.promptSummary})` : ''} — what clue stands out to you first?`,
+        };
+      }
+
+      case 'pdf.pulse_field': {
+        const { worksheet, field } = this.resolveActiveWorksheetAndField(ctx.profileId, state, args);
+        const fieldId = field?.id ?? String(args.fieldId ?? state.activeFieldId ?? 'f1');
+        const fieldIndex = field?.index ?? Math.max(1, Math.floor(Number(args.fieldIndex ?? state.activeFieldIndex ?? 1)) || 1);
+        const promptSummary = field?.promptSummary ?? String(args.promptSummary ?? state.promptSummary ?? '');
+
+        let hintCount: number = socraticRung;
+        if (worksheet && field) {
+          try {
+            hintCount = incrementWorksheetHintCounter(this.deps.sqlite, worksheet.id, field.id);
+          } catch {
+            // Optional table in isolated unit tests
+          }
+        }
+        const effectiveRung = determineSocraticRung(Math.max(socraticRung, hintCount));
+        const spokenHint = this.buildSocraticPdfHint(worksheet, field, effectiveRung);
+
+        return {
+          args: {
+            ...(worksheet ? { worksheetId: worksheet.id } : {}),
+            fieldId,
+            fieldIndex,
+            tone: 'amber',
+            promptSummary,
+            hintCount,
+          },
+          spokenHint,
+          displayTag: `[mcp: pdf.pulse_field #${fieldIndex}]`,
+        };
+      }
+
+      case 'pdf.show_scaffold': {
+        const { worksheet, field } = this.resolveActiveWorksheetAndField(ctx.profileId, state, args);
+        const skill = (worksheet?.skillTag ?? '').toLowerCase();
+        const scaffoldKind =
+          skill.includes('regroup') || field?.kind === 'carry_box'
+            ? 'base_ten_regroup'
+            : skill.includes('phonics') || field?.kind === 'text_line'
+              ? 'word_bank_box'
+              : 'ten_frame_pair';
+        const promptSummary = field?.promptSummary ?? worksheet?.title ?? 'this problem';
+        const spokenHint =
+          scaffoldKind === 'base_ten_regroup'
+            ? `Try the Base-Ten scaffold on ${promptSummary}: add the ones first, and if they reach 10, trade 10 ones for 1 ten!`
+            : scaffoldKind === 'word_bank_box'
+              ? `Look at the Word & Chunk Bank beside ${promptSummary} — say each sound team aloud to hear the match!`
+              : `Picture a Make-10 ten-frame for ${promptSummary} — fill the first ten cleanly, then count the extra dots!`;
+
+        return {
+          args: {
+            ...(worksheet ? { worksheetId: worksheet.id } : {}),
+            ...(field ? { fieldId: field.id, fieldIndex: field.index } : {}),
+            scaffoldKind,
+            promptSummary,
+          },
+          spokenHint,
+          displayTag: field ? `[mcp: pdf.show_scaffold #${field.index}]` : '[mcp: pdf.show_scaffold]',
+        };
+      }
     }
   }
 
@@ -1543,6 +1801,173 @@ export class CurriculumMcpHost {
         this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal, data: { telemetry } };
       }
+
+      // ---------------------------------------------------------------------
+      // Fillable PDF Worksheet Admin Tools (`mcp:parent_store` ONLY)
+      // ---------------------------------------------------------------------
+      case 'worksheet.extract_schema': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        const pagesBase64 = Array.isArray(args.pagesBase64)
+          ? args.pagesBase64.map(String)
+          : typeof args.fileBase64 === 'string'
+            ? [args.fileBase64]
+            : [];
+        if (pagesBase64.length === 0) {
+          return { ok: false, error: 'Provide pagesBase64 or fileBase64 to extract a worksheet schema' };
+        }
+        const detail = await this.deps.worksheetService.ingestWorksheet({
+          childId: profileId,
+          pagesBase64,
+          title: typeof args.title === 'string' ? args.title : undefined,
+          subject: typeof args.subject === 'string' ? args.subject : undefined,
+          filename: typeof args.filename === 'string' ? args.filename : undefined,
+        });
+        const mcpCalls = [`worksheet.extract_schema({ worksheetId: "${detail.worksheet.id}" })`];
+        const summary = `Extracted ${detail.worksheet.fields.length} fillable fields for "${detail.worksheet.title}" (${detail.extractionEngine ?? 'offline_ocr'}).`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_extract',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, { worksheetId: detail.worksheet.id }, staged.proposal, now);
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: { worksheetDetail: detail, summary, mcpCalls },
+        };
+      }
+
+      case 'worksheet.generate_followup': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        const mode: 'same_challenge' | 'next_challenge' =
+          args.mode === 'same_challenge' ? 'same_challenge' : 'next_challenge';
+        const parentNote = typeof args.parentNote === 'string' ? args.parentNote : undefined;
+        let sourceId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
+        if (!sourceId) {
+          const active = getActiveWorksheetForChild(this.deps.sqlite, profileId);
+          sourceId = active?.id ?? '';
+        }
+
+        let detail;
+        if (sourceId) {
+          detail = await this.deps.worksheetService.generateFollowUpWorksheet(sourceId, {
+            mode,
+            parentNote,
+            attemptId: typeof args.attemptId === 'string' ? args.attemptId : undefined,
+          });
+        }
+
+        if (!detail) {
+          // If no prior worksheet exists yet, synthesize directly from a Grade 1 math baseline
+          const baselineDoc: WorksheetDocument = {
+            id: 'baseline-seed',
+            childId: profileId,
+            title: 'Addition Bridging Ten',
+            subject: 'math',
+            gradeBand: '1',
+            skillTag: 'addition_bridging_ten',
+            sourceType: 'grokbot_generated',
+            pageCount: 1,
+            deskRelativePath: 'School/Addition_Bridging_Ten.pdf',
+            rewardCoins: 15,
+            status: 'submitted',
+            fields: [],
+            savedValues: {},
+            createdAt: new Date(now).toISOString(),
+            updatedAt: new Date(now).toISOString(),
+          };
+          const { generateAdaptiveFollowUpBlueprint } = await import('./worksheet-pdf-builder.js');
+          const { blueprint, engine } = await generateAdaptiveFollowUpBlueprint({
+            sourceWorksheet: baselineDoc,
+            mode,
+            parentNote,
+          });
+          detail = await this.deps.worksheetService.createFromBlueprint({
+            childId: profileId,
+            blueprint,
+            extractionEngine: engine,
+          });
+        }
+
+        const mcpCalls = [
+          `worksheet.generate_followup({ mode: "${mode}", worksheetId: "${detail.worksheet.id}" })`,
+        ];
+        const summary = `Drafted ${mode === 'next_challenge' ? 'Next Challenge' : 'Same Challenge'} fillable PDF "${detail.worksheet.title}" (${detail.worksheet.fields.length} fields) ready to review & assign.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_followup',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id, mode },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(
+          profileId,
+          toolName,
+          `[mcp: ${toolName}]`,
+          summary,
+          { mode, worksheetId: detail.worksheet.id },
+          staged.proposal,
+          now
+        );
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: { worksheetDetail: detail, summary, mcpCalls },
+        };
+      }
+
+      case 'worksheet.assign_to_today': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        let targetId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
+        if (!targetId) {
+          const active = getActiveWorksheetForChild(this.deps.sqlite, profileId);
+          targetId = active?.id ?? '';
+        }
+        if (!targetId) {
+          return { ok: false, error: 'No worksheet found to assign to Today' };
+        }
+        const detail = await this.deps.worksheetService.assignWorksheet(targetId, {
+          rewardCoins: typeof args.rewardCoins === 'number' ? args.rewardCoins : undefined,
+        });
+        if (!detail) {
+          return { ok: false, error: `Worksheet "${targetId}" not found` };
+        }
+        const mcpCalls = [`worksheet.assign_to_today({ worksheetId: "${detail.worksheet.id}" })`];
+        const summary = `Assigned "${detail.worksheet.title}" to Today (+${detail.worksheet.rewardCoins} Coins) and saved ${detail.worksheet.deskRelativePath}.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_assign',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, { worksheetId: detail.worksheet.id }, staged.proposal, now);
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: { worksheetDetail: detail, summary, mcpCalls },
+        };
+      }
     }
   }
 
@@ -1579,6 +2004,25 @@ export class CurriculumMcpHost {
   ): { toolName: string; args: Record<string, unknown> } {
     const raw = commandText.trim();
     const low = raw.toLowerCase();
+
+    // Fillable worksheet follow-up & assignment commands (must precede generic "pdf" Timberdoodle match!)
+    if (
+      /\b(next\s+challenge|same\s+challenge|follow[- ]?up\s+pdf|follow[- ]?up\s+worksheet|another\s+worksheet|reinforce|practice\s+worksheet|worksheet\s+follow[- ]?up)\b/.test(
+        low
+      )
+    ) {
+      const mode: 'same_challenge' | 'next_challenge' =
+        /\b(same\s+challenge|reinforce|similar|review\s+missed)\b/.test(low)
+          ? 'same_challenge'
+          : 'next_challenge';
+      return {
+        toolName: 'worksheet.generate_followup',
+        args: { mode, parentNote: raw },
+      };
+    }
+    if (/\bassign\b/.test(low) && /\b(worksheet|pdf)\b/.test(low)) {
+      return { toolName: 'worksheet.assign_to_today', args: {} };
+    }
 
     if (/\b(pdf|timberdoodle|import|maximilian)\b/.test(low)) {
       return { toolName: 'store.parse_curriculum_plan', args: {} };

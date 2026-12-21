@@ -25,7 +25,7 @@ export const HOMESCHOOL_LINE_IDS = [
 ] as const;
 export type HomeschoolLineId = (typeof HOMESCHOOL_LINE_IDS)[number];
 
-export const TURN_IN_TOOLS = ['story-writer', 'paint', 'postcard'] as const;
+export const TURN_IN_TOOLS = ['story-writer', 'paint', 'postcard', 'xplore-preview'] as const;
 export type TurnInTool = (typeof TURN_IN_TOOLS)[number];
 
 export interface ChecklistItemDraft {
@@ -39,6 +39,7 @@ export interface ChecklistItemDraft {
   targetMinutes?: number | null;
   targetCount?: number | null;
   tool?: string | null;
+  worksheetId?: string | null;
 }
 
 export interface ChecklistItemView extends ChecklistItemDraft {

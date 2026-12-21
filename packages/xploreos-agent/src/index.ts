@@ -99,6 +99,8 @@ import { ensureLearningSchema, getGrades, type PayResult } from './services/lear
 import { registerLearningRoutes } from './services/learning-routes.js';
 import { ensureHomeschoolSchema, readTodayChecklistSummary, type ChecklistPay } from './services/homeschool.js';
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
+import { ensureWorksheetSchema, WorksheetStoreService } from './services/worksheet-store.js';
+import { registerWorksheetRoutes } from './services/worksheet-routes.js';
 import {
   applyProposal,
   buildPlan,
@@ -185,6 +187,8 @@ const MAIL_MEDIA_DIR =
   './dev-xploreos-mail-media';
 const GROKBOT_MEDIA_DIR =
   process.env.XPLOREOS_GROKBOT_MEDIA_DIR ?? './dev-xploreos-grokbot-media';
+const WORKSHEETS_DIR =
+  process.env.XPLOREOS_WORKSHEETS_DIR ?? path.join(DATA_DIR, 'worksheets');
 const GDRIVE_SYNC_DIR =
   process.env.XPLOREOS_GDRIVE_SYNC_DIR ??
   (process.platform === 'linux' && process.getuid?.() === 0
@@ -215,6 +219,7 @@ const INITIAL_COIN_BALANCE = 45;
 await fs.mkdir(path.resolve(APPS_ROOT), { recursive: true });
 await fs.mkdir(path.resolve(MAIL_MEDIA_DIR), { recursive: true });
 await fs.mkdir(path.resolve(GROKBOT_MEDIA_DIR), { recursive: true });
+await fs.mkdir(path.resolve(WORKSHEETS_DIR), { recursive: true });
 
 // ===========================================================================
 // SQLite + Drizzle Initialization & Migrations
@@ -368,6 +373,7 @@ ensureLearningSchema(sqlite);
 ensureHomeschoolSchema(sqlite);
 ensureCurriculumSchema(sqlite);
 ensureCompassConfigSchema(sqlite);
+ensureWorksheetSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -606,6 +612,7 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'THERMAL_UPDATED',
   'CURRICULUM_UPDATED',
   'MCP_PROPOSAL_UPDATED',
+  'WORKSHEET_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -1770,10 +1777,47 @@ const parentTerminal = new ParentTerminalService({
   recordLog: recordSystemLog,
 });
 
+const worksheetService = new WorksheetStoreService({
+  sqlite,
+  worksheetsRootDir: path.resolve(WORKSHEETS_DIR),
+  deskFs,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getChildInfo: (childId) => {
+    const child = getChild(sqlite, childId);
+    return child ? { displayName: child.displayName, theme: child.theme } : null;
+  },
+  payWorksheetCoins: (childId, coins, note) =>
+    withEconomyChild(childId, () => {
+      const balance = bridge.addLedgerEntry(coins, 'WORKSHEET_APPROVED', note, 'xplore-preview');
+      bridge.broadcastShellEvent({
+        type: 'COINS_UPDATED',
+        balance,
+        delta: coins,
+        note,
+        announceTts: true,
+        profileId: childId,
+      });
+      return { awarded: coins, balance };
+    }),
+  runGrokbotJson: async (prompt) => {
+    const cfg = grokbotBridge.getPublicConfig();
+    if (!cfg.enabled || cfg.mode !== 'live' || cfg.connectionStatus !== 'connected') {
+      return null;
+    }
+    const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000));
+    const call = grokbotBridge
+      .sendParentTestPrompt({ profileId: sessionChildId, prompt })
+      .then((res) => (res.ok && res.reply ? res.reply : null))
+      .catch(() => null);
+    return Promise.race([call, timer]);
+  },
+});
+
 const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
   sqlite,
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
   fixtureRoots: [AGENT_PKG_DIR, path.resolve(AGENT_PKG_DIR, '..', '..')],
+  worksheetService,
   isLiveAiAvailable: () => {
     const cfg = grokbotBridge.getPublicConfig();
     return Boolean(cfg.enabled && cfg.mode === 'live' && cfg.connectionStatus === 'connected' && (cfg.cliAvailable || cfg.hasCredentials));
@@ -4753,7 +4797,10 @@ adminServer.addHook('onRequest', async (req, reply) => {
 
   if (!isAdminWs && !adminPathNeedsAuth(req.url, req.method)) return;
   const isAdminCover = pathOnly === '/api/admin/emubrowser/cover' && req.method === 'GET';
-  const token = readAdminRequestToken(req, isAdminWs || isAdminCover);
+  const isAdminWorksheetMedia =
+    req.method === 'GET' &&
+    /^\/api\/admin\/worksheets\/[^/]+\/(?:pdf|print-pdf|page\/\d+\.png)$/.test(pathOnly);
+  const token = readAdminRequestToken(req, isAdminWs || isAdminCover || isAdminWorksheetMedia);
   if (!verifySessionToken(token, adminSessionSecret)) {
     return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
   }
@@ -4979,6 +5026,17 @@ registerHomeschoolRoutes({
   appDailyCap: (slug) => bridge.listApps().find((app) => app.slug === slug)?.dailyEarnCap ?? null,
   apps: () => bridge.listApps().map((app) => ({ slug: app.slug, title: app.title, subjects: app.subjects })),
   readDocument: readDeskDocument,
+});
+
+registerWorksheetRoutes({
+  kid: kidServer,
+  admin: adminServer,
+  sqlite,
+  deskFs,
+  worksheetService,
+  sessionChild: () => sessionChildId,
+  isChild: (id) => isChildId(sqlite, id),
+  requireParent,
 });
 
 // ===========================================================================
@@ -5284,7 +5342,20 @@ function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, pa
       args: body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : undefined,
     });
     if (!res.ok) return reply.code(400).send(res);
-    return { ok: true, proposal: res.proposal, ...(res.data ? { data: res.data } : {}) };
+    const worksheetExtras =
+      res.data && 'worksheetDetail' in res.data
+        ? {
+            worksheetDetail: res.data.worksheetDetail,
+            summary: res.data.summary,
+            mcpCalls: res.data.mcpCalls,
+          }
+        : {};
+    return {
+      ok: true,
+      proposal: res.proposal,
+      ...(res.data ? { data: res.data } : {}),
+      ...worksheetExtras,
+    };
   });
 
   server.post<{ Params: { proposalId: string } }>(

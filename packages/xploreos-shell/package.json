@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "node scripts/copy-pdfjs-worker.mjs && vite",
+    "build": "node scripts/copy-pdfjs-worker.mjs && tsc && vite build",
     "test": "tsx --test src/components/BootSplashOverlay.test.tsx src/components/AppsLauncher.test.tsx src/components/SaveFileDialog.test.tsx src/utils/checklist-launch.test.ts"
   },
   "dependencies": {
@@ -13,6 +13,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "lucide-react": "^0.469.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

@@ -35,12 +35,15 @@ import {
   AppWindow,
   BookOpen,
   Camera,
+  CheckCircle2,
   Compass,
   FilePlus2,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Gamepad2,
+  Hand,
   LayoutGrid,
   Lock,
   Magnet,
@@ -49,18 +52,25 @@ import {
   Monitor,
   Moon,
   Palette,
+  PanelLeft,
   PenLine,
+  Pencil,
   Play,
   Presentation,
   Save,
   Search,
+  Sparkles,
   Trash2,
   Wifi,
   WifiOff,
+  X,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import './styles/tactile.css';
 import './styles/themes.css';
+import './styles/xplore-preview.css';
 import { MacWindow } from './components/MacWindow';
 import { TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
 import { XploreLogo } from './components/XploreLogo';
@@ -79,6 +89,7 @@ import type { AppsFilter, OfficeAppId } from './components/AppsLauncher';
 import type { GameLaunchOptions } from './apps/GameOpenBox';
 import type { ActiveWritingPrompt, ExternalStoryDoc, OfficeFileActionCommand } from './apps/StoryWriter';
 import { parseSlideDeckJson, type ExternalSlideDeck } from './apps/SlideStudio';
+import type { PreviewDictationEvent, PreviewMenuCommand, XplorePreviewTarget } from './apps/XplorePreview';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
   AGENT_HTTP,
@@ -147,6 +158,7 @@ type AppWindowId =
   | 'games'
   | 'writer'
   | 'slides'
+  | 'xplore-preview'
   | 'mail'
   | 'grokbot'
   | 'active-game'
@@ -215,6 +227,7 @@ function createPreloadableLazy<T extends React.ComponentType<any>>(
 const lazyFinder = createPreloadableLazy(() => import('./apps/XploreFinder').then((m) => ({ default: m.XploreFinder })));
 const lazyWriter = createPreloadableLazy(() => import('./apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
 const lazySlideStudio = createPreloadableLazy(() => import('./apps/SlideStudio').then((m) => ({ default: m.SlideStudio })));
+const lazyPreview = createPreloadableLazy(() => import('./apps/XplorePreview').then((m) => ({ default: m.XplorePreview })));
 const lazyMail = createPreloadableLazy(() => import('./apps/ClubhouseMail').then((m) => ({ default: m.ClubhouseMail })));
 const lazyGrokbot = createPreloadableLazy(() => import('./apps/GrokbotPal').then((m) => ({ default: m.GrokbotPal })));
 const lazyTelemetry = createPreloadableLazy(() =>
@@ -263,6 +276,7 @@ const CURRICULUM_WINDOWS: Record<
 export const preloadFinder = lazyFinder.preload;
 export const preloadWriter = lazyWriter.preload;
 export const preloadSlideStudio = lazySlideStudio.preload;
+export const preloadPreview = lazyPreview.preload;
 export const preloadMail = lazyMail.preload;
 export const preloadGrokbot = lazyGrokbot.preload;
 export const preloadApps = lazyAppsLauncher.preload;
@@ -275,6 +289,7 @@ const preloadParentMode = lazyParentMode.preload;
 const XploreFinder = lazyFinder.Component;
 const StoryWriter = lazyWriter.Component;
 const SlideStudio = lazySlideStudio.Component;
+const XplorePreview = lazyPreview.Component;
 const ClubhouseMail = lazyMail.Component;
 const GrokbotPal = lazyGrokbot.Component;
 const SystemTelemetryPanel = lazyTelemetry.Component;
@@ -552,22 +567,30 @@ export const App: React.FC = () => {
   const [spotlightQuery, setSpotlightQuery] = useState<string>('');
   const [showSystemMenu, setShowSystemMenu] = useState<boolean>(false);
   const [showFileMenu, setShowFileMenu] = useState<boolean>(false);
+  const [activePreviewMenu, setActivePreviewMenu] = useState<'view' | 'markup' | 'help' | null>(null);
   const [writerFileAction, setWriterFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [slidesFileAction, setSlidesFileAction] = useState<OfficeFileActionCommand | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<XplorePreviewTarget | null>(null);
+  const [previewWindowTitle, setPreviewWindowTitle] = useState<string>('XplorePreview');
+  const [previewMenuCommand, setPreviewMenuCommand] = useState<PreviewMenuCommand | null>(null);
+  const [previewDictationEvent, setPreviewDictationEvent] = useState<PreviewDictationEvent | null>(null);
+  const [previewRefreshNonce, setPreviewRefreshNonce] = useState<number>(0);
   const [sleepCurtain, setSleepCurtain] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!showFileMenu && !showSystemMenu) return;
+    if (!showFileMenu && !showSystemMenu && !activePreviewMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && target.closest('.xploreos-menubar')) return;
       setShowFileMenu(false);
       setShowSystemMenu(false);
+      setActivePreviewMenu(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowFileMenu(false);
         setShowSystemMenu(false);
+        setActivePreviewMenu(null);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -576,7 +599,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [showFileMenu, showSystemMenu]);
+  }, [activePreviewMenu, showFileMenu, showSystemMenu]);
 
   // Unified Cmd+Tab Switcher State
   const [cmdTabOpen, setCmdTabOpen] = useState<boolean>(false);
@@ -795,9 +818,28 @@ export const App: React.FC = () => {
       }
       lastHandledTranscriptRef.current = { id: transcriptId, text: clean, at: now };
 
+      // Route voice-to-field dictation into XplorePreview so spoken numbers are parsed and
+      // help questions go to Compass Co-Pilot instead of overwriting a number box!
+      const activeOuterEl = typeof document !== 'undefined' ? document.activeElement : null;
+      if (
+        !showSpotlightRef.current &&
+        focusedWindowRef.current === 'xplore-preview' &&
+        (!preferredTarget || Boolean(preferredTarget.closest('[data-window-id="xplore-preview"]'))) &&
+        (!activeOuterEl ||
+          !isEditableElement(activeOuterEl) ||
+          Boolean(activeOuterEl.closest('[data-window-id="xplore-preview"]')))
+      ) {
+        setPreviewDictationEvent({ text: clean, transcriptId, nonce: Date.now() });
+        setUninsertedTranscript(null);
+        if (uninsertedTimerRef.current !== null) {
+          window.clearTimeout(uninsertedTimerRef.current);
+          uninsertedTimerRef.current = null;
+        }
+        return true;
+      }
+
       // If the focused window is an active game iframe and no outer shell input (like Spotlight) is active,
       // forward the dictated transcript directly into the game iframe!
-      const activeOuterEl = typeof document !== 'undefined' ? document.activeElement : null;
       const hasOuterInput =
         isEditableElement(preferredTarget) ||
         showSpotlightRef.current ||
@@ -915,6 +957,7 @@ export const App: React.FC = () => {
       typeof window !== 'undefined' &&
       window.innerWidth <= 1366 &&
       (id === 'writer' ||
+        id === 'xplore-preview' ||
         id === 'finder' ||
         id === 'active-game' ||
         id === 'games' ||
@@ -959,7 +1002,9 @@ export const App: React.FC = () => {
       ageTheme === 'little' &&
       typeof window !== 'undefined' &&
       window.innerWidth <= 1366 &&
-      openWindows.some((w) => w === 'writer' || w === 'finder' || w === 'active-game' || w === 'games')
+      openWindows.some(
+        (w) => w === 'writer' || w === 'xplore-preview' || w === 'finder' || w === 'active-game' || w === 'games'
+      )
     ) {
       setTodayCollapsed(true);
     }
@@ -1938,6 +1983,21 @@ export const App: React.FC = () => {
             setGamepadsState(msg.gamepads);
             break;
           }
+          case 'WORKSHEET_UPDATED': {
+            const signedIn = activeChildRef.current;
+            if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
+              setChecklistRefreshNonce((n) => n + 1);
+              setFilesRefreshNonce((n) => n + 1);
+              setPreviewRefreshNonce((n) => n + 1);
+              void refreshDeskList();
+              if (msg.status === 'assigned' && msg.title) {
+                showToast(`New worksheet ready: ${msg.title}`, 3800);
+              } else if (msg.status === 'approved') {
+                showToast(`Worksheet approved${msg.title ? `: ${msg.title}` : '!'}`, 3400);
+              }
+            }
+            break;
+          }
         }
       };
     };
@@ -2162,6 +2222,11 @@ export const App: React.FC = () => {
         openFinderAt('My Stories');
         return true;
       }
+      if (target === 'xplore-preview') {
+        preloadPreview();
+        openOrFocus('xplore-preview');
+        return true;
+      }
       const app = apps.find((x) => x.slug === target) ?? FALLBACK_APPS.find((x) => x.slug === target);
       if (app) {
         void launchApp(app);
@@ -2218,6 +2283,16 @@ export const App: React.FC = () => {
       if (resolution.type === 'launcher') {
         openOrFocus('games');
         showToast(`Opened Apps for ${resolution.label}`, 2400);
+        return;
+      }
+      if (resolution.target === 'xplore-preview') {
+        preloadPreview();
+        setPreviewTarget({
+          worksheetId: resolution.worksheetId ?? item.worksheetId ?? undefined,
+          title: item.title,
+          nonce: Date.now(),
+        });
+        openOrFocus('xplore-preview');
         return;
       }
       if (resolution.target === SHELL_APP_SLUGS.storyWriter && resolution.prefillStoryTitle) {
@@ -2558,6 +2633,7 @@ export const App: React.FC = () => {
       if (id === 'games') return 'Games';
       if (id === 'writer') return 'Xplore Docs';
       if (id === 'slides') return 'Slide Studio';
+      if (id === 'xplore-preview') return 'XplorePreview';
       if (id === 'mail') return 'Clubhouse Mail';
       if (id === 'grokbot') return `Ask ${aiDisplayName}`;
       if (id === 'telemetry') return 'About XploreOS';
@@ -2872,6 +2948,21 @@ export const App: React.FC = () => {
     [openOrFocus, openShellApp]
   );
 
+  const handleOpenPdfInPreview = useCallback(
+    (entry: DeskFileEntry) => {
+      const relPath = `${entry.folder}/${entry.subpath ? `${entry.subpath}/` : ''}${entry.name}`;
+      preloadPreview();
+      setPreviewTarget({
+        fileEntry: entry,
+        deskPath: relPath,
+        title: entry.name,
+        nonce: Date.now(),
+      });
+      openOrFocus('xplore-preview');
+    },
+    [openOrFocus]
+  );
+
   const handleSendToStoryWriter = useCallback(
     (draftText: string, suggestedTitle: string) => {
       const cleanTitle = (suggestedTitle || `${grokbotDisplayNameRef.current.toUpperCase()}'S STORY`).trim();
@@ -3073,6 +3164,20 @@ export const App: React.FC = () => {
     },
   ].filter((item) => item.allowed);
 
+  if (openWindows.includes('xplore-preview')) {
+    dockItems.push({
+      id: 'xplore-preview',
+      label: 'XplorePreview',
+      testId: 'dock-icon-xplore-preview',
+      icon: <FileText size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#38BDF8' : 'currentColor'} />,
+      running: true,
+      minimized: minimizedWindows.includes('xplore-preview'),
+      onPreload: preloadPreview,
+      onClick: () => handleDockToggle('xplore-preview'),
+      allowed: true,
+    });
+  }
+
   // Running curriculum windows get dynamic Dock tiles (restore after minimize, Mock 23/24 Dock).
   const curriculumDockIcons: Record<CurriculumWindowId, React.ReactElement> = {
     'phonogram-chunk-studio': <Magnet size={21} strokeWidth={1.75} />,
@@ -3108,7 +3213,9 @@ export const App: React.FC = () => {
             ? 'Xplore Docs'
             : focusedWindow === 'slides'
               ? 'Slide Studio'
-              : focusedWindow === 'mail'
+              : focusedWindow === 'xplore-preview'
+                ? 'XplorePreview'
+                : focusedWindow === 'mail'
               ? 'Clubhouse Mail'
               : focusedWindow === 'telemetry'
                 ? 'About XploreOS'
@@ -3315,6 +3422,7 @@ export const App: React.FC = () => {
     height: Math.min(540, safeAvailH),
   };
   const slidesSpawn = spawnCentered(880, 610, 10);
+  const previewSpawn = spawnCentered(960, 660, 8);
   const finderW = Math.min(520, safeAvailW);
   const finderSpawn = {
     left: Math.max(safeLeftMin, vpW - safeRightGutter - finderW),
@@ -3447,6 +3555,7 @@ export const App: React.FC = () => {
               uiSfx.clickThunk();
               setShowControlCenter(false);
               setShowFileMenu(false);
+              setActivePreviewMenu(null);
               setShowSystemMenu((s) => !s);
             }}
           >
@@ -3585,6 +3694,7 @@ export const App: React.FC = () => {
               uiSfx.clickThunk();
               setShowSystemMenu(false);
               setShowControlCenter(false);
+              setActivePreviewMenu(null);
               setShowFileMenu((s) => !s);
             }}
           >
@@ -3700,37 +3810,355 @@ export const App: React.FC = () => {
                   </button>
                 </>
               )}
+
+              {focusedWindow === 'xplore-preview' && (
+                <>
+                  <div className="xploreos-context-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-preview-save"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      setPreviewMenuCommand({ action: 'save', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Save size={14} /> Save Worksheet
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘S</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-preview-turn-in"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      setPreviewMenuCommand({ action: 'turn-in', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <CheckCircle2 size={14} color="var(--xplore-semantic-ok)" /> Turn In Worksheet
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-preview-close"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      closeWindow('xplore-preview');
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <X size={14} /> Close Window
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘W</span>
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>
 
-        {(['Edit', 'Read Aloud'] as const).map((menuLabel) => {
-          const preloadMenu = menuLabel === 'Edit' ? preloadWriter : undefined;
-          return (
+        {focusedWindow === 'xplore-preview' ? (
+          <>
             <button
-              key={menuLabel}
               type="button"
               className="xploreos-menu-item"
-              onMouseEnter={preloadMenu}
-              onFocus={preloadMenu}
               onClick={() => {
                 uiSfx.clickThunk();
                 setShowFileMenu(false);
-                if (menuLabel === 'Edit') {
-                  if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your document.');
-                  else if (focusedWindow === 'slides') showToast('Use ⌘N for a new deck or ⌘S to save your presentation.');
-                  else openOrFocus('writer');
-                } else if (menuLabel === 'Read Aloud') {
-                  const msg = `Tip: Click Read Aloud in Xplore Docs, Slide Studio, Ask ${aiDisplayName}, or press Space in Finder.`;
-                  showToast(msg, 3600);
-                  void speakText(msg);
-                }
+                setActivePreviewMenu(null);
+                setPreviewMenuCommand({ action: 'undo', nonce: Date.now() });
               }}
             >
-              {menuLabel}
+              Edit
             </button>
-          );
-        })}
+
+            {/* View Menu */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-preview-view-btn"
+                className={`xploreos-menu-item ${activePreviewMenu === 'view' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActivePreviewMenu((m) => (m === 'view' ? null : 'view'));
+                }}
+              >
+                View
+              </button>
+              {activePreviewMenu === 'view' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-preview-view-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 224 }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'zoom-in', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <ZoomIn size={14} /> Zoom In
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘+</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'zoom-out', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <ZoomOut size={14} /> Zoom Out
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘-</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'zoom-100', nonce: Date.now() });
+                    }}
+                  >
+                    Actual Size (100%)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'zoom-fit', nonce: Date.now() });
+                    }}
+                  >
+                    Fit to Window
+                  </button>
+                  <div className="xploreos-context-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'toggle-thumbnails', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <PanelLeft size={14} /> Toggle Thumbnails
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Markup Menu */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-preview-markup-btn"
+                className={`xploreos-menu-item ${activePreviewMenu === 'markup' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActivePreviewMenu((m) => (m === 'markup' ? null : 'markup'));
+                }}
+              >
+                Markup
+              </button>
+              {activePreviewMenu === 'markup' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-preview-markup-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 214 }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'mode-fill', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <PenLine size={14} /> Tab Fill Mode
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'mode-pencil', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Pencil size={14} /> Scratch Pencil
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'mode-hand', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Hand size={14} /> Hand / Pan
+                    </span>
+                  </button>
+                  <div className="xploreos-context-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'clear-scratch', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Trash2 size={14} /> Clear Scratchwork
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              data-testid="menubar-preview-read-aloud"
+              className="xploreos-menu-item"
+              onClick={() => {
+                uiSfx.clickThunk();
+                setShowFileMenu(false);
+                setActivePreviewMenu(null);
+                setPreviewMenuCommand({ action: 'read-aloud', nonce: Date.now() });
+              }}
+            >
+              Read Aloud
+            </button>
+
+            {/* Help Menu */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-preview-help-btn"
+                className={`xploreos-menu-item ${activePreviewMenu === 'help' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActivePreviewMenu((m) => (m === 'help' ? null : 'help'));
+                }}
+              >
+                Help
+              </button>
+              {activePreviewMenu === 'help' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-preview-help-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 244 }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      setPreviewMenuCommand({ action: 'nudge', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Sparkles size={14} color="var(--xplore-semantic-warn)" /> Ask {aiDisplayName} for a Nudge
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActivePreviewMenu(null);
+                      const msg = 'Tip: Click any answer box and hold Right Command to speak your answer aloud!';
+                      showToast(msg, 3800);
+                      void speakText(msg);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Mic size={14} color="var(--xplore-accent-cyan)" /> Voice Input Guide (Right ⌘)
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          (['Edit', 'Read Aloud'] as const).map((menuLabel) => {
+            const preloadMenu = menuLabel === 'Edit' ? preloadWriter : undefined;
+            return (
+              <button
+                key={menuLabel}
+                type="button"
+                className="xploreos-menu-item"
+                onMouseEnter={preloadMenu}
+                onFocus={preloadMenu}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  if (menuLabel === 'Edit') {
+                    if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your document.');
+                    else if (focusedWindow === 'slides') showToast('Use ⌘N for a new deck or ⌘S to save your presentation.');
+                    else openOrFocus('writer');
+                  } else if (menuLabel === 'Read Aloud') {
+                    const msg = `Tip: Click Read Aloud in Xplore Docs, Slide Studio, XplorePreview, Ask ${aiDisplayName}, or press Space in Finder.`;
+                    showToast(msg, 3600);
+                    void speakText(msg);
+                  }
+                }}
+              >
+                {menuLabel}
+              </button>
+            );
+          })
+        )}
 
         {/* Right Telemetry Cluster (Mock 14) */}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -4276,6 +4704,56 @@ export const App: React.FC = () => {
         </MacWindow>
       )}
 
+      {/* XplorePreview Desktop PDF Reader & Fillable Worksheet Studio (Mocks 26 & 28) */}
+      {openWindows.includes('xplore-preview') && (
+        <MacWindow
+          windowId="xplore-preview"
+          title={previewWindowTitle}
+          focused={focusedWindow === 'xplore-preview'}
+          minimized={minimizedWindows.includes('xplore-preview')}
+          zIndex={zIndexFor('xplore-preview')}
+          left={previewSpawn.left}
+          top={previewSpawn.top}
+          width={previewSpawn.width}
+          height={previewSpawn.height}
+          minWidth={560}
+          minHeight={420}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
+          noPadding
+          onFocus={() => focusWindow('xplore-preview')}
+          onClose={() => closeWindow('xplore-preview')}
+          onMinimize={() => minimizeWindow('xplore-preview')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <XplorePreview
+              theme={ageTheme}
+              visualTheme={visualTheme}
+              aiDisplayName={aiDisplayName}
+              target={previewTarget}
+              focused={focusedWindow === 'xplore-preview' && !showSpotlight}
+              refreshNonce={previewRefreshNonce}
+              menuCommand={previewMenuCommand}
+              dictation={dictation}
+              dictationEvent={previewDictationEvent}
+              mcpCommand={mcpCommands['xplore-preview'] ?? null}
+              mcpLive={mcpLive}
+              onTitleChange={setPreviewWindowTitle}
+              onOpenFinder={(folder) => openFinderAt(folder ?? 'School')}
+              onWorksheetUpdated={() => {
+                setChecklistRefreshNonce((n) => n + 1);
+                setFilesRefreshNonce((n) => n + 1);
+                void refreshDeskList();
+              }}
+              onCoinsUpdated={handleCurriculumCoins}
+              onClose={() => closeWindow('xplore-preview')}
+              onNotify={handleStoryNotify}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+
       {/* Xplore Finder Window (Mock 16) */}
       {openWindows.includes('finder') && (
         <MacWindow
@@ -4305,6 +4783,7 @@ export const App: React.FC = () => {
               refreshNonce={filesRefreshNonce}
               onFolderChange={setFinderFolder}
               onOpenDocument={handleOpenDocumentInWriter}
+              onOpenPdf={handleOpenPdfInPreview}
               onFilesMutated={handleFilesMutated}
               onNotify={handleFinderNotify}
             />
@@ -4702,7 +5181,9 @@ export const App: React.FC = () => {
                 className="xploreos-context-item"
                 onClick={async () => {
                   setShowSpotlight(false);
-                  if (file.extension === '.DOC') {
+                  if (file.extension === '.PDF') {
+                    handleOpenPdfInPreview(file);
+                  } else if (file.extension === '.DOC') {
                     const content = await fetchDeskDocContent(file.folder, file.name, file.previewText, file.subpath);
                     handleOpenDocumentInWriter(file, content || file.previewText || '');
                   } else {

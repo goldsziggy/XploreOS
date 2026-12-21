@@ -60,7 +60,7 @@ export const DeskFileEntrySchema = z.object({
   folder: DeskFolderSchema,
   subpath: z.string().default(''),
   isDirectory: z.boolean().default(false),
-  extension: z.enum(['.DOC', '.DECK', '.PNG', 'DIR']),
+  extension: z.enum(['.DOC', '.DECK', '.PNG', '.PDF', 'DIR']),
   sizeBytes: z.number().int().nonnegative(),
   createdAt: z.string().optional(),
   updatedAt: z.string(),
@@ -557,6 +557,13 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     profileId: z.string(),
     proposal: ScheduleMutationDiffSchema.nullable(),
   }),
+  z.object({
+    type: z.literal('WORKSHEET_UPDATED'),
+    profileId: z.string(),
+    worksheetId: z.string(),
+    status: z.enum(['draft_confirm', 'assigned', 'in_progress', 'submitted', 'approved']),
+    title: z.string().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -810,3 +817,4 @@ export * from './shell-apps.js';
 export * from './curriculum.js';
 export * from './compass.js';
 export * from './ui-contracts.js';
+export * from './worksheets.js';
