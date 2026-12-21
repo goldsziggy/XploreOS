@@ -35,3 +35,7 @@ __pycache__/
 .env
 .env.*
 *.env.local
+
+# Rendered showcase / devlog video masters (synced directly to Google Drive)
+docs/branding/devlogs/*.mp4
+docs/showcase/*.mp4

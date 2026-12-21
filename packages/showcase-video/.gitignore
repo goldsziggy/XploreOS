@@ -1,0 +1,6 @@
+dist/
+.capture-tmp/
+public/captures/
+public/media/
+public/sfx/
+public/branding/
