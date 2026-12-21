@@ -1339,6 +1339,46 @@ export interface StorySaveResult {
   offline?: boolean;
 }
 
+export interface SlideDeckSaveResult {
+  ok: boolean;
+  savedName: string;
+  bonusAwarded: boolean;
+  balance?: number;
+  offline?: boolean;
+}
+
+export async function saveKidDeck(
+  folder: 'My Stories' | 'School',
+  filename: string,
+  deckJson: string
+): Promise<SlideDeckSaveResult> {
+  const cleanName = filename.trim() || 'MY_SLIDES';
+  const normalized = cleanName.toUpperCase().endsWith('.DECK') ? cleanName.toUpperCase() : `${cleanName.toUpperCase()}.DECK`;
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/slides/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, filename: normalized, content: deckJson }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    return {
+      ok: true,
+      savedName: data.savedName ?? normalized,
+      bonusAwarded: Boolean(data.bonusAwarded),
+      balance: typeof data.balance === 'number' ? data.balance : undefined,
+      offline: false,
+    };
+  } catch {
+    return {
+      ok: false,
+      savedName: normalized,
+      bonusAwarded: false,
+      offline: true,
+    };
+  }
+}
+
 export async function saveKidStory(
   folder: 'My Stories' | 'School',
   filename: string,

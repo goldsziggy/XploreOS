@@ -17,6 +17,7 @@ import type {
   BotRestoreResult,
   CoinLedgerEntry,
   CompassAiConfig,
+  DeskCloudSyncStatus,
   DeviceControlsState,
   DictationHotkey,
   DictationMode,
@@ -2696,6 +2697,60 @@ export async function forgetGamepad(mac: string) {
   return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/forget', {
     method: 'POST',
     body: JSON.stringify({ mac }),
+  });
+}
+
+export interface DeskCloudSyncConfigPatch {
+  enabled?: boolean;
+  autoSyncOnSave?: boolean;
+  convertToGoogleDocs?: boolean;
+  includeArt?: boolean;
+  syncFolders?: Array<'School' | 'My Stories'>;
+  driveFolderId?: string | null;
+  driveFolderName?: string;
+  serviceAccountJson?: string;
+  oauthClientId?: string;
+  oauthClientSecret?: string;
+  oauthRefreshToken?: string;
+  clearCredentials?: boolean;
+}
+
+export async function fetchDeskCloudSyncStatus(): Promise<DeskCloudSyncStatus | null> {
+  try {
+    const raw = await apiRequest<{ ok?: boolean; status?: DeskCloudSyncStatus }>('/api/admin/cloud-sync/status');
+    return raw.status ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateDeskCloudSyncConfig(patch: DeskCloudSyncConfigPatch): Promise<{
+  ok?: boolean;
+  status?: DeskCloudSyncStatus;
+  error?: string;
+}> {
+  return apiRequest<{ ok?: boolean; status?: DeskCloudSyncStatus; error?: string }>('/api/admin/cloud-sync/config', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function runDeskCloudSyncNow(profileId?: string): Promise<{
+  ok: boolean;
+  uploaded: number;
+  skipped: number;
+  errors: string[];
+  status?: DeskCloudSyncStatus;
+}> {
+  return apiRequest<{
+    ok: boolean;
+    uploaded: number;
+    skipped: number;
+    errors: string[];
+    status?: DeskCloudSyncStatus;
+  }>('/api/admin/cloud-sync/run', {
+    method: 'POST',
+    body: JSON.stringify(profileId ? { profileId } : {}),
   });
 }
 

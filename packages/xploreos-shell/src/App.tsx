@@ -71,9 +71,10 @@ import { ContextMenu, type ContextMenuState } from './components/ContextMenu';
 import { DictationHud } from './components/DictationHud';
 import { TopBarClock } from './components/TopBarClock';
 import { ScreenTimePill } from './components/ScreenTimePill';
-import type { AppsFilter } from './components/AppsLauncher';
+import type { AppsFilter, OfficeAppId } from './components/AppsLauncher';
 import type { GameLaunchOptions } from './apps/GameOpenBox';
 import type { ActiveWritingPrompt, ExternalStoryDoc } from './apps/StoryWriter';
+import { parseSlideDeckJson, type ExternalSlideDeck } from './apps/SlideStudio';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
   AGENT_HTTP,
@@ -105,6 +106,7 @@ import {
   resolveLoopbackUrl,
   resumeParentFrozenApp,
   returnToHomeShell,
+  saveKidDeck,
   saveKidStory,
   selectChildSession,
   setFirstParentPin,
@@ -140,6 +142,7 @@ type AppWindowId =
   | 'apps'
   | 'games'
   | 'writer'
+  | 'slides'
   | 'mail'
   | 'grokbot'
   | 'active-game'
@@ -207,6 +210,7 @@ function createPreloadableLazy<T extends React.ComponentType<any>>(
 
 const lazyFinder = createPreloadableLazy(() => import('./apps/XploreFinder').then((m) => ({ default: m.XploreFinder })));
 const lazyWriter = createPreloadableLazy(() => import('./apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
+const lazySlideStudio = createPreloadableLazy(() => import('./apps/SlideStudio').then((m) => ({ default: m.SlideStudio })));
 const lazyMail = createPreloadableLazy(() => import('./apps/ClubhouseMail').then((m) => ({ default: m.ClubhouseMail })));
 const lazyGrokbot = createPreloadableLazy(() => import('./apps/GrokbotPal').then((m) => ({ default: m.GrokbotPal })));
 const lazyTelemetry = createPreloadableLazy(() =>
@@ -254,6 +258,7 @@ const CURRICULUM_WINDOWS: Record<
 
 export const preloadFinder = lazyFinder.preload;
 export const preloadWriter = lazyWriter.preload;
+export const preloadSlideStudio = lazySlideStudio.preload;
 export const preloadMail = lazyMail.preload;
 export const preloadGrokbot = lazyGrokbot.preload;
 export const preloadApps = lazyAppsLauncher.preload;
@@ -265,6 +270,7 @@ const preloadParentMode = lazyParentMode.preload;
 
 const XploreFinder = lazyFinder.Component;
 const StoryWriter = lazyWriter.Component;
+const SlideStudio = lazySlideStudio.Component;
 const ClubhouseMail = lazyMail.Component;
 const GrokbotPal = lazyGrokbot.Component;
 const SystemTelemetryPanel = lazyTelemetry.Component;
@@ -519,7 +525,8 @@ export const App: React.FC = () => {
   const [activeGameLaunchOpts, setActiveGameLaunchOpts] = useState<GameLaunchOptions>({});
   const [gameProgress, setGameProgress] = useState<Record<string, GameProgressSummary>>({});
   const [gamesWindowTitle, setGamesWindowTitle] = useState<string>('Games — Library');
-  const [writerWindowTitle, setWriterWindowTitle] = useState<string>('The Secret Treehouse.txt');
+  const [writerWindowTitle, setWriterWindowTitle] = useState<string>('The Secret Treehouse');
+  const [slidesWindowTitle, setSlidesWindowTitle] = useState<string>('My Space Presentation');
   const [rattlingSlug, setRattlingSlug] = useState<string | null>(null);
   const [toastBanner, setToastBanner] = useState<string | null>(null);
 
@@ -595,6 +602,7 @@ export const App: React.FC = () => {
   const [filesRefreshNonce, setFilesRefreshNonce] = useState<number>(0);
   const [mailRefreshNonce, setMailRefreshNonce] = useState<number>(0);
   const [externalStoryDoc, setExternalStoryDoc] = useState<ExternalStoryDoc | null>(null);
+  const [externalSlideDeck, setExternalSlideDeck] = useState<ExternalSlideDeck | null>(null);
   const [activeWritingPrompt, setActiveWritingPrompt] = useState<ActiveWritingPrompt | null>(null);
 
   const wsConnectedRef = useRef<boolean>(false);
@@ -953,6 +961,20 @@ export const App: React.FC = () => {
   const handleOpenGamesLibrary = useCallback(() => {
     openOrFocus('games');
   }, [openOrFocus]);
+
+  const handleSlideDeckSave = useCallback(
+    async (folder: 'My Stories' | 'School', filename: string, deckJson: string) => {
+      const result = await saveKidDeck(folder, filename, deckJson);
+      if (typeof result.balance === 'number') {
+        recentLocalCoinSyncRef.current = { balance: result.balance, at: Date.now() };
+        setCoins(result.balance);
+      }
+      setFilesRefreshNonce((n) => n + 1);
+      void refreshDeskList();
+      return result;
+    },
+    [refreshDeskList]
+  );
 
   // Zero-idle-CPU W3C Gamepad API listener (USB & Bluetooth 8BitDo / Xbox / Switch / PS)
   useEffect(() => {
@@ -2054,6 +2076,19 @@ export const App: React.FC = () => {
     [coins, freeExploreMode, frozenSession, openFinderAt, openOrFocus, openShellApp, showToast, unlockedSlugs]
   );
 
+  const handleOpenOfficeApp = useCallback(
+    (appId: OfficeAppId) => {
+      if (appId === 'slides') {
+        preloadSlideStudio();
+        openOrFocus('slides');
+      } else {
+        preloadWriter();
+        openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+      }
+    },
+    [openOrFocus, openShellApp]
+  );
+
   // ---------------- v0.7 Curriculum window + Today-card wiring ----------------
   const handleCurriculumChange = useCallback((today: KidCurriculumToday) => {
     setCurriculumToday(today);
@@ -2492,7 +2527,8 @@ export const App: React.FC = () => {
       if (id === 'finder') return `Finder`;
       if (id === 'apps') return 'Apps';
       if (id === 'games') return 'Games';
-      if (id === 'writer') return 'Story Writer';
+      if (id === 'writer') return 'Xplore Docs';
+      if (id === 'slides') return 'Slide Studio';
       if (id === 'mail') return 'Clubhouse Mail';
       if (id === 'grokbot') return `Ask ${aiDisplayName}`;
       if (id === 'telemetry') return 'About XploreOS';
@@ -2774,12 +2810,24 @@ export const App: React.FC = () => {
 
   const handleOpenDocumentInWriter = useCallback(
     (entry: DeskFileEntry, fullContent: string) => {
+      const targetFolder: 'My Stories' | 'School' = entry.folder === 'School' ? 'School' : 'My Stories';
+      if (entry.extension === '.DECK' || /\.deck$/i.test(entry.name)) {
+        const parsed = parseSlideDeckJson(fullContent, entry.name.replace(/\.deck$/i, ''));
+        setExternalSlideDeck({
+          filename: entry.name,
+          folder: targetFolder,
+          deck: parsed,
+          nonce: Date.now(),
+        });
+        preloadSlideStudio();
+        openOrFocus('slides');
+        return;
+      }
       const lines = fullContent.split(/\r?\n/);
       const firstLine = (lines[0] ?? '').trim();
       const hasTitleHeader = lines.length >= 2 && lines[1].trim() === '' && firstLine.length > 0 && firstLine.length <= 60;
       const docTitle = hasTitleHeader ? firstLine : entry.name.replace(/\.doc$/i, '');
       const docBody = hasTitleHeader ? lines.slice(2).join('\n') : fullContent;
-      const targetFolder: 'My Stories' | 'School' = entry.folder === 'School' ? 'School' : 'My Stories';
 
       setExternalStoryDoc({
         filename: entry.name,
@@ -2790,7 +2838,7 @@ export const App: React.FC = () => {
       });
       openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
     },
-    [openShellApp]
+    [openOrFocus, openShellApp]
   );
 
   const handleSendToStoryWriter = useCallback(
@@ -3026,8 +3074,10 @@ export const App: React.FC = () => {
         : focusedWindow === 'grokbot'
           ? `Ask ${aiDisplayName}`
           : focusedWindow === 'writer'
-            ? 'Story Writer'
-            : focusedWindow === 'mail'
+            ? 'Xplore Docs'
+            : focusedWindow === 'slides'
+              ? 'Slide Studio'
+              : focusedWindow === 'mail'
               ? 'Clubhouse Mail'
               : focusedWindow === 'telemetry'
                 ? 'About XploreOS'
@@ -3233,6 +3283,7 @@ export const App: React.FC = () => {
     width: Math.min(ageTheme === 'little' && vpW <= 1366 ? 610 : 680, safeAvailW),
     height: Math.min(540, safeAvailH),
   };
+  const slidesSpawn = spawnCentered(880, 610, 10);
   const finderW = Math.min(520, safeAvailW);
   const finderSpawn = {
     left: Math.max(safeLeftMin, vpW - safeRightGutter - finderW),
@@ -3888,6 +3939,7 @@ export const App: React.FC = () => {
               rattlingSlug={rattlingSlug}
               onFilterChange={setAppsFilter}
               onLaunch={launchApp}
+              onOpenOfficeApp={handleOpenOfficeApp}
               onOpenGamesLibrary={handleOpenGamesLibrary}
             />
           </Suspense>
@@ -3975,11 +4027,11 @@ export const App: React.FC = () => {
         </MacWindow>
       )}
 
-      {/* Story Writer Window (Mock 16) */}
+      {/* Xplore Docs Window (Upgraded Word-Style Story Writer) */}
       {openWindows.includes('writer') && (
         <MacWindow
           windowId="writer"
-          title={`Story Writer — ${writerWindowTitle}`}
+          title={`Xplore Docs — ${writerWindowTitle}`}
           focused={focusedWindow === 'writer'}
           minimized={minimizedWindows.includes('writer')}
           zIndex={zIndexFor('writer')}
@@ -4010,6 +4062,42 @@ export const App: React.FC = () => {
               onDictationTranscript={deliverDictatedTranscript}
               onTitleChange={setWriterWindowTitle}
               onSave={handleStorySave}
+              onNotify={handleStoryNotify}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+
+      {/* Slide Studio Window (Kid-First PowerPoint-Style Presentations) */}
+      {openWindows.includes('slides') && (
+        <MacWindow
+          windowId="slides"
+          title={`Slide Studio — ${slidesWindowTitle}`}
+          focused={focusedWindow === 'slides'}
+          minimized={minimizedWindows.includes('slides')}
+          zIndex={zIndexFor('slides')}
+          left={slidesSpawn.left}
+          top={slidesSpawn.top}
+          width={slidesSpawn.width}
+          height={slidesSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
+          noPadding
+          onFocus={() => focusWindow('slides')}
+          onClose={() => closeWindow('slides')}
+          onMinimize={() => minimizeWindow('slides')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <SlideStudio
+              visualTheme={visualTheme}
+              focused={focusedWindow === 'slides' && !showSpotlight}
+              externalDeck={externalSlideDeck}
+              artRefreshNonce={filesRefreshNonce}
+              dictation={dictation}
+              onDictationTranscript={deliverDictatedTranscript}
+              onTitleChange={setSlidesWindowTitle}
+              onSave={handleSlideDeckSave}
               onNotify={handleStoryNotify}
             />
           </Suspense>

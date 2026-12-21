@@ -48,6 +48,10 @@ import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
 import { SystemControlsService } from './services/system-controls.js';
 import { ChrootedDeskFs, type WritableDeskFolder } from './services/desk-fs.js';
+import {
+  DeskCloudSyncService,
+  type DeskCloudSyncConfigUpdate,
+} from './services/desk-cloud-sync.js';
 import { SwayIpcService } from './services/sway-ipc.js';
 import { SystemTelemetryService } from './services/system-telemetry.js';
 import { HandyDictationService } from './services/dictation.js';
@@ -181,6 +185,11 @@ const MAIL_MEDIA_DIR =
   './dev-xploreos-mail-media';
 const GROKBOT_MEDIA_DIR =
   process.env.XPLOREOS_GROKBOT_MEDIA_DIR ?? './dev-xploreos-grokbot-media';
+const GDRIVE_SYNC_DIR =
+  process.env.XPLOREOS_GDRIVE_SYNC_DIR ??
+  (process.platform === 'linux' && process.getuid?.() === 0
+    ? '/var/lib/xploreos/gdrive-sync'
+    : './dev-xploreos-gdrive-sync');
 const STARTER_GAMES_DIR =
   process.env.XPLOREOS_STARTER_GAMES_DIR ?? path.resolve(AGENT_PKG_DIR, '../starter-games');
 const PARENT_DASHBOARD_DIST =
@@ -512,6 +521,18 @@ let sessionChildId = readActiveChild(sqlite);
 let economyChildId = sessionChildId;
 deskFs.setActiveProfile(sessionChildId);
 await deskFs.init();
+const deskCloudSync = new DeskCloudSyncService({
+  deskFs,
+  stateDir: GDRIVE_SYNC_DIR,
+  listProfiles: () =>
+    listChildren(sqlite).map((child) => ({
+      id: child.id,
+      displayName: child.displayName,
+    })),
+  recordLog: (level, scope, message) => recordSystemLog(scope, level, message),
+});
+await deskCloudSync.init();
+const lastSlideBonusAtByChild = new Map<string, number>();
 let bindGrokbotProfile: (profileId: string) => void = () => {};
 let syncMacKeyboardForProfile: (profileId: string) => void = () => {};
 
@@ -3231,6 +3252,7 @@ kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content:
       }
 
       bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
+      deskCloudSync.scheduleSync(sessionChildId);
 
       return {
         ok: true,
@@ -3246,6 +3268,83 @@ kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content:
       return reply.code(400).send({
         ok: false,
         error: err instanceof Error ? err.message : 'Failed to save story',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content: string } }>(
+  '/api/kid/slides/save',
+  async (req, reply) => {
+    const gate = gateShellApp('story-writer', true);
+    if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
+    try {
+      const folder: WritableDeskFolder =
+        req.body?.folder === 'School' || req.body?.folder === 'My Art'
+          ? req.body.folder
+          : 'My Stories';
+      const filename = String(req.body?.filename ?? 'MY_SLIDES.DECK');
+      const content = String(req.body?.content ?? '');
+
+      const savedName = await deskFs.saveSlideDeck(folder, filename, content);
+
+      // Extract plain outline text across slides to evaluate genuine creator bonus
+      let slideCount = 0;
+      let outlineText = '';
+      try {
+        const parsed = JSON.parse(content) as {
+          title?: unknown;
+          slides?: Array<{ title?: unknown; body?: unknown }>;
+        };
+        const slides = Array.isArray(parsed.slides) ? parsed.slides : [];
+        slideCount = slides.length;
+        outlineText = [
+          typeof parsed.title === 'string' ? parsed.title : '',
+          ...slides.flatMap((s) => [
+            typeof s?.title === 'string' ? s.title : '',
+            typeof s?.body === 'string' ? s.body : '',
+          ]),
+        ]
+          .filter(Boolean)
+          .join('. ');
+      } catch {
+        outlineText = '';
+      }
+
+      const evalResult = economy.evaluateStoryForAuthorBonus(outlineText);
+      const nowMs = Date.now();
+      const lastBonusMs = lastSlideBonusAtByChild.get(sessionChildId) ?? 0;
+      const bonusQualified =
+        slideCount >= 2 && evalResult.qualified && nowMs - lastBonusMs >= 10 * 60_000;
+      let balance = bridge.getPiggyBankBalance();
+
+      if (bonusQualified) {
+        lastSlideBonusAtByChild.set(sessionChildId, nowMs);
+        balance = bridge.addLedgerEntry(10, 'SLIDE_CREATOR_BONUS', `Built ${savedName}`, 'story-writer');
+        bridge.broadcastShellEvent({
+          type: 'COINS_UPDATED',
+          balance,
+          delta: 10,
+          note: `Slide Studio Bonus: ${savedName}`,
+        });
+      }
+
+      bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
+      deskCloudSync.scheduleSync(sessionChildId);
+
+      return {
+        ok: true,
+        savedName,
+        folder,
+        bonusAwarded: bonusQualified,
+        slideCount,
+        wordCount: evalResult.wordCount,
+        balance,
+      };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to save slide deck',
       });
     }
   }
@@ -6858,6 +6957,38 @@ adminServer.post<{
   };
 });
 
+// Parent-only Google Drive Desk Sync (root-only 0700 credentials; UID kid remains 100% air-gapped)
+adminServer.get('/api/admin/cloud-sync/status', async () => {
+  return { ok: true, status: deskCloudSync.getStatus() };
+});
+
+adminServer.put<{ Body?: DeskCloudSyncConfigUpdate }>('/api/admin/cloud-sync/config', async (req, reply) => {
+  try {
+    const status = await deskCloudSync.updateConfig(req.body ?? {});
+    return { ok: true, status };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to update Google Drive sync settings',
+    });
+  }
+});
+
+adminServer.post<{ Body?: { profileId?: string } }>('/api/admin/cloud-sync/run', async (req, reply) => {
+  try {
+    const profileId =
+      typeof req.body?.profileId === 'string' && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : undefined;
+    return await deskCloudSync.syncNow(profileId);
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Google Drive sync failed',
+    });
+  }
+});
+
 // Serve installed local-bundle app artwork & assets on :8443 so /apps/<slug>/cover.<ext> renders in Parent Console
 adminServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) => {
   return sendAppBundleReply(req.params.slug, 'index.html', reply);
@@ -6998,6 +7129,7 @@ async function shutdown() {
   swayIpc.stopPolling();
   dictationService?.dispose();
   deskFs.stopTuxPaintWatcher();
+  deskCloudSync.stop();
   await mailWorker.stop();
   await kidServer.close().catch(() => {});
   await adminServer.close().catch(() => {});

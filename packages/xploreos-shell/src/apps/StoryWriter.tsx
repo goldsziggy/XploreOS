@@ -8,7 +8,23 @@ import {
   type DictationState,
   type VisualTheme,
 } from '@xploreos/shared';
-import { AlignLeft, ChevronDown, ChevronUp, FilePlus2, Grid3x3, Image as ImageIcon, Mic, Send, Square, Volume2, X } from 'lucide-react';
+import {
+  AlignCenter,
+  AlignLeft,
+  Bold,
+  ChevronDown,
+  ChevronUp,
+  FilePlus2,
+  Grid3x3,
+  Image as ImageIcon,
+  Italic,
+  List,
+  Mic,
+  Send,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   fetchDeskFiles,
   resolveLoopbackUrl,
@@ -149,7 +165,11 @@ export const StoryWriter: React.FC<{
   const [speakingSentenceIdx, setSpeakingSentenceIdx] = useState<number | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'bonus' | 'saved'; text: string } | null>(null);
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
-  const [paperMode, setPaperMode] = useState<'lined' | 'grid'>('lined');
+  const [paperMode, setPaperMode] = useState<'lined' | 'clean' | 'grid'>('lined');
+  const [docFont, setDocFont] = useState<'sans' | 'serif' | 'mono'>('sans');
+  const [docBold, setDocBold] = useState<boolean>(false);
+  const [docItalic, setDocItalic] = useState<boolean>(false);
+  const [docAlign, setDocAlign] = useState<'left' | 'center'>('left');
   const [isTalking, setIsTalking] = useState<boolean>(false);
   const [marginSeed, setMarginSeed] = useState<MarginSeedCardData | null>(null);
   const [marginExpanded, setMarginExpanded] = useState<boolean>(true);
@@ -424,6 +444,35 @@ export const StoryWriter: React.FC<{
     setSaveFeedback(null);
   };
 
+  const insertBulletLine = useCallback(() => {
+    uiSfx.clickThunk();
+    const ta = bodyTextareaRef.current;
+    setUndoStack((prev) => [...prev.slice(-24), body]);
+    if (ta && typeof ta.selectionStart === 'number') {
+      const pos = ta.selectionStart;
+      const before = body.slice(0, pos);
+      const after = body.slice(ta.selectionEnd ?? pos);
+      const prefix = before.length === 0 || before.endsWith('\n') ? '• ' : '\n• ';
+      const next = `${before}${prefix}${after}`;
+      setBody(next);
+      const cursor = pos + prefix.length;
+      window.requestAnimationFrame(() => {
+        ta.focus();
+        ta.setSelectionRange(cursor, cursor);
+      });
+    } else {
+      setBody(body.trim() ? `${body}\n• ` : '• ');
+      window.requestAnimationFrame(() => ta?.focus());
+    }
+  }, [body]);
+
+  const docFontFamily =
+    docFont === 'serif'
+      ? "Georgia, 'Times New Roman', serif"
+      : docFont === 'mono'
+        ? "var(--xplore-font-mono, 'JetBrains Mono', ui-monospace, monospace)"
+        : 'inherit';
+
   const lineHeight = Math.round(fontSize * 1.72);
   const isToybox = visualTheme === 'toybox';
   const isFieldcraft = visualTheme === 'fieldcraft';
@@ -552,6 +601,24 @@ export const StoryWriter: React.FC<{
       outlineOffset: -6,
     };
 
+    if (paperMode === 'clean') {
+      return {
+        ...base,
+        backgroundColor: isFieldcraft ? '#FBF9F3' : '#FFFFFF',
+        backgroundImage: 'none',
+      };
+    }
+
+    if (paperMode === 'grid') {
+      return {
+        ...base,
+        backgroundColor: isFieldcraft ? '#FBF9F3' : '#FFFFFF',
+        backgroundImage: 'radial-gradient(circle, rgba(24, 27, 32, 0.24) 1px, transparent 1.25px)',
+        backgroundSize: '16px 16px',
+        backgroundPosition: '8px 8px',
+      };
+    }
+
     if (isToybox) {
       return {
         ...base,
@@ -574,15 +641,6 @@ export const StoryWriter: React.FC<{
     }
 
     if (isMaker) {
-      if (paperMode === 'grid') {
-        return {
-          ...base,
-          backgroundColor: '#FFFFFF',
-          backgroundImage: 'radial-gradient(circle, rgba(24, 27, 32, 0.24) 1px, transparent 1.25px)',
-          backgroundSize: '16px 16px',
-          backgroundPosition: '8px 8px',
-        };
-      }
       return {
         ...base,
         backgroundColor: '#FFFFFF',
@@ -702,23 +760,90 @@ export const StoryWriter: React.FC<{
           A+
         </button>
 
-        {isMaker && (
-          <button
-            type="button"
-            data-testid="writer-paper-grid-toggle"
-            className={`xploreos-keycap ${paperMode === 'grid' ? 'active' : ''}`}
-            aria-pressed={paperMode === 'grid'}
-            style={keycapThemeStyle(paperMode === 'grid')}
-            onClick={() => {
-              uiSfx.clickThunk();
-              setPaperMode((m) => (m === 'lined' ? 'grid' : 'lined'));
-            }}
-            title="Switch between lined paper and 16px dot-grid drafting sheet"
-          >
-            {paperMode === 'grid' ? <Grid3x3 size={14} /> : <AlignLeft size={14} />}
-            <span>{paperMode === 'grid' ? 'Dot Grid' : 'Lined'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          data-testid="writer-bold-btn"
+          className={`xploreos-keycap ${docBold ? 'active' : ''}`}
+          aria-pressed={docBold}
+          style={keycapThemeStyle(docBold)}
+          onClick={() => {
+            uiSfx.clickThunk();
+            setDocBold((v) => !v);
+          }}
+          title="Bold text"
+        >
+          <Bold size={13} />
+        </button>
+
+        <button
+          type="button"
+          data-testid="writer-italic-btn"
+          className={`xploreos-keycap ${docItalic ? 'active' : ''}`}
+          aria-pressed={docItalic}
+          style={keycapThemeStyle(docItalic)}
+          onClick={() => {
+            uiSfx.clickThunk();
+            setDocItalic((v) => !v);
+          }}
+          title="Italic text"
+        >
+          <Italic size={13} />
+        </button>
+
+        <button
+          type="button"
+          data-testid="writer-bullet-btn"
+          className="xploreos-keycap"
+          style={keycapThemeStyle(false)}
+          onPointerDown={(e) => e.preventDefault()}
+          onClick={insertBulletLine}
+          title="Add bullet point"
+        >
+          <List size={13} />
+        </button>
+
+        <button
+          type="button"
+          data-testid="writer-align-btn"
+          className={`xploreos-keycap ${docAlign === 'center' ? 'active' : ''}`}
+          style={keycapThemeStyle(docAlign === 'center')}
+          onClick={() => {
+            uiSfx.clickThunk();
+            setDocAlign((a) => (a === 'left' ? 'center' : 'left'));
+          }}
+          title="Toggle left/center alignment"
+        >
+          {docAlign === 'center' ? <AlignCenter size={13} /> : <AlignLeft size={13} />}
+        </button>
+
+        <button
+          type="button"
+          data-testid="writer-font-btn"
+          className="xploreos-keycap"
+          style={keycapThemeStyle(false)}
+          onClick={() => {
+            uiSfx.clickThunk();
+            setDocFont((f) => (f === 'sans' ? 'serif' : f === 'serif' ? 'mono' : 'sans'));
+          }}
+          title="Cycle font style (Sans / Serif / Typewriter)"
+        >
+          {docFont === 'sans' ? 'Sans' : docFont === 'serif' ? 'Serif' : 'Mono'}
+        </button>
+
+        <button
+          type="button"
+          data-testid="writer-paper-grid-toggle"
+          className={`xploreos-keycap ${paperMode !== 'lined' ? 'active' : ''}`}
+          style={keycapThemeStyle(paperMode !== 'lined')}
+          onClick={() => {
+            uiSfx.clickThunk();
+            setPaperMode((m) => (m === 'lined' ? 'clean' : m === 'clean' ? 'grid' : 'lined'));
+          }}
+          title="Switch page style (Lined / Clean Doc Page / Dot Grid)"
+        >
+          {paperMode === 'grid' ? <Grid3x3 size={13} /> : <AlignLeft size={13} />}
+          <span>{paperMode === 'clean' ? 'Page' : paperMode === 'grid' ? 'Grid' : 'Lined'}</span>
+        </button>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginLeft: 4 }}>
           {INK_SWATCHES.map((ink) => (
@@ -923,10 +1048,11 @@ export const StoryWriter: React.FC<{
               fontSize: Math.min(28, fontSize + 4),
               fontWeight: 800,
               letterSpacing: '0.02em',
+              textAlign: docAlign,
               color: isFieldcraft ? '#1C2420' : isMaker ? '#181B20' : '#1E293B',
               outline: 'none',
               marginBottom: 14,
-              fontFamily: 'inherit',
+              fontFamily: docFontFamily,
             }}
           />
 
@@ -978,10 +1104,12 @@ export const StoryWriter: React.FC<{
                     fontSize,
                     lineHeight: `${lineHeight}px`,
                     color: inkColor,
-                    fontWeight: 500,
+                    fontWeight: docBold ? 700 : 500,
+                    fontStyle: docItalic ? 'italic' : 'normal',
+                    textAlign: docAlign,
                     outline: 'none',
                     resize: 'none',
-                    fontFamily: 'inherit',
+                    fontFamily: docFontFamily,
                   }}
                 />
               )}
@@ -1262,6 +1390,53 @@ export const StoryWriter: React.FC<{
             )}
           </aside>
         )}
+      </div>
+
+      {/* Word-Style Document Status Bar */}
+      <div
+        data-testid="writer-status-bar"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          padding: '5px 14px',
+          background: 'var(--xplore-surface-titlebar)',
+          borderTop: '1px solid var(--xplore-border-hairline)',
+          fontSize: 11.5,
+          color: 'var(--xplore-text-muted)',
+          flexShrink: 0,
+        }}
+      >
+        <span>
+          {wordCount} {wordCount === 1 ? 'word' : 'words'} · {sentences.length}{' '}
+          {sentences.length === 1 ? 'sentence' : 'sentences'}
+        </span>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span>Folder:</span>
+          {(['My Stories', 'School'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => {
+                uiSfx.clickThunk();
+                setSaveFolder(f);
+              }}
+              style={{
+                border: '1px solid var(--xplore-border-hairline)',
+                borderRadius: 999,
+                padding: '1px 8px',
+                fontSize: 11,
+                fontWeight: saveFolder === f ? 700 : 500,
+                background: saveFolder === f ? 'var(--xplore-accent, #38BDF8)' : 'transparent',
+                color: saveFolder === f ? '#0F172A' : 'var(--xplore-text-secondary)',
+                cursor: 'pointer',
+              }}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Theme-Tokenized Save Sheet */}

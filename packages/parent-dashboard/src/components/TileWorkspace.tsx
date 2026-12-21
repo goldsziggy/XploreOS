@@ -40,6 +40,7 @@ import { GATEWAY_TILE_META, type LiveTileSummary } from '../utils/gateway-tiles'
 import { CertTrustHelp } from './CertTrustHelp';
 import { ChildThemeCard } from './ChildThemeCard';
 import { CurriculumStore } from './CurriculumStore';
+import { DeskCloudSyncCard } from './DeskCloudSyncCard';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
 import { EmuBrowserSelector } from './EmuBrowserSelector';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
@@ -637,12 +638,15 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {tileId === 'today-school' && activeTab === 'records' && (
-          <HomeschoolPanels
-            profileId={selectedChildId}
-            apps={overview.apps}
-            section="records"
-            onToast={onToast}
-          />
+          <div className="stack-col">
+            <HomeschoolPanels
+              profileId={selectedChildId}
+              apps={overview.apps}
+              section="records"
+              onToast={onToast}
+            />
+            <DeskCloudSyncCard connected={connected} onToast={onToast} />
+          </div>
         )}
 
         {/* 4. ASK COMPASS */}

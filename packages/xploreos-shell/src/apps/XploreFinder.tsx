@@ -229,7 +229,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
         navigateTo(entry.folder, nextSub);
         return;
       }
-      if (entry.extension === '.DOC') {
+      if (entry.extension === '.DOC' || entry.extension === '.DECK') {
         const content = await fetchDeskDocContent(entry.folder, entry.name, entry.previewText, entry.subpath);
         onOpenDocument(entry, content || entry.previewText || '');
       } else {
@@ -1004,6 +1004,38 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           </div>
                         )}
                       </div>
+                    ) : entry.extension === '.DECK' ? (
+                      <div
+                        style={{
+                          width: 96,
+                          height: 84,
+                          borderRadius: 9,
+                          background: 'linear-gradient(135deg, #7C2D12 0%, #EA580C 100%)',
+                          color: '#FFF7ED',
+                          padding: 8,
+                          textAlign: 'left',
+                          overflow: 'hidden',
+                          border: '1px solid rgba(249, 115, 22, 0.5)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <div style={{ fontSize: 9.5, fontWeight: 800, color: '#FDBA74', letterSpacing: '0.06em' }}>SLIDES</div>
+                        <div
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 700,
+                            lineHeight: 1.3,
+                            display: '-webkit-box',
+                            WebkitLineClamp: 3,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          {entry.name.replace(/\.deck$/i, '')}
+                        </div>
+                      </div>
                     ) : (
                       <div
                         style={{
@@ -1018,7 +1050,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                           border: '1px solid var(--xplore-border-hairline)',
                         }}
                       >
-                        <div style={{ fontSize: 9.5, fontWeight: 700, color: '#52525B', marginBottom: 3 }}>STORY</div>
+                        <div style={{ fontSize: 9.5, fontWeight: 700, color: '#0284C7', marginBottom: 3 }}>DOCS</div>
                         <div
                           style={{
                             fontSize: 9.5,
@@ -1029,7 +1061,7 @@ export const XploreFinder: React.FC<XploreFinderProps> = React.memo(({
                             overflow: 'hidden',
                           }}
                         >
-                          {entry.previewText ?? 'Story Document'}
+                          {entry.previewText ?? 'Document'}
                         </div>
                       </div>
                     )}

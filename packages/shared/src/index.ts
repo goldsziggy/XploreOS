@@ -60,7 +60,7 @@ export const DeskFileEntrySchema = z.object({
   folder: DeskFolderSchema,
   subpath: z.string().default(''),
   isDirectory: z.boolean().default(false),
-  extension: z.enum(['.DOC', '.PNG', 'DIR']),
+  extension: z.enum(['.DOC', '.DECK', '.PNG', 'DIR']),
   sizeBytes: z.number().int().nonnegative(),
   createdAt: z.string().optional(),
   updatedAt: z.string(),
@@ -69,6 +69,36 @@ export const DeskFileEntrySchema = z.object({
   previewImageUrl: z.string().optional(),
 });
 export type DeskFileEntry = z.infer<typeof DeskFileEntrySchema>;
+
+export const DeskCloudSyncUploadRecordSchema = z.object({
+  profileId: z.string(),
+  childName: z.string(),
+  folder: z.string(),
+  localName: z.string(),
+  driveFileName: z.string(),
+  driveFileId: z.string(),
+  syncedAt: z.string(),
+});
+export type DeskCloudSyncUploadRecord = z.infer<typeof DeskCloudSyncUploadRecordSchema>;
+
+export const DeskCloudSyncStatusSchema = z.object({
+  enabled: z.boolean(),
+  autoSyncOnSave: z.boolean(),
+  convertToGoogleDocs: z.boolean(),
+  includeArt: z.boolean(),
+  syncFolders: z.array(z.enum(['School', 'My Stories'])),
+  driveFolderId: z.string().nullable(),
+  driveFolderName: z.string(),
+  authMode: z.enum(['service_account', 'oauth', 'unconfigured']),
+  accountEmail: z.string().nullable(),
+  hasCredentials: z.boolean(),
+  syncing: z.boolean(),
+  lastSyncedAt: z.string().nullable(),
+  lastError: z.string().nullable(),
+  syncedFilesCount: z.number().int().nonnegative(),
+  recentUploads: z.array(DeskCloudSyncUploadRecordSchema).default([]),
+});
+export type DeskCloudSyncStatus = z.infer<typeof DeskCloudSyncStatusSchema>;
 
 export const MailAttachmentSchema = z.object({
   type: z.enum(['image', 'audio']),

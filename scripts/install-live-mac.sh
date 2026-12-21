@@ -326,15 +326,15 @@ if [[ ! -f /etc/xploreos/thermal.json ]]; then
   printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json
   chmod 0644 /etc/xploreos/thermal.json
 fi
-# Ensure root-only 0700 Grokbot Thick Client profile, backups, runtime directories & /root/.config symlink
-mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /run/xploreos-grokbot /root/.config
-chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /run/xploreos-grokbot /root/.config
+# Ensure root-only 0700 Grokbot Thick Client profile, backups, Google Drive sync & /root/.config symlink
+mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /var/lib/xploreos/gdrive-sync /run/xploreos-grokbot /root/.config
+chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /var/lib/xploreos/gdrive-sync /run/xploreos-grokbot /root/.config
 if [[ -d "/root/.config/Grok Bot" && ! -L "/root/.config/Grok Bot" ]]; then
   cp -an "/root/.config/Grok Bot/." /var/lib/xploreos/grokbot-profile/"Grok Bot"/ 2>/dev/null || true
   rm -rf "/root/.config/Grok Bot"
 fi
 ln -sfn /var/lib/xploreos/grokbot-profile/"Grok Bot" "/root/.config/Grok Bot"
-chmod 0700 /root/.config /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups
+chmod 0700 /root/.config /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /var/lib/xploreos/gdrive-sync
 
 # Provision stock native Linux x86_64 Grok Bot Thick Client into /opt/grokbot/ (idempotent, zero FUSE)
 GROKBOT_DIR="/opt/grokbot"
