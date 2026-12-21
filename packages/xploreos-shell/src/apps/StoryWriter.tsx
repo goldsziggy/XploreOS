@@ -15,11 +15,13 @@ import {
   ChevronDown,
   ChevronUp,
   FilePlus2,
+  FolderOpen,
   Grid3x3,
   Image as ImageIcon,
   Italic,
   List,
   Mic,
+  Save,
   Send,
   Square,
   Volume2,
@@ -37,6 +39,7 @@ import {
 } from '../utils/api';
 import { askKidMcpCoPilot, postKidCanvasState } from '../utils/curriculum-api';
 import { XploreLogo } from '../components/XploreLogo';
+import { SaveFileDialog, type SaveableDeskFolder } from '../components/SaveFileDialog';
 import { uiSfx } from '../utils/sound-fx';
 
 const INK_SWATCHES = [
@@ -109,6 +112,11 @@ function splitSentences(text: string): string[] {
   return matches.map((s) => s.trim()).filter(Boolean);
 }
 
+export interface OfficeFileActionCommand {
+  action: 'new' | 'save' | 'save-as';
+  nonce: number;
+}
+
 export const StoryWriter: React.FC<{
   theme?: AgeTheme;
   visualTheme?: VisualTheme;
@@ -119,11 +127,13 @@ export const StoryWriter: React.FC<{
   initialBody?: string;
   focused?: boolean;
   externalDocument?: ExternalStoryDoc | null;
+  fileActionCommand?: OfficeFileActionCommand | null;
   activePrompt?: ActiveWritingPrompt | null;
   artRefreshNonce?: number;
   dictation?: DictationState;
   onDictationTranscript?: (text: string, transcriptId?: string, preferredTarget?: HTMLElement | null) => void;
   onTitleChange?: (title: string) => void;
+  onOpenFinder?: (folder: SaveableDeskFolder) => void;
   onSave: (folder: 'My Stories' | 'School', filename: string, content: string) => Promise<StorySaveResult>;
   onNotify?: (msg: string) => void;
 }> = React.memo(({
@@ -137,21 +147,28 @@ export const StoryWriter: React.FC<{
     'My dad and I are building a secret treehouse in the big oak tree at the edge of the forest. We hauled up three thick wood boards, a bucket of nails, and a rope ladder.\n\nWe made a lookout window facing the stream where birds drink.\n\nSoon we will add a flag and a secret code so only friends can come inside.',
   focused = true,
   externalDocument = null,
+  fileActionCommand = null,
   activePrompt = null,
   artRefreshNonce = 0,
   dictation,
   onDictationTranscript,
   onTitleChange,
+  onOpenFinder,
   onSave,
   onNotify,
 }) => {
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState(initialBody);
   const [undoStack, setUndoStack] = useState<string[]>([]);
-  const [isNamed, setIsNamed] = useState(true);
-  const [saveFolder, setSaveFolder] = useState<'My Stories' | 'School'>('My Stories');
+  const [hasSavedFile, setHasSavedFile] = useState(false);
+  const [savedFilename, setSavedFilename] = useState<string>(initialTitle);
+  const [saveFolder, setSaveFolder] = useState<SaveableDeskFolder>('My Stories');
   const [showSaveSheet, setShowSaveSheet] = useState(false);
+  const [saveDialogMode, setSaveDialogMode] = useState<'save' | 'save-as'>('save');
   const [sheetFilename, setSheetFilename] = useState(initialTitle);
+  const [showFileMenu, setShowFileMenu] = useState(false);
+  const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastFileActionNonceRef = useRef<number>(0);
 
   const paperFloor = Math.max(THEME_TOKENS[theme].type.body, 18);
   const [fontSize, setFontSize] = useState<number>(paperFloor);
@@ -230,12 +247,33 @@ export const StoryWriter: React.FC<{
     setTitle(externalDocument.title);
     setBody(externalDocument.body);
     setSaveFolder(externalDocument.folder);
-    setSheetFilename(externalDocument.filename.replace(/\.doc$/i, ''));
-    setIsNamed(true);
+    const stem = externalDocument.filename.replace(/\.doc$/i, '');
+    setSavedFilename(stem);
+    setSheetFilename(stem);
+    setHasSavedFile(true);
     setUndoStack([]);
     setShowSaveSheet(false);
+    setShowFileMenu(false);
     setSaveFeedback({ kind: 'saved', text: `Opened ${externalDocument.filename}` });
   }, [externalDocument]);
+
+  useEffect(() => {
+    if (!showFileMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (fileMenuRef.current && !fileMenuRef.current.contains(e.target as Node)) {
+        setShowFileMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFileMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showFileMenu]);
 
   const stopReadAloud = useCallback(() => {
     stopAllSpeech();
@@ -262,13 +300,19 @@ export const StoryWriter: React.FC<{
   }, []);
 
   const performSave = useCallback(
-    async (folder: 'My Stories' | 'School', rawName: string) => {
-      const cleanTitle = rawName.trim() || 'MY_STORY';
-      setTitle(cleanTitle);
-      setIsNamed(true);
+    async (folder: SaveableDeskFolder, rawName: string) => {
+      const cleanName = rawName.trim() || 'MY_STORY';
+      setSaveFolder(folder);
+      setSavedFilename(cleanName);
+      setSheetFilename(cleanName);
+      if (!title.trim() || /^UNTITLED (STORY|DOCUMENT)$/i.test(title.trim())) {
+        setTitle(cleanName);
+      }
+      setHasSavedFile(true);
       setShowSaveSheet(false);
-      const content = `${cleanTitle}\n\n${body}`;
-      const result = await onSave(folder, cleanTitle, content);
+      const heading = title.trim() && !/^UNTITLED (STORY|DOCUMENT)$/i.test(title.trim()) ? title.trim() : cleanName;
+      const content = `${heading}\n\n${body}`;
+      const result = await onSave(folder, cleanName, content);
 
       if (result.authorBonusAwarded) {
         uiSfx.coinMintFanfare();
@@ -281,27 +325,83 @@ export const StoryWriter: React.FC<{
         onNotify?.(msg);
       }
     },
-    [body, onNotify, onSave]
+    [body, onNotify, onSave, title]
+  );
+
+  const openSaveDialog = useCallback(
+    (mode: 'save' | 'save-as') => {
+      setShowFileMenu(false);
+      setSaveDialogMode(mode);
+      const suggested =
+        hasSavedFile && savedFilename.trim()
+          ? savedFilename
+          : title.trim() && !/^UNTITLED (STORY|DOCUMENT)$/i.test(title.trim())
+            ? title.trim()
+            : '';
+      setSheetFilename(suggested);
+      setShowSaveSheet(true);
+    },
+    [hasSavedFile, savedFilename, title]
   );
 
   const triggerSave = useCallback(() => {
     uiSfx.clickThunk();
+    setShowFileMenu(false);
     setActiveKeyFlash('save');
     window.setTimeout(() => setActiveKeyFlash(null), 260);
-    if (!isNamed || !title.trim() || title.trim().toUpperCase() === 'UNTITLED STORY') {
-      setSheetFilename(title.trim().toUpperCase() === 'UNTITLED STORY' ? '' : title);
-      setShowSaveSheet(true);
+    if (!hasSavedFile || !savedFilename.trim()) {
+      openSaveDialog('save');
     } else {
-      void performSave(saveFolder, title);
+      void performSave(saveFolder, savedFilename);
     }
-  }, [isNamed, performSave, saveFolder, title]);
+  }, [hasSavedFile, openSaveDialog, performSave, saveFolder, savedFilename]);
+
+  const handleNewDraft = useCallback(() => {
+    uiSfx.clickThunk();
+    setShowFileMenu(false);
+    stopReadAloud();
+    setTitle('UNTITLED DOCUMENT');
+    setBody('');
+    setDroppedImages([]);
+    setUndoStack([]);
+    setHasSavedFile(false);
+    setSavedFilename('');
+    setSheetFilename('');
+    setShowSaveSheet(false);
+    setSaveFeedback(null);
+    window.requestAnimationFrame(() => bodyTextareaRef.current?.focus());
+  }, [stopReadAloud]);
+
+  useEffect(() => {
+    if (!fileActionCommand || fileActionCommand.nonce === lastFileActionNonceRef.current) return;
+    lastFileActionNonceRef.current = fileActionCommand.nonce;
+    if (fileActionCommand.action === 'new') {
+      handleNewDraft();
+    } else if (fileActionCommand.action === 'save') {
+      triggerSave();
+    } else if (fileActionCommand.action === 'save-as') {
+      uiSfx.clickThunk();
+      openSaveDialog('save-as');
+    }
+  }, [fileActionCommand, handleNewDraft, openSaveDialog, triggerSave]);
 
   useEffect(() => {
     if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
         e.preventDefault();
-        triggerSave();
+        handleNewDraft();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          uiSfx.clickThunk();
+          openSaveDialog('save-as');
+        } else {
+          triggerSave();
+        }
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        onOpenFinder?.(saveFolder);
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -309,7 +409,7 @@ export const StoryWriter: React.FC<{
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focused, handleUndo, triggerSave]);
+  }, [focused, handleNewDraft, handleUndo, onOpenFinder, openSaveDialog, saveFolder, triggerSave]);
 
   const sentences = useMemo(() => splitSentences(body), [body]);
   const wordCount = useMemo(() => body.trim().split(/\s+/).filter(Boolean).length, [body]);
@@ -430,18 +530,6 @@ export const StoryWriter: React.FC<{
       onSentence: (idx) => setSpeakingSentenceIdx(idx),
       onEnd: () => setSpeakingSentenceIdx(null),
     });
-  };
-
-  const handleNewDraft = () => {
-    uiSfx.clickThunk();
-    stopReadAloud();
-    setTitle('UNTITLED STORY');
-    setBody('');
-    setDroppedImages([]);
-    setUndoStack([]);
-    setIsNamed(false);
-    setSheetFilename('');
-    setSaveFeedback(null);
   };
 
   const insertBulletLine = useCallback(() => {
@@ -682,12 +770,110 @@ export const StoryWriter: React.FC<{
     >
       {/* Theme-Matched Keycap Toolbar (Mocks 16, 18, 19, 20) */}
       <div style={toolbarStyle}>
+        {/* Authentic File Dropdown Menu (New / Open / Save / Save As) */}
+        <div ref={fileMenuRef} style={{ position: 'relative' }}>
+          <button
+            type="button"
+            data-testid="writer-file-menu-btn"
+            aria-haspopup="menu"
+            aria-expanded={showFileMenu}
+            className={`xploreos-keycap ${showFileMenu ? 'active' : ''}`}
+            style={keycapThemeStyle(showFileMenu)}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowFileMenu((v) => !v);
+            }}
+          >
+            <span>File</span>
+            <ChevronDown size={13} />
+          </button>
+
+          {showFileMenu && (
+            <div
+              role="menu"
+              data-testid="writer-file-menu-dropdown"
+              className="xploreos-context-menu xploreos-save-sheet"
+              style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, width: 214, zIndex: 40 }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="writer-file-new"
+                className="xploreos-context-item"
+                onClick={handleNewDraft}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <FilePlus2 size={14} /> New Document
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘N</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="writer-file-open"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  onOpenFinder?.(saveFolder);
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <FolderOpen size={14} /> Open from Finder…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘O</span>
+              </button>
+              <div className="xploreos-context-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="writer-file-save"
+                className="xploreos-context-item"
+                onClick={triggerSave}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Save size={14} /> Save
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘S</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="writer-file-save-as"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  openSaveDialog('save-as');
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Save size={14} /> Save As…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⇧⌘S</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="writer-new-btn"
+          className="xploreos-keycap"
+          style={keycapThemeStyle(false)}
+          onClick={handleNewDraft}
+          title="New Document (⌘N)"
+        >
+          <FilePlus2 size={14} />
+          <span>New</span>
+        </button>
+
         <button
           type="button"
           data-testid="writer-save-btn"
           className={`xploreos-keycap ${activeKeyFlash === 'save' ? 'key-depressed' : ''}`}
           style={keycapThemeStyle(false)}
           onClick={triggerSave}
+          title={hasSavedFile ? `Save ${savedFilename}.DOC (⌘S)` : 'Save Document… (⌘S)'}
         >
           <span style={{ color: shortcutHintColor, fontFamily: 'var(--xplore-font-mono)', fontSize: 12 }}>⌘S</span>
           <span>Save</span>
@@ -904,16 +1090,6 @@ export const StoryWriter: React.FC<{
 
           <button
             type="button"
-            className="xploreos-keycap"
-            style={keycapThemeStyle(false)}
-            onClick={handleNewDraft}
-            title="New Story"
-          >
-            <FilePlus2 size={14} />
-          </button>
-
-          <button
-            type="button"
             data-testid="writer-turn-in-btn"
             className="xploreos-pill-btn xploreos-pill-green"
             style={turnInBtnStyle}
@@ -968,7 +1144,6 @@ export const StoryWriter: React.FC<{
               style={{ padding: '3px 9px', fontSize: 12 }}
               onClick={() => {
                 setTitle(activePrompt.title.toUpperCase());
-                setIsNamed(true);
               }}
             >
               Use Title
@@ -1038,7 +1213,6 @@ export const StoryWriter: React.FC<{
             value={title}
             onChange={(e) => {
               setTitle(e.target.value);
-              if (e.target.value.trim()) setIsNamed(true);
             }}
             className="xploreos-story-input"
             style={{
@@ -1439,83 +1613,17 @@ export const StoryWriter: React.FC<{
         </div>
       </div>
 
-      {/* Theme-Tokenized Save Sheet */}
-      {showSaveSheet && (
-        <div
-          data-testid="writer-save-sheet"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: isObsidian ? 'rgba(8, 11, 16, 0.72)' : 'rgba(15, 23, 42, 0.48)',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            paddingTop: 22,
-            zIndex: 30,
-          }}
-        >
-          <div
-            className="xploreos-cc-tile xploreos-save-sheet"
-            style={{
-              width: 380,
-              background: 'var(--xplore-surface-elevated)',
-              color: 'var(--xplore-text-primary)',
-              borderColor: 'var(--xplore-border-strong)',
-              padding: 18,
-              gap: 12,
-              boxShadow: isToybox ? '4px 4px 0 #1E293B' : '0 24px 54px rgba(0, 0, 0, 0.38)',
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 15 }}>Save Story</div>
-            <input
-              autoFocus
-              value={sheetFilename}
-              onChange={(e) => setSheetFilename(e.target.value)}
-              placeholder="e.g. THE_SECRET_TREEHOUSE"
-              className="xploreos-story-input"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void performSave(saveFolder, sheetFilename || 'MY_STORY');
-                else if (e.key === 'Escape') setShowSaveSheet(false);
-              }}
-              style={{
-                padding: '9px 12px',
-                borderRadius: 9,
-                border: '1px solid var(--xplore-border-strong)',
-                background: 'var(--xplore-surface-input)',
-                fontSize: 14,
-                color: 'var(--xplore-text-primary)',
-                outline: 'none',
-              }}
-            />
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted)' }}>Folder:</span>
-              {(['My Stories', 'School'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  className={`xploreos-pill-btn ${saveFolder === f ? 'xploreos-pill-amber' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 12.5 }}
-                  onClick={() => setSaveFolder(f)}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" className="xploreos-pill-btn" onClick={() => setShowSaveSheet(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="xploreos-pill-btn xploreos-pill-green"
-                onClick={() => void performSave(saveFolder, sheetFilename || 'MY_STORY')}
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Classic OS Save Document Dialog Window */}
+      <SaveFileDialog
+        open={showSaveSheet}
+        mode={saveDialogMode}
+        kind="doc"
+        visualTheme={visualTheme}
+        initialFilename={sheetFilename}
+        initialFolder={saveFolder}
+        onCancel={() => setShowSaveSheet(false)}
+        onConfirm={performSave}
+      />
     </div>
   );
 });

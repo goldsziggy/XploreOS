@@ -36,7 +36,9 @@ import {
   BookOpen,
   Camera,
   Compass,
+  FilePlus2,
   Folder,
+  FolderOpen,
   FolderPlus,
   Gamepad2,
   LayoutGrid,
@@ -49,6 +51,8 @@ import {
   Palette,
   PenLine,
   Play,
+  Presentation,
+  Save,
   Search,
   Trash2,
   Wifi,
@@ -73,7 +77,7 @@ import { TopBarClock } from './components/TopBarClock';
 import { ScreenTimePill } from './components/ScreenTimePill';
 import type { AppsFilter, OfficeAppId } from './components/AppsLauncher';
 import type { GameLaunchOptions } from './apps/GameOpenBox';
-import type { ActiveWritingPrompt, ExternalStoryDoc } from './apps/StoryWriter';
+import type { ActiveWritingPrompt, ExternalStoryDoc, OfficeFileActionCommand } from './apps/StoryWriter';
 import { parseSlideDeckJson, type ExternalSlideDeck } from './apps/SlideStudio';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
@@ -547,7 +551,32 @@ export const App: React.FC = () => {
   showSpotlightRef.current = showSpotlight;
   const [spotlightQuery, setSpotlightQuery] = useState<string>('');
   const [showSystemMenu, setShowSystemMenu] = useState<boolean>(false);
+  const [showFileMenu, setShowFileMenu] = useState<boolean>(false);
+  const [writerFileAction, setWriterFileAction] = useState<OfficeFileActionCommand | null>(null);
+  const [slidesFileAction, setSlidesFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [sleepCurtain, setSleepCurtain] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!showFileMenu && !showSystemMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('.xploreos-menubar')) return;
+      setShowFileMenu(false);
+      setShowSystemMenu(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowFileMenu(false);
+        setShowSystemMenu(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showFileMenu, showSystemMenu]);
 
   // Unified Cmd+Tab Switcher State
   const [cmdTabOpen, setCmdTabOpen] = useState<boolean>(false);
@@ -2707,6 +2736,7 @@ export const App: React.FC = () => {
     }
     setSelectedDesktopIcons([]);
     setShowSystemMenu(false);
+    setShowFileMenu(false);
     setShowControlCenter(false);
     setDesktopContextMenu(null);
     const root = desktopRootRef.current;
@@ -2770,6 +2800,7 @@ export const App: React.FC = () => {
     if (el.closest('.xploreos-window') || el.closest('.xploreos-menubar') || el.closest('.xploreos-dock')) return;
     e.preventDefault();
     setShowSystemMenu(false);
+    setShowFileMenu(false);
     setShowControlCenter(false);
     setDesktopContextMenu({
       x: e.clientX,
@@ -3415,6 +3446,7 @@ export const App: React.FC = () => {
             onClick={() => {
               uiSfx.clickThunk();
               setShowControlCenter(false);
+              setShowFileMenu(false);
               setShowSystemMenu((s) => !s);
             }}
           >
@@ -3535,9 +3567,145 @@ export const App: React.FC = () => {
         <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-chrome-text)', padding: '0 8px' }}>
           {activeMenuTitle}
         </span>
-        {(['File', 'Edit', 'Read Aloud'] as const).map((menuLabel) => {
-          const preloadMenu =
-            menuLabel === 'File' ? preloadFinder : menuLabel === 'Edit' ? preloadWriter : undefined;
+
+        {/* Top OS File Dropdown Menu (New Document / New Presentation / Open / Save / Save As) */}
+        <div style={{ position: 'relative' }}>
+          <button
+            type="button"
+            data-testid="menubar-file-btn"
+            aria-haspopup="menu"
+            aria-expanded={showFileMenu}
+            className={`xploreos-menu-item ${showFileMenu ? 'open' : ''}`}
+            onMouseEnter={() => {
+              preloadFinder();
+              preloadWriter();
+              preloadSlideStudio();
+            }}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowSystemMenu(false);
+              setShowControlCenter(false);
+              setShowFileMenu((s) => !s);
+            }}
+          >
+            File
+          </button>
+
+          {showFileMenu && (
+            <div
+              role="menu"
+              data-testid="menubar-file-dropdown"
+              className="xploreos-context-menu xploreos-save-sheet"
+              style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 236 }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="menubar-file-new-doc"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  preloadWriter();
+                  openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+                  setWriterFileAction({ action: 'new', nonce: Date.now() });
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  <FilePlus2 size={14} /> New Document
+                </span>
+                {focusedWindow === 'writer' && (
+                  <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘N</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="menubar-file-new-slides"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  preloadSlideStudio();
+                  openOrFocus('slides');
+                  setSlidesFileAction({ action: 'new', nonce: Date.now() });
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  <Presentation size={14} /> New Presentation
+                </span>
+                {focusedWindow === 'slides' && (
+                  <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘N</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="menubar-file-open"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  openFinderAt(focusedWindow === 'slides' ? 'School' : 'My Stories');
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  <FolderOpen size={14} /> Open from Finder…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘O</span>
+              </button>
+
+              {(focusedWindow === 'writer' || focusedWindow === 'slides') && (
+                <>
+                  <div className="xploreos-context-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-file-save"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      if (focusedWindow === 'writer') {
+                        setWriterFileAction({ action: 'save', nonce: Date.now() });
+                      } else {
+                        setSlidesFileAction({ action: 'save', nonce: Date.now() });
+                      }
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Save size={14} /> Save
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘S</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-file-save-as"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      if (focusedWindow === 'writer') {
+                        setWriterFileAction({ action: 'save-as', nonce: Date.now() });
+                      } else {
+                        setSlidesFileAction({ action: 'save-as', nonce: Date.now() });
+                      }
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Save size={14} /> Save As…
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⇧⌘S</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {(['Edit', 'Read Aloud'] as const).map((menuLabel) => {
+          const preloadMenu = menuLabel === 'Edit' ? preloadWriter : undefined;
           return (
             <button
               key={menuLabel}
@@ -3547,13 +3715,13 @@ export const App: React.FC = () => {
               onFocus={preloadMenu}
               onClick={() => {
                 uiSfx.clickThunk();
-                if (menuLabel === 'File') {
-                  openFinderAt('My Stories');
-                } else if (menuLabel === 'Edit') {
-                  if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your story.');
+                setShowFileMenu(false);
+                if (menuLabel === 'Edit') {
+                  if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your document.');
+                  else if (focusedWindow === 'slides') showToast('Use ⌘N for a new deck or ⌘S to save your presentation.');
                   else openOrFocus('writer');
                 } else if (menuLabel === 'Read Aloud') {
-                  const msg = `Tip: Click Read Aloud in Story Writer, Ask ${aiDisplayName}, or press Space in Finder.`;
+                  const msg = `Tip: Click Read Aloud in Xplore Docs, Slide Studio, Ask ${aiDisplayName}, or press Space in Finder.`;
                   showToast(msg, 3600);
                   void speakText(msg);
                 }
@@ -4056,11 +4224,13 @@ export const App: React.FC = () => {
               mcpLive={mcpLive}
               focused={focusedWindow === 'writer' && !showSpotlight}
               externalDocument={externalStoryDoc}
+              fileActionCommand={writerFileAction}
               activePrompt={activeWritingPrompt}
               artRefreshNonce={filesRefreshNonce}
               dictation={dictation}
               onDictationTranscript={deliverDictatedTranscript}
               onTitleChange={setWriterWindowTitle}
+              onOpenFinder={openFinderAt}
               onSave={handleStorySave}
               onNotify={handleStoryNotify}
             />
@@ -4093,10 +4263,12 @@ export const App: React.FC = () => {
               visualTheme={visualTheme}
               focused={focusedWindow === 'slides' && !showSpotlight}
               externalDeck={externalSlideDeck}
+              fileActionCommand={slidesFileAction}
               artRefreshNonce={filesRefreshNonce}
               dictation={dictation}
               onDictationTranscript={deliverDictatedTranscript}
               onTitleChange={setSlidesWindowTitle}
+              onOpenFinder={openFinderAt}
               onSave={handleSlideDeckSave}
               onNotify={handleStoryNotify}
             />

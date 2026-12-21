@@ -12,6 +12,7 @@ import {
   ChevronUp,
   Copy,
   FilePlus2,
+  FolderOpen,
   Image as ImageIcon,
   LayoutTemplate,
   List,
@@ -19,6 +20,7 @@ import {
   Play,
   Plus,
   Presentation,
+  Save,
   Send,
   Sparkles,
   Square,
@@ -38,6 +40,8 @@ import {
   type SlideDeckSaveResult,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
+import { SaveFileDialog, type SaveableDeskFolder } from '../components/SaveFileDialog';
+import type { OfficeFileActionCommand } from './StoryWriter';
 
 export type SlideLayout = 'title' | 'bullets' | 'picture' | 'fact';
 export type SlideDeckThemeId = 'sky' | 'sunny' | 'forest' | 'space' | 'maker';
@@ -229,10 +233,12 @@ export interface SlideStudioProps {
   visualTheme?: VisualTheme;
   focused?: boolean;
   externalDeck?: ExternalSlideDeck | null;
+  fileActionCommand?: OfficeFileActionCommand | null;
   artRefreshNonce?: number;
   dictation?: DictationState;
   onDictationTranscript?: (text: string, transcriptId?: string, preferredTarget?: HTMLElement | null) => void;
   onTitleChange?: (title: string) => void;
+  onOpenFinder?: (folder: SaveableDeskFolder) => void;
   onSave: (folder: 'My Stories' | 'School', filename: string, deckJson: string) => Promise<SlideDeckSaveResult>;
   onNotify?: (msg: string) => void;
 }
@@ -241,19 +247,24 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
   visualTheme = DEFAULT_VISUAL_THEME,
   focused = true,
   externalDeck = null,
+  fileActionCommand = null,
   artRefreshNonce = 0,
   dictation,
   onDictationTranscript,
   onTitleChange,
+  onOpenFinder,
   onSave,
   onNotify,
 }) => {
   const [deck, setDeck] = useState<SlideDeckDocument>(() => createStarterDeck());
   const [activeIdx, setActiveIdx] = useState(0);
-  const [saveFolder, setSaveFolder] = useState<'My Stories' | 'School'>('School');
-  const [isNamed, setIsNamed] = useState(true);
+  const [saveFolder, setSaveFolder] = useState<SaveableDeskFolder>('School');
+  const [hasSavedFile, setHasSavedFile] = useState(false);
+  const [savedFilename, setSavedFilename] = useState('MY_SPACE_PRESENTATION');
   const [showSaveSheet, setShowSaveSheet] = useState(false);
+  const [saveDialogMode, setSaveDialogMode] = useState<'save' | 'save-as'>('save');
   const [sheetFilename, setSheetFilename] = useState('MY_SPACE_PRESENTATION');
+  const [showFileMenu, setShowFileMenu] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<{ kind: 'bonus' | 'saved'; text: string } | null>(null);
   const [showArtDrawer, setShowArtDrawer] = useState(false);
   const [artGallery, setArtGallery] = useState<DeskFileEntry[]>([]);
@@ -263,6 +274,8 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
   const [isDragOver, setIsDragOver] = useState(false);
   const talkStartedAtRef = useRef<number>(0);
   const bodyInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileMenuRef = useRef<HTMLDivElement | null>(null);
+  const lastFileActionNonceRef = useRef<number>(0);
 
   const safeIdx = Math.max(0, Math.min(activeIdx, deck.slides.length - 1));
   const activeSlide = deck.slides[safeIdx] ?? deck.slides[0];
@@ -277,12 +290,33 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
     setDeck(externalDeck.deck);
     setActiveIdx(0);
     setSaveFolder(externalDeck.folder);
-    setSheetFilename(externalDeck.filename.replace(/\.deck$/i, ''));
-    setIsNamed(true);
+    const stem = externalDeck.filename.replace(/\.deck$/i, '');
+    setSavedFilename(stem);
+    setSheetFilename(stem);
+    setHasSavedFile(true);
     setShowSaveSheet(false);
+    setShowFileMenu(false);
     setPresenting(false);
     setSaveFeedback({ kind: 'saved', text: `Opened ${externalDeck.filename}` });
   }, [externalDeck]);
+
+  useEffect(() => {
+    if (!showFileMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (fileMenuRef.current && !fileMenuRef.current.contains(e.target as Node)) {
+        setShowFileMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowFileMenu(false);
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showFileMenu]);
 
   useEffect(() => {
     void fetchDeskFiles('My Art').then(({ files }) => {
@@ -397,13 +431,16 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
   }, []);
 
   const performSave = useCallback(
-    async (folder: 'My Stories' | 'School', rawName: string) => {
-      const cleanTitle = rawName.trim() || 'MY_SLIDES';
-      const nextDeck: SlideDeckDocument = { ...deck, title: cleanTitle };
+    async (folder: SaveableDeskFolder, rawName: string) => {
+      const cleanName = rawName.trim() || 'MY_SLIDES';
+      const nextDeck: SlideDeckDocument = { ...deck, title: cleanName };
+      setSaveFolder(folder);
+      setSavedFilename(cleanName);
+      setSheetFilename(cleanName);
       setDeck(nextDeck);
-      setIsNamed(true);
+      setHasSavedFile(true);
       setShowSaveSheet(false);
-      const result = await onSave(folder, cleanTitle, JSON.stringify(nextDeck, null, 2));
+      const result = await onSave(folder, cleanName, JSON.stringify(nextDeck, null, 2));
       if (result.bonusAwarded) {
         uiSfx.coinMintFanfare();
         const msg = `Saved ${result.savedName} · +10 Coins Creator Bonus`;
@@ -419,23 +456,41 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
     [deck, onNotify, onSave]
   );
 
+  const openSaveDialog = useCallback(
+    (mode: 'save' | 'save-as') => {
+      setShowFileMenu(false);
+      setSaveDialogMode(mode);
+      const suggested =
+        hasSavedFile && savedFilename.trim()
+          ? savedFilename
+          : deck.title.trim() && deck.title.trim().toUpperCase() !== 'UNTITLED PRESENTATION'
+            ? deck.title.trim()
+            : '';
+      setSheetFilename(suggested);
+      setShowSaveSheet(true);
+    },
+    [deck.title, hasSavedFile, savedFilename]
+  );
+
   const triggerSave = useCallback(() => {
     uiSfx.clickThunk();
-    if (!isNamed || !deck.title.trim() || deck.title.trim().toUpperCase() === 'UNTITLED PRESENTATION') {
-      setSheetFilename(deck.title.trim().toUpperCase() === 'UNTITLED PRESENTATION' ? '' : deck.title);
-      setShowSaveSheet(true);
+    setShowFileMenu(false);
+    if (!hasSavedFile || !savedFilename.trim()) {
+      openSaveDialog('save');
     } else {
-      void performSave(saveFolder, deck.title);
+      void performSave(saveFolder, savedFilename);
     }
-  }, [deck.title, isNamed, performSave, saveFolder]);
+  }, [hasSavedFile, openSaveDialog, performSave, saveFolder, savedFilename]);
 
-  const handleNewDeck = () => {
+  const handleNewDeck = useCallback(() => {
     uiSfx.clickThunk();
+    setShowFileMenu(false);
     stopAllSpeech();
-    setDeck({
+    setPresenting(false);
+    setDeck((prev) => ({
       version: 1,
       title: 'UNTITLED PRESENTATION',
-      themeId: deck.themeId,
+      themeId: prev.themeId,
       slides: [
         {
           id: makeId(),
@@ -444,12 +499,27 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
           body: 'By Explorer',
         },
       ],
-    });
+    }));
     setActiveIdx(0);
-    setIsNamed(false);
+    setHasSavedFile(false);
+    setSavedFilename('');
     setSheetFilename('');
+    setShowSaveSheet(false);
     setSaveFeedback(null);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!fileActionCommand || fileActionCommand.nonce === lastFileActionNonceRef.current) return;
+    lastFileActionNonceRef.current = fileActionCommand.nonce;
+    if (fileActionCommand.action === 'new') {
+      handleNewDeck();
+    } else if (fileActionCommand.action === 'save') {
+      triggerSave();
+    } else if (fileActionCommand.action === 'save-as') {
+      uiSfx.clickThunk();
+      openSaveDialog('save-as');
+    }
+  }, [fileActionCommand, handleNewDeck, openSaveDialog, triggerSave]);
 
   const handleReadSlide = useCallback(() => {
     uiSfx.clickThunk();
@@ -467,9 +537,24 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
   useEffect(() => {
     if (!focused) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        handleNewDeck();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        triggerSave();
+        if (e.shiftKey) {
+          uiSfx.clickThunk();
+          openSaveDialog('save-as');
+        } else {
+          triggerSave();
+        }
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        onOpenFinder?.(saveFolder);
         return;
       }
       if (!presenting) return;
@@ -488,7 +573,7 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deck.slides.length, focused, presenting, triggerSave]);
+  }, [deck.slides.length, focused, handleNewDeck, onOpenFinder, openSaveDialog, presenting, saveFolder, triggerSave]);
 
   const isToybox = visualTheme === 'toybox';
   const isFieldcraft = visualTheme === 'fieldcraft';
@@ -548,7 +633,108 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
           flexShrink: 0,
         }}
       >
-        <button type="button" data-testid="slides-save-btn" className="xploreos-keycap" onClick={triggerSave}>
+        {/* Authentic File Dropdown Menu (New / Open / Save / Save As) */}
+        <div ref={fileMenuRef} style={{ position: 'relative' }}>
+          <button
+            type="button"
+            data-testid="slides-file-menu-btn"
+            aria-haspopup="menu"
+            aria-expanded={showFileMenu}
+            className={`xploreos-keycap ${showFileMenu ? 'active' : ''}`}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowFileMenu((v) => !v);
+            }}
+          >
+            <span>File</span>
+            <ChevronDown size={13} />
+          </button>
+
+          {showFileMenu && (
+            <div
+              role="menu"
+              data-testid="slides-file-menu-dropdown"
+              className="xploreos-context-menu xploreos-save-sheet"
+              style={{ position: 'absolute', top: 'calc(100% + 5px)', left: 0, width: 222, zIndex: 40 }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="slides-file-new"
+                className="xploreos-context-item"
+                onClick={handleNewDeck}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <FilePlus2 size={14} /> New Presentation
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘N</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="slides-file-open"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  onOpenFinder?.(saveFolder);
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <FolderOpen size={14} /> Open from Finder…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘O</span>
+              </button>
+              <div className="xploreos-context-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="slides-file-save"
+                className="xploreos-context-item"
+                onClick={triggerSave}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Save size={14} /> Save
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘S</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="slides-file-save-as"
+                className="xploreos-context-item"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  openSaveDialog('save-as');
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Save size={14} /> Save As…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⇧⌘S</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          data-testid="slides-new-deck-btn"
+          className="xploreos-keycap"
+          onClick={handleNewDeck}
+          title="New Presentation (⌘N)"
+        >
+          <FilePlus2 size={14} />
+          <span>New</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="slides-save-btn"
+          className="xploreos-keycap"
+          onClick={triggerSave}
+          title={hasSavedFile ? `Save ${savedFilename}.DECK (⌘S)` : 'Save Presentation… (⌘S)'}
+        >
           <span style={{ fontFamily: 'var(--xplore-font-mono)', fontSize: 11.5, opacity: 0.7 }}>⌘S</span>
           <span>Save</span>
         </button>
@@ -683,15 +869,6 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
 
           <button
             type="button"
-            className="xploreos-keycap"
-            onClick={handleNewDeck}
-            title="New Presentation"
-          >
-            <FilePlus2 size={14} />
-          </button>
-
-          <button
-            type="button"
             data-testid="slides-present-btn"
             className="xploreos-pill-btn xploreos-pill-amber"
             style={{ padding: '5px 12px', fontSize: 12.5, fontWeight: 700 }}
@@ -780,7 +957,6 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
             value={deck.title}
             onChange={(e) => {
               setDeck((prev) => ({ ...prev, title: e.target.value }));
-              if (e.target.value.trim()) setIsNamed(true);
             }}
             placeholder="Deck Title..."
             style={{
@@ -1383,82 +1559,19 @@ export const SlideStudio: React.FC<SlideStudioProps> = React.memo(({
         </div>
       )}
 
-      {/* Save Sheet */}
-      {showSaveSheet && (
-        <div
-          data-testid="slides-save-sheet"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: 'rgba(8, 11, 16, 0.72)',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'flex-start',
-            paddingTop: 22,
-            zIndex: 35,
-          }}
-        >
-          <div
-            className="xploreos-cc-tile xploreos-save-sheet"
-            style={{
-              width: 380,
-              background: 'var(--xplore-surface-elevated)',
-              color: 'var(--xplore-text-primary)',
-              borderColor: 'var(--xplore-border-strong)',
-              padding: 18,
-              gap: 12,
-            }}
-          >
-            <div style={{ fontWeight: 600, fontSize: 15 }}>Save Presentation</div>
-            <input
-              autoFocus
-              value={sheetFilename}
-              onChange={(e) => setSheetFilename(e.target.value)}
-              placeholder="e.g. MY_SPACE_PRESENTATION"
-              className="xploreos-story-input"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void performSave(saveFolder, sheetFilename || 'MY_SLIDES');
-                else if (e.key === 'Escape') setShowSaveSheet(false);
-              }}
-              style={{
-                padding: '9px 12px',
-                borderRadius: 9,
-                border: '1px solid var(--xplore-border-strong)',
-                background: 'var(--xplore-surface-input)',
-                fontSize: 14,
-                color: 'var(--xplore-text-primary)',
-                outline: 'none',
-              }}
-            />
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted)' }}>Folder:</span>
-              {(['School', 'My Stories'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  className={`xploreos-pill-btn ${saveFolder === f ? 'xploreos-pill-amber' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 12.5 }}
-                  onClick={() => setSaveFolder(f)}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" className="xploreos-pill-btn" onClick={() => setShowSaveSheet(false)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="xploreos-pill-btn xploreos-pill-green"
-                onClick={() => void performSave(saveFolder, sheetFilename || 'MY_SLIDES')}
-              >
-                Save Deck
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Classic OS Save Presentation Dialog Window */}
+      <SaveFileDialog
+        open={showSaveSheet}
+        mode={saveDialogMode}
+        kind="deck"
+        visualTheme={visualTheme}
+        initialFilename={sheetFilename}
+        initialFolder={saveFolder}
+        onCancel={() => setShowSaveSheet(false)}
+        onConfirm={async (folder, name) => {
+          await performSave(folder, name);
+        }}
+      />
     </div>
   );
 });
