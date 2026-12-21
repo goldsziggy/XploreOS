@@ -266,6 +266,7 @@ export const DEFAULT_THERMAL_TELEMETRY: ThermalTelemetry = {
 export const DEFAULT_GROKBOT_SESSION: GrokbotSessionStatus = {
   appInstalled: false,
   appVersion: null,
+  clientKind: 'none',
   serviceState: 'stopped',
   authState: 'needs_login',
   cliHealthy: false,
@@ -765,9 +766,19 @@ export function normalizeGrokbotSession(rawInput: unknown): GrokbotSessionStatus
     rawMode === 'none' || rawMode === 'remote_stream' || rawMode === 'local_display'
       ? rawMode
       : 'none';
+  const rawKind = String(raw.clientKind ?? '');
+  const clientKind: GrokbotSessionStatus['clientKind'] =
+    rawKind === 'native' || rawKind === 'chromium-fallback' || rawKind === 'none'
+      ? rawKind
+      : raw.appInstalled
+        ? String(raw.appVersion ?? '').toLowerCase().includes('chromium')
+          ? 'chromium-fallback'
+          : 'native'
+        : 'none';
   return {
     appInstalled: Boolean(raw.appInstalled ?? false),
     appVersion: typeof raw.appVersion === 'string' && raw.appVersion.trim() ? raw.appVersion.trim() : null,
+    clientKind,
     serviceState,
     authState,
     cliHealthy: Boolean(raw.cliHealthy ?? false),

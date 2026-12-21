@@ -28,8 +28,11 @@ FROM ghcr.io/ublue-os/base-main:45-20261211
 
 ARG AGENT_DIR=packages/xploreos-agent
 ARG SHELL_BIN=packages/xploreos-shell/src-tauri/target/release/xploreos-shell
-# Optional Grokbot Linux Thick Client download URL (AppImage or executable) baked into /opt/grokbot/
+# Stock Grok Bot Linux x86_64 thick client download config (baked into /usr/lib/grokbot/)
+ARG GROKBOT_MANIFEST_URL="https://api2.cursor.sh/updates/api/download/stable/linux-x64/sand"
 ARG GROKBOT_APP_URL=""
+ARG GROKBOT_PINNED_VERSION="1.14.0"
+ARG GROKBOT_FALLBACK_RPM_URL="https://downloads.cursor.com/grokbot/stable/ca06e62d39cec89bf1a79e14035cdf8ff12a959e/linux/x64/grok-bot-1.14.0-1.x86_64.rpm"
 # Optional remote desktop view for agent/developer debugging (wayvnc + grim).
 # Strictly OFF by default to keep production kid appliances minimal and locked down.
 ARG INSTALL_REMOTE_DESKTOP=0
@@ -45,11 +48,13 @@ RUN set -eu; \
       pipewire wireplumber alsa-utils \
       chromium scummvm wine-core wine-alsa fuse-overlayfs \
       flatpak nodejs sqlite curl \
-      gtk3 webkit2gtk4.1 libsoup3; \
+      gtk3 webkit2gtk4.1 libsoup3 \
+      libsecret nss libXtst libnotify at-spi2-core cpio; \
     for optional_pkg in \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
-      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc; do \
+      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc \
+      libXScrnSaver libsecret-tools squashfs-tools; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
           || { echo "Optional RPM '${optional_pkg}' not available in configured Fedora 45 repos; skipping."; true; }; \
@@ -67,16 +72,61 @@ RUN set -eu; \
     dnf5 clean all; \
     rm -rf /var/cache/dnf /var/cache/libdnf5 /var/log/dnf* /var/log/hawkey.log /tmp/* /var/tmp/*
 
-# 1b. Install Kernel 7.3+ hwmon-compatible mbpfan v2.5.0 & optional Grokbot Thick Client binary
+# 1b. Install Kernel 7.3+ hwmon-compatible mbpfan v2.5.0 & stock Linux x86_64 Grok Bot Thick Client
+#     Unpack into immutable /usr/lib/grokbot/ (with /usr/bin/grok-bot + tmpfiles /opt/grokbot symlink)
+#     so it runs without FUSE, stays 100% bootc-lint compliant, and updates across `bootc upgrade`.
 COPY --from=mbpfan-builder /out/usr/sbin/mbpfan /usr/sbin/mbpfan
 COPY --from=mbpfan-builder /out/usr/lib/systemd/system/ /usr/lib/systemd/system/
 RUN set -eu; \
-    mkdir -p /opt/grokbot; \
-    if [ -n "${GROKBOT_APP_URL}" ]; then \
-      echo "Downloading Grokbot Thick Client from ${GROKBOT_APP_URL}..."; \
-      curl -fsSL "${GROKBOT_APP_URL}" -o /opt/grokbot/GrokBot.AppImage; \
-      chmod 0755 /opt/grokbot/GrokBot.AppImage; \
-    fi
+    TMP_GB="/tmp/xploreos-grokbot-build"; \
+    rm -rf "${TMP_GB}" /usr/lib/grokbot; \
+    mkdir -p "${TMP_GB}/extract" /usr/lib/grokbot; \
+    RESOLVED_URL="${GROKBOT_APP_URL}"; \
+    RESOLVED_VER="${GROKBOT_PINNED_VERSION}"; \
+    if [ -z "${RESOLVED_URL}" ]; then \
+      MANIFEST_JSON="$(curl -fsSL --retry 2 --connect-timeout 15 --max-time 30 "${GROKBOT_MANIFEST_URL}" 2>/dev/null || true)"; \
+      if [ -n "${MANIFEST_JSON}" ]; then \
+        RESOLVED_URL="$(printf '%s' "${MANIFEST_JSON}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("rpmUrl") or d.get("downloadUrl") or "")' 2>/dev/null || true)"; \
+        MANIFEST_VER="$(printf '%s' "${MANIFEST_JSON}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("version") or "")' 2>/dev/null || true)"; \
+        if [ -n "${MANIFEST_VER}" ]; then RESOLVED_VER="${MANIFEST_VER}"; fi; \
+      fi; \
+    fi; \
+    if [ -z "${RESOLVED_URL}" ]; then \
+      RESOLVED_URL="${GROKBOT_FALLBACK_RPM_URL}"; \
+    fi; \
+    echo "Installing stock Grok Bot Linux x86_64 (${RESOLVED_VER}) from ${RESOLVED_URL}..."; \
+    case "${RESOLVED_URL}" in \
+      *.rpm) \
+        curl -fsSL --retry 2 --connect-timeout 15 "${RESOLVED_URL}" -o "${TMP_GB}/grok-bot.rpm"; \
+        RPM_VER="$(rpm -qp --qf '%{VERSION}\n' "${TMP_GB}/grok-bot.rpm" 2>/dev/null || true)"; \
+        if [ -n "${RPM_VER}" ]; then RESOLVED_VER="${RPM_VER}"; fi; \
+        (cd "${TMP_GB}/extract" && rpm2cpio "${TMP_GB}/grok-bot.rpm" | cpio -id --quiet); \
+        if [ -d "${TMP_GB}/extract/opt/Grok Bot" ]; then \
+          cp -a "${TMP_GB}/extract/opt/Grok Bot/." /usr/lib/grokbot/; \
+        else \
+          GB_BIN="$(find "${TMP_GB}/extract" -type f -name 'grok-bot' | head -n 1)"; \
+          cp -a "$(dirname "${GB_BIN}")/." /usr/lib/grokbot/; \
+        fi; \
+        ;; \
+      *.AppImage) \
+        curl -fsSL --retry 2 --connect-timeout 15 "${RESOLVED_URL}" -o "${TMP_GB}/GrokBot.AppImage"; \
+        chmod 0755 "${TMP_GB}/GrokBot.AppImage"; \
+        (cd "${TMP_GB}/extract" && "${TMP_GB}/GrokBot.AppImage" --appimage-extract >/dev/null 2>&1 || unsquashfs -d squashfs-root "${TMP_GB}/GrokBot.AppImage" >/dev/null); \
+        cp -a "${TMP_GB}/extract/squashfs-root/." /usr/lib/grokbot/; \
+        if [ ! -x /usr/lib/grokbot/grok-bot ] && [ -x /usr/lib/grokbot/AppRun ]; then \
+          ln -sf /usr/lib/grokbot/AppRun /usr/lib/grokbot/grok-bot; \
+        fi; \
+        ;; \
+      *) \
+        curl -fsSL --retry 2 --connect-timeout 15 "${RESOLVED_URL}" -o /usr/lib/grokbot/grok-bot; \
+        ;; \
+    esac; \
+    test -x /usr/lib/grokbot/grok-bot; \
+    chmod 0755 /usr/lib/grokbot/grok-bot; \
+    printf '%s\n' "${RESOLVED_VER}" > /usr/lib/grokbot/version; \
+    chmod 0644 /usr/lib/grokbot/version; \
+    ln -sf /usr/lib/grokbot/grok-bot /usr/bin/grok-bot; \
+    rm -rf "${TMP_GB}"
 
 # 2. Install XploreOS control plane daemon, parent dashboard SPA, shell binary & static assets
 #    Place binaries/scripts under immutable /usr (NOT /usr/local, which symlinks to mutable

@@ -173,6 +173,7 @@ test('GrokbotSessionService transitions needs_login -> remote_stream -> auto-tea
     const initial = await svc.getStatus();
     assert.equal(initial.appInstalled, true);
     assert.equal(initial.appVersion, '1.4.2');
+    assert.equal(initial.clientKind, 'native');
     assert.equal(initial.serviceState, 'stopped');
     assert.equal(initial.authState, 'needs_login');
     assert.equal(initial.cliHealthy, false);
@@ -363,8 +364,10 @@ test('GrokbotSessionService handles local_display start/stop teardown on Workspa
   try {
     const started = await svc.startAuth('local_display');
     assert.equal(started.activeAuthMode, 'local_display');
+    assert.equal(started.clientKind, 'chromium-fallback');
     assert.equal(started.authStreamWsPath, null);
     assert.equal(started.authState, 'expired');
+    assert.equal(fs.existsSync(path.join(runtimeDir, 'local-auth-active')), true);
     assert.equal(svc.getVncTarget(), null);
     assert.deepEqual(swayOps, ['focus:9', 'bar:true']);
 
@@ -377,6 +380,7 @@ test('GrokbotSessionService handles local_display start/stop teardown on Workspa
     const stopped = await svc.stopAuth();
     assert.equal(stopped.activeAuthMode, 'none');
     assert.equal(stopped.authStreamWsPath, null);
+    assert.equal(fs.existsSync(path.join(runtimeDir, 'local-auth-active')), false);
     assert.equal(spawns[0].proc.killed, true);
     assert.deepEqual(swayOps, ['focus:9', 'bar:true', 'home']);
     assert.ok(events.some((e) => e.type === 'GROKBOT_SESSION_UPDATED' && e.session.activeAuthMode === 'none'));

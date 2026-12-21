@@ -24,8 +24,8 @@ fi
 
 # Enforce strict root-only 0700 permissions on profile & Grok Bot config directory
 umask 077
-mkdir -p "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium"
-chmod 0700 "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium" 2>/dev/null || true
+mkdir -p "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium" "${RUNTIME_DIR}"
+chmod 0700 "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium" "${RUNTIME_DIR}" 2>/dev/null || true
 
 CLIENT_KIND="none"
 CLIENT_BIN=""
@@ -48,6 +48,22 @@ except Exception:
   fi
 }
 
+is_desktop_signed_in() {
+  local status_file="${PROFILE_DIR}/Grok Bot/desktop-status.json"
+  if [[ -f "${status_file}" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 -c '
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
+    sys.exit(0 if data.get("signedIn") is True else 1)
+except Exception:
+    sys.exit(1)
+' "${status_file}" 2>/dev/null
+    return $?
+  fi
+  return 1
+}
+
 discover_client() {
   # 1. Explicit XPLOREOS_GROKBOT_BIN override
   if [[ -n "${XPLOREOS_GROKBOT_BIN:-}" && -x "${XPLOREOS_GROKBOT_BIN}" ]]; then
@@ -56,8 +72,8 @@ discover_client() {
     return 0
   fi
 
-  # 2. Installed native binary or AppImage in /opt/grokbot/
-  for candidate in /opt/grokbot/grok-bot /opt/grokbot/GrokBot; do
+  # 2. Installed native binary or AppImage in /opt/grokbot/ or immutable /usr/lib/grokbot/
+  for candidate in /opt/grokbot/grok-bot /opt/grokbot/GrokBot /opt/grokbot/AppRun /usr/lib/grokbot/grok-bot; do
     if [[ -x "${candidate}" ]]; then
       CLIENT_KIND="native"
       CLIENT_BIN="${candidate}"
@@ -113,10 +129,20 @@ detect_client_version() {
   fi
 
   if [[ "${CLIENT_KIND}" == "native" ]]; then
+    local bin_dir=""
+    if [[ -n "${CLIENT_BIN}" ]]; then
+      bin_dir="$(dirname "$(readlink -f "${CLIENT_BIN}" 2>/dev/null || echo "${CLIENT_BIN}")")"
+    fi
     if [[ -n "${CLIENT_FLATPAK_ID}" ]]; then
       ver="$(flatpak info --show-version "${CLIENT_FLATPAK_ID}" 2>/dev/null | tr -d '\r\n' || true)"
+    elif [[ -n "${bin_dir}" && -f "${bin_dir}/version" ]]; then
+      ver="$(head -n 1 "${bin_dir}/version" 2>/dev/null | tr -d '\r\n' || true)"
     elif [[ -f /opt/grokbot/version ]]; then
       ver="$(head -n 1 /opt/grokbot/version 2>/dev/null | tr -d '\r\n' || true)"
+    elif [[ -f /usr/lib/grokbot/version ]]; then
+      ver="$(head -n 1 /usr/lib/grokbot/version 2>/dev/null | tr -d '\r\n' || true)"
+    elif [[ -n "${bin_dir}" && -f "${bin_dir}/package.json" ]] && command -v python3 >/dev/null 2>&1; then
+      ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "${bin_dir}/package.json" 2>/dev/null || true)"
     elif [[ -f /opt/grokbot/package.json ]] && command -v python3 >/dev/null 2>&1; then
       ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' /opt/grokbot/package.json 2>/dev/null || true)"
     fi
@@ -151,6 +177,71 @@ with open(sys.argv[5], "w", encoding="utf-8") as fh:
   mv -f "${tmp_path}" "${meta_path}"
 }
 
+# Create a strictly root-only (0700) xdg-open + MIME scheme wrapper inside RUNTIME_DIR so
+# native Grok Bot OAuth sign-in can open an isolated Chromium login window and receive
+# grokbot:// or sand:// deep-link callbacks without ever modifying UID kid's /usr/bin/xdg-open sinkhole.
+setup_root_xdg_open_wrapper() {
+  local bin_dir="${RUNTIME_DIR}/bin"
+  local xdg_data_dir="${RUNTIME_DIR}/xdg-data"
+  local apps_dir="${xdg_data_dir}/applications"
+  local chromium_bin=""
+  chromium_bin="$(command -v chromium-browser || command -v chromium || command -v google-chrome || true)"
+
+  mkdir -p "${bin_dir}" "${apps_dir}"
+  chmod 0700 "${bin_dir}" "${xdg_data_dir}" "${apps_dir}" 2>/dev/null || true
+
+  cat > "${bin_dir}/xdg-open" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+TARGET_URL="\${1:-}"
+[[ -n "\${TARGET_URL}" ]] || exit 0
+case "\${TARGET_URL}" in
+  grokbot://*|sand://*|cursor://*)
+    if [[ -n "${CLIENT_BIN}" && -x "${CLIENT_BIN}" && "${CLIENT_KIND}" == "native" ]]; then
+      exec "${CLIENT_BIN}" --no-sandbox --password-store=basic --ozone-platform=wayland --enable-features=UseOzonePlatform "\${TARGET_URL}" >/dev/null 2>&1 &
+    fi
+    exit 0
+    ;;
+  http://*|https://*)
+    if [[ -n "${chromium_bin}" && -x "${chromium_bin}" ]]; then
+      exec "${chromium_bin}" \\
+        --no-sandbox \\
+        --ozone-platform=wayland \\
+        --disable-gpu \\
+        --disable-software-rasterizer \\
+        --password-store=basic \\
+        --user-data-dir="${PROFILE_DIR}/oauth-browser" \\
+        --window-size=1280,800 \\
+        --disable-extensions \\
+        --disable-sync \\
+        --no-first-run \\
+        --class=xploreos-grokbot-auth \\
+        "\${TARGET_URL}" >/dev/null 2>&1 &
+    fi
+    exit 0
+    ;;
+esac
+exit 0
+EOF
+  chmod 0700 "${bin_dir}/xdg-open"
+
+  cat > "${apps_dir}/grok-bot.desktop" <<EOF
+[Desktop Entry]
+Name=Grok Bot
+Exec=${bin_dir}/xdg-open %U
+Type=Application
+NoDisplay=true
+MimeType=x-scheme-handler/grokbot;x-scheme-handler/sand;x-scheme-handler/cursor;
+EOF
+  cat > "${apps_dir}/mimeapps.list" <<'EOF'
+[Default Applications]
+x-scheme-handler/grokbot=grok-bot.desktop
+x-scheme-handler/sand=grok-bot.desktop
+x-scheme-handler/cursor=grok-bot.desktop
+EOF
+  chmod 0600 "${apps_dir}/grok-bot.desktop" "${apps_dir}/mimeapps.list"
+}
+
 build_client_cmd() {
   CLIENT_CMD=()
   local is_root="0"
@@ -166,9 +257,9 @@ build_client_cmd() {
         "${CLIENT_FLATPAK_ID}"
         --password-store=basic
         --ozone-platform=wayland
+        --enable-features=UseOzonePlatform
         --disable-gpu
         --disable-software-rasterizer
-        --disable-background-timer-throttling=false
       )
     else
       CLIENT_CMD=("${CLIENT_BIN}")
@@ -180,12 +271,15 @@ build_client_cmd() {
       CLIENT_CMD+=(
         --password-store=basic
         --ozone-platform=wayland
+        --enable-features=UseOzonePlatform
         --disable-gpu
         --disable-software-rasterizer
-        --disable-background-timer-throttling=false
       )
       if [[ "${is_root}" == "1" ]]; then
         CLIENT_CMD+=(--no-sandbox)
+      fi
+      if [[ "${LOCAL_AUTH_MODE}" == "1" ]]; then
+        CLIENT_CMD+=(--class=xploreos-grokbot-auth)
       fi
     fi
   elif [[ "${CLIENT_KIND}" == "chromium-fallback" ]]; then
@@ -203,7 +297,6 @@ build_client_cmd() {
       --disable-extensions
       --disable-sync
       --disable-background-networking
-      --disable-background-timer-throttling=false
       --no-first-run
       --class=xploreos-grokbot-auth
       --app="${APP_URL}"
@@ -217,16 +310,29 @@ if ! discover_client; then
 fi
 
 CLIENT_VERSION="$(detect_client_version)"
+setup_root_xdg_open_wrapper
 build_client_cmd
 
-# Direct local display auth launch (used by Option B: On-Mac Parent Mode Workspace 9)
+# Direct local display auth launch (used by Option B: On-Device Parent Mode Workspace 9)
 if [[ "${LOCAL_AUTH_MODE}" == "1" ]]; then
+  # Wait briefly if the headless daemon is releasing Electron's single-instance profile lock
+  if [[ "${CLIENT_KIND}" == "native" && -f "${RUNTIME_DIR}/client.pid" ]]; then
+    for _ in $(seq 1 20); do
+      BG_PID="$(cat "${RUNTIME_DIR}/client.pid" 2>/dev/null || true)"
+      if [[ -z "${BG_PID}" ]] || ! kill -0 "${BG_PID}" 2>/dev/null; then
+        break
+      fi
+      sleep 0.1
+    done
+  fi
   export XDG_CONFIG_HOME="${PROFILE_DIR}"
+  export PATH="${RUNTIME_DIR}/bin:${PATH}"
+  export XDG_DATA_DIRS="${RUNTIME_DIR}/xdg-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
   export ELECTRON_OZONE_PLATFORM_HINT=wayland
   export GDK_BACKEND=wayland
   # Mask kid-only Chromium URLBlocklist policy ONLY inside this privileged child's
   # private mount namespace so sign-in/SSO pages load cleanly without touching host policy.
-  if [[ "${CLIENT_KIND}" == "chromium-fallback" && "$(id -u)" == "0" && -d /etc/chromium/policies/managed ]] && command -v unshare >/dev/null 2>&1; then
+  if [[ "$(id -u)" == "0" && -d /etc/chromium/policies/managed ]] && command -v unshare >/dev/null 2>&1; then
     EMPTY_POL_DIR="${RUNTIME_DIR}/empty-chromium-policies"
     mkdir -p "${EMPTY_POL_DIR}"
     chmod 0700 "${EMPTY_POL_DIR}" 2>/dev/null || true
@@ -234,10 +340,6 @@ if [[ "${LOCAL_AUTH_MODE}" == "1" ]]; then
   fi
   exec "${CLIENT_CMD[@]}"
 fi
-
-# Dedicated headless Sway runtime directory (0700 root-only, isolated from UID kid)
-mkdir -p "${RUNTIME_DIR}"
-chmod 0700 "${RUNTIME_DIR}" 2>/dev/null || true
 
 # Clean stale sockets/PIDs from any prior unclean stop
 rm -f "${RUNTIME_DIR}"/wayland-* "${RUNTIME_DIR}"/sway-ipc.*.sock \
@@ -255,7 +357,7 @@ output HEADLESS-1 resolution 1280x800
 default_border none
 default_floating_border none
 focus_follows_mouse no
-for_window [app_id=".*"] fullscreen enable
+for_window [app_id=".*"] floating disable, fullscreen enable
 EOF
 chmod 0600 "${SWAY_CONF}" 2>/dev/null || true
 
@@ -284,7 +386,7 @@ on_usr1() {
 trap cleanup EXIT INT TERM
 trap on_usr1 USR1
 
-echo "[xploreos-grokbot] Starting headless Sway compositor in ${RUNTIME_DIR} (client=${CLIENT_KIND}, bin=${CLIENT_BIN})"
+echo "[xploreos-grokbot] Starting headless Sway compositor in ${RUNTIME_DIR} (client=${CLIENT_KIND}, bin=${CLIENT_BIN}, version=${CLIENT_VERSION:-unknown})"
 
 WLR_BACKENDS=headless \
 WLR_LIBINPUT_NO_DEVICES=1 \
@@ -325,6 +427,8 @@ start_client_process() {
     return 0
   fi
   echo "[xploreos-grokbot] Launching ${CLIENT_KIND} client inside headless Sway..."
+  PATH="${RUNTIME_DIR}/bin:${PATH}" \
+  XDG_DATA_DIRS="${RUNTIME_DIR}/xdg-data:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" \
   XDG_CONFIG_HOME="${PROFILE_DIR}" \
   XDG_RUNTIME_DIR="${RUNTIME_DIR}" \
   WAYLAND_DISPLAY="${HEADLESS_DISPLAY}" \
@@ -339,13 +443,13 @@ start_client_process() {
 
 stop_client_process() {
   if [[ -n "${CLIENT_PID}" ]] && kill -0 "${CLIENT_PID}" 2>/dev/null; then
-    echo "[xploreos-grokbot] Stopping standby ${CLIENT_KIND} window to maintain <1% idle CPU..."
+    echo "[xploreos-grokbot] Stopping headless ${CLIENT_KIND} client..."
     kill -TERM "${CLIENT_PID}" 2>/dev/null || true
-    for _ in $(seq 1 15); do
+    for _ in $(seq 1 20); do
       if ! kill -0 "${CLIENT_PID}" 2>/dev/null; then
         break
       fi
-      sleep 0.2
+      sleep 0.15
     done
     if kill -0 "${CLIENT_PID}" 2>/dev/null; then
       kill -KILL "${CLIENT_PID}" 2>/dev/null || true
@@ -357,25 +461,108 @@ stop_client_process() {
 }
 
 AUTH_MARKER="${RUNTIME_DIR}/auth-active"
+LOCAL_AUTH_MARKER="${RUNTIME_DIR}/local-auth-active"
+HEADLESS_HIDDEN="0"
 
-# Native Grokbot Thick Client stays running continuously in headless Sway so its gateway
-# session and token refresh stay warm; Chromium fallback opens on-demand whenever
-# /run/xploreos-grokbot/auth-active exists so idle CPU stays ~0.0-0.2%!
-if [[ "${CLIENT_KIND}" == "native" ]]; then
-  start_client_process
+sway_ipc() {
+  XDG_RUNTIME_DIR="${RUNTIME_DIR}" SWAYSOCK="${SWAY_IPC_SOCK}" swaymsg "$@" >/dev/null 2>&1 || true
+}
+
+show_headless_display() {
+  if [[ "${HEADLESS_HIDDEN}" == "1" ]]; then
+    sway_ipc 'output HEADLESS-1 power on'
+    sway_ipc '[app_id="grok-bot"] scratchpad show, floating disable, fullscreen enable'
+    HEADLESS_HIDDEN="0"
+  fi
+}
+
+hide_headless_display() {
+  if [[ "${HEADLESS_HIDDEN}" == "0" ]]; then
+    sway_ipc '[app_id="grok-bot"] move scratchpad'
+    sway_ipc 'output HEADLESS-1 power off'
+    HEADLESS_HIDDEN="1"
+  fi
+}
+
+# Native Grokbot Thick Client lifecycle in headless Sway:
+# - When signed in (desktop-status.json signedIn=true): stays running continuously so gateway
+#   session and token refresh remain warm, parking the window + output power off when no auth
+#   stream is open.
+# - When not yet signed in (signedIn=false): runs a brief one-time initialization if profile
+#   metadata is missing, then stays parked in standby (0.0% idle CPU) until auth-active wakes
+#   the sign-in screen on demand.
+# - Pauses cleanly whenever Workspace 9 --local-auth holds Electron's single-instance lock.
+if [[ "${CLIENT_KIND}" == "native" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
+  if [[ -f "${AUTH_MARKER}" ]] || is_desktop_signed_in; then
+    start_client_process
+    if [[ ! -f "${AUTH_MARKER}" ]]; then
+      for _ in $(seq 1 16); do
+        [[ -f "${AUTH_MARKER}" || -f "${LOCAL_AUTH_MARKER}" ]] && break
+        if XDG_RUNTIME_DIR="${RUNTIME_DIR}" SWAYSOCK="${SWAY_IPC_SOCK}" swaymsg -t get_tree 2>/dev/null | grep -q '"app_id": "grok-bot"'; then
+          sleep 1
+          break
+        fi
+        sleep 0.5
+      done
+      if [[ ! -f "${AUTH_MARKER}" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
+        hide_headless_display
+      fi
+    fi
+  elif [[ ! -f "${PROFILE_DIR}/Grok Bot/desktop-status.json" ]]; then
+    start_client_process
+    for _ in $(seq 1 20); do
+      [[ -f "${AUTH_MARKER}" || -f "${LOCAL_AUTH_MARKER}" ]] && break
+      if [[ -f "${PROFILE_DIR}/Grok Bot/desktop-status.json" ]]; then
+        sleep 1
+        break
+      fi
+      sleep 0.5
+    done
+    if [[ ! -f "${AUTH_MARKER}" && ! -f "${LOCAL_AUTH_MARKER}" ]] && ! is_desktop_signed_in; then
+      stop_client_process
+    fi
+  fi
 fi
 
 while kill -0 "${SWAY_PID}" 2>/dev/null; do
   if [[ "${CLIENT_KIND}" == "native" ]]; then
-    if [[ -n "${CLIENT_PID}" ]] && ! kill -0 "${CLIENT_PID}" 2>/dev/null; then
-      wait "${CLIENT_PID}" 2>/dev/null || true
-      CLIENT_PID=""
-      rm -f "${RUNTIME_DIR}/client.pid"
-      echo "[xploreos-grokbot] Native client exited; restarting in 3s..."
-      sleep 3
-      if kill -0 "${SWAY_PID}" 2>/dev/null; then
-        start_client_process
+    if [[ -f "${LOCAL_AUTH_MARKER}" ]]; then
+      if [[ -n "${CLIENT_PID}" ]] && kill -0 "${CLIENT_PID}" 2>/dev/null; then
+        stop_client_process
       fi
+      HEADLESS_HIDDEN="0"
+    elif [[ -f "${AUTH_MARKER}" ]]; then
+      if [[ -z "${CLIENT_PID}" ]] || ! kill -0 "${CLIENT_PID}" 2>/dev/null; then
+        HEADLESS_HIDDEN="0"
+        sway_ipc 'output HEADLESS-1 power on'
+        start_client_process
+      else
+        show_headless_display
+      fi
+    elif is_desktop_signed_in; then
+      if [[ -z "${CLIENT_PID}" ]]; then
+        HEADLESS_HIDDEN="0"
+        sway_ipc 'output HEADLESS-1 power on'
+        start_client_process
+      elif ! kill -0 "${CLIENT_PID}" 2>/dev/null; then
+        wait "${CLIENT_PID}" 2>/dev/null || true
+        CLIENT_PID=""
+        rm -f "${RUNTIME_DIR}/client.pid"
+        HEADLESS_HIDDEN="0"
+        sway_ipc 'output HEADLESS-1 power on'
+        echo "[xploreos-grokbot] Native client exited; restarting in 3s..."
+        sleep 3
+        if kill -0 "${SWAY_PID}" 2>/dev/null && [[ ! -f "${LOCAL_AUTH_MARKER}" ]]; then
+          start_client_process
+        fi
+      fi
+      hide_headless_display
+    else
+      # Not signed in yet and no auth stream active -> keep standby at <0.1% idle CPU
+      if [[ -n "${CLIENT_PID}" ]] && kill -0 "${CLIENT_PID}" 2>/dev/null; then
+        stop_client_process
+      fi
+      HEADLESS_HIDDEN="0"
     fi
   else
     # chromium-fallback mode: launch on-demand while auth-active marker is present

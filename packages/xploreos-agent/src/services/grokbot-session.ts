@@ -373,13 +373,31 @@ export class GrokbotSessionService {
       ...(explicitBin ? [explicitBin] : []),
       '/opt/grokbot/grok-bot',
       '/opt/grokbot/GrokBot',
+      '/usr/lib/grokbot/grok-bot',
       '/usr/bin/grok-bot',
     ];
+    const readVersionBeside = (candidate: string): string | null => {
+      for (const verPath of [
+        path.join(path.dirname(candidate), 'version'),
+        '/opt/grokbot/version',
+        '/usr/lib/grokbot/version',
+      ]) {
+        try {
+          if (existsSync(verPath)) {
+            const raw = readFileSync(verPath, 'utf8').split(/\r?\n/)[0]?.trim();
+            if (raw) return raw;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return null;
+    };
     for (const candidate of nativeCandidates) {
       if (this.binaryExists(candidate)) {
         return {
           appInstalled: true,
-          appVersion: desktopVersion,
+          appVersion: desktopVersion ?? readVersionBeside(candidate),
           kind: 'native',
           binPath: candidate,
         };
@@ -461,6 +479,7 @@ export class GrokbotSessionService {
     return GrokbotSessionStatusSchema.parse({
       appInstalled: params.client.appInstalled,
       appVersion: params.client.appVersion,
+      clientKind: params.client.kind,
       serviceState: params.serviceState,
       authState: params.authState,
       cliHealthy: params.cliHealthy,
@@ -589,6 +608,31 @@ export class GrokbotSessionService {
       // Best-effort in dev/non-root setups
     }
     this.signalSupervisorWake();
+  }
+
+  private async setLocalAuthActiveMarker(active: boolean): Promise<void> {
+    const markerPath = path.join(this.runtimeDir, 'local-auth-active');
+    try {
+      if (active) {
+        await fs.mkdir(this.runtimeDir, { recursive: true, mode: 0o700 });
+        await fs.writeFile(markerPath, `${new Date().toISOString()}\n`, { encoding: 'utf8', mode: 0o600 });
+      } else {
+        await fs.rm(markerPath, { force: true });
+      }
+    } catch {
+      // Best-effort in dev/non-root setups
+    }
+    this.signalSupervisorWake();
+  }
+
+  private async waitForBackgroundClientStopped(timeoutMs = 1_500): Promise<void> {
+    if (this.platform !== 'linux' || this.waitForSocketsMs <= 0) return;
+    const pidPath = path.join(this.runtimeDir, 'client.pid');
+    const deadline = Date.now() + Math.min(timeoutMs, this.waitForSocketsMs);
+    while (Date.now() < deadline) {
+      if (!existsSync(pidPath)) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   private findHeadlessSockets(): { waylandDisplay: string | null; swaySock: string | null } {
@@ -742,6 +786,10 @@ export class GrokbotSessionService {
 
     if (mode === 'remote_stream') {
       await this.setAuthActiveMarker(true);
+      if (this.platform === 'linux' && this.waitForSocketsMs > 0) {
+        // Give the headless Sway supervisor a moment to power on HEADLESS-1 and unhide Grok Bot
+        await new Promise((r) => setTimeout(r, 250));
+      }
 
       if (this.platform === 'linux') {
         const sockets = await this.waitForHeadlessSockets();
@@ -786,6 +834,8 @@ export class GrokbotSessionService {
     } else {
       // Option B: Local Display Mode on dedicated Parent-locked Sway Workspace 9
       // Keep the top native bar VISIBLE so the parent always has a clickable "Close Login & Return (F12)" button!
+      await this.setLocalAuthActiveMarker(true);
+      await this.waitForBackgroundClientStopped(1_500);
       await this.swayIpc?.focusWorkspace?.(9).catch(() => false);
       await this.swayIpc?.setNativeBarVisible?.(true).catch(() => false);
 
@@ -853,6 +903,7 @@ export class GrokbotSessionService {
     }
 
     await this.setAuthActiveMarker(false);
+    await this.setLocalAuthActiveMarker(false);
 
     if (prevMode === 'local_display' || options?.forceLocalCleanup) {
       await this.swayIpc?.returnHome?.().catch(() => false);

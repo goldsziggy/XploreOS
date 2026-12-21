@@ -138,8 +138,121 @@ if [[ ! -f /etc/xploreos/thermal.json ]]; then
   chmod 0644 /etc/xploreos/thermal.json
 fi
 # Ensure root-only 0700 Grokbot Thick Client profile & runtime directories
-mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /opt/grokbot
+mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot
 chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot
+
+# Provision stock native Linux x86_64 Grok Bot Thick Client into /opt/grokbot/ (idempotent, zero FUSE)
+GROKBOT_DIR="/opt/grokbot"
+GROKBOT_MANIFEST_URL="${XPLOREOS_GROKBOT_MANIFEST_URL:-https://api2.cursor.sh/updates/api/download/stable/linux-x64/sand}"
+GROKBOT_PINNED_VERSION="${XPLOREOS_GROKBOT_PINNED_VERSION:-1.14.0}"
+GROKBOT_FALLBACK_RPM_URL="${XPLOREOS_GROKBOT_FALLBACK_RPM_URL:-https://downloads.cursor.com/grokbot/stable/ca06e62d39cec89bf1a79e14035cdf8ff12a959e/linux/x64/grok-bot-1.14.0-1.x86_64.rpm}"
+GROKBOT_CURRENT_VER=""
+if [[ -f "${GROKBOT_DIR}/version" ]]; then
+  GROKBOT_CURRENT_VER="$(head -n 1 "${GROKBOT_DIR}/version" 2>/dev/null | tr -d '\r\n' || true)"
+fi
+GROKBOT_TARGET_URL="${XPLOREOS_GROKBOT_PACKAGE_URL:-}"
+GROKBOT_TARGET_VER="${GROKBOT_PINNED_VERSION}"
+if [[ -z "${GROKBOT_TARGET_URL}" ]]; then
+  GROKBOT_MANIFEST_JSON="$(curl -fsSL --connect-timeout 8 --max-time 15 "${GROKBOT_MANIFEST_URL}" 2>/dev/null || true)"
+  if [[ -n "${GROKBOT_MANIFEST_JSON}" ]] && command -v python3 >/dev/null 2>&1; then
+    GROKBOT_MANIFEST_URL_PARSED="$(printf '%s' "${GROKBOT_MANIFEST_JSON}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("rpmUrl") or d.get("downloadUrl") or "")' 2>/dev/null || true)"
+    GROKBOT_MANIFEST_VER_PARSED="$(printf '%s' "${GROKBOT_MANIFEST_JSON}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("version") or "")' 2>/dev/null || true)"
+    if [[ -n "${GROKBOT_MANIFEST_URL_PARSED}" ]]; then
+      GROKBOT_TARGET_URL="${GROKBOT_MANIFEST_URL_PARSED}"
+    fi
+    if [[ -n "${GROKBOT_MANIFEST_VER_PARSED}" ]]; then
+      GROKBOT_TARGET_VER="${GROKBOT_MANIFEST_VER_PARSED}"
+    fi
+  fi
+fi
+if [[ -z "${GROKBOT_TARGET_URL}" ]]; then
+  GROKBOT_TARGET_URL="${GROKBOT_FALLBACK_RPM_URL}"
+fi
+if [[ -x "${GROKBOT_DIR}/grok-bot" && -n "${GROKBOT_CURRENT_VER}" && "${GROKBOT_CURRENT_VER}" == "${GROKBOT_TARGET_VER}" && "${XPLOREOS_GROKBOT_FORCE_REINSTALL:-0}" != "1" ]]; then
+  echo "[deploy] Native Grok Bot Thick Client v${GROKBOT_CURRENT_VER} already installed at ${GROKBOT_DIR}/grok-bot; skipping download."
+elif [[ -x /usr/lib/grokbot/grok-bot && -f /usr/lib/grokbot/version && "$(head -n 1 /usr/lib/grokbot/version | tr -d '\r\n')" == "${GROKBOT_TARGET_VER}" && "${XPLOREOS_GROKBOT_FORCE_REINSTALL:-0}" != "1" ]]; then
+  echo "[deploy] Stock immutable Grok Bot v${GROKBOT_TARGET_VER} present in /usr/lib/grokbot; linking ${GROKBOT_DIR}."
+  if [[ ! -e "${GROKBOT_DIR}" ]]; then
+    ln -sfn /usr/lib/grokbot "${GROKBOT_DIR}"
+  fi
+else
+  echo "[deploy] Installing native Grok Bot Thick Client v${GROKBOT_TARGET_VER} -> ${GROKBOT_DIR}..."
+  GB_TMP="/tmp/xploreos-grokbot-dl"
+  rm -rf "${GB_TMP}" "${GROKBOT_DIR}.new"
+  mkdir -p "${GB_TMP}/extract" "${GROKBOT_DIR}.new"
+  GB_OK="0"
+  case "${GROKBOT_TARGET_URL}" in
+    *.rpm)
+      if curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 "${GROKBOT_TARGET_URL}" -o "${GB_TMP}/grok-bot.rpm"; then
+        RPM_ARCH="$(rpm -qp --qf '%{ARCH}\n' "${GB_TMP}/grok-bot.rpm" 2>/dev/null || true)"
+        RPM_VER="$(rpm -qp --qf '%{VERSION}\n' "${GB_TMP}/grok-bot.rpm" 2>/dev/null || true)"
+        if [[ "${RPM_ARCH}" == "x86_64" ]] && (cd "${GB_TMP}/extract" && rpm2cpio "${GB_TMP}/grok-bot.rpm" | cpio -id --quiet); then
+          if [[ -d "${GB_TMP}/extract/opt/Grok Bot" ]]; then
+            cp -a "${GB_TMP}/extract/opt/Grok Bot/." "${GROKBOT_DIR}.new/"
+          else
+            GB_FOUND="$(find "${GB_TMP}/extract" -type f -name 'grok-bot' | head -n 1 || true)"
+            if [[ -n "${GB_FOUND}" ]]; then
+              cp -a "$(dirname "${GB_FOUND}")/." "${GROKBOT_DIR}.new/"
+            fi
+          fi
+          if [[ -n "${RPM_VER}" ]]; then
+            GROKBOT_TARGET_VER="${RPM_VER}"
+          fi
+          GB_OK="1"
+        else
+          echo "[deploy] WARNING: Grok Bot RPM verification/extraction failed (arch=${RPM_ARCH:-unknown})." >&2
+        fi
+      else
+        echo "[deploy] WARNING: Unable to download Grok Bot RPM (${GROKBOT_TARGET_URL}); offline fallback active." >&2
+      fi
+      ;;
+    *.AppImage)
+      if curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 "${GROKBOT_TARGET_URL}" -o "${GB_TMP}/GrokBot.AppImage"; then
+        chmod 0755 "${GB_TMP}/GrokBot.AppImage"
+        if (cd "${GB_TMP}/extract" && (unsquashfs -d squashfs-root "${GB_TMP}/GrokBot.AppImage" >/dev/null 2>&1 || "${GB_TMP}/GrokBot.AppImage" --appimage-extract >/dev/null 2>&1)); then
+          cp -a "${GB_TMP}/extract/squashfs-root/." "${GROKBOT_DIR}.new/"
+          if [[ ! -x "${GROKBOT_DIR}.new/grok-bot" && -x "${GROKBOT_DIR}.new/AppRun" ]]; then
+            ln -sfn "${GROKBOT_DIR}/AppRun" "${GROKBOT_DIR}.new/grok-bot"
+          fi
+          GB_OK="1"
+        else
+          echo "[deploy] WARNING: Failed to extract Grok Bot AppImage." >&2
+        fi
+      else
+        echo "[deploy] WARNING: Unable to download Grok Bot AppImage (${GROKBOT_TARGET_URL}); offline fallback active." >&2
+      fi
+      ;;
+    *)
+      if curl -fsSL --retry 2 --connect-timeout 10 --max-time 300 "${GROKBOT_TARGET_URL}" -o "${GROKBOT_DIR}.new/grok-bot"; then
+        chmod 0755 "${GROKBOT_DIR}.new/grok-bot"
+        GB_OK="1"
+      else
+        echo "[deploy] WARNING: Unable to download Grok Bot binary (${GROKBOT_TARGET_URL}); offline fallback active." >&2
+      fi
+      ;;
+  esac
+  if [[ "${GB_OK}" == "1" && -x "${GROKBOT_DIR}.new/grok-bot" ]]; then
+    chmod 0755 "${GROKBOT_DIR}.new/grok-bot"
+    printf '%s\n' "${GROKBOT_TARGET_VER}" > "${GROKBOT_DIR}.new/version"
+    chmod 0644 "${GROKBOT_DIR}.new/version"
+    rm -rf "${GROKBOT_DIR}.prev"
+    if [[ -L "${GROKBOT_DIR}" ]]; then
+      rm -f "${GROKBOT_DIR}"
+    elif [[ -d "${GROKBOT_DIR}" ]]; then
+      mv "${GROKBOT_DIR}" "${GROKBOT_DIR}.prev"
+    fi
+    mv "${GROKBOT_DIR}.new" "${GROKBOT_DIR}"
+    rm -rf "${GROKBOT_DIR}.prev"
+    echo "[deploy] Installed native Grok Bot Thick Client v${GROKBOT_TARGET_VER} -> ${GROKBOT_DIR}/grok-bot"
+  else
+    rm -rf "${GROKBOT_DIR}.new"
+    mkdir -p "${GROKBOT_DIR}"
+    if [[ ! -x "${GROKBOT_DIR}/grok-bot" ]]; then
+      echo "[deploy] WARNING: Native Grok Bot Thick Client not installed (offline or download failed); Chromium web fallback will be used until installed." >&2
+    fi
+  fi
+  rm -rf "${GB_TMP}"
+fi
 if [[ -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" ]]; then
   mkdir -p /etc/bluetooth
   cp -f "${INSTALL_ROOT}/etc/bluetooth/main.conf" /etc/bluetooth/main.conf

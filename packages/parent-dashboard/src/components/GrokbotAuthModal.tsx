@@ -61,6 +61,12 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
 
   const isVerified = session.authState === 'authenticated' && session.cliHealthy;
   const activeStep: 1 | 2 | 3 = isVerified ? 3 : rfbStatus === 'connected' ? 2 : 1;
+  const clientModeLabel =
+    session.clientKind === 'native'
+      ? 'Grok Bot Desktop (Native)'
+      : session.clientKind === 'chromium-fallback'
+        ? 'Web Fallback (Install Native App)'
+        : 'Thick Client';
 
   const handleClose = useCallback(async () => {
     if (closing) return;
@@ -258,7 +264,7 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
             <div>
               <h2 className="gw-dialog-title">Guided Grokbot App Sign-In</h2>
               <div className="muted-text" style={{ fontSize: '0.75rem' }}>
-                Authenticated localhost-only RFB stream over TLS (<code>/ws/admin/grokbot-auth</code>)
+                {clientModeLabel} · Authenticated localhost-only RFB stream over TLS (<code>/ws/admin/grokbot-auth</code>)
               </div>
             </div>
           </div>
@@ -451,12 +457,19 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
   const [busy, setBusy] = useState<'start' | 'test' | 'restart' | 'reset' | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
 
+  const isNativeClient = current.clientKind === 'native';
+  const isFallbackClient = current.clientKind === 'chromium-fallback';
+
   const clientPill =
-    current.serviceState === 'running'
-      ? { label: 'Running', tone: 'pill-emerald' }
-      : current.serviceState === 'error'
-        ? { label: 'Error', tone: 'pill-crimson' }
-        : { label: 'Stopped', tone: 'pill-amber' };
+    !current.appInstalled || current.clientKind === 'none'
+      ? { label: 'Not Installed', tone: 'pill-crimson' }
+      : isFallbackClient
+        ? { label: 'Web Fallback (Install Native App)', tone: 'pill-amber' }
+        : current.serviceState === 'running'
+          ? { label: 'Grok Bot Desktop (Native)', tone: 'pill-emerald' }
+          : current.serviceState === 'error'
+            ? { label: 'Native App Error', tone: 'pill-crimson' }
+            : { label: 'Native App Stopped', tone: 'pill-amber' };
 
   const authPill =
     current.authState === 'authenticated'
@@ -544,14 +557,17 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
           <div>
             <h2 className="panel-title">Grokbot App &amp; Account Sign-In</h2>
             <p className="panel-subtitle">
-              Sign into the headless background Grokbot Thick Client once so{' '}
-              <code>grok-bot-cli</code> stays connected silently
+              {isNativeClient
+                ? <>Grok Bot Desktop (Native) keeps <code>grok-bot-cli</code> authenticated silently in the background</>
+                : isFallbackClient
+                  ? <>Web Fallback active — install the native Linux Grok Bot Desktop app so <code>grok-bot-cli</code> can read native session credentials</>
+                  : <>Sign into the headless background Grokbot Thick Client once so <code>grok-bot-cli</code> stays connected silently</>}
             </p>
           </div>
         </div>
         {current.appVersion && (
           <span
-            className="pill-badge pill-slate"
+            className={`pill-badge ${isFallbackClient ? 'pill-amber' : 'pill-slate'}`}
             title={current.appVersion}
             style={{ maxWidth: 'min(220px, 100%)', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-block' }}
           >
@@ -561,6 +577,17 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
           </span>
         )}
       </div>
+
+      {isFallbackClient && (
+        <div className="alert-banner alert-amber" role="status">
+          <AlertTriangle size={15} />
+          <span>
+            Running in <strong>Web Fallback (Install Native App)</strong> mode. Re-run the device
+            installer while online to install the native Grok Bot Desktop client into{' '}
+            <code>/opt/grokbot/grok-bot</code>.
+          </span>
+        </div>
+      )}
 
       {/* 3 Crisp Live Status Pills */}
       <div className="gw-status-trio">

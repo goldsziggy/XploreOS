@@ -317,6 +317,7 @@ export type ThermalTelemetry = z.infer<typeof ThermalTelemetrySchema>;
 export const GrokbotSessionStatusSchema = z.object({
   appInstalled: z.boolean(),
   appVersion: z.string().nullable(),
+  clientKind: z.enum(['native', 'chromium-fallback', 'none']).default('none'),
   serviceState: z.enum(['running', 'stopped', 'error']),
   authState: z.enum(['authenticated', 'needs_login', 'expired', 'checking']),
   cliHealthy: z.boolean(),

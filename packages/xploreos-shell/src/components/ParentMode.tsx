@@ -3128,7 +3128,11 @@ export const ParentMode: React.FC<{
                           </span>
                         </div>
                         <div style={{ fontSize: 14, fontWeight: 700 }}>
-                          {effectiveGrokbotSession?.appInstalled === false ? 'App Not Installed' : 'Grokbot Desktop'}
+                          {effectiveGrokbotSession?.appInstalled === false || effectiveGrokbotSession?.clientKind === 'none'
+                            ? 'App Not Installed'
+                            : effectiveGrokbotSession?.clientKind === 'chromium-fallback'
+                              ? 'Web Fallback (Install Native App)'
+                              : 'Grok Bot Desktop (Native)'}
                         </div>
                         <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                           {effectiveGrokbotSession?.appVersion
