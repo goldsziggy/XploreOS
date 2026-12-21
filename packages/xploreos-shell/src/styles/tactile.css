@@ -800,6 +800,49 @@ html.is-resizing .xploreos-window-body iframe {
   transform: scale(0.99);
 }
 
+/* Compass Chat App Full-Width Composer */
+.xploreos-chat-composer {
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.xploreos-chat-composer:focus-within {
+  border-color: var(--xplore-accent-cyan, #38bdf8) !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+[data-visual-theme='toybox'] .xploreos-chat-composer:focus-within {
+  border-color: #1e293b !important;
+  box-shadow: 2px 3px 0 #1e293b, 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-chat-composer:focus-within {
+  border-color: #2d7a53 !important;
+  box-shadow: 0 0 0 2px rgba(45, 122, 83, 0.2);
+}
+
+[data-visual-theme='maker'] .xploreos-chat-composer:focus-within {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+.xploreos-chat-icon-btn {
+  transition: background 120ms ease, color 120ms ease, transform 90ms ease;
+}
+
+.xploreos-chat-icon-btn:not(:disabled):hover {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: var(--xplore-text-primary) !important;
+}
+
+.xploreos-chat-icon-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+.xploreos-chat-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+}
+
 /* ============================================================
    Control Center Popover & Sliders (100% Opaque Matte)
    ============================================================ */

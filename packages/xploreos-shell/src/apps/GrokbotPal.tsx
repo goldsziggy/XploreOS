@@ -207,9 +207,7 @@ export interface GrokbotPalProps {
   onNotify: (msg: string) => void;
 }
 
-const WAVEFORM_BARS = [6, 12, 18, 10, 16, 14, 8, 15, 11, 7];
 const TOYBOX_CHIP_BG = ['#7DD3FC', '#FDA4AF', '#86EFAC'] as const;
-const TOYBOX_WAVE_COLORS = ['#0284C7', '#F43F5E', '#F59E0B', '#16A34A', '#8B5CF6'] as const;
 
 export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   visualTheme = DEFAULT_VISUAL_THEME,
@@ -547,145 +545,222 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         ? 'rgba(255, 90, 31, 0.18)'
         : 'rgba(245, 158, 11, 0.28)';
 
-  const talkBarThemeStyle: React.CSSProperties = isToybox
+  const composerShellStyle: React.CSSProperties = isToybox
     ? {
-        flex: 1.45,
-        minWidth: 210,
-        background: listeningActive
-          ? 'linear-gradient(90deg, #86EFAC 0%, #FEF08A 72%, #7DD3FC 72%, #7DD3FC 100%)'
-          : 'linear-gradient(90deg, #FEF08A 0%, #FEF08A 75%, #7DD3FC 75%, #7DD3FC 100%)',
-        border: '2px solid #1E293B',
-        boxShadow: '2px 3px 0 #1E293B',
-        color: '#0F172A',
-        borderRadius: 12,
-      }
-    : isFieldcraft
-      ? {
-          flex: 1.45,
-          minWidth: 210,
-          background: listeningActive
-            ? 'linear-gradient(180deg, #E2D5B3 0%, #D9C89E 100%)'
-            : 'linear-gradient(180deg, #EDE6D4 0%, #E3D9C1 100%)',
-          border: '1.5px solid #C87D20',
-          boxShadow: 'inset 0 0 0 2px rgba(247, 244, 236, 0.58)',
-          color: '#1C2420',
-          borderRadius: 11,
-        }
-      : isMaker
-        ? {
-            flex: 1.45,
-            minWidth: 210,
-            background: listeningActive
-              ? 'linear-gradient(180deg, #2B2F37 0%, #1F2329 100%)'
-              : 'linear-gradient(180deg, #272B32 0%, #1D2025 100%)',
-            border: '1px solid #14171B',
-            boxShadow: '0 2px 0 #0F1114',
-            color: '#F3F4F6',
-            borderRadius: 11,
-          }
-        : { flex: 1.45, minWidth: 210 };
-
-  const inputShellStyle: React.CSSProperties = isToybox
-    ? {
-        flex: 1,
-        minWidth: 165,
+        width: '100%',
         display: 'flex',
         alignItems: 'center',
         gap: 6,
-        height: 44,
-        padding: '0 7px 0 12px',
-        borderRadius: 12,
+        minHeight: 50,
+        padding: '6px 7px 6px 8px',
+        borderRadius: 16,
         border: '2px solid #1E293B',
         boxShadow: '2px 3px 0 #1E293B',
         background: '#FFFFFF',
       }
     : isFieldcraft
       ? {
-          flex: 1,
-          minWidth: 165,
+          width: '100%',
           display: 'flex',
           alignItems: 'center',
           gap: 6,
-          height: 44,
-          padding: '0 8px 0 12px',
-          borderRadius: 11,
-          border: '1px solid var(--xplore-border-strong)',
+          minHeight: 50,
+          padding: '6px 7px 6px 8px',
+          borderRadius: 16,
+          border: '1.5px solid var(--xplore-border-strong)',
           background: 'var(--xplore-surface-input)',
         }
       : isMaker
         ? {
-            flex: 1,
-            minWidth: 165,
+            width: '100%',
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            height: 44,
-            padding: '0 8px 0 12px',
-            borderRadius: 11,
+            minHeight: 50,
+            padding: '6px 7px 6px 8px',
+            borderRadius: 15,
             border: '1px solid #C4C9D2',
-            boxShadow: 'inset 0 1px 2px rgba(24, 27, 32, 0.08)',
+            boxShadow: 'inset 0 1px 2px rgba(24, 27, 32, 0.06)',
             background: '#FFFFFF',
           }
         : {
-            flex: 1,
-            minWidth: 165,
+            width: '100%',
             display: 'flex',
             alignItems: 'center',
             gap: 6,
-            height: 44,
-            padding: '0 8px 0 12px',
-            borderRadius: 12,
-            border: '1px solid var(--xplore-border-hairline)',
+            minHeight: 50,
+            padding: '6px 7px 6px 8px',
+            borderRadius: 16,
+            border: '1px solid var(--xplore-border-strong)',
             background: 'var(--xplore-surface-input)',
           };
 
-  const sendButtonStyle: React.CSSProperties = isToybox
+  const micButtonStyle: React.CSSProperties = listeningActive
     ? {
-        width: 32,
-        height: 32,
-        borderRadius: 8,
-        border: '1.5px solid #1E293B',
-        background: '#FB923C',
-        color: '#FFFFFF',
-        opacity: canSendNow ? 1 : 0.7,
+        height: 36,
+        padding: '0 11px',
+        borderRadius: 999,
+        border: isToybox
+          ? '1.5px solid #1E293B'
+          : isMaker
+            ? '1px solid #FF5A1F'
+            : isFieldcraft
+              ? '1px solid #2D7A53'
+              : '1px solid #10B981',
+        background: isToybox
+          ? '#86EFAC'
+          : isMaker
+            ? 'rgba(255, 90, 31, 0.14)'
+            : isFieldcraft
+              ? 'rgba(45, 122, 83, 0.16)'
+              : 'rgba(16, 185, 129, 0.18)',
+        color: isToybox
+          ? '#0F172A'
+          : isMaker
+            ? '#C2410C'
+            : isFieldcraft
+              ? '#1C5B3A'
+              : '#34D399',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        cursor: 'pointer',
+        flexShrink: 0,
+        userSelect: 'none',
+        fontSize: 12.5,
+        fontWeight: 700,
+      }
+    : {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        border: isToybox ? '1.5px solid #CBD5E1' : '1px solid transparent',
+        background: isToybox ? '#F8FAFC' : 'transparent',
+        color: isToybox ? '#0F172A' : 'var(--xplore-text-secondary)',
         display: 'grid',
         placeItems: 'center',
-        cursor: canSendNow ? 'pointer' : 'default',
+        cursor: 'pointer',
+        flexShrink: 0,
+        userSelect: 'none',
+      };
+
+  const sendButtonStyle: React.CSSProperties = isThinkingNow
+    ? {
+        width: 36,
+        height: 36,
+        borderRadius: 10,
+        border: isToybox ? '1.5px solid #1E293B' : '1px solid rgba(239, 68, 68, 0.5)',
+        background: '#EF4444',
+        color: '#FFFFFF',
+        display: 'grid',
+        placeItems: 'center',
+        cursor: 'pointer',
+        flexShrink: 0,
       }
-    : isMaker
+    : isToybox
       ? {
-          width: 30,
-          height: 30,
-          borderRadius: 8,
-          border: canSendNow ? '1px solid #C2410C' : '1px solid #C4C9D2',
-          background: canSendNow ? '#FF5A1F' : '#E5E8EE',
-          color: canSendNow ? '#FFFFFF' : '#5B6270',
+          width: 36,
+          height: 36,
+          borderRadius: 10,
+          border: '1.5px solid #1E293B',
+          background: canSendNow ? '#0284C7' : '#E2E8F0',
+          color: canSendNow ? '#FFFFFF' : '#64748B',
           display: 'grid',
           placeItems: 'center',
           cursor: canSendNow ? 'pointer' : 'default',
+          flexShrink: 0,
         }
-      : isFieldcraft
+      : isMaker
         ? {
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            border: 'none',
-            background: canSendNow ? '#2D7A53' : 'var(--xplore-surface-tile)',
-            color: canSendNow ? '#FBF9F3' : 'var(--xplore-text-muted)',
+            width: 36,
+            height: 36,
+            borderRadius: 10,
+            border: canSendNow ? '1px solid #C2410C' : '1px solid #C4C9D2',
+            background: canSendNow ? '#FF5A1F' : '#E5E8EE',
+            color: canSendNow ? '#FFFFFF' : '#5B6270',
             display: 'grid',
             placeItems: 'center',
             cursor: canSendNow ? 'pointer' : 'default',
+            flexShrink: 0,
+          }
+        : isFieldcraft
+          ? {
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              border: 'none',
+              background: canSendNow ? '#2D7A53' : 'var(--xplore-surface-tile)',
+              color: canSendNow ? '#FBF9F3' : 'var(--xplore-text-muted)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: canSendNow ? 'pointer' : 'default',
+              flexShrink: 0,
+            }
+          : {
+              width: 36,
+              height: 36,
+              borderRadius: 10,
+              border: 'none',
+              background: canSendNow ? '#38BDF8' : 'var(--xplore-surface-tile)',
+              color: canSendNow ? '#061523' : 'var(--xplore-text-muted)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: canSendNow ? 'pointer' : 'default',
+              flexShrink: 0,
+            };
+
+  const userBubbleStyle: React.CSSProperties = isToybox
+    ? {
+        margin: 0,
+        padding: '10px 15px',
+        borderRadius: '18px 18px 5px 18px',
+        background: '#FEF08A',
+        border: '2px solid #1E293B',
+        boxShadow: '2px 2px 0 #1E293B',
+        fontSize: 15,
+        fontWeight: 600,
+        lineHeight: 1.45,
+        color: '#0F172A',
+        wordBreak: 'break-word',
+      }
+    : isFieldcraft
+      ? {
+          margin: 0,
+          padding: '10px 15px',
+          borderRadius: '18px 18px 5px 18px',
+          background: '#E8DFC8',
+          border: '1px solid rgba(124, 74, 18, 0.22)',
+          fontSize: 15,
+          fontWeight: 500,
+          lineHeight: 1.45,
+          color: '#1C2420',
+          wordBreak: 'break-word',
+        }
+      : isMaker
+        ? {
+            margin: 0,
+            padding: '10px 15px',
+            borderRadius: '18px 18px 5px 18px',
+            background: '#EFF6FF',
+            border: '1px solid #BFDBFE',
+            fontSize: 15,
+            fontWeight: 500,
+            lineHeight: 1.45,
+            color: '#181B20',
+            wordBreak: 'break-word',
           }
         : {
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            border: 'none',
-            background: canSendNow ? 'var(--xplore-semantic-ok)' : 'var(--xplore-surface-tile)',
-            color: canSendNow ? '#06281C' : 'var(--xplore-text-muted)',
-            display: 'grid',
-            placeItems: 'center',
-            cursor: canSendNow ? 'pointer' : 'default',
+            margin: 0,
+            padding: '10px 15px',
+            borderRadius: '18px 18px 5px 18px',
+            background: '#1E293B',
+            border: '1px solid rgba(56, 189, 248, 0.26)',
+            fontSize: 15,
+            fontWeight: 500,
+            lineHeight: 1.45,
+            color: '#F8FAFC',
+            wordBreak: 'break-word',
           };
 
   return (
@@ -696,64 +771,86 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         height: '100%',
         display: 'flex',
         flexDirection: 'column',
-        padding: '22px 26px 18px',
-        gap: 16,
+        padding: '14px 20px 16px',
+        gap: 12,
         background: 'var(--xplore-surface-window)',
         color: 'var(--xplore-text-primary)',
         position: 'relative',
         overflow: 'hidden',
       }}
     >
-      {/* Centered Theme-Aware Companion Emblem (Mocks 14, 18, 19, 20 — Zero Spinning Halo!) */}
+      {/* Compact Chat App Header */}
       <div
         data-testid="grokbot-mood-halo"
         style={{
           display: 'flex',
-          flexDirection: 'column',
           alignItems: 'center',
-          gap: 6,
+          justifyContent: 'space-between',
+          gap: 10,
           flexShrink: 0,
           paddingBottom: 10,
-          borderBottom: isToybox ? 'none' : '1px solid var(--xplore-border-hairline)',
-          opacity: isThinkingNow ? 0.85 : 1,
+          borderBottom: '1px solid var(--xplore-border-hairline)',
+          opacity: isThinkingNow ? 0.9 : 1,
           transition: 'opacity 180ms ease',
         }}
       >
-        <XploreLogo variant="compass" visualTheme={visualTheme} size={64} alt={displayName} />
-        <span
-          data-testid="grokbot-companion-name"
-          style={{
-            fontSize: 12.5,
-            fontWeight: 700,
-            color: 'var(--xplore-text-secondary)',
-            letterSpacing: '0.02em',
-          }}
-        >
-          Ask {displayName}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <XploreLogo variant="compass" visualTheme={visualTheme} size={30} alt={displayName} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              data-testid="grokbot-companion-name"
+              style={{
+                fontSize: 15,
+                fontWeight: 700,
+                color: 'var(--xplore-text-primary)',
+                letterSpacing: '-0.01em',
+              }}
+            >
+              {displayName}
+            </span>
+            {!loading && !isOffline && !state.offlineFallbackActive && (
+              <span
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--xplore-semantic-ok)',
+                  background: 'rgba(16, 185, 129, 0.12)',
+                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                  borderRadius: 999,
+                  padding: '1px 8px',
+                }}
+              >
+                {state.mode === 'live' ? 'Live' : 'Ready'}
+              </span>
+            )}
+            {!loading && isOffline && (
+              <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
+            )}
+            {!loading && !isOffline && state.offlineFallbackActive && (
+              <span
+                data-testid="grokbot-offline-fallback-badge"
+                title={state.syncWarning ?? 'Cloud bot unreachable; replying locally'}
+                style={{
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: 'var(--xplore-semantic-warn)',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid var(--xplore-semantic-warn)',
+                  borderRadius: 999,
+                  padding: '2px 9px',
+                }}
+              >
+                Offline Fallback · Not synced to Grok Bot
+              </span>
+            )}
+          </div>
+        </div>
+        <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)', flexShrink: 0 }}>
+          Hold Right ⌘ to talk
         </span>
-        {!loading && isOffline && (
-          <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
-        )}
-        {!loading && !isOffline && state.offlineFallbackActive && (
-          <span
-            data-testid="grokbot-offline-fallback-badge"
-            title={state.syncWarning ?? 'Cloud bot unreachable; replying locally'}
-            style={{
-              fontSize: 11,
-              fontWeight: 600,
-              color: 'var(--xplore-semantic-warn)',
-              background: 'rgba(245, 158, 11, 0.14)',
-              border: '1px solid var(--xplore-semantic-warn)',
-              borderRadius: 999,
-              padding: '2px 9px',
-            }}
-          >
-            Offline Fallback · Not synced to Grok Bot
-          </span>
-        )}
       </div>
 
-      {/* Generous Negative-Space Q&A Stream */}
+      {/* Chat Thread Stream */}
       <section
         data-testid="grokbot-chat-canvas"
         aria-label={`Ask ${displayName}`}
@@ -763,10 +860,10 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           overflowY: 'auto',
           display: 'flex',
           flexDirection: 'column',
-          gap: 22,
-          paddingTop: 6,
-          paddingBottom: 10,
-          paddingRight: 8,
+          gap: 16,
+          paddingTop: 4,
+          paddingBottom: 6,
+          paddingRight: 6,
         }}
       >
         {loading ? (
@@ -780,12 +877,14 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
               maxWidth: 420,
               display: 'flex',
               flexDirection: 'column',
-              gap: 6,
+              alignItems: 'center',
+              gap: 8,
             }}
           >
+            <XploreLogo variant="compass" visualTheme={visualTheme} size={56} alt={displayName} />
             <strong style={{ fontSize: 18, color: 'var(--xplore-text-primary)' }}>Hi! I&apos;m {displayName}.</strong>
             <span style={{ fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
-              Ask me a question below or hold Talk to get started!
+              Type a message below or hold the mic button to talk!
             </span>
           </div>
         ) : (
@@ -800,48 +899,24 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: 10,
-                  paddingBottom: blockIdx < qaBlocks.length - 1 ? 16 : 0,
-                  borderBottom: blockIdx < qaBlocks.length - 1 ? '1px solid var(--xplore-border-hairline)' : 'none',
+                  gap: 12,
                 }}
               >
                 {block.question && (
-                  <div data-testid="grokbot-msg-kid" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <h2
-                      style={
-                        isToybox
-                          ? {
-                              margin: 0,
-                              alignSelf: 'flex-start',
-                              padding: '9px 15px',
-                              borderRadius: 13,
-                              background: '#FEF08A',
-                              border: '2px solid #1E293B',
-                              boxShadow: '2px 3px 0 #1E293B',
-                              fontSize: 18.5,
-                              fontWeight: 700,
-                              lineHeight: 1.3,
-                              color: '#0F172A',
-                              letterSpacing: '-0.01em',
-                            }
-                          : {
-                              margin: 0,
-                              fontSize: isFieldcraft ? 19.5 : isMaker ? 19.5 : 21,
-                              fontWeight: 700,
-                              lineHeight: 1.3,
-                              color: isFieldcraft
-                                ? '#7C4A12'
-                                : isMaker
-                                  ? '#181B20'
-                                  : '#F3C677',
-                              letterSpacing: '-0.01em',
-                            }
-                      }
-                    >
-                      {block.question.textSanitized}
-                    </h2>
+                  <div
+                    data-testid="grokbot-msg-kid"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'flex-end',
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ maxWidth: '80%' }}>
+                      <p style={userBubbleStyle}>{block.question.textSanitized}</p>
+                    </div>
                     {block.question.attachments.length > 0 && (
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         {block.question.attachments.map((att, i) => (
                           <img
                             key={i}
@@ -863,138 +938,151 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 )}
 
                 {answer && (
-                  <div data-testid="grokbot-msg-bot" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div
-                      style={{
-                        fontSize: 15.5,
-                        lineHeight: 1.62,
-                        color: 'var(--xplore-text-primary)',
-                        fontWeight: isToybox ? 500 : 400,
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {sentences.length > 0
-                        ? sentences.map((sentence, sIdx) => {
-                            const highlighted = isReadingThis && activeSentenceIdx === sIdx;
-                            return (
-                              <span
-                                key={sIdx}
-                                data-highlighted={highlighted ? 'true' : 'false'}
-                                style={{
-                                  background: highlighted ? sentenceHighlightBg : 'transparent',
-                                  borderRadius: 5,
-                                  padding: highlighted ? '1px 4px' : 0,
-                                  marginRight: 4,
-                                }}
-                              >
-                                {renderSanitizedSentence(sentence)}
-                              </span>
-                            );
-                          })
-                        : renderSanitizedSentence(answer.textSanitized)}
+                  <div
+                    data-testid="grokbot-msg-bot"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 10,
+                      maxWidth: '90%',
+                    }}
+                  >
+                    <div style={{ flexShrink: 0, marginTop: 2 }}>
+                      <XploreLogo variant="compass" visualTheme={visualTheme} size={24} alt="" />
                     </div>
-
-                    {answer.attachments && answer.attachments.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, flex: 1 }}>
                       <div
-                        data-testid="grokbot-bot-attachments"
-                        style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}
+                        style={{
+                          fontSize: 15,
+                          lineHeight: 1.6,
+                          color: 'var(--xplore-text-primary)',
+                          fontWeight: isToybox ? 500 : 400,
+                          wordBreak: 'break-word',
+                        }}
                       >
-                        {answer.attachments.map((att, i) => {
-                          if (att.type !== 'image') return null;
-                          const src = resolveLoopbackUrl(att.localUrl);
-                          const isSvg = /\.svg(\?|$)/i.test(att.filename) || src.startsWith('data:image/svg+xml') || /\.svg(\?|$)/i.test(src);
-                          return (
-                            <figure
-                              key={`${att.filename}-${i}`}
-                              data-testid="compass-stamp-card"
-                              style={{
-                                margin: 0,
-                                padding: 8,
-                                borderRadius: 12,
-                                background: 'var(--xplore-surface-tile)',
-                                border: isToybox ? '2px solid #1E293B' : '1px solid var(--xplore-border-strong)',
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: 5,
-                                maxWidth: 164,
-                              }}
-                            >
-                              <img
-                                src={src}
-                                alt={att.caption || att.filename}
-                                decoding="async"
-                                draggable={false}
-                                style={{
-                                  width: isSvg ? 96 : 136,
-                                  height: isSvg ? 96 : 96,
-                                  borderRadius: 8,
-                                  objectFit: isSvg ? 'contain' : 'cover',
-                                  display: 'block',
-                                }}
-                              />
-                              {(att.caption || att.filename) && (
-                                <figcaption
+                        {sentences.length > 0
+                          ? sentences.map((sentence, sIdx) => {
+                              const highlighted = isReadingThis && activeSentenceIdx === sIdx;
+                              return (
+                                <span
+                                  key={sIdx}
+                                  data-highlighted={highlighted ? 'true' : 'false'}
                                   style={{
-                                    fontSize: 11,
-                                    fontWeight: 600,
-                                    color: 'var(--xplore-text-muted)',
-                                    textAlign: 'center',
-                                    maxWidth: 144,
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
+                                    background: highlighted ? sentenceHighlightBg : 'transparent',
+                                    borderRadius: 5,
+                                    padding: highlighted ? '1px 4px' : 0,
+                                    marginRight: 4,
                                   }}
                                 >
-                                  {att.caption || att.filename}
-                                </figcaption>
-                              )}
-                            </figure>
-                          );
-                        })}
+                                  {renderSanitizedSentence(sentence)}
+                                </span>
+                              );
+                            })
+                          : renderSanitizedSentence(answer.textSanitized)}
                       </div>
-                    )}
 
-                    {answer.status !== 'streaming' && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          data-testid="grokbot-read-btn"
-                          className="xploreos-pill-btn"
-                          style={{ padding: '4px 10px', fontSize: 12 }}
-                          onClick={() => handleReadMessage(answer)}
+                      {answer.attachments && answer.attachments.length > 0 && (
+                        <div
+                          data-testid="grokbot-bot-attachments"
+                          style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}
                         >
-                          {isReadingThis ? <Square size={12} /> : <Volume2 size={13} />}
-                          {isReadingThis ? 'Stop' : 'Read Aloud'}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="grokbot-use-story-btn"
-                          className="xploreos-pill-btn"
-                          style={{ padding: '4px 10px', fontSize: 12 }}
-                          onClick={() => handleUseInStory(answer)}
-                        >
-                          <BookOpen size={13} />
-                          Send to Story Writer
-                        </button>
-                        {answer.coinsAwarded > 0 && (
-                          <span
-                            data-testid="grokbot-coins-badge"
-                            style={{
-                              fontSize: 11.5,
-                              fontWeight: 600,
-                              color: 'var(--xplore-semantic-ok)',
-                              background: 'rgba(16, 185, 129, 0.14)',
-                              border: '1px solid var(--xplore-semantic-ok)',
-                              borderRadius: 999,
-                              padding: '2px 9px',
-                            }}
+                          {answer.attachments.map((att, i) => {
+                            if (att.type !== 'image') return null;
+                            const src = resolveLoopbackUrl(att.localUrl);
+                            const isSvg = /\.svg(\?|$)/i.test(att.filename) || src.startsWith('data:image/svg+xml') || /\.svg(\?|$)/i.test(src);
+                            return (
+                              <figure
+                                key={`${att.filename}-${i}`}
+                                data-testid="compass-stamp-card"
+                                style={{
+                                  margin: 0,
+                                  padding: 8,
+                                  borderRadius: 12,
+                                  background: 'var(--xplore-surface-tile)',
+                                  border: isToybox ? '2px solid #1E293B' : '1px solid var(--xplore-border-strong)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  maxWidth: 164,
+                                }}
+                              >
+                                <img
+                                  src={src}
+                                  alt={att.caption || att.filename}
+                                  decoding="async"
+                                  draggable={false}
+                                  style={{
+                                    width: isSvg ? 96 : 136,
+                                    height: isSvg ? 96 : 96,
+                                    borderRadius: 8,
+                                    objectFit: isSvg ? 'contain' : 'cover',
+                                    display: 'block',
+                                  }}
+                                />
+                                {(att.caption || att.filename) && (
+                                  <figcaption
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: 600,
+                                      color: 'var(--xplore-text-muted)',
+                                      textAlign: 'center',
+                                      maxWidth: 144,
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                      whiteSpace: 'nowrap',
+                                    }}
+                                  >
+                                    {att.caption || att.filename}
+                                  </figcaption>
+                                )}
+                              </figure>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {answer.status !== 'streaming' && (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            data-testid="grokbot-read-btn"
+                            className="xploreos-pill-btn"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => handleReadMessage(answer)}
                           >
-                            +{answer.coinsAwarded} Coins
-                          </span>
-                        )}
-                      </div>
-                    )}
+                            {isReadingThis ? <Square size={12} /> : <Volume2 size={13} />}
+                            {isReadingThis ? 'Stop' : 'Read Aloud'}
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="grokbot-use-story-btn"
+                            className="xploreos-pill-btn"
+                            style={{ padding: '4px 10px', fontSize: 12 }}
+                            onClick={() => handleUseInStory(answer)}
+                          >
+                            <BookOpen size={13} />
+                            Send to Story Writer
+                          </button>
+                          {answer.coinsAwarded > 0 && (
+                            <span
+                              data-testid="grokbot-coins-badge"
+                              style={{
+                                fontSize: 11.5,
+                                fontWeight: 600,
+                                color: 'var(--xplore-semantic-ok)',
+                                background: 'rgba(16, 185, 129, 0.14)',
+                                border: '1px solid var(--xplore-semantic-ok)',
+                                borderRadius: 999,
+                                padding: '2px 9px',
+                              }}
+                            >
+                              +{answer.coinsAwarded} Coins
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1008,24 +1096,12 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             style={{
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
               gap: 10,
-              padding: '8px 12px',
-              borderRadius: 10,
-              background: 'var(--xplore-surface-tile)',
-              border: '1px solid var(--xplore-border-hairline)',
+              padding: '6px 2px',
             }}
           >
+            <XploreLogo variant="compass" visualTheme={visualTheme} size={24} alt="" />
             <span style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)' }}>{displayName} is thinking...</span>
-            <button
-              type="button"
-              data-testid="grokbot-stop-btn"
-              className="xploreos-pill-btn xploreos-pill-danger"
-              style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={handleInterrupt}
-            >
-              <Square size={11} /> Stop
-            </button>
           </div>
         )}
         <div ref={scrollEndRef} />
@@ -1195,124 +1271,40 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         </div>
       )}
 
-      {/* Bottom Composer Row: Theme-Matched Hold-to-Talk Bar + Ask Anything Input (Mocks 14, 18, 19, 20) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-        <button
-          type="button"
-          data-testid="grokbot-mic-btn"
-          className={`xploreos-talk-bar ${listeningActive ? 'listening' : ''}`}
-          disabled={isNapping || isHourlyLimitReached || isThinkingNow}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            if (isTalking) {
-              void stopHoldToTalk();
-            } else {
-              void startHoldToTalk();
-            }
-          }}
-          onPointerUp={() => {
-            if (isTalking && Date.now() - talkStartedAtRef.current > 280) {
-              void stopHoldToTalk();
-            }
-          }}
-          onPointerCancel={() => {
-            if (isTalking) void stopHoldToTalk();
-          }}
-          style={talkBarThemeStyle}
-          title="Hold to speak (or press Right ⌘ anywhere)"
+      {/* Full-Width Modern Chat Composer Bar with Compact Hold-to-Talk Mic Button */}
+      <div style={{ width: '100%', flexShrink: 0 }}>
+        <div
+          data-testid="grokbot-composer"
+          className="xploreos-chat-composer"
+          style={composerShellStyle}
         >
-          {isMaker ? (
-            <>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                <span
-                  data-testid="maker-rec-dot"
-                  aria-hidden="true"
-                  style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: '50%',
-                    background: '#FF5A1F',
-                    boxShadow: listeningActive ? '0 0 8px rgba(255, 90, 31, 0.9)' : 'none',
-                    flexShrink: 0,
-                  }}
-                />
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#F3F4F6' }}>
-                  {listeningActive ? 'Listening...' : 'Hold to Talk'}
-                </span>
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
-                  {WAVEFORM_BARS.map((h, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        width: 2.5,
-                        height: listeningActive ? Math.min(22, h + 4) : h,
-                        borderRadius: 999,
-                        background: i < 5 ? '#FF5A1F' : '#38BDF8',
-                        opacity: listeningActive ? 1 : 0.9,
-                        transition: 'height 90ms ease',
-                      }}
-                    />
-                  ))}
-                </span>
-                <Mic size={16} color={listeningActive ? '#FF5A1F' : '#D1D5DB'} />
-              </span>
-            </>
-          ) : isFieldcraft ? (
-            <>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <Mic size={16} color={listeningActive ? '#2D7A53' : '#7C4A12'} />
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#1C2420' }}>
-                  {listeningActive ? 'Listening...' : 'Hold to Talk'}
-                </span>
-              </span>
-              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
-                {WAVEFORM_BARS.map((h, i) => (
-                  <span
-                    key={i}
-                    style={{
-                      width: 2.5,
-                      height: listeningActive ? Math.min(22, h + 4) : h,
-                      borderRadius: 999,
-                      background: i % 2 === 0 ? '#8A5A1B' : '#C87D20',
-                      opacity: listeningActive ? 1 : 0.85,
-                      transition: 'height 90ms ease',
-                    }}
-                  />
-                ))}
-              </span>
-            </>
-          ) : (
-            <>
-              <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2.5 }}>
-                {WAVEFORM_BARS.map((h, i) => (
-                  <span
-                    key={i}
-                    style={{
-                      width: isToybox ? 3 : 2.5,
-                      height: listeningActive ? Math.min(22, h + 4) : h,
-                      borderRadius: 999,
-                      background: isToybox
-                        ? TOYBOX_WAVE_COLORS[i % TOYBOX_WAVE_COLORS.length]
-                        : i < 5
-                          ? '#38BDF8'
-                          : '#F59E0B',
-                      opacity: listeningActive ? 1 : isToybox ? 1 : 0.78,
-                      transition: 'height 90ms ease',
-                    }}
-                  />
-                ))}
-              </span>
-              <span style={{ fontSize: 14, fontWeight: isToybox ? 700 : 500, color: isToybox ? '#0F172A' : 'var(--xplore-text-primary)' }}>
-                {listeningActive ? 'Listening...' : 'Hold to Talk'}
-              </span>
-              <Mic size={16} color={listeningActive ? 'var(--xplore-semantic-ok)' : isToybox ? '#0F172A' : 'var(--xplore-text-secondary)'} />
-            </>
-          )}
-        </button>
+          <button
+            type="button"
+            data-testid="grokbot-add-art-btn"
+            className="xploreos-chat-icon-btn"
+            aria-label="Attach art"
+            title="Share a drawing from My Art"
+            disabled={isNapping || isHourlyLimitReached || isThinkingNow}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowArtPicker((s) => !s);
+            }}
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 10,
+              border: 'none',
+              background: 'transparent',
+              color: 'var(--xplore-text-muted)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <ImagePlus size={17} />
+          </button>
 
-        <div style={inputShellStyle}>
           <input
             ref={inputRef}
             data-testid="grokbot-input"
@@ -1327,55 +1319,95 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                 void handleSend();
               }
             }}
-            placeholder={`Ask ${displayName} anything...`}
+            placeholder={`Message ${displayName}...`}
             className="xploreos-story-input"
             style={{
               flex: 1,
               minWidth: 0,
+              width: '100%',
               border: 'none',
               background: 'transparent',
               color: 'var(--xplore-text-primary)',
-              fontSize: 14,
+              fontSize: 15,
+              lineHeight: 1.4,
+              padding: '4px 4px',
               outline: 'none',
               fontFamily: 'inherit',
             }}
           />
+
           <button
             type="button"
-            data-testid="grokbot-add-art-btn"
-            aria-label="Attach art"
+            data-testid="grokbot-mic-btn"
+            className={`xploreos-chat-icon-btn ${listeningActive ? 'listening' : ''}`}
+            aria-label={listeningActive ? 'Stop talking' : 'Hold to talk'}
             disabled={isNapping || isHourlyLimitReached || isThinkingNow}
-            onClick={() => {
-              uiSfx.clickThunk();
-              setShowArtPicker((s) => !s);
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (isTalking) {
+                void stopHoldToTalk();
+              } else {
+                void startHoldToTalk();
+              }
             }}
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 7,
-              border: 'none',
-              background: 'transparent',
-              color: 'var(--xplore-text-muted)',
-              display: 'grid',
-              placeItems: 'center',
-              cursor: 'pointer',
+            onPointerUp={() => {
+              if (isTalking && Date.now() - talkStartedAtRef.current > 280) {
+                void stopHoldToTalk();
+              }
             }}
+            onPointerCancel={() => {
+              if (isTalking) void stopHoldToTalk();
+            }}
+            style={micButtonStyle}
+            title="Hold to talk (or hold Right ⌘)"
           >
-            <ImagePlus size={15} />
+            {listeningActive ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: '50%',
+                    background: isMaker ? '#FF5A1F' : '#10B981',
+                    flexShrink: 0,
+                  }}
+                />
+                <Mic size={15} />
+                <span>Listening...</span>
+              </>
+            ) : (
+              <Mic size={17} />
+            )}
           </button>
-          <button
-            type="button"
-            data-testid="grokbot-send-btn"
-            aria-label="Ask"
-            disabled={isNapping || isHourlyLimitReached || isThinkingNow || !canSendNow}
-            onClick={() => {
-              uiSfx.clickThunk();
-              void handleSend();
-            }}
-            style={sendButtonStyle}
-          >
-            <Send size={14} />
-          </button>
+
+          {isThinkingNow ? (
+            <button
+              type="button"
+              data-testid="grokbot-stop-btn"
+              aria-label="Stop response"
+              title="Stop response"
+              onClick={handleInterrupt}
+              style={sendButtonStyle}
+            >
+              <Square size={13} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-testid="grokbot-send-btn"
+              aria-label="Send message"
+              title="Send message"
+              disabled={isNapping || isHourlyLimitReached || !canSendNow}
+              onClick={() => {
+                uiSfx.clickThunk();
+                void handleSend();
+              }}
+              style={sendButtonStyle}
+            >
+              <Send size={15} />
+            </button>
+          )}
         </div>
       </div>
 
