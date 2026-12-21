@@ -97,6 +97,7 @@ import {
   postPresence,
   resolveAppEntryUrl,
   resolveLoopbackUrl,
+  resumeParentFrozenApp,
   returnToHomeShell,
   saveKidStory,
   selectChildSession,
@@ -105,6 +106,7 @@ import {
   setShellProfileId,
   setSpeechAudioState,
   speakText,
+  spendCoinsExtendTime,
   startDictation,
   stopDictation,
   trashDeskFile,
@@ -559,6 +561,14 @@ export const App: React.FC = () => {
   const [browserGamepadNames, setBrowserGamepadNames] = useState<string[]>([]);
   const [controlCenterNonce, setControlCenterNonce] = useState<number>(0);
   const [nightWarmth, setNightWarmth] = useState<boolean>(false);
+  const [readAloudEnabled, setReadAloudEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('xploreos:readAloud');
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
   const [hardwareOsd, setHardwareOsd] = useState<{ kind: HardwareOsdKind; controls: DeviceControlsState } | null>(null);
   const quickSettingsTriggerRef = useRef<HTMLDivElement | null>(null);
   const showControlCenterRef = useRef<boolean>(false);
@@ -972,6 +982,18 @@ export const App: React.FC = () => {
   const handleControlCenterNotify = useCallback((msg: string) => showToast(msg), [showToast]);
   const handleCloseControlCenter = useCallback(() => setShowControlCenter(false), []);
   const handleToggleNightWarmth = useCallback(() => setNightWarmth((v) => !v), []);
+  const handleToggleReadAloud = useCallback(() => {
+    setReadAloudEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('xploreos:readAloud', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      showToast(next ? 'Read Aloud on' : 'Read Aloud off', 2200);
+      return next;
+    });
+  }, [showToast]);
   const handleSetMacKeyboardMode = useCallback(
     (next: boolean) => {
       setMacKeyboardMode(next);
@@ -1417,7 +1439,7 @@ export const App: React.FC = () => {
   // Age-tier + Visual-theme CSS variables & per-theme audio engine bank
   useEffect(() => {
     const theme: AgeTheme = phase === 'desk' ? ageTheme : 'explorers';
-    const vt: VisualTheme = phase === 'desk' ? visualTheme : DEFAULT_VISUAL_THEME;
+    const vt: VisualTheme = visualTheme;
     const root = document.documentElement;
     root.dataset.ageTheme = theme;
     root.dataset.visualTheme = vt;
@@ -3551,6 +3573,7 @@ export const App: React.FC = () => {
             controls={deviceControls}
             warmLightEnabled={nightWarmth}
             macKeyboardMode={macKeyboardMode}
+            readAloudEnabled={readAloudEnabled}
             gamepads={gamepadsState}
             browserGamepadNames={browserGamepadNames}
             initialSection={controlCenterSection}
@@ -3560,6 +3583,7 @@ export const App: React.FC = () => {
             onGamepadsChange={setGamepadsState}
             onToggleWarmLight={handleToggleNightWarmth}
             onToggleMacKeyboardMode={handleToggleMacKeyboardMode}
+            onToggleReadAloud={handleToggleReadAloud}
             onClose={handleCloseControlCenter}
             onNotify={handleControlCenterNotify}
           />
@@ -4260,58 +4284,6 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Frozen Play Overlay (SIGSTOP safe pause) */}
-      {frozenSession && !frozenOverlayMinimized && !freeExploreMode && (
-        <div
-          data-testid="frozen-play-overlay"
-          style={{
-            position: 'absolute',
-            inset: '36px 0 0 0',
-            background: visualTheme === 'obsidian' ? 'rgba(10, 13, 20, 0.78)' : 'rgba(15, 23, 42, 0.44)',
-            backdropFilter: 'blur(10px)',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 96,
-            padding: 20,
-          }}
-        >
-          <div
-            className="xploreos-cc-tile xploreos-save-sheet"
-            style={{
-              width: 460,
-              maxWidth: '92vw',
-              background: 'var(--xplore-surface-elevated)',
-              color: 'var(--xplore-text-primary)',
-              padding: 26,
-              textAlign: 'center',
-              alignItems: 'center',
-              gap: 12,
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: 21 }}>{frozenSession.appTitle} is Paused</h2>
-            <p style={{ margin: 0, fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.55 }}>
-              Your game progress is safely preserved in memory. Earn more coins in Learn apps, or ask a parent to resume from the Parent Console.
-            </p>
-            <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
-              <button
-                type="button"
-                className="xploreos-pill-btn xploreos-pill-green"
-                onClick={() => {
-                  setFrozenOverlayMinimized(true);
-                  setAppsFilter('learn');
-                  openOrFocus('apps');
-                }}
-              >
-                Earn Coins in Learn Apps
-              </button>
-              <button type="button" className="xploreos-pill-btn" onClick={() => setFrozenOverlayMinimized(true)}>
-                Back to Desktop
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Sleep Curtain */}
       {sleepCurtain && (
         <div
@@ -4336,11 +4308,62 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {/* Screen Time / Bedtime Curtain (honors freeExploreMode & bedtimeOverrideUntilMs!) */}
-      {(effectiveTimeUp || effectiveBedtime) && screenTime && (
+      {/* Unified Screen Time / Bedtime / SIGSTOP-Frozen Play Curtain (honors freeExploreMode & bedtimeOverrideUntilMs) */}
+      {(effectiveTimeUp || effectiveBedtime || (frozenSession?.frozen && !frozenOverlayMinimized && !freeExploreMode)) && (
         <TimeUpOverlay
-          screenTime={{ ...screenTime, timeUp: effectiveTimeUp, bedtimeActive: effectiveBedtime }}
+          screenTime={
+            screenTime
+              ? { ...screenTime, timeUp: effectiveTimeUp, bedtimeActive: effectiveBedtime }
+              : {
+                  profileId: activeChild.id,
+                  limitMinutes: 90,
+                  usedAwakeMinutes: 0,
+                  extensionMinutes: 0,
+                  remainingMinutes: 0,
+                  bedtimeActive: effectiveBedtime,
+                  timeUp: effectiveTimeUp,
+                  bedtimeStart: '20:00',
+                  bedtimeEnd: '07:00',
+                  grants: [],
+                }
+          }
           mustChangePin={mustChangePin}
+          coins={coins}
+          unlockCost={frozenSession?.unlockCostCoins ?? 20}
+          frozenSession={frozenSession}
+          todayRemainingCount={Math.max(0, todaySummary.total - todaySummary.done)}
+          profilesCount={Math.max(1, pickerProfiles.filter((p) => p.kind === 'child').length)}
+          onSpendCoins={async () => {
+            const res = await spendCoinsExtendTime({
+              cost: frozenSession?.unlockCostCoins ?? 20,
+              minutes: 15,
+            });
+            if (!res.ok) return { ok: false, error: res.error };
+            if (typeof res.balance === 'number') setCoins(res.balance);
+            if (res.screenTime) setScreenTime(res.screenTime);
+            if (Array.isArray(res.unlockedSlugs)) setUnlockedSlugs(res.unlockedSlugs);
+            setFrozenSession(null);
+            setFrozenOverlayMinimized(false);
+            uiSfx.coinMintFanfare();
+            showToast('Unlocked +15m with Magic Coins!', 3400);
+            return { ok: true };
+          }}
+          onEarnCoinsTasks={() => {
+            if (frozenSession) setFrozenOverlayMinimized(true);
+            setTodayCollapsed(false);
+            setAppsFilter('learn');
+            openOrFocus('apps');
+          }}
+          onResumeFrozenApp={async (token: string) => {
+            const res = await resumeParentFrozenApp(token, 15);
+            if (!res.ok) return { ok: false, error: res.error };
+            setFrozenSession(null);
+            setFrozenOverlayMinimized(false);
+            if (Array.isArray(res.unlockedSlugs)) setUnlockedSlugs(res.unlockedSlugs);
+            uiSfx.coinMintFanfare();
+            showToast('Paused app resumed (+15m)', 3400);
+            return { ok: true };
+          }}
           onFirstPin={async (pin) => {
             const result = await setFirstParentPin(pin);
             if (!result.ok) return { ok: false, error: result.error };
@@ -4371,6 +4394,8 @@ export const App: React.FC = () => {
             const res = await setParentFreeExplore(token, true);
             if (!res.ok) return { ok: false, error: res.error ?? 'Could not enable Free Explore Mode' };
             setFreeExploreMode(true);
+            setFrozenSession(null);
+            setFrozenOverlayMinimized(false);
             setScreenTime((prev) => (prev ? { ...prev, timeUp: false, bedtimeActive: false } : prev));
             return { ok: true };
           }}

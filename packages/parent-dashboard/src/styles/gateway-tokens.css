@@ -119,6 +119,23 @@
   --gw-radius-ctrl: 10px;
   --gw-radius-pill: 999px;
 
+  /* Shared Grid-Box & 3x4 PIN Keypad Geometry */
+  --gw-grid-gap: 12px;
+  --gw-grid-gap-tight: 10px;
+  --gw-box-min-h: 56px;
+  --gw-box-toggle-min-h: 64px;
+  --gw-box-radius: 16px;
+  --gw-tile-icon-size: 32px;
+  --gw-tile-icon-radius: 10px;
+  --gw-press-scale: 0.97;
+  --gw-keypad-gap: 10px;
+  --gw-keypad-cell-min-h: 56px;
+  --gw-keypad-cell-modal-min-h: 60px;
+  --gw-keypad-radius: 14px;
+  --gw-keypad-press-scale: 0.96;
+  --gw-touch-min: 40px;
+  --gw-pin-btn-size: 36px;
+
   --gw-font-sans: 'Inter', 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui,
     sans-serif;
   --gw-font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Consolas,

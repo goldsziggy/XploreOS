@@ -371,7 +371,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
               aria-label="Clear command"
               onClick={() => setQuery('')}
             >
-              <X size={15} />
+              <X size={16} />
             </button>
           )}
 
@@ -383,7 +383,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
               title="Voice command"
               onClick={handleMicToggle}
             >
-              <Mic size={15} />
+              <Mic size={16} />
             </button>
           )}
 

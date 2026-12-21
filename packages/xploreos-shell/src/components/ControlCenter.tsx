@@ -1,12 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { DeviceControlsState, GamepadsState, WifiNetwork } from '@xploreos/shared';
+import {
+  PIN_KEYPAD_CELLS,
+  PIN_MAX_LENGTH,
+  PIN_MIN_LENGTH,
+  applyPinKeyAction,
+  mapKeyboardEventToPinAction,
+  type DeviceControlsState,
+  type GamepadsState,
+  type PinKeypadKey,
+  type WifiNetwork,
+} from '@xploreos/shared';
 import {
   Bluetooth,
   BluetoothOff,
+  BookOpen,
   Command,
   Gamepad2,
   Keyboard,
-  Lock,
   Moon,
   RefreshCw,
   SlidersHorizontal,
@@ -41,6 +51,7 @@ export interface ControlCenterProps {
   controls: DeviceControlsState;
   warmLightEnabled: boolean;
   macKeyboardMode: boolean;
+  readAloudEnabled?: boolean;
   gamepads?: GamepadsState;
   browserGamepadNames?: string[];
   initialSection?: 'default' | 'wifi' | 'controllers';
@@ -50,6 +61,7 @@ export interface ControlCenterProps {
   onGamepadsChange?: (next: GamepadsState) => void;
   onToggleWarmLight: () => void;
   onToggleMacKeyboardMode: () => void;
+  onToggleReadAloud?: () => void;
   onClose: () => void;
   onNotify?: (message: string) => void;
 }
@@ -81,6 +93,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   controls,
   warmLightEnabled,
   macKeyboardMode,
+  readAloudEnabled,
   gamepads: externalGamepads,
   browserGamepadNames = [],
   initialSection = 'default',
@@ -90,15 +103,19 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   onGamepadsChange,
   onToggleWarmLight,
   onToggleMacKeyboardMode,
+  onToggleReadAloud,
   onClose,
   onNotify,
 }) => {
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const wifiSectionRef = useRef<HTMLDivElement | null>(null);
   const controllersSectionRef = useRef<HTMLDivElement | null>(null);
-  const pinInputRef = useRef<HTMLInputElement | null>(null);
+  const pinFormRef = useRef<HTMLFormElement | null>(null);
   const controlsRef = useRef<DeviceControlsState>(controls);
   controlsRef.current = controls;
+
+  const [internalReadAloud, setInternalReadAloud] = useState(true);
+  const effectiveReadAloud = readAloudEnabled ?? internalReadAloud;
 
   const volumeDebounceRef = useRef<number | null>(null);
   const brightnessDebounceRef = useRef<number | null>(null);
@@ -106,6 +123,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
   // Parent-PIN Wi-Fi Setup State (strictly for changing Wi-Fi SSID/password)
   const [showPinPrompt, setShowPinPrompt] = useState(false);
+  const [wifiPanelOpen, setWifiPanelOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
@@ -148,6 +166,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   useEffect(() => {
     if (!open) {
       setShowPinPrompt(false);
+      setWifiPanelOpen(false);
       setPinInput('');
       setPinError(null);
       setPinShake(false);
@@ -173,9 +192,10 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
       });
     } else if (initialSection === 'wifi') {
       setShowPinPrompt(true);
+      setWifiPanelOpen(true);
       window.requestAnimationFrame(() => {
         wifiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        pinInputRef.current?.focus();
+        pinFormRef.current?.focus();
       });
     }
   }, [open, initialSection, openNonce, updateGpState]);
@@ -285,7 +305,12 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
     setSelectedSsid(null);
     setWifiPassword('');
     setWifiFeedback(notice ? { tone: 'err', text: notice } : null);
-    if (notice) setShowPinPrompt(true);
+    if (notice) {
+      setShowPinPrompt(true);
+      setWifiPanelOpen(true);
+    } else {
+      setWifiPanelOpen(false);
+    }
   }, []);
 
   const handleToggleMute = useCallback(async () => {
@@ -380,13 +405,12 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
     [lockParentWifi, unlockedPin]
   );
 
-  const handleUnlockSubmit = useCallback(
-    async (e?: React.FormEvent) => {
-      if (e) e.preventDefault();
-      const trimmed = pinInput.trim();
-      if (!trimmed) {
+  const handleUnlockWithPin = useCallback(
+    async (candidatePin: string) => {
+      const trimmed = candidatePin.trim();
+      if (trimmed.length < PIN_MIN_LENGTH) {
         uiSfx.lockedRattle();
-        setPinError('Enter Parent PIN.');
+        setPinError(`Enter at least ${PIN_MIN_LENGTH} digits.`);
         setPinShake(true);
         window.setTimeout(() => setPinShake(false), 320);
         return;
@@ -399,6 +423,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
       if (!res.ok) {
         uiSfx.lockedRattle();
+        setPinInput('');
         setPinError(res.error ?? 'Incorrect Parent PIN.');
         setPinShake(true);
         window.setTimeout(() => setPinShake(false), 320);
@@ -407,6 +432,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
       uiSfx.coinMintFanfare();
       setParentUnlocked(true);
+      setWifiPanelOpen(true);
       setUnlockedPin(trimmed);
       setPinInput('');
       setPinError(null);
@@ -417,8 +443,65 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         setWifiFeedback({ tone: 'info', text: 'Wi-Fi setup unlocked.' });
       }
     },
-    [handleScanWifi, pinInput]
+    [handleScanWifi]
   );
+
+  const handleUnlockSubmit = useCallback(
+    async (e?: React.FormEvent) => {
+      if (e) e.preventDefault();
+      await handleUnlockWithPin(pinInput);
+    },
+    [handleUnlockWithPin, pinInput]
+  );
+
+  const handlePinKeyAction = useCallback(
+    (action: PinKeypadKey | 'cancel') => {
+      if (pinBusy) return;
+      if (action === 'cancel') {
+        setShowPinPrompt(false);
+        setWifiPanelOpen(false);
+        setPinInput('');
+        setPinError(null);
+        return;
+      }
+      uiSfx.clickThunk();
+      setPinError(null);
+      const next = applyPinKeyAction(pinInput, action, {
+        minLength: PIN_MIN_LENGTH,
+        maxLength: PIN_MAX_LENGTH,
+      });
+      setPinInput(next.pin);
+      if (action === 'submit') {
+        if (next.shouldSubmit) {
+          void handleUnlockWithPin(next.pin);
+        } else {
+          uiSfx.lockedRattle();
+          setPinError(`Enter at least ${PIN_MIN_LENGTH} digits.`);
+          setPinShake(true);
+          window.setTimeout(() => setPinShake(false), 320);
+        }
+      }
+    },
+    [handleUnlockWithPin, pinBusy, pinInput]
+  );
+
+  // Full physical keyboard support for the 3x4 Wi-Fi Parent PIN keypad
+  useEffect(() => {
+    if (!open || parentUnlocked || !showPinPrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        return;
+      }
+      const mapped = mapKeyboardEventToPinAction(e.key);
+      if (!mapped) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handlePinKeyAction(mapped);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [handlePinKeyAction, open, parentUnlocked, showPinPrompt]);
 
   const handleToggleWifiRadio = useCallback(async () => {
     if (!unlockedPin) return;
@@ -634,100 +717,345 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
         </div>
       </div>
 
-      {/* Night Warmth & Mac Keys Avionics Toggle Tiles */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      {/* 2×2 Squircle Quick Toggle-Box Grid */}
+      <div data-testid="cc-quick-grid" className="xploreos-cc-quick-grid">
+        {/* 1. Night Warmth */}
         <button
           type="button"
           data-testid="cc-warm-light-toggle"
           aria-pressed={warmLightEnabled}
-          className={`xploreos-night-tile ${warmLightEnabled ? 'active' : ''}`}
+          className={`xploreos-cc-toggle-box ${warmLightEnabled ? 'active-warn' : ''}`}
           onMouseEnter={() => uiSfx.hoverPop()}
           onClick={() => {
             uiSfx.clickThunk();
             onToggleWarmLight();
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              className="xploreos-night-icon"
-              style={{
-                width: 36,
-                height: 36,
-                display: 'grid',
-                placeItems: 'center',
-                color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
-              }}
-            >
-              <Moon size={20} />
-            </div>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>Night Warmth</div>
-              <div
-                className="xploreos-night-sub"
-                style={{
-                  fontSize: 12,
-                  color: warmLightEnabled ? 'var(--xplore-semantic-warn)' : 'var(--xplore-text-muted)',
-                }}
-              >
-                {warmLightEnabled ? 'On' : 'Off'}
-              </div>
-            </div>
+          <span className="xploreos-cc-toggle-label">Night Warmth</span>
+          <div className="xploreos-cc-toggle-foot">
+            <span className={`xploreos-cc-icon-sq ${warmLightEnabled ? 'accent-amber' : ''}`} aria-hidden="true">
+              <Moon size={14} />
+            </span>
+            <span className={`xploreos-cc-status-pill ${warmLightEnabled ? 'tone-warn' : ''}`}>
+              {warmLightEnabled ? 'ON' : 'OFF'}
+            </span>
           </div>
-          <span className="xploreos-night-indicator" aria-hidden="true" />
         </button>
 
+        {/* 2. Mac Keys ⌘ */}
         <button
           type="button"
           data-testid="control-center-mac-keys-toggle"
           aria-pressed={macKeyboardMode}
-          className={`xploreos-night-tile ${macKeyboardMode ? 'active' : ''}`}
-          style={
-            macKeyboardMode
-              ? {
-                  borderColor: 'rgba(56, 189, 248, 0.65)',
-                  background:
-                    'linear-gradient(135deg, rgba(56, 189, 248, 0.18) 0%, rgba(16, 185, 129, 0.14) 100%)',
-                  boxShadow: 'inset 0 0 0 1px rgba(56, 189, 248, 0.2)',
-                }
-              : undefined
-          }
+          className={`xploreos-cc-toggle-box ${macKeyboardMode ? 'active-sky' : ''}`}
           onMouseEnter={() => uiSfx.hoverPop()}
           onClick={() => {
             uiSfx.clickThunk();
             onToggleMacKeyboardMode();
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                display: 'grid',
-                placeItems: 'center',
-                color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
-              }}
-            >
-              <Command size={19} />
-            </div>
-            <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600, color: 'inherit' }}>⌘ Keys (⌘+←→)</div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: macKeyboardMode ? 'var(--xplore-accent-cyan)' : 'var(--xplore-text-muted)',
-                }}
-              >
-                {macKeyboardMode ? 'On · macOS Shortcuts' : 'Off · Standard PC Keys'}
-              </div>
-            </div>
+          <span className="xploreos-cc-toggle-label">Mac Keys ⌘</span>
+          <div className="xploreos-cc-toggle-foot">
+            <span className={`xploreos-cc-icon-sq ${macKeyboardMode ? 'accent-sky' : ''}`} aria-hidden="true">
+              <Command size={14} />
+            </span>
+            <span className={`xploreos-cc-status-pill ${macKeyboardMode ? 'tone-sky' : ''}`}>
+              {macKeyboardMode ? 'ON' : 'OFF'}
+            </span>
           </div>
-          <span
-            className="xploreos-night-indicator"
-            aria-hidden="true"
-            style={macKeyboardMode ? { background: 'var(--xplore-accent-cyan)' } : undefined}
-          />
+        </button>
+
+        {/* 3. Read Aloud */}
+        <button
+          type="button"
+          data-testid="cc-read-aloud-toggle"
+          aria-pressed={effectiveReadAloud}
+          className={`xploreos-cc-toggle-box ${effectiveReadAloud ? 'active-ok' : ''}`}
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            if (onToggleReadAloud) {
+              onToggleReadAloud();
+            } else {
+              setInternalReadAloud((prev) => {
+                const next = !prev;
+                onNotify?.(next ? 'Read Aloud turned on' : 'Read Aloud turned off');
+                return next;
+              });
+            }
+          }}
+        >
+          <span className="xploreos-cc-toggle-label">Read Aloud</span>
+          <div className="xploreos-cc-toggle-foot">
+            <span className={`xploreos-cc-icon-sq ${effectiveReadAloud ? 'accent-purple' : ''}`} aria-hidden="true">
+              <BookOpen size={14} />
+            </span>
+            <span className={`xploreos-cc-status-pill ${effectiveReadAloud ? 'tone-ok' : ''}`}>
+              {effectiveReadAloud ? 'ON' : 'OFF'}
+            </span>
+          </div>
+        </button>
+
+        {/* 4. Wi-Fi (Tap to expand PIN gate / Wi-Fi manager below) */}
+        <button
+          type="button"
+          data-testid="cc-parent-wifi-btn"
+          aria-expanded={(!parentUnlocked && showPinPrompt) || (parentUnlocked && wifiPanelOpen)}
+          className={`xploreos-cc-toggle-box ${controls.wifiEnabled && controls.wifiConnected ? 'active-ok' : ''}`}
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            if (!parentUnlocked) {
+              setShowPinPrompt((prev) => {
+                const next = !prev;
+                setWifiPanelOpen(next);
+                setPinError(null);
+                if (next) {
+                  window.requestAnimationFrame(() => {
+                    wifiSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    pinFormRef.current?.focus();
+                  });
+                }
+                return next;
+              });
+            } else {
+              setWifiPanelOpen((prev) => !prev);
+            }
+          }}
+        >
+          <span className="xploreos-cc-toggle-label">Wi-Fi</span>
+          <div className="xploreos-cc-toggle-foot">
+            <span
+              className={`xploreos-cc-icon-sq ${
+                controls.wifiEnabled && controls.wifiConnected ? 'accent-emerald' : controls.wifiEnabled ? 'accent-amber' : ''
+              }`}
+              aria-hidden="true"
+            >
+              {controls.wifiEnabled ? <Wifi size={14} /> : <WifiOff size={14} />}
+            </span>
+            <span
+              className={`xploreos-cc-status-pill ${
+                controls.wifiEnabled && controls.wifiConnected ? 'tone-ok' : controls.wifiEnabled ? 'tone-warn' : ''
+              }`}
+              title={controls.wifiEnabled && controls.wifiConnected && controls.wifiSsid ? controls.wifiSsid : undefined}
+            >
+              {controls.wifiEnabled && controls.wifiConnected && controls.wifiSsid
+                ? controls.wifiSsid
+                : controls.wifiEnabled
+                  ? 'Setup'
+                  : 'Off'}
+            </span>
+          </div>
         </button>
       </div>
+
+      {/* Expandable Wi-Fi PIN Gate (3×4 Tactile Squircle Keypad) & Network Manager */}
+      {((!parentUnlocked && showPinPrompt) || (parentUnlocked && wifiPanelOpen)) && (
+        <div ref={wifiSectionRef} data-testid="cc-wifi-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {/* PIN Prompt (only for changing Wi-Fi SSID/password) */}
+          {!parentUnlocked && showPinPrompt && (
+            <form
+              ref={pinFormRef}
+              tabIndex={-1}
+              onSubmit={handleUnlockSubmit}
+              data-testid="cc-pin-form"
+              className={`xploreos-cc-tile ${pinShake ? 'xploreos-card-rattle' : ''}`}
+              style={{ outline: 'none', gap: 10 }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--xplore-text-secondary)' }}>
+                  Parent PIN · Wi-Fi Setup
+                </span>
+                <button
+                  type="button"
+                  className="xploreos-pill-btn"
+                  style={{ fontSize: 11.5, padding: '3px 9px' }}
+                  onClick={() => handlePinKeyAction('cancel')}
+                >
+                  Cancel
+                </button>
+              </div>
+
+              {/* Top PIN Dots */}
+              <div
+                data-testid="cc-pin-dots"
+                className="xploreos-cc-pin-dots"
+                role="status"
+                aria-label={`${pinInput.length} PIN digits entered`}
+              >
+                {Array.from({ length: Math.max(PIN_MIN_LENGTH, Math.min(PIN_MAX_LENGTH, pinInput.length)) }, (_, i) => (
+                  <span
+                    key={i}
+                    className={`xploreos-cc-pin-dot ${i < pinInput.length ? 'filled' : ''}`}
+                    aria-hidden="true"
+                  />
+                ))}
+              </div>
+
+              {/* Unified 3×4 Tactile Squircle Keypad */}
+              <div data-testid="cc-pin-keypad" className="xploreos-cc-keypad">
+                {PIN_KEYPAD_CELLS.map((cell) => {
+                  const isSubmit = cell.kind === 'submit';
+                  const isAction = cell.kind === 'action';
+                  const isReady = isSubmit && pinInput.length >= PIN_MIN_LENGTH;
+                  return (
+                    <button
+                      key={cell.key}
+                      type={isSubmit ? 'submit' : 'button'}
+                      data-testid={`cc-pin-key-${cell.key}`}
+                      aria-label={cell.ariaLabel}
+                      disabled={pinBusy || (isAction && pinInput.length === 0)}
+                      className={`xploreos-keypad-btn ${isAction ? 'is-action' : ''} ${
+                        isSubmit ? `is-submit ${isReady ? 'ready' : ''}` : ''
+                      }`}
+                      onClick={(e) => {
+                        if (isSubmit) {
+                          e.preventDefault();
+                        }
+                        handlePinKeyAction(cell.key);
+                      }}
+                    >
+                      {isSubmit && pinBusy ? '…' : cell.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {pinError && (
+                <div
+                  data-testid="cc-pin-error"
+                  role="alert"
+                  style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-semantic-stop)', textAlign: 'center' }}
+                >
+                  {pinError}
+                </div>
+              )}
+            </form>
+          )}
+
+          {/* Parent-Unlocked Wi-Fi Network Manager */}
+          {parentUnlocked && wifiPanelOpen && (
+            <div data-testid="cc-wifi-unlocked-panel" className="xploreos-cc-tile">
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button type="button" data-testid="cc-parent-lock-btn" className="xploreos-pill-btn" onClick={() => lockParentWifi()}>
+                  Lock
+                </button>
+                <button
+                  type="button"
+                  data-testid="cc-wifi-radio-toggle"
+                  disabled={togglingWifi}
+                  className={`xploreos-pill-btn ${controls.wifiEnabled ? 'xploreos-pill-green' : 'xploreos-pill-amber'}`}
+                  onClick={handleToggleWifiRadio}
+                >
+                  {controls.wifiEnabled ? 'Wi-Fi On' : 'Wi-Fi Off'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="cc-wifi-scan-btn"
+                  disabled={scanningWifi || !controls.wifiEnabled}
+                  className="xploreos-pill-btn"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={() => void handleScanWifi()}
+                >
+                  <RefreshCw size={12} />
+                  {scanningWifi ? 'Scanning' : 'Scan'}
+                </button>
+              </div>
+
+              {wifiFeedback && (
+                <div
+                  data-testid="cc-wifi-feedback"
+                  style={{
+                    fontSize: 12,
+                    color:
+                      wifiFeedback.tone === 'ok'
+                        ? 'var(--xplore-semantic-ok)'
+                        : wifiFeedback.tone === 'err'
+                          ? 'var(--xplore-semantic-stop)'
+                          : 'var(--xplore-semantic-warn)',
+                  }}
+                >
+                  {wifiFeedback.text}
+                </div>
+              )}
+
+              {controls.wifiEnabled && (
+                <div
+                  data-testid="cc-wifi-network-list"
+                  style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 196, overflowY: 'auto' }}
+                >
+                  {networks.map((net) => {
+                    const isConnected = Boolean(controls.wifiConnected && controls.wifiSsid === net.ssid);
+                    const isSelected = selectedSsid === net.ssid;
+                    return (
+                      <div key={net.ssid} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <button
+                          type="button"
+                          data-testid={`cc-wifi-ssid-${net.ssid}`}
+                          className={`xploreos-wifi-row ${isConnected ? 'connected' : isSelected ? 'selected' : ''}`}
+                          onClick={() => {
+                            if (isConnected) return;
+                            setSelectedSsid((prev) => (prev === net.ssid ? null : net.ssid));
+                            setWifiPassword('');
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <SignalBars signal={net.signal} />
+                            <span style={{ fontSize: 12.5, fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {net.ssid}
+                            </span>
+                          </div>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: isConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)' }}>
+                            {isConnected ? 'Connected' : isSelected ? '▲' : 'Join'}
+                          </span>
+                        </button>
+
+                        {isSelected && !isConnected && (
+                          <div style={{ display: 'flex', gap: 6 }}>
+                            <input
+                              type="password"
+                              data-testid="cc-wifi-password-input"
+                              value={wifiPassword}
+                              onChange={(e) => setWifiPassword(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  void handleConnectWifi(net.ssid);
+                                }
+                              }}
+                              placeholder="Wi-Fi password"
+                              style={{
+                                flex: 1,
+                                minWidth: 0,
+                                padding: '7px 10px',
+                                borderRadius: 10,
+                                border: '1px solid var(--xplore-accent-cyan)',
+                                background: 'var(--xplore-surface-input)',
+                                color: 'var(--xplore-text-primary)',
+                                fontSize: 12.5,
+                                outline: 'none',
+                              }}
+                            />
+                            <button
+                              type="button"
+                              data-testid="cc-wifi-connect-btn"
+                              disabled={connectingSsid === net.ssid}
+                              className="xploreos-pill-btn xploreos-pill-green"
+                              onClick={() => void handleConnectWifi(net.ssid)}
+                            >
+                              {connectingSsid === net.ssid ? '...' : 'Connect'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* USB & Bluetooth Gamepads (8BitDo, Switch, Xbox, PS, Generic HID) */}
       <div ref={controllersSectionRef} data-testid="cc-controllers-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -841,7 +1169,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
             {/* Connected & Paired Controllers */}
             {gpState.controllers.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {gpState.controllers.map((pad) => (
                   <div
                     key={pad.id}
@@ -905,7 +1233,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
 
             {/* Newly Discovered Bluetooth Gamepads */}
             {gpState.discovered.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--xplore-text-muted)', textTransform: 'uppercase' }}>
                   Nearby Gamepads
                 </div>
@@ -936,292 +1264,6 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                     </button>
                   </div>
                 ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Wi-Fi Status Footer Row + PIN-Gated SSID Setup */}
-      <div ref={wifiSectionRef} data-testid="cc-wifi-section" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <button
-          type="button"
-          data-testid="cc-parent-wifi-btn"
-          className="xploreos-cc-wifi-btn"
-          onClick={() => {
-            uiSfx.clickThunk();
-            if (!parentUnlocked) {
-              setShowPinPrompt((s) => !s);
-              setPinError(null);
-              window.requestAnimationFrame(() => pinInputRef.current?.focus());
-            }
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-            {controls.wifiEnabled ? (
-              <Wifi
-                size={16}
-                color={controls.wifiConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)'}
-              />
-            ) : (
-              <WifiOff size={16} color="var(--xplore-text-muted)" />
-            )}
-            <span
-              style={{
-                fontSize: 13,
-                fontWeight: 600,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              Wi-Fi ·{' '}
-              <span style={{ color: 'var(--xplore-text-muted)', fontWeight: 500 }}>
-                {controls.wifiEnabled && controls.wifiConnected && controls.wifiSsid
-                  ? controls.wifiSsid
-                  : controls.wifiEnabled
-                    ? 'Not Connected'
-                    : 'Off'}
-              </span>
-            </span>
-          </div>
-          {controls.wifiEnabled && controls.wifiConnected ? (
-            <SignalBars signal={controls.wifiSignal} />
-          ) : (
-            <Lock size={13} color="var(--xplore-text-muted)" />
-          )}
-        </button>
-
-        {/* PIN Prompt (only for changing Wi-Fi SSID/password) */}
-        {!parentUnlocked && showPinPrompt && (
-          <form
-            onSubmit={handleUnlockSubmit}
-            data-testid="cc-pin-form"
-            className={`xploreos-cc-tile ${pinShake ? 'xploreos-card-rattle' : ''}`}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-secondary)' }}>
-                Parent PIN for Wi-Fi Setup
-              </span>
-              <button
-                type="button"
-                className="xploreos-menu-item"
-                style={{ fontSize: 11.5, padding: '2px 6px', color: 'var(--xplore-text-muted)' }}
-                onClick={() => {
-                  setShowPinPrompt(false);
-                  setPinInput('');
-                  setPinError(null);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input
-                ref={pinInputRef}
-                type="password"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                maxLength={8}
-                data-testid="cc-pin-input"
-                value={pinInput}
-                onChange={(e) => {
-                  setPinError(null);
-                  setPinInput(e.target.value.replace(/\D/g, '').slice(0, 8));
-                }}
-                placeholder="PIN"
-                className="xploreos-story-input"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: '7px 10px',
-                  borderRadius: 8,
-                  border: '1px solid var(--xplore-border-strong)',
-                  background: 'var(--xplore-surface-input)',
-                  color: 'var(--xplore-text-primary)',
-                  fontSize: 15,
-                  letterSpacing: 4,
-                  outline: 'none',
-                }}
-              />
-              <button
-                type="submit"
-                data-testid="cc-pin-unlock-btn"
-                disabled={pinBusy}
-                className="xploreos-pill-btn xploreos-pill-green"
-              >
-                {pinBusy ? '...' : 'Unlock'}
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 }}>
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  className="xploreos-keypad-btn"
-                  onClick={() => {
-                    uiSfx.clickThunk();
-                    setPinError(null);
-                    setPinInput((p) => (p.length < 8 ? `${p}${d}` : p));
-                  }}
-                >
-                  {d}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="xploreos-keypad-btn"
-                onClick={() => {
-                  setPinInput('');
-                  setPinError(null);
-                }}
-                style={{ fontSize: 12 }}
-              >
-                CLR
-              </button>
-              <button
-                type="button"
-                className="xploreos-keypad-btn"
-                onClick={() => {
-                  uiSfx.clickThunk();
-                  setPinInput((p) => (p.length < 8 ? `${p}0` : p));
-                }}
-              >
-                0
-              </button>
-              <button
-                type="button"
-                className="xploreos-keypad-btn"
-                onClick={() => setPinInput((p) => p.slice(0, -1))}
-              >
-                ⌫
-              </button>
-            </div>
-            {pinError && (
-              <div data-testid="cc-pin-error" style={{ fontSize: 12, color: 'var(--xplore-semantic-stop)' }}>
-                {pinError}
-              </div>
-            )}
-          </form>
-        )}
-
-        {/* Parent-Unlocked Wi-Fi Network Manager */}
-        {parentUnlocked && (
-          <div data-testid="cc-wifi-unlocked-panel" className="xploreos-cc-tile">
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button type="button" data-testid="cc-parent-lock-btn" className="xploreos-pill-btn" onClick={() => lockParentWifi()}>
-                Lock
-              </button>
-              <button
-                type="button"
-                data-testid="cc-wifi-radio-toggle"
-                disabled={togglingWifi}
-                className={`xploreos-pill-btn ${controls.wifiEnabled ? 'xploreos-pill-green' : 'xploreos-pill-amber'}`}
-                onClick={handleToggleWifiRadio}
-              >
-                {controls.wifiEnabled ? 'Wi-Fi On' : 'Wi-Fi Off'}
-              </button>
-              <button
-                type="button"
-                data-testid="cc-wifi-scan-btn"
-                disabled={scanningWifi || !controls.wifiEnabled}
-                className="xploreos-pill-btn"
-                style={{ marginLeft: 'auto' }}
-                onClick={() => void handleScanWifi()}
-              >
-                <RefreshCw size={12} />
-                {scanningWifi ? 'Scanning' : 'Scan'}
-              </button>
-            </div>
-
-            {wifiFeedback && (
-              <div
-                data-testid="cc-wifi-feedback"
-                style={{
-                  fontSize: 12,
-                  color:
-                    wifiFeedback.tone === 'ok'
-                      ? 'var(--xplore-semantic-ok)'
-                      : wifiFeedback.tone === 'err'
-                        ? 'var(--xplore-semantic-stop)'
-                        : 'var(--xplore-semantic-warn)',
-                }}
-              >
-                {wifiFeedback.text}
-              </div>
-            )}
-
-            {controls.wifiEnabled && (
-              <div
-                data-testid="cc-wifi-network-list"
-                style={{ display: 'flex', flexDirection: 'column', gap: 5, maxHeight: 170, overflowY: 'auto' }}
-              >
-                {networks.map((net) => {
-                  const isConnected = Boolean(controls.wifiConnected && controls.wifiSsid === net.ssid);
-                  const isSelected = selectedSsid === net.ssid;
-                  return (
-                    <div key={net.ssid} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <button
-                        type="button"
-                        data-testid={`cc-wifi-ssid-${net.ssid}`}
-                        className={`xploreos-wifi-row ${isConnected ? 'connected' : isSelected ? 'selected' : ''}`}
-                        onClick={() => {
-                          if (isConnected) return;
-                          setSelectedSsid((prev) => (prev === net.ssid ? null : net.ssid));
-                          setWifiPassword('');
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <SignalBars signal={net.signal} />
-                          <span style={{ fontSize: 12.5, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {net.ssid}
-                          </span>
-                        </div>
-                        <span style={{ fontSize: 11, color: isConnected ? 'var(--xplore-semantic-ok)' : 'var(--xplore-text-muted)' }}>
-                          {isConnected ? 'Connected' : isSelected ? '▲' : 'Join'}
-                        </span>
-                      </button>
-
-                      {isSelected && !isConnected && (
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <input
-                            type="password"
-                            data-testid="cc-wifi-password-input"
-                            value={wifiPassword}
-                            onChange={(e) => setWifiPassword(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                void handleConnectWifi(net.ssid);
-                              }
-                            }}
-                            placeholder="Wi-Fi password"
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              padding: '6px 9px',
-                              borderRadius: 8,
-                              border: '1px solid var(--xplore-accent-cyan)',
-                              background: 'var(--xplore-surface-input)',
-                              color: 'var(--xplore-text-primary)',
-                              fontSize: 12.5,
-                              outline: 'none',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            data-testid="cc-wifi-connect-btn"
-                            disabled={connectingSsid === net.ssid}
-                            className="xploreos-pill-btn xploreos-pill-green"
-                            onClick={() => void handleConnectWifi(net.ssid)}
-                          >
-                            {connectingSsid === net.ssid ? '...' : 'Connect'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
               </div>
             )}
           </div>

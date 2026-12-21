@@ -398,6 +398,22 @@ export interface ChecklistSnapshot {
   guideId: string;
 }
 
+export function readTodayChecklistSummary(
+  sqlite: SqlDb,
+  profileId: string,
+  now = Date.now()
+): { done: number; total: number; guideId: string } {
+  const bounds = todayBounds(now);
+  materialize(sqlite, profileId, bounds, now);
+  const items = dayItems(sqlite, profileId, bounds.day);
+  const done = items.filter((item) => item.status === 'done' || item.status === 'approved').length;
+  return {
+    done,
+    total: items.length,
+    guideId: guideFor(sqlite, profileId),
+  };
+}
+
 export function loadChecklist(sqlite: SqlDb, profileId: string, day: string | undefined, options: HomeschoolOptions = {}): ChecklistSnapshot | { ok: false; error: string } {
   const now = options.now ?? Date.now();
   const bounds = day ? dayBounds(day) : todayBounds(now);

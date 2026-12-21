@@ -21,7 +21,6 @@
       --wu-mat: #10151e;
       --wu-mat-line: rgba(255, 255, 255, 0.08);
       --wu-mat-ten: rgba(56, 189, 248, 0.45);
-      --wu-cp-bg: #0f141c;
       --wu-tag: #f59e0b;
     }
     [data-visual-theme="toybox"] {
@@ -37,7 +36,6 @@
       --wu-mat: #fffbeb;
       --wu-mat-line: rgba(30, 41, 59, 0.14);
       --wu-mat-ten: #1e293b;
-      --wu-cp-bg: #ffffff;
       --wu-tag: #c2410c;
     }
     [data-visual-theme="fieldcraft"] {
@@ -53,8 +51,7 @@
       --wu-mat: #fbf9f3;
       --wu-mat-line: rgba(28, 42, 36, 0.12);
       --wu-mat-ten: #2d7a53;
-      --wu-cp-bg: #1c2a24;
-      --wu-tag: #e8b04a;
+      --wu-tag: #9a5b0b;
     }
     [data-visual-theme="maker"] {
       --wu-key: #202328;
@@ -69,8 +66,7 @@
       --wu-mat: #ffffff;
       --wu-mat-line: rgba(24, 27, 32, 0.1);
       --wu-mat-ten: #ff5a1f;
-      --wu-cp-bg: #202328;
-      --wu-tag: #ff8a4c;
+      --wu-tag: #c2410c;
     }
 
     .wu-main {
@@ -135,8 +131,8 @@
     }
     .wu-key-btn {
       position: relative;
-      min-height: 38px;
-      border-radius: 9px;
+      min-height: 40px;
+      border-radius: 10px;
       border: var(--xg-border-width) solid var(--xg-border-strong);
       background: var(--xg-surface-2);
       box-shadow: var(--xg-btn-shadow);
@@ -146,7 +142,8 @@
       padding: 0;
       transition: transform 90ms ease, border-color 110ms ease;
     }
-    .wu-key-btn:hover { border-color: var(--xg-accent); transform: translateY(-1px); }
+    .wu-key-btn:hover { border-color: var(--xg-accent); }
+    .wu-key-btn:active { transform: scale(0.97); box-shadow: none; }
     .wu-key-btn.is-current { background: var(--xg-accent); color: var(--xg-accent-ink); }
     .wu-key-btn.is-done::after,
     .wu-key-btn.is-clean::after {
@@ -278,22 +275,31 @@
     .wu-lesson-card { gap: 8px; flex: none; }
     .wu-lesson-strip {
       display: flex;
-      gap: 4px;
+      gap: 6px;
       overflow-x: auto;
-      padding-bottom: 3px;
+      padding-bottom: 4px;
     }
     .wu-lesson-chip {
       flex: none;
-      width: 32px;
-      height: 30px;
-      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 40px;
+      min-height: 40px;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
       border: var(--xg-border-width) solid var(--xg-border-strong);
       background: var(--xg-surface-2);
+      box-shadow: var(--xg-btn-shadow);
       font-family: var(--xg-font-mono);
       font-weight: 800;
-      font-size: 12.5px;
+      font-size: 13px;
       padding: 0;
+      transition: border-color 110ms ease, transform 90ms ease;
     }
+    .wu-lesson-chip:hover { border-color: var(--xg-accent); }
+    .wu-lesson-chip:active { transform: scale(0.97); box-shadow: none; }
     .wu-lesson-chip.is-done { border-color: var(--xg-ok); color: var(--xg-ok); }
     .wu-lesson-chip.is-current { background: var(--xg-accent); color: var(--xg-accent-ink); border-color: var(--xg-accent); }
 
@@ -540,83 +546,143 @@
       flex-wrap: wrap;
     }
 
-    /* ---------- Co-Pilot strip (Mock 22 style) ---------- */
+    /* ---------- Unified 3-Zone Boxed Co-Pilot Footer Bar ---------- */
     .wu-copilot {
       flex: none;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 6px 12px;
-      align-items: center;
-      padding: 9px 12px;
+      grid-template-columns: auto minmax(200px, 1fr) auto;
+      align-items: stretch;
+      gap: 10px;
+      padding: 10px 12px;
       border-radius: var(--xg-radius);
-      border: var(--xg-border-width) solid var(--xg-border);
-      background: var(--wu-cp-bg);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      color: var(--xg-ink);
       box-shadow: var(--xg-shadow);
     }
-    [data-visual-theme="fieldcraft"] .wu-copilot,
-    [data-visual-theme="maker"] .wu-copilot { color: #f4f1ea; }
-    .wu-cp-top {
+    .wu-cp-left {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      max-width: 280px;
+    }
+    .wu-nudge {
+      min-height: 44px;
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      align-self: flex-start;
+    }
+    .wu-cp-meta {
       display: flex;
       align-items: center;
-      gap: 8px;
-      min-width: 0;
+      gap: 6px;
       flex-wrap: wrap;
+      min-width: 0;
     }
     .wu-mcp-tag {
       font-family: var(--xg-font-mono);
-      font-size: 12.5px;
+      font-size: 11.5px;
       font-weight: 700;
       color: var(--wu-tag);
-      padding: 2px 9px;
-      border-radius: 999px;
+      padding: 2px 7px;
+      border-radius: 6px;
       border: 1px solid currentColor;
       background: rgba(245, 158, 11, 0.1);
-      max-width: 100%;
+      max-width: 260px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .wu-mcp-tag.is-idle { opacity: 0.55; }
-    .wu-cp-brand { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.85; }
-    .wu-cp-mode { font-size: 11.5px; font-weight: 700; opacity: 0.65; }
+    .wu-mcp-tag.is-idle {
+      color: var(--xg-muted);
+      border-color: var(--xg-border);
+      background: var(--xg-surface-2);
+    }
+    .wu-cp-mode {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--xg-border);
+      background: var(--xg-surface-2);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--xg-muted);
+      white-space: nowrap;
+    }
+    .wu-cp-mode.is-live {
+      color: var(--xg-ok);
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.14);
+    }
     .wu-hint {
-      grid-column: 1 / 2;
       margin: 0;
-      padding: 7px 11px;
-      border-radius: 9px;
-      border: 1px solid rgba(128, 128, 128, 0.35);
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
       font-size: calc(var(--xg-body) * 0.9);
       font-weight: 600;
-      line-height: 1.35;
+      line-height: 1.38;
     }
-    .wu-cp-actions {
-      grid-column: 2 / 3;
-      grid-row: 1 / span 2;
+    .wu-cp-right {
       display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
+      align-items: center;
     }
     .wu-talk {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 8px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px dashed rgba(128, 128, 128, 0.5);
-      font-size: 12px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
+      box-shadow: var(--xg-btn-shadow);
+      font-size: 13px;
       font-weight: 700;
-      opacity: 0.85;
+      white-space: nowrap;
+      touch-action: none;
       user-select: none;
+      transition: border-color 110ms ease, background 110ms ease, transform 90ms ease;
     }
-    .wu-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
-    .wu-wave i { display: block; width: 2px; border-radius: 2px; background: #2dd4bf; }
-    .wu-wave i:nth-child(n + 7) { background: #f59e0b; }
+    .wu-talk:hover:not(:disabled) {
+      border-color: var(--xg-accent);
+    }
+    .wu-talk:active:not(:disabled) {
+      transform: scale(0.97);
+      box-shadow: none;
+    }
+    .wu-talk[aria-pressed="true"] {
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--xg-ok);
+    }
+    .wu-wave { display: inline-flex; align-items: center; gap: 2px; height: 18px; flex: none; }
+    .wu-wave i { display: block; width: 2px; border-radius: 2px; background: var(--xg-accent); opacity: 0.85; transition: transform 140ms ease, opacity 140ms ease; }
+    .wu-wave i:nth-child(n + 7) { background: var(--xg-warn); }
+    .wu-wave.is-busy i { opacity: 1; transform: scaleY(1.22); }
+    [data-motion="reduce"] .wu-wave i { transition: none; }
+
+    @media (max-width: 900px) {
+      .wu-copilot { grid-template-columns: 1fr; }
+      .wu-cp-left { max-width: none; }
+      .wu-talk { width: 100%; }
+    }
 
     @media (max-width: 780px) {
       .wu-keys-grid { grid-template-columns: 1fr; }
-      .wu-copilot { grid-template-columns: 1fr; }
-      .wu-cp-actions { grid-column: auto; grid-row: auto; flex-direction: row; flex-wrap: wrap; }
     }
   </style>
 </head>
@@ -724,21 +790,23 @@
       </section>
 
       <!-- Co-Pilot strip -->
-      <section class="wu-copilot" aria-label="Sparky co-pilot">
-        <div class="wu-cp-top">
-          <span class="wu-cp-brand">✦ Sparky Co-Pilot</span>
-          <code class="wu-mcp-tag is-idle" id="mcpTag">[mcp: standing by]</code>
-          <span class="wu-cp-mode" id="cpMode">Offline Tutor</span>
+      <section class="wu-copilot" aria-label="Sparky Co-Pilot" data-testid="sparky-copilot-bar">
+        <div class="wu-cp-left">
+          <button type="button" class="xg-btn xg-btn-primary wu-nudge" id="nudgeBtn" data-testid="sparky-copilot-nudge">✦ Nudge Me</button>
+          <div class="wu-cp-meta">
+            <code class="wu-mcp-tag is-idle" id="mcpTag" data-testid="sparky-copilot-mcp-tag">[mcp: ready]</code>
+            <span class="wu-cp-mode" id="cpMode" data-testid="sparky-copilot-status">Local Coach</span>
+          </div>
         </div>
-        <p class="wu-hint" id="hintText" aria-live="polite">Stuck? Tap ✦ Nudge Me for a question that helps you think — never the answer.</p>
-        <div class="wu-cp-actions">
-          <button type="button" class="xg-btn xg-btn-sm xg-btn-primary" id="nudgeBtn">✦ Nudge Me</button>
-          <span class="wu-talk" aria-label="Hold Right Cmd to Talk">
-            <span class="wu-wave" aria-hidden="true">
-              <i style="height:5px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:12px"></i><i style="height:6px"></i><i style="height:11px"></i><i style="height:15px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:5px"></i>
+        <p class="wu-hint" id="hintText" role="status" aria-live="polite" data-testid="sparky-copilot-hint">Stuck? Tap ✦ Nudge Me for a question that helps you think — never the answer.</p>
+        <div class="wu-cp-right">
+          <button type="button" class="wu-talk" id="talkBtn" aria-pressed="false" data-testid="sparky-copilot-talk">
+            <span aria-hidden="true">🎙</span>
+            <span id="talkText">Hold Right Cmd to Talk</span>
+            <span class="wu-wave" id="wave" aria-hidden="true">
+              <i style="height:5px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:12px"></i><i style="height:6px"></i><i style="height:11px"></i><i style="height:15px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:13px"></i><i style="height:6px"></i>
             </span>
-            Hold Right Cmd to Talk
-          </span>
+          </button>
         </div>
       </section>
 

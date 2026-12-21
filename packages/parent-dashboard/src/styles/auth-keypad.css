@@ -1,0 +1,274 @@
+/* ============================================================================
+ * XploreOS Parent Gateway (:8443) — Unified 3x4 Tactile Squircle PIN Keypad
+ * Adapts automatically to [data-theme='light'] & [data-theme='dark'] via --gw-*
+ * Performance rule: ZERO backdrop-filter: blur(...) anywhere.
+ * ============================================================================ */
+
+.gw-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.auth-card.gw-auth-card {
+  width: 100%;
+  max-width: 360px;
+  padding: 20px;
+  border-radius: var(--gw-radius-tile, 22px);
+  box-shadow: var(--gw-shadow-tile);
+  gap: 14px;
+}
+
+.gw-auth-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+
+.gw-auth-head .auth-badge-row {
+  margin-bottom: 4px;
+}
+
+.gw-auth-head .panel-subtitle {
+  margin: 2px 0 0;
+  line-height: 1.4;
+}
+
+/* First-run 2-step pill bar */
+.gw-first-run-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.gw-first-run-step {
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.09s ease;
+}
+
+.gw-first-run-step.is-active {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+  font-weight: 700;
+}
+
+.gw-first-run-step.is-done {
+  background: var(--gw-surface-elevated);
+  border-color: var(--gw-border-strong);
+  color: var(--gw-ink);
+}
+
+.gw-first-run-step:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.gw-first-run-step:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* PIN progress dots bar */
+.gw-pin-dots-bar {
+  position: relative;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: var(--gw-keypad-radius, 14px);
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gw-pin-dots-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 20px;
+}
+
+.gw-pin-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 5px;
+  border: 2px solid var(--gw-border-strong);
+  background: transparent;
+  transition: background 0.11s ease, border-color 0.11s ease, transform 0.11s ease;
+}
+
+.gw-pin-dot.is-filled {
+  background: var(--gw-emerald);
+  border-color: var(--gw-emerald);
+  transform: scale(1.08);
+}
+
+.gw-pin-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.11s ease, border-color 0.11s ease, color 0.11s ease, transform 0.09s ease;
+}
+
+.gw-pin-clear-btn:hover:not(:disabled),
+.gw-pin-clear-btn:focus-visible {
+  background: var(--gw-surface-hover);
+  border-color: var(--gw-border-strong);
+  color: var(--gw-ink);
+  outline: none;
+}
+
+.gw-pin-clear-btn:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.95);
+}
+
+/* 3x4 Tactile Squircle PIN Keypad Grid */
+.gw-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gw-keypad-gap, 10px);
+  width: 100%;
+}
+
+.gw-pin-cell {
+  min-height: var(--gw-keypad-cell-min-h, 56px);
+  padding: 0 8px;
+  border-radius: var(--gw-keypad-radius, 14px);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink);
+  font-family: var(--gw-font-sans);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 0.11s ease, border-color 0.11s ease, color 0.11s ease, transform 0.09s ease;
+}
+
+@media (min-width: 640px) {
+  .gw-pin-cell {
+    min-height: var(--gw-keypad-cell-modal-min-h, 60px);
+  }
+}
+
+.gw-pin-cell:hover:not(:disabled) {
+  background: var(--gw-surface-hover);
+  border-color: var(--gw-border-strong);
+}
+
+.gw-pin-cell:focus-visible {
+  outline: 2px solid var(--gw-blue);
+  outline-offset: 2px;
+  border-color: var(--gw-border-strong);
+}
+
+.gw-pin-cell:active:not(:disabled) {
+  transform: scale(var(--gw-keypad-press-scale, 0.96));
+}
+
+.gw-pin-cell--action {
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-secondary);
+}
+
+.gw-pin-cell--action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gw-pin-cell--submit {
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-dim);
+}
+
+.gw-pin-cell--submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gw-pin-cell--submit.is-ready {
+  background: var(--gw-emerald);
+  border-color: var(--gw-emerald);
+  color: var(--gw-emerald-on-solid);
+}
+
+.gw-pin-cell--submit.is-ready:hover:not(:disabled) {
+  background: var(--gw-emerald-bright);
+  border-color: var(--gw-emerald-bright);
+}
+
+.gw-auth-kbd-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--gw-ink-dim);
+}
+
+.gw-auth-secondary-row {
+  display: flex;
+  justify-content: center;
+}
+
+.gw-auth-back-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.11s ease, border-color 0.11s ease, color 0.11s ease, transform 0.09s ease;
+}
+
+.gw-auth-back-btn:hover:not(:disabled) {
+  background: var(--gw-surface-hover);
+  border-color: var(--gw-border-strong);
+  color: var(--gw-ink);
+}
+
+.gw-auth-back-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}

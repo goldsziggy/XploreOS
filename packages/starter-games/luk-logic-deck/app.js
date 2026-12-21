@@ -39,6 +39,14 @@ const els = {
   nudgeBtn: document.getElementById('nudgeBtn'),
   wave: document.getElementById('wave'),
   talkLabel: document.getElementById('talkLabel'),
+  talkText: document.getElementById('talkText'),
+};
+
+const COPILOT = {
+  nudgeLabel: '✦ Nudge Me',
+  talkLabel: 'Hold Right Cmd to Talk',
+  offlineBadge: 'Local Coach',
+  liveBadge: 'Sparky MCP · Live',
 };
 
 const TIER_NAMES = { core: 'Core', medium: 'Medium', hard: 'Hard' };
@@ -65,6 +73,7 @@ const state = {
   nudgeBusy: false,
   talking: false,
   talkStartedAt: 0,
+  talkPointerHandled: false,
   dragTile: null,
 };
 
@@ -137,18 +146,20 @@ function mandalaSvg(kind, variant = 0) {
 }
 
 function buildWaveform() {
-  const heights = [
-    18, 26, 36, 52, 68, 86, 62, 44, 72, 92, 58, 38,
-    46, 80, 96, 64, 42, 34, 60, 88, 70, 48, 36, 54,
-    78, 94, 66, 44, 38, 62, 82, 56, 38, 28, 22, 16,
-  ];
+  const heights = [30, 52, 82, 46, 68, 92, 54, 78, 42, 64, 86, 36];
   els.wave.innerHTML = heights
     .map((h, i) => {
-      const warm = i >= 19 ? ' class="is-warm"' : '';
-      const delay = (i * 35) % 600;
-      return `<span${warm} style="height:${h}%;animation-delay:${delay}ms"></span>`;
+      const warm = i >= 6 ? ' class="is-warm"' : '';
+      return `<span${warm} style="height:${h}%"></span>`;
     })
     .join('');
+}
+
+function setCopilotBadge(live) {
+  state.mcpLive = Boolean(live);
+  if (!els.copilotBadge) return;
+  els.copilotBadge.textContent = state.mcpLive ? COPILOT.liveBadge : COPILOT.offlineBadge;
+  els.copilotBadge.classList.toggle('is-live', state.mcpLive);
 }
 
 // ---------------------------------------------------------------------------
@@ -683,10 +694,7 @@ function applyMcpCommand(command) {
   if (!command || typeof command !== 'object' || !state.deck) return;
   const toolName = String(command.toolName || '');
   const isLocal = !command.commandId || String(command.commandId).startsWith('local-');
-  state.mcpLive = !isLocal;
-
-  els.copilotBadge.textContent = state.mcpLive ? '✦ Sparky MCP · Live' : '✦ Sparky · Offline Tutor';
-  els.copilotBadge.classList.toggle('is-live', state.mcpLive);
+  setCopilotBadge(!isLocal);
 
   const ev = evaluatePlacements(state.deck, state.placements);
   const explicitTiles = extractTileNumbers(command);
@@ -786,14 +794,19 @@ async function askCoPilot({ nudge = true, prompt } = {}) {
       res = await mcp.askCoPilot({ nudge, prompt, state: buildMcpState() });
     }
     if (!res) {
-      // Offline / no MCP bridge fallback: deterministic Socratic hint
+      // Offline / no MCP bridge fallback: deterministic Local Coach Socratic hint + TTS
+      setCopilotBadge(false);
       const localCmd = buildLocalFallbackCommand();
       applyMcpCommand(localCmd);
       if (localCmd.spokenHint) {
         void sdk.speak(localCmd.spokenHint);
       }
+    } else if (!res.commandId || String(res.commandId).startsWith('local-')) {
+      setCopilotBadge(false);
+      const text = els.hintText.textContent?.trim();
+      if (text) void sdk.speak(text);
     }
-    // Note: when mcp.askCoPilot returns a command, sdk.mcp already dispatched onCommand & spokenHint.
+    // Note: when mcp.askCoPilot returns a live command, sdk.mcp already dispatched onCommand & spokenHint.
   } finally {
     state.nudgeBusy = false;
     els.nudgeBtn.setAttribute('aria-busy', 'false');
@@ -933,38 +946,76 @@ els.readBtn.addEventListener('click', () => {
 });
 els.nudgeBtn.addEventListener('click', () => void askCoPilot({ nudge: true }));
 
+function setTalkingUi(active) {
+  state.talking = Boolean(active);
+  els.wave?.classList.toggle('is-busy', state.talking);
+  els.talkLabel?.setAttribute('aria-pressed', String(state.talking));
+  if (els.talkText) {
+    els.talkText.textContent = state.talking ? 'Listening…' : COPILOT.talkLabel;
+  }
+}
+
+async function startTalk() {
+  if (state.talking) return;
+  state.talkStartedAt = Date.now();
+  setTalkingUi(true);
+  sdk.sfx('dictation-start');
+  let started = null;
+  try {
+    started = await sdk.startDictation?.();
+  } catch {
+    started = null;
+  }
+  if (!started?.ok) {
+    setTalkingUi(false);
+    setCopilotBadge(false);
+    void askCoPilot({ nudge: true });
+  }
+}
+
+async function stopTalk() {
+  if (!state.talking) return;
+  setTalkingUi(false);
+  sdk.sfx('dictation-stop');
+  let res = null;
+  try {
+    res = await sdk.stopDictation?.();
+  } catch {
+    res = null;
+  }
+  if (res?.text && res.text.trim()) {
+    handleVoiceInput(res.text);
+  } else {
+    void askCoPilot({ nudge: true });
+  }
+}
+
 if (els.talkLabel) {
-  const stopTalk = async () => {
-    if (!state.talking) return;
-    state.talking = false;
-    els.wave.classList.remove('is-busy');
-    els.talkLabel.textContent = '🎙 Hold Right Cmd to Talk';
-    const res = await sdk.stopDictation?.();
-    if (res?.text) handleVoiceInput(res.text);
-  };
-  els.talkLabel.addEventListener('pointerdown', async (e) => {
+  els.talkLabel.addEventListener('pointerdown', (e) => {
     e.preventDefault();
+    state.talkPointerHandled = true;
     if (state.talking) {
-      await stopTalk();
+      void stopTalk();
       return;
     }
-    state.talking = true;
-    state.talkStartedAt = Date.now();
-    els.wave.classList.add('is-busy');
-    els.talkLabel.textContent = '● Listening...';
-    const started = await sdk.startDictation?.();
-    if (!started?.ok) {
-      state.talking = false;
-      els.wave.classList.remove('is-busy');
-      els.talkLabel.textContent = '🎙 Hold Right Cmd to Talk';
-      void askCoPilot({ nudge: true });
-    }
+    void startTalk();
   });
   els.talkLabel.addEventListener('pointerup', () => {
     if (state.talking && Date.now() - state.talkStartedAt > 260) void stopTalk();
   });
+  els.talkLabel.addEventListener('pointerleave', () => {
+    if (state.talking && Date.now() - state.talkStartedAt > 260) void stopTalk();
+  });
   els.talkLabel.addEventListener('pointercancel', () => {
     if (state.talking) void stopTalk();
+  });
+  els.talkLabel.addEventListener('click', () => {
+    if (state.talkPointerHandled) {
+      state.talkPointerHandled = false;
+      return;
+    }
+    if (state.talking) void stopTalk();
+    else void startTalk();
   });
 }
 
@@ -993,6 +1044,13 @@ function handleVoiceInput(rawText) {
 }
 
 window.addEventListener('keydown', (e) => {
+  if (e.code === 'MetaRight') {
+    if (!e.repeat && !state.talking) {
+      e.preventDefault();
+      void startTalk();
+    }
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -1039,6 +1097,17 @@ window.addEventListener('keydown', (e) => {
     sdk.sfx('press-detent');
     renderAll();
   }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.code === 'MetaRight' && state.talking) {
+    e.preventDefault();
+    void stopTalk();
+  }
+});
+
+window.addEventListener('blur', () => {
+  if (state.talking) void stopTalk();
 });
 
 // ---------------------------------------------------------------------------

@@ -1,121 +1,192 @@
-import React from 'react';
-import type { PickerProfile } from '@xploreos/shared';
+import React, { useState } from 'react';
+import { AGE_THEMES, THEME_TOKENS, type AgeTheme, type PickerProfile } from '@xploreos/shared';
+import { Coins, Compass, Lock, Mail, Rocket, ShieldCheck, Sparkles } from 'lucide-react';
+import { uiSfx } from '../utils/sound-fx';
 import { NewPinForm, PinPad } from './PinPad';
+import '../styles/gates-grid.css';
 
-export const ProfilePicker: React.FC<{
+function resolveAgeTheme(theme?: string): AgeTheme {
+  return AGE_THEMES.includes(theme as AgeTheme) ? (theme as AgeTheme) : 'explorers';
+}
+
+function formatAgeTierLabel(theme?: string): string {
+  const resolved = resolveAgeTheme(theme);
+  const tokens = THEME_TOKENS[resolved];
+  const shortLabel = resolved === 'little' ? 'Little' : tokens.label;
+  return `${shortLabel} · ${tokens.ages}`;
+}
+
+function accentForTheme(theme: AgeTheme): 'amber' | 'emerald' | 'sky' {
+  if (theme === 'little') return 'amber';
+  if (theme === 'adventurers') return 'sky';
+  return 'emerald';
+}
+
+const GuidePortraitBadge: React.FC<{ guideId: string }> = ({ guideId }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="xg-profile-guide-badge" title={`Guide: ${guideId}`} aria-hidden="true">
+      {failed ? (
+        <Sparkles size={14} />
+      ) : (
+        <img
+          src={`/games/guides/${guideId}/portrait.jpg`}
+          alt=""
+          className="xg-profile-guide-img"
+          onError={() => setFailed(true)}
+        />
+      )}
+    </span>
+  );
+};
+
+export interface ProfilePickerProps {
   profiles: PickerProfile[];
   unreadByChild?: Record<string, number>;
   mustChangePin: boolean;
   pinError: string | null;
+  pinBusy?: boolean;
   showParentPin: boolean;
   onPickChild: (profile: PickerProfile) => void;
   onPickParent: () => void;
   onCancelParent: () => void;
   onSubmitPin: (pin: string) => void;
   onSubmitNewPin: (pin: string) => void;
-}> = ({
+}
+
+export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   profiles,
   unreadByChild = {},
   mustChangePin,
   pinError,
+  pinBusy = false,
   showParentPin,
   onPickChild,
   onPickParent,
   onCancelParent,
   onSubmitPin,
   onSubmitNewPin,
-}) => (
-  <div data-testid="profile-picker" className="xploreos-profile-picker">
-    <div style={{ textAlign: 'center' }}>
-      <div
-        style={{
-          fontSize: 13,
-          fontWeight: 700,
-          letterSpacing: '0.16em',
-          color: 'var(--xplore-text-muted)',
-          textTransform: 'uppercase',
-        }}
-      >
-        XploreOS
-      </div>
-      <h1 style={{ margin: '8px 0 0', fontSize: 38, fontWeight: 700, letterSpacing: '-0.02em' }}>
-        Who is exploring?
-      </h1>
-    </div>
+}) => {
+  const useThreeCols = profiles.length >= 3;
 
-    {showParentPin ? (
-      <div
-        className="xploreos-cc-tile xploreos-picker-pin-card"
-        style={{
-          background: 'var(--xplore-surface-elevated)',
-          borderColor: 'var(--xplore-border-strong)',
-          borderRadius: 20,
-          padding: 26,
-          boxShadow: '0 20px 48px rgba(0, 0, 0, 0.42)',
-        }}
-      >
-        {mustChangePin ? (
-          <NewPinForm error={pinError} onSubmit={onSubmitNewPin} />
-        ) : (
-          <PinPad
-            title="Parent PIN"
-            detail="Enter PIN for Parent Mode."
-            error={pinError}
-            onSubmit={onSubmitPin}
-            onCancel={onCancelParent}
-          />
-        )}
+  return (
+    <div data-testid="profile-picker" className="xploreos-profile-picker xg-profile-picker">
+      <div className="xg-picker-header">
+        <div className="xg-picker-eyebrow">XploreOS</div>
+        <h1 className="xg-picker-title">Who is exploring?</h1>
       </div>
-    ) : (
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, justifyContent: 'center', maxWidth: 960 }}>
-        {profiles.map((profile) => (
-          <button
-            key={profile.id}
-            type="button"
-            data-testid={`profile-${profile.id}`}
-            className="xploreos-profile-card"
-            onClick={() => (profile.kind === 'parent' ? onPickParent() : onPickChild(profile))}
-          >
-            <img
-              src={profile.avatarUrl}
-              alt=""
-              style={{
-                width: 112,
-                height: 112,
-                borderRadius: '50%',
-                objectFit: 'cover',
-                border: '2px solid var(--xplore-border-strong)',
-              }}
+
+      {showParentPin ? (
+        <div className="xploreos-picker-pin-card xg-picker-pin-card">
+          {mustChangePin ? (
+            <NewPinForm error={pinError} busy={pinBusy} onSubmit={onSubmitNewPin} onCancel={onCancelParent} />
+          ) : (
+            <PinPad
+              title="Parent PIN"
+              detail="Enter PIN for Parent Mode."
+              error={pinError}
+              busy={pinBusy}
+              onSubmit={onSubmitPin}
+              onCancel={onCancelParent}
             />
-            {profile.kind === 'child' && (unreadByChild[profile.id] ?? 0) > 0 ? (
-              <span
-                data-testid={`profile-unread-${profile.id}`}
-                style={{
-                  position: 'absolute',
-                  top: 14,
-                  right: 26,
-                  minWidth: 24,
-                  height: 24,
-                  padding: '0 6px',
-                  borderRadius: 999,
-                  background: 'var(--xplore-semantic-stop)',
-                  color: '#fff',
-                  fontWeight: 700,
-                  fontSize: 13,
-                  display: 'grid',
-                  placeItems: 'center',
+          )}
+        </div>
+      ) : (
+        <div className={`xg-profile-grid${useThreeCols ? ' xg-profile-grid--cols-3' : ''}`}>
+          {profiles.map((profile) => {
+            const isParent = profile.kind === 'parent';
+            const unread = !isParent ? (unreadByChild[profile.id] ?? 0) : 0;
+            const ageTheme = resolveAgeTheme(profile.theme);
+            const hasCoins = !isParent && typeof profile.coins === 'number';
+            const hasToday = !isParent && typeof profile.todayTotal === 'number' && profile.todayTotal > 0;
+            const todayDone = profile.todayDone ?? 0;
+            const todayTotal = profile.todayTotal ?? 0;
+            const todayAllDone = hasToday && todayDone >= todayTotal;
+
+            return (
+              <button
+                key={profile.id}
+                type="button"
+                data-testid={`profile-${profile.id}`}
+                className="xg-profile-box"
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  if (isParent) onPickParent();
+                  else onPickChild(profile);
                 }}
               >
-                {unreadByChild[profile.id]}
-              </span>
-            ) : null}
-            <div style={{ fontSize: 20, fontWeight: 700 }}>{profile.displayName}</div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--xplore-text-muted)' }}>
-              {profile.kind === 'parent' ? 'Parent Console' : 'Start session'}
-            </div>
-          </button>
-        ))}
-      </div>
-    )}
-  </div>
-);
+                <div className="xg-profile-top">
+                  <div className="xg-profile-avatar-cluster">
+                    <img src={profile.avatarUrl} alt="" className="xg-profile-avatar" />
+                    {!isParent && profile.guideId ? <GuidePortraitBadge guideId={profile.guideId} /> : null}
+                  </div>
+                  {unread > 0 ? (
+                    <span
+                      data-testid={`profile-unread-${profile.id}`}
+                      className="xg-profile-unread"
+                      aria-label={`${unread} unread mail`}
+                    >
+                      <Mail size={12} />
+                      {unread}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="xg-profile-identity">
+                  <div className="xg-profile-name">{profile.displayName}</div>
+                  <div className="xg-profile-tier">
+                    {isParent ? 'Parent Console' : formatAgeTierLabel(profile.theme)}
+                  </div>
+                </div>
+
+                <div className="xg-profile-bottom">
+                  <span
+                    className={`xg-icon-squircle ${
+                      isParent ? 'accent-blue' : `accent-${accentForTheme(ageTheme)}`
+                    }`}
+                  >
+                    {isParent ? (
+                      <ShieldCheck size={17} />
+                    ) : ageTheme === 'little' ? (
+                      <Sparkles size={17} />
+                    ) : ageTheme === 'adventurers' ? (
+                      <Rocket size={17} />
+                    ) : (
+                      <Compass size={17} />
+                    )}
+                  </span>
+
+                  <div className="xg-profile-pills">
+                    {isParent ? (
+                      <span className="xg-status-pill tone-neutral">
+                        <Lock size={11} />
+                        PIN Protected
+                      </span>
+                    ) : (
+                      <>
+                        {hasCoins ? (
+                          <span className="xg-status-pill tone-warn">
+                            <Coins size={11} />
+                            {profile.coins} Coins
+                          </span>
+                        ) : null}
+                        {hasToday ? (
+                          <span className={`xg-status-pill ${todayAllDone ? 'tone-ok' : 'tone-neutral'}`}>
+                            Today {todayDone}/{todayTotal}
+                          </span>
+                        ) : null}
+                        {!hasCoins && !hasToday ? (
+                          <span className="xg-status-pill tone-neutral">Start Session</span>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};

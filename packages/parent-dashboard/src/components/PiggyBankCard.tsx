@@ -5,14 +5,16 @@ import type {
   PiggyBankStatus,
 } from '@xploreos/shared';
 import {
+  BookOpen,
   ChevronDown,
   ChevronUp,
   Coins,
   Feather,
   History,
   MailPlus,
+  MinusCircle,
   Play,
-  Plus,
+  Sparkles,
   Volume2,
 } from 'lucide-react';
 import {
@@ -54,7 +56,6 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
   onToast,
 }) => {
   const [announceTts, setAnnounceTts] = useState(true);
-  const [showCustom, setShowCustom] = useState(false);
   const [showLedger, setShowLedger] = useState(false);
   const [customDelta, setCustomDelta] = useState('10');
   const [customNote, setCustomNote] = useState('');
@@ -151,71 +152,88 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
         </div>
       </div>
 
-      {/* Quick Reward Rows Matching Mock 17 */}
-      <div className="quick-reward-list">
-        <div className="quick-reward-row">
-          <div className="quick-reward-label">
-            <span className="reward-delta text-emerald">+15</span>
-            <span>Chore</span>
+      {/* 2-Column Tap-to-Grant Squircle Boxes */}
+      <div className="gw-quick-grid" data-testid="gw-piggy-grant-grid">
+        <button
+          type="button"
+          className="gw-box-btn"
+          disabled={coinBusy}
+          data-testid="piggy-grant-chore"
+          onClick={() => void handleAdjustCoins(15, 'Chore Bonus')}
+        >
+          <div className="gw-box-top">
+            <span className="gw-box-title">Chore</span>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            disabled={coinBusy}
-            onClick={() => void handleAdjustCoins(15, 'Chore Bonus')}
-          >
-            <Plus size={12} /> Add
-          </button>
-        </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-emerald" aria-hidden="true">
+              <Sparkles size={16} />
+            </span>
+            <span className="gw-tile-status tone-ok">+15</span>
+          </div>
+        </button>
 
-        <div className="quick-reward-row">
-          <div className="quick-reward-label">
-            <span className="reward-delta text-emerald">+25</span>
-            <span>Reading</span>
+        <button
+          type="button"
+          className="gw-box-btn"
+          disabled={coinBusy}
+          data-testid="piggy-grant-reading"
+          onClick={() => void handleAdjustCoins(25, 'Reading Bonus')}
+        >
+          <div className="gw-box-top">
+            <span className="gw-box-title">Reading</span>
           </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-xs"
-            disabled={coinBusy}
-            onClick={() => void handleAdjustCoins(25, 'Reading Bonus')}
-          >
-            <Plus size={12} /> Add
-          </button>
-        </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-amber" aria-hidden="true">
+              <BookOpen size={16} />
+            </span>
+            <span className="gw-tile-status tone-ok">+25</span>
+          </div>
+        </button>
 
-        <div className="quick-reward-row">
-          <div className="quick-reward-label">
-            <span className="reward-delta text-emerald">+10</span>
-            <span>Custom</span>
+        <button
+          type="button"
+          className="gw-box-btn"
+          disabled={coinBusy}
+          data-testid="piggy-grant-bonus"
+          onClick={() => void handleAdjustCoins(10, 'Custom Bonus')}
+        >
+          <div className="gw-box-top">
+            <span className="gw-box-title">Quick Bonus</span>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-xs"
-              disabled={coinBusy}
-              onClick={() => void handleAdjustCoins(10, 'Custom Bonus')}
-            >
-              <Plus size={12} /> Add
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => setShowCustom((v) => !v)}
-              title="Custom positive or negative amount"
-              aria-expanded={showCustom}
-            >
-              {showCustom ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-amber" aria-hidden="true">
+              <Coins size={16} />
+            </span>
+            <span className="gw-tile-status tone-ok">+10</span>
           </div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          className="gw-box-btn"
+          disabled={coinBusy}
+          data-testid="piggy-grant-deduct"
+          onClick={() => void handleAdjustCoins(-10, 'Parent Deduction')}
+        >
+          <div className="gw-box-top">
+            <span className="gw-box-title">Deduct</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-rose" aria-hidden="true">
+              <MinusCircle size={16} />
+            </span>
+            <span className="gw-tile-status tone-danger">-10</span>
+          </div>
+        </button>
       </div>
 
-      {showCustom && (
-        <form onSubmit={handleCustomCoinSubmit} className="inline-form-row" style={{ marginTop: 8 }}>
+      {/* Custom Coin Adjustment Box */}
+      <form onSubmit={handleCustomCoinSubmit} className="sub-panel gw-custom-grant-box">
+        <div className="inset-metric-label">CUSTOM AMOUNT</div>
+        <div className="gw-custom-grant-form">
           <input
             type="number"
-            className="field-input field-input-sm"
-            style={{ width: 68, flexShrink: 0 }}
+            className="field-input field-input-sm gw-custom-delta-input"
             value={customDelta}
             onChange={(e) => setCustomDelta(e.target.value)}
             aria-label="Custom coin delta"
@@ -223,17 +241,17 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
           />
           <input
             type="text"
-            className="field-input field-input-sm"
+            className="field-input field-input-sm gw-custom-note-input"
             value={customNote}
             onChange={(e) => setCustomNote(e.target.value)}
             aria-label="Custom adjustment note"
             placeholder="Reason (or negative to deduct)"
           />
-          <button type="submit" className="btn btn-emerald btn-xs" disabled={coinBusy}>
+          <button type="submit" className="btn btn-emerald btn-sm" disabled={coinBusy}>
             Apply
           </button>
-        </form>
-      )}
+        </div>
+      </form>
 
       {/* Expandable Ledger Feed */}
       <div className="ledger-history-toggle">

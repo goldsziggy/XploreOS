@@ -193,21 +193,39 @@
 
     .dd-strip-arrows {
       display: flex;
-      gap: 4px;
+      gap: 6px;
       flex: none;
     }
 
     .dd-arrow-btn {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
-      border: 1px solid var(--xg-border-strong);
+      min-width: 40px;
+      min-height: 40px;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
       background: var(--xg-surface);
+      box-shadow: var(--xg-btn-shadow);
       font-weight: 800;
-      font-size: 13px;
+      font-size: 15px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      transition: border-color 110ms ease, transform 90ms ease;
+    }
+
+    .dd-arrow-btn:hover:not(:disabled) {
+      border-color: var(--xg-accent);
+    }
+
+    .dd-arrow-btn:active:not(:disabled) {
+      transform: scale(0.97);
+      box-shadow: none;
+    }
+
+    .dd-arrow-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     /* Hard Witness Cards + ETA + Evidence Log */
@@ -251,15 +269,19 @@
     }
 
     .dd-eta-btn {
-      min-height: 38px;
-      padding: 4px 6px;
-      border-radius: 8px;
+      min-height: 40px;
+      padding: 6px 8px;
+      border-radius: 10px;
       border: var(--xg-border-width) solid var(--xg-border-strong);
       background: var(--xg-surface);
+      box-shadow: var(--xg-btn-shadow);
       font-family: var(--xg-font-mono);
       font-weight: 800;
       font-size: 14px;
+      transition: border-color 110ms ease, transform 90ms ease;
     }
+    .dd-eta-btn:hover:not(:disabled) { border-color: var(--xg-accent); }
+    .dd-eta-btn:active:not(:disabled) { transform: scale(0.97); box-shadow: none; }
 
     .dd-eta-btn.is-picked {
       background: var(--xg-accent);

@@ -380,11 +380,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 
 .xg-btn:hover:not(:disabled) {
   border-color: var(--xg-accent);
-  transform: translateY(-1px);
 }
 
 .xg-btn:active:not(:disabled) {
-  transform: translateY(2px);
+  transform: scale(0.97);
   box-shadow: none;
 }
 
@@ -394,9 +393,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 }
 
 .xg-btn-sm {
-  min-height: 34px;
-  padding: 5px 11px;
+  min-height: 40px;
+  padding: 6px 12px;
   font-size: 13px;
+}
+
+[data-theme="little"] .xg-btn-sm {
+  min-height: 44px;
 }
 
 .xg-btn-primary {

@@ -42,6 +42,7 @@ import {
   Fan,
   Gamepad2,
   Globe,
+  GraduationCap,
   Keyboard,
   Lock,
   Mail,
@@ -104,15 +105,16 @@ import { ParentCurriculumSection } from './ParentCurriculumSection';
 import { ParentEmuBrowserPanel } from './ParentEmuBrowserPanel';
 
 type StatusTone = 'neutral' | 'ok' | 'warn' | 'alert';
+type TileAccent = 'sky' | 'amber' | 'emerald' | 'purple' | 'blue' | 'rose' | 'teal';
+type ParentTileId = GatewayTileId | 'curriculum-store';
 
 interface HubTileDescriptor {
-  id: GatewayTileId;
+  id: ParentTileId;
   title: string;
   subtitle: string;
   badgeText: string;
   tone: StatusTone;
-  accentBg: string;
-  accentColor: string;
+  accent: TileAccent;
   icon: React.ReactNode;
 }
 
@@ -237,29 +239,29 @@ function tempColor(tempC: number | null): string {
 function tonePillStyle(tone: StatusTone): React.CSSProperties {
   if (tone === 'ok') {
     return {
-      background: 'rgba(16, 185, 129, 0.14)',
-      border: '1px solid rgba(16, 185, 129, 0.38)',
-      color: 'var(--xplore-semantic-ok, #10B981)',
+      background: 'var(--xplore-pill-ok-bg, rgba(16, 185, 129, 0.14))',
+      border: '1px solid var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.38))',
+      color: 'var(--xplore-pill-ok-ink, #10B981)',
     };
   }
   if (tone === 'warn') {
     return {
-      background: 'rgba(245, 158, 11, 0.15)',
-      border: '1px solid rgba(245, 158, 11, 0.42)',
-      color: 'var(--xplore-semantic-warn, #F59E0B)',
+      background: 'var(--xplore-pill-warn-bg, rgba(245, 158, 11, 0.15))',
+      border: '1px solid var(--xplore-pill-warn-border, rgba(245, 158, 11, 0.42))',
+      color: 'var(--xplore-pill-warn-ink, #F59E0B)',
     };
   }
   if (tone === 'alert') {
     return {
-      background: 'rgba(239, 68, 68, 0.15)',
-      border: '1px solid rgba(239, 68, 68, 0.44)',
-      color: 'var(--xplore-semantic-stop, #EF4444)',
+      background: 'var(--xplore-pill-danger-bg, rgba(239, 68, 68, 0.15))',
+      border: '1px solid var(--xplore-pill-danger-border, rgba(239, 68, 68, 0.44))',
+      color: 'var(--xplore-pill-danger-ink, #EF4444)',
     };
   }
   return {
-    background: 'var(--xplore-surface-input, #171E2B)',
-    border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
-    color: 'var(--xplore-text-secondary, #D1D5DB)',
+    background: 'var(--xplore-pill-neutral-bg, #171E2B)',
+    border: '1px solid var(--xplore-pill-neutral-border, rgba(255, 255, 255, 0.12))',
+    color: 'var(--xplore-pill-neutral-ink, #D1D5DB)',
   };
 }
 
@@ -271,21 +273,26 @@ const PARENT_MODE_STYLES = `
   color: var(--xplore-text-primary, #F3F4F6);
   font-family: var(--xplore-font-sans, -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif);
 }
+.pm-root .xploreos-pill-btn {
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 11px;
+}
 .pm-topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 25;
   background: var(--xplore-surface-window, #121720);
   border-bottom: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
 }
 .pm-topbar-inner {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 12px 22px;
+  padding: 10px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .pm-main {
@@ -298,28 +305,38 @@ const PARENT_MODE_STYLES = `
 }
 .pm-strip {
   display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--xplore-surface-elevated, #151B26);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.11)));
+}
+.pm-strip-row {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 10px;
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: var(--xplore-surface-elevated, #151B26);
-  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+}
+.pm-overrides-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--xplore-grid-gap-tight, 10px);
+}
+@media (max-width: 820px) {
+  .pm-overrides-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .pm-hub-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  gap: var(--xplore-grid-gap, 12px);
 }
 @media (max-width: 940px) {
   .pm-hub-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-@media (max-width: 520px) {
-  .pm-hub-grid {
-    grid-template-columns: 1fr;
   }
 }
 .pm-tile {
@@ -328,39 +345,122 @@ const PARENT_MODE_STYLES = `
   flex-direction: column;
   justify-content: space-between;
   text-align: left;
-  min-height: 132px;
-  padding: 16px;
-  border-radius: 20px;
-  background: var(--xplore-surface-tile, #1D2534);
-  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  min-height: 124px;
+  padding: 15px 15px 14px;
+  border-radius: var(--xplore-box-radius-lg, 20px);
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.11)));
+  box-shadow: var(--xplore-box-shadow, none);
   color: var(--xplore-text-primary, #F3F4F6);
+  font-family: inherit;
   cursor: pointer;
-  transition: transform 110ms ease, background 120ms ease, border-color 120ms ease;
+  touch-action: manipulation;
+  transition: transform 100ms ease, background 120ms ease, border-color 120ms ease;
 }
 .pm-tile:hover,
 .pm-tile:focus-visible {
-  background: var(--xplore-surface-tile-hover, #283244);
-  border-color: var(--xplore-border-strong, rgba(255, 255, 255, 0.24));
-  transform: translateY(-2px);
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover, #283244));
+  border-color: var(--xplore-box-border-strong, var(--xplore-border-strong, rgba(255, 255, 255, 0.24)));
   outline: none;
 }
 .pm-tile:focus-visible {
   box-shadow: 0 0 0 2px var(--xplore-accent-cyan, #38BDF8);
 }
 .pm-tile:active {
-  transform: scale(0.985);
+  transform: scale(var(--xplore-press-scale, 0.97));
 }
 .pm-tile-warn {
-  border-color: rgba(245, 158, 11, 0.52);
-  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.14);
+  border-color: var(--xplore-pill-warn-border, rgba(245, 158, 11, 0.52));
 }
 .pm-tile-alert {
-  border-color: rgba(239, 68, 68, 0.56);
-  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.16);
+  border-color: var(--xplore-pill-danger-border, rgba(239, 68, 68, 0.56));
+}
+.pm-icon-sq {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.pm-icon-sq.sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+.pm-icon-sq.accent-sky { background: var(--xplore-icon-sky-bg, rgba(56, 189, 248, 0.16)); color: var(--xplore-icon-sky-ink, #7DD3FC); }
+.pm-icon-sq.accent-amber { background: var(--xplore-icon-amber-bg, rgba(245, 158, 11, 0.17)); color: var(--xplore-icon-amber-ink, #FBBF24); }
+.pm-icon-sq.accent-emerald { background: var(--xplore-icon-emerald-bg, rgba(16, 185, 129, 0.16)); color: var(--xplore-icon-emerald-ink, #34D399); }
+.pm-icon-sq.accent-purple { background: var(--xplore-icon-purple-bg, rgba(139, 92, 246, 0.18)); color: var(--xplore-icon-purple-ink, #C4B5FD); }
+.pm-icon-sq.accent-blue { background: var(--xplore-icon-blue-bg, rgba(59, 130, 246, 0.18)); color: var(--xplore-icon-blue-ink, #93C5FD); }
+.pm-icon-sq.accent-rose { background: var(--xplore-icon-rose-bg, rgba(244, 63, 94, 0.17)); color: var(--xplore-icon-rose-ink, #FB7185); }
+.pm-icon-sq.accent-teal { background: var(--xplore-icon-teal-bg, rgba(20, 184, 166, 0.16)); color: var(--xplore-icon-teal-ink, #5EEAD4); }
+.pm-box-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--xplore-grid-gap-tight, 10px);
+}
+.pm-box-btn,
+.pm-toggle-box {
+  width: 100%;
+  min-height: 60px;
+  padding: 11px 12px;
+  border-radius: var(--xplore-box-radius, 14px);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.12)));
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
+  box-shadow: var(--xplore-box-shadow, none);
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-family: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 90ms ease, background 110ms ease, border-color 110ms ease;
+}
+.pm-toggle-box {
+  min-height: 82px;
+}
+.pm-box-btn:disabled,
+.pm-toggle-box:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.pm-box-btn:not(:disabled):hover,
+.pm-box-btn:not(:disabled):focus-visible,
+.pm-toggle-box:not(:disabled):hover,
+.pm-toggle-box:not(:disabled):focus-visible {
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover, #283244));
+  border-color: var(--xplore-box-border-strong, var(--xplore-border-strong, rgba(255, 255, 255, 0.24)));
+  outline: none;
+}
+.pm-box-btn:not(:disabled):active,
+.pm-toggle-box:not(:disabled):active {
+  transform: scale(var(--xplore-press-scale, 0.97));
+}
+.pm-box-btn.active,
+.pm-toggle-box.active {
+  border-color: var(--xplore-accent-cyan, #38BDF8);
+}
+.pm-box-btn.active-ok,
+.pm-toggle-box.active-ok {
+  border-color: var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.55));
+}
+.pm-box-btn.active-warn,
+.pm-toggle-box.active-warn {
+  border-color: var(--xplore-pill-warn-border, rgba(245, 158, 11, 0.55));
+}
+.pm-box-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 .pm-panel {
   background: var(--xplore-surface-elevated, #151B26);
-  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.11)));
   border-radius: 18px;
   padding: 18px;
   display: flex;
@@ -368,8 +468,8 @@ const PARENT_MODE_STYLES = `
   gap: 14px;
 }
 .pm-subcard {
-  background: var(--xplore-surface-tile, #1D2534);
-  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.11)));
   border-radius: 14px;
   padding: 14px;
   display: flex;
@@ -377,30 +477,78 @@ const PARENT_MODE_STYLES = `
   gap: 8px;
 }
 .pm-pivot-bar {
+  position: sticky;
+  top: 58px;
+  z-index: 15;
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 7px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  background: var(--xplore-surface-elevated, #151B26);
   border-bottom: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
-  padding-bottom: 10px;
+  padding: 8px 0 10px;
+  margin-top: -4px;
+}
+.pm-back-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 11px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border-strong, var(--xplore-border-strong, rgba(255, 255, 255, 0.2)));
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
+  color: var(--xplore-text-primary, #F3F4F6);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+.pm-back-pill:hover,
+.pm-back-pill:focus-visible {
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover, #283244));
+  border-color: var(--xplore-accent-cyan, #38BDF8);
+  outline: none;
+}
+.pm-back-pill:active {
+  transform: scale(0.97);
+}
+.pm-pivot-divider {
+  width: 1px;
+  height: 24px;
+  background: var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  flex-shrink: 0;
 }
 .pm-pivot-tab {
-  border: 1px solid transparent;
+  min-height: 40px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1));
   background: transparent;
   color: var(--xplore-text-muted, #9CA3AF);
-  padding: 7px 14px;
-  border-radius: 10px;
-  font-size: 13.5px;
-  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 11px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease, transform 90ms ease;
 }
-.pm-pivot-tab:hover {
-  background: var(--xplore-surface-tile, #1D2534);
+.pm-pivot-tab:hover,
+.pm-pivot-tab:focus-visible {
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
   color: var(--xplore-text-primary, #F3F4F6);
+  outline: none;
+}
+.pm-pivot-tab:active {
+  transform: scale(0.97);
 }
 .pm-pivot-tab.active {
-  background: var(--xplore-surface-tile, #1D2534);
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
   border-color: var(--xplore-accent-cyan, #38BDF8);
   color: var(--xplore-text-primary, #F3F4F6);
 }
@@ -408,26 +556,94 @@ const PARENT_MODE_STYLES = `
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
-  background: var(--xplore-surface-tile, #1D2534);
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 11px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.14)));
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
   color: var(--xplore-text-secondary, #D1D5DB);
+  font-family: inherit;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 650;
   cursor: pointer;
-  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 90ms ease;
 }
-.pm-child-pill:hover {
-  background: var(--xplore-surface-tile-hover, #283244);
+.pm-child-pill:hover,
+.pm-child-pill:focus-visible {
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover, #283244));
   color: var(--xplore-text-primary, #F3F4F6);
+  outline: none;
+}
+.pm-child-pill:active {
+  transform: scale(0.97);
 }
 .pm-child-pill.active {
   border-color: var(--xplore-accent-cyan, #38BDF8);
-  background: rgba(56, 189, 248, 0.14);
+  background: var(--xplore-icon-sky-bg, rgba(56, 189, 248, 0.14));
   color: var(--xplore-text-primary, #F3F4F6);
 }
+.pm-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  transition: background 110ms ease, transform 90ms ease;
+}
+.pm-icon-btn:hover,
+.pm-icon-btn:focus-visible {
+  background: var(--xplore-box-bg-hover, rgba(255, 255, 255, 0.08));
+  outline: none;
+}
+.pm-icon-btn:active {
+  transform: scale(0.95);
+}
+.pm-swatch-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 90ms ease;
+}
+.pm-swatch-btn:active {
+  transform: scale(0.92);
+}
+.pm-avatar-btn {
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 90ms ease;
+}
+.pm-avatar-btn:active {
+  transform: scale(0.95);
+}
+.pm-wifi-row-btn {
+  width: 100%;
+  min-height: 44px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 4px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .pm-input {
+  min-height: 40px;
   padding: 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
@@ -466,8 +682,9 @@ const PARENT_MODE_STYLES = `
 .pm-learning-host input,
 .pm-learning-host textarea,
 .pm-learning-host select {
-  padding: 7px 10px;
-  border-radius: 9px;
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 10px;
   border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
   background: var(--xplore-surface-input, #171E2B);
   color: var(--xplore-text-primary, #F3F4F6);
@@ -475,10 +692,11 @@ const PARENT_MODE_STYLES = `
   font-family: inherit;
 }
 .pm-learning-host button:not([style*="background"]) {
-  padding: 6px 12px;
-  border-radius: 9px;
+  min-height: 40px;
+  padding: 8px 13px;
+  border-radius: 10px;
   border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
-  background: var(--xplore-surface-tile, #1D2534);
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
   color: var(--xplore-text-primary, #F3F4F6);
   font-size: 13px;
   font-weight: 600;
@@ -494,7 +712,7 @@ const PARENT_MODE_STYLES = `
 .pm-learning-host li {
   padding: 10px 12px;
   border-radius: 10px;
-  background: var(--xplore-surface-tile, #1D2534);
+  background: var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534));
   border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11));
   display: grid;
   gap: 6px;
@@ -508,7 +726,7 @@ export const ParentMode: React.FC<{
 }> = ({ token, onClose, onChanged }) => {
   const [overview, setOverview] = useState<ParentOverview | null>(null);
   const [selectedId, setSelectedId] = useState<string>('');
-  const [activeTile, setActiveTile] = useState<GatewayTileId | null>(null);
+  const [activeTile, setActiveTile] = useState<ParentTileId | null>(null);
   const [pivotTab, setPivotTab] = useState<string>('default');
 
   const [error, setError] = useState<string | null>(null);
@@ -777,7 +995,7 @@ export const ParentMode: React.FC<{
   const freeExplore = Boolean(overview?.overrides?.freeExploreMode ?? overview?.policies?.freeExploreMode);
   const frozenSession = overview?.frozenSession ?? null;
 
-  const openWorkspace = (tile: GatewayTileId, defaultPivot = 'default') => {
+  const openWorkspace = (tile: ParentTileId, defaultPivot = 'default') => {
     setActiveTile(tile);
     setPivotTab(defaultPivot);
     setConfirmResetGrokbot(false);
@@ -1373,8 +1591,7 @@ export const ParentMode: React.FC<{
       subtitle: 'Daily budget, +15m extensions & overrides',
       badgeText: screenTimeStatus.text,
       tone: screenTimeStatus.tone,
-      accentBg: 'rgba(56, 189, 248, 0.16)',
-      accentColor: '#38BDF8',
+      accent: 'sky',
       icon: <Clock size={18} />,
     },
     {
@@ -1383,8 +1600,7 @@ export const ParentMode: React.FC<{
       subtitle: 'Live coin balance & instant bonuses',
       badgeText: `${child?.balance ?? 0} coins`,
       tone: 'neutral',
-      accentBg: 'rgba(245, 158, 11, 0.16)',
-      accentColor: '#F59E0B',
+      accent: 'amber',
       icon: <Coins size={18} />,
     },
     {
@@ -1393,28 +1609,34 @@ export const ParentMode: React.FC<{
       subtitle: 'Weekday checklists, turn-ins & verses',
       badgeText: 'School & Tasks',
       tone: 'neutral',
-      accentBg: 'rgba(16, 185, 129, 0.16)',
-      accentColor: '#10B981',
+      accent: 'emerald',
       icon: <BookOpenCheck size={18} />,
     },
     {
       id: 'ask-sparky',
-      title: 'Ask Sparky & Grokbot',
-      subtitle: 'Assign gbot bots per child, create tutors, login & guardrails',
+      title: 'Ask Sparky',
+      subtitle: 'Grokbot tutors, Mac login & guardrails',
       badgeText: sparkyStatus.text,
       tone: sparkyStatus.tone,
-      accentBg: 'rgba(129, 140, 248, 0.18)',
-      accentColor: '#818CF8',
+      accent: 'purple',
       icon: <Sparkles size={18} />,
     },
     {
+      id: 'curriculum-store',
+      title: 'Curriculum Store',
+      subtitle: 'Year kits, courses & 41-week pacing',
+      badgeText: 'Store & 41-Wk',
+      tone: 'ok',
+      accent: 'blue',
+      icon: <GraduationCap size={18} />,
+    },
+    {
       id: 'games',
-      title: 'Games',
-      subtitle: 'EmuBrowser library, app catalog & per-child access',
+      title: 'Games & Apps',
+      subtitle: 'EmuBrowser library & per-child access',
       badgeText: `${allowedAppsCount} apps`,
       tone: 'neutral',
-      accentBg: 'rgba(251, 146, 60, 0.16)',
-      accentColor: '#FB923C',
+      accent: 'amber',
       icon: <Gamepad2 size={18} />,
     },
     {
@@ -1423,35 +1645,72 @@ export const ParentMode: React.FC<{
       subtitle: 'Quarantine review & family approvals',
       badgeText: quarantineCount > 0 ? `${quarantineCount} held` : 'Clear',
       tone: quarantineCount > 0 ? 'alert' : 'ok',
-      accentBg: quarantineCount > 0 ? 'rgba(244, 63, 94, 0.16)' : 'rgba(56, 189, 248, 0.16)',
-      accentColor: quarantineCount > 0 ? '#F43F5E' : '#38BDF8',
+      accent: quarantineCount > 0 ? 'rose' : 'sky',
       icon: <Mail size={18} />,
     },
     {
-      id: 'theme-keys',
-      title: 'Theme & Keys',
-      subtitle: 'Avatar, visual theme, density & ⌘ keys',
-      badgeText: `${VISUAL_THEME_META[activeVisualTheme].label} · ${ageTierShortLabel(child?.theme)}`,
-      tone: 'neutral',
-      accentBg: 'rgba(168, 85, 247, 0.16)',
-      accentColor: '#A855F7',
-      icon: <Palette size={18} />,
-    },
-    {
       id: 'mac-tailscale',
-      title: 'Device, Fan & Wi-Fi',
+      title: 'Mac, Fan & Wi-Fi',
       subtitle: 'CPU °C, fan curve, Wi-Fi & TLS console',
       badgeText: macTileStatus.text,
       tone: macTileStatus.tone,
-      accentBg: 'rgba(20, 184, 166, 0.16)',
-      accentColor: '#14B8A6',
+      accent: 'teal',
       icon: <Fan size={18} />,
     },
   ];
 
-  const activeTileMeta = activeTile ? hubTiles.find((t) => t.id === activeTile) ?? null : null;
+  const themeKeysTileMeta: HubTileDescriptor = {
+    id: 'theme-keys',
+    title: 'Theme & Keys',
+    subtitle: 'Avatar, visual theme, density & ⌘ keys',
+    badgeText: `${VISUAL_THEME_META[activeVisualTheme].label} · ${ageTierShortLabel(child?.theme)}`,
+    tone: 'neutral',
+    accent: 'purple',
+    icon: <Palette size={18} />,
+  };
+
+  const activeTileMeta =
+    activeTile === 'theme-keys'
+      ? themeKeysTileMeta
+      : activeTile
+        ? hubTiles.find((t) => t.id === activeTile) ?? null
+        : null;
   const lanIp = effectiveControls?.lanIp ?? effectiveTelemetry?.lanIp ?? null;
   const lanConsoleUrl = lanIp ? adminUrlFor(lanIp) : 'https://xploreos.local:8443';
+
+  const renderPivotBar = (
+    ariaLabel: string,
+    tabs: ReadonlyArray<{ id: string; label: string }>
+  ) => (
+    <div className="pm-pivot-bar" role="tablist" aria-label={ariaLabel}>
+      <button
+        type="button"
+        data-testid="pm-back-overview"
+        className="pm-back-pill"
+        onClick={() => {
+          setActiveTile(null);
+          setPivotTab('default');
+        }}
+      >
+        <ArrowLeft size={14} />
+        Overview
+      </button>
+      <span className="pm-pivot-divider" aria-hidden="true" />
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          data-testid={`pm-pivot-tab-${tab.id}`}
+          aria-selected={pivotTab === tab.id}
+          className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
+          onClick={() => setPivotTab(tab.id)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <div data-testid="parent-mode" className="pm-root">
@@ -1460,31 +1719,16 @@ export const ParentMode: React.FC<{
       {/* Always-Visible Top Bar */}
       <header className="pm-topbar">
         <div className="pm-topbar-inner">
-          {/* Left: Back to Hub (when drilled in) + XPLOREOS · PARENT MODE badge */}
+          {/* Left: XPLOREOS · PARENT MODE badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {activeTile ? (
-              <button
-                type="button"
-                data-testid="parent-back-to-hub"
-                className="xploreos-pill-btn"
-                style={{ padding: '6px 12px', fontSize: 13 }}
-                onClick={() => {
-                  setActiveTile(null);
-                  setPivotTab('default');
-                }}
-              >
-                <ArrowLeft size={15} />
-                Hub
-              </button>
-            ) : null}
             <div
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: 7,
-                padding: '5px 11px',
-                borderRadius: 999,
-                background: 'var(--xplore-surface-tile, #1D2534)',
+                padding: '6px 12px',
+                borderRadius: 11,
+                background: 'var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534))',
                 border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
                 fontSize: 11.5,
                 fontWeight: 800,
@@ -1497,7 +1741,7 @@ export const ParentMode: React.FC<{
             </div>
           </div>
 
-          {/* Center: Sibling Profile Switcher Pills + Add Explorer */}
+          {/* Center: Sibling Profile Switcher Pills + Theme & Keys + Add Explorer */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {(overview?.children ?? []).map((item) => {
               const isSelected = item.id === child?.id;
@@ -1526,6 +1770,18 @@ export const ParentMode: React.FC<{
               );
             })}
 
+            <button
+              type="button"
+              data-testid="pm-theme-keys-btn"
+              className={`pm-child-pill ${activeTile === 'theme-keys' ? 'active' : ''}`}
+              aria-pressed={activeTile === 'theme-keys'}
+              onClick={() => openWorkspace('theme-keys')}
+              title="Visual theme, age tier, avatar & Mac keyboard shortcuts"
+            >
+              <Palette size={13} />
+              <span>Theme &amp; Keys</span>
+            </button>
+
             {showAddChild ? (
               <form
                 onSubmit={(event) => {
@@ -1552,22 +1808,21 @@ export const ParentMode: React.FC<{
                   aria-label="New explorer name"
                   autoFocus
                   className="pm-input"
-                  style={{ width: 136, padding: '5px 9px', fontSize: 12.5 }}
+                  style={{ width: 136, fontSize: 12.5 }}
                 />
-                <button type="submit" className="xploreos-pill-btn xploreos-pill-green" style={{ padding: '5px 10px', fontSize: 12.5 }}>
+                <button type="submit" className="xploreos-pill-btn xploreos-pill-green" style={{ fontSize: 12.5 }}>
                   Add
                 </button>
                 <button
                   type="button"
-                  className="xploreos-pill-btn"
-                  style={{ padding: '5px 7px' }}
+                  className="pm-icon-btn"
                   aria-label="Cancel add explorer"
                   onClick={() => {
                     setShowAddChild(false);
                     setNewChildName('');
                   }}
                 >
-                  <X size={13} />
+                  <X size={14} />
                 </button>
               </form>
             ) : (
@@ -1588,7 +1843,7 @@ export const ParentMode: React.FC<{
             type="button"
             data-testid="parent-lock-close-btn"
             className="xploreos-pill-btn"
-            style={{ padding: '7px 14px', fontSize: 13, fontWeight: 700 }}
+            style={{ fontSize: 13, fontWeight: 700 }}
             onClick={onClose}
           >
             <Lock size={14} />
@@ -1609,9 +1864,9 @@ export const ParentMode: React.FC<{
               gap: 10,
               padding: '10px 14px',
               borderRadius: 12,
-              background: 'rgba(239, 68, 68, 0.14)',
-              border: '1px solid rgba(239, 68, 68, 0.42)',
-              color: 'var(--xplore-semantic-stop, #EF4444)',
+              background: 'var(--xplore-pill-danger-bg, rgba(239, 68, 68, 0.14))',
+              border: '1px solid var(--xplore-pill-danger-border, rgba(239, 68, 68, 0.42))',
+              color: 'var(--xplore-pill-danger-ink, #EF4444)',
               fontSize: 13.5,
               fontWeight: 600,
             }}
@@ -1622,9 +1877,9 @@ export const ParentMode: React.FC<{
             </span>
             <button
               type="button"
+              className="pm-icon-btn"
               onClick={() => setError(null)}
               aria-label="Dismiss error"
-              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
             >
               <X size={15} />
             </button>
@@ -1641,9 +1896,9 @@ export const ParentMode: React.FC<{
               gap: 10,
               padding: '10px 14px',
               borderRadius: 12,
-              background: 'rgba(16, 185, 129, 0.13)',
-              border: '1px solid rgba(16, 185, 129, 0.36)',
-              color: 'var(--xplore-semantic-ok, #10B981)',
+              background: 'var(--xplore-pill-ok-bg, rgba(16, 185, 129, 0.13))',
+              border: '1px solid var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.36))',
+              color: 'var(--xplore-pill-ok-ink, #10B981)',
               fontSize: 13.5,
               fontWeight: 600,
             }}
@@ -1654,9 +1909,9 @@ export const ParentMode: React.FC<{
             </span>
             <button
               type="button"
+              className="pm-icon-btn"
               onClick={() => setStatusNote(null)}
               aria-label="Dismiss status"
-              style={{ border: 'none', background: 'transparent', color: 'inherit', cursor: 'pointer', padding: 2 }}
             >
               <X size={15} />
             </button>
@@ -1664,72 +1919,71 @@ export const ParentMode: React.FC<{
         ) : null}
 
         {/* ============================================================
-            LEVEL 1 — 4×2 DESKTOP METRO / CARD-GRID LAUNCHER HUB
+            LEVEL 1 — GATEWAY 4-COLUMN SQUIRCLE TILE HUB
            ============================================================ */}
         {activeTile === null ? (
           <>
-            {/* Quick Overrides Strip */}
+            {/* Quick Overrides ⚡ Squircle Action-Box Bar */}
             <section
               data-testid="parent-master-overrides"
               className="pm-strip"
               style={{
                 borderColor: freeExplore
-                  ? 'rgba(16, 185, 129, 0.45)'
-                  : 'var(--xplore-border-hairline, rgba(255, 255, 255, 0.11))',
+                  ? 'var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.45))'
+                  : undefined,
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                <div
-                  style={{
-                    width: 30,
-                    height: 30,
-                    borderRadius: 9,
-                    background: 'rgba(245, 158, 11, 0.16)',
-                    color: '#F59E0B',
-                    display: 'grid',
-                    placeItems: 'center',
-                  }}
-                >
-                  <Zap size={16} />
-                </div>
-                <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>
-                    Quick Overrides{child ? ` · ${child.displayName}` : ''}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                    {frozenSession?.frozen
-                      ? `Paused app: ${frozenSession.appTitle}`
-                      : 'Hardware air-gap remains active during instant parent overrides.'}
+              <div className="pm-strip-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className="pm-icon-sq sm accent-amber" aria-hidden="true">
+                    <Zap size={15} />
+                  </span>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>
+                      Quick Overrides ⚡{child ? ` · ${child.displayName}` : ''}
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                      {frozenSession?.frozen
+                        ? `Paused app: ${frozenSession.appTitle}`
+                        : 'Hardware air-gap stays active during instant parent overrides.'}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <div className="pm-overrides-grid">
                 <button
                   type="button"
                   data-testid="parent-free-explore-toggle"
-                  className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
-                  style={{ padding: '7px 13px', fontSize: 13 }}
+                  aria-pressed={freeExplore}
+                  className={`pm-box-btn ${freeExplore ? 'active-ok' : ''}`}
                   onClick={() => void handleToggleFreeExplore()}
                 >
-                  <Sparkles size={14} />
-                  Free Explore Mode: {freeExplore ? 'ON' : 'OFF'}
+                  <span style={{ fontSize: 13.5, fontWeight: 700 }}>Free Explore</span>
+                  <div className="pm-box-foot">
+                    <span className={`pm-icon-sq sm ${freeExplore ? 'accent-emerald' : 'accent-purple'}`} aria-hidden="true">
+                      <Sparkles size={14} />
+                    </span>
+                    <span
+                      className="pm-tabular"
+                      style={{
+                        ...tonePillStyle(freeExplore ? 'ok' : 'neutral'),
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {freeExplore ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
                 </button>
+
                 <button
                   type="button"
-                  data-testid="parent-clear-all-locks-btn"
-                  className="xploreos-pill-btn xploreos-pill-amber"
-                  style={{ padding: '7px 13px', fontSize: 13 }}
-                  onClick={() => void handleClearAllLocks()}
-                >
-                  <ShieldOff size={14} />
-                  Clear All Locks / Resume App
-                </button>
-                <button
-                  type="button"
+                  data-testid="parent-quick-plus15-btn"
                   disabled={!child}
-                  className="xploreos-pill-btn xploreos-pill-blue"
-                  style={{ padding: '7px 12px', fontSize: 13 }}
+                  className="pm-box-btn"
                   onClick={() =>
                     child &&
                     void save(
@@ -1740,30 +1994,86 @@ export const ParentMode: React.FC<{
                     )
                   }
                 >
-                  +15m Today
+                  <span style={{ fontSize: 13.5, fontWeight: 700 }}>+15m</span>
+                  <div className="pm-box-foot">
+                    <span className="pm-icon-sq sm accent-sky" aria-hidden="true">
+                      <Clock size={14} />
+                    </span>
+                    <span
+                      className="pm-tabular"
+                      style={{
+                        ...tonePillStyle('neutral'),
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      {child?.screenTime ? `${child.screenTime.remainingMinutes}m left` : 'Extend'}
+                    </span>
+                  </div>
                 </button>
+
                 <button
                   type="button"
-                  disabled={!child}
-                  className="xploreos-pill-btn"
-                  style={{ padding: '7px 12px', fontSize: 13 }}
-                  onClick={() =>
-                    child &&
-                    void save(
-                      `/api/kid/parent/children/${child.id}/coins`,
-                      'POST',
-                      { delta: 15, note: 'Parent Mode Quick Bonus' },
-                      `Granted +15 coins to ${child.displayName}.`
-                    )
-                  }
+                  data-testid="parent-quick-resume-btn"
+                  className={`pm-box-btn ${frozenSession?.frozen ? 'active-warn' : ''}`}
+                  onClick={() => void handleClearAllLocks()}
                 >
-                  +15 Coins
+                  <span style={{ fontSize: 13.5, fontWeight: 700 }}>Resume Frozen App</span>
+                  <div className="pm-box-foot">
+                    <span className={`pm-icon-sq sm ${frozenSession?.frozen ? 'accent-amber' : 'accent-emerald'}`} aria-hidden="true">
+                      <Play size={14} />
+                    </span>
+                    <span
+                      className="pm-tabular"
+                      style={{
+                        ...tonePillStyle(frozenSession?.frozen ? 'warn' : 'ok'),
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                        maxWidth: '72%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {frozenSession?.frozen ? frozenSession.appTitle : 'Ready'}
+                    </span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="parent-clear-all-locks-btn"
+                  className="pm-box-btn"
+                  onClick={() => void handleClearAllLocks()}
+                >
+                  <span style={{ fontSize: 13.5, fontWeight: 700 }}>Clear Locks</span>
+                  <div className="pm-box-foot">
+                    <span className="pm-icon-sq sm accent-amber" aria-hidden="true">
+                      <ShieldOff size={14} />
+                    </span>
+                    <span
+                      className="pm-tabular"
+                      style={{
+                        ...tonePillStyle('warn'),
+                        fontSize: 11.5,
+                        fontWeight: 700,
+                        padding: '3px 9px',
+                        borderRadius: 999,
+                      }}
+                    >
+                      Unlock All
+                    </span>
+                  </div>
                 </button>
               </div>
             </section>
 
-            {/* 4×2 Metro Card Grid */}
-            <section data-testid="parent-mode-hub" className="pm-hub-grid" aria-label="Parent Mode Hub">
+            {/* 4-Column Gateway Squircle Tile Grid (8 Domain Tiles) */}
+            <section data-testid="pm-hub-grid" className="pm-hub-grid" aria-label="Parent Mode Hub">
               {hubTiles.map((tile) => {
                 const alertClass =
                   tile.tone === 'alert' ? 'pm-tile-alert' : tile.tone === 'warn' ? 'pm-tile-warn' : '';
@@ -1771,15 +2081,15 @@ export const ParentMode: React.FC<{
                   <button
                     key={tile.id}
                     type="button"
-                    data-testid={`parent-tile-${tile.id}`}
+                    data-testid={`pm-tile-${tile.id}`}
                     className={`pm-tile ${alertClass}`}
                     onClick={() => openWorkspace(tile.id)}
                   >
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
                       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                        <span style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>{tile.title}</span>
+                        <span style={{ fontSize: 15.5, fontWeight: 700, lineHeight: 1.25 }}>{tile.title}</span>
                         <ChevronRight
-                          size={16}
+                          size={15}
                           style={{ color: 'var(--xplore-text-muted, #9CA3AF)', flexShrink: 0, marginTop: 2 }}
                         />
                       </div>
@@ -1794,34 +2104,22 @@ export const ParentMode: React.FC<{
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         gap: 8,
-                        marginTop: 16,
+                        marginTop: 14,
                       }}
                     >
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 32,
-                          height: 32,
-                          borderRadius: 10,
-                          background: tile.accentBg,
-                          color: tile.accentColor,
-                          display: 'grid',
-                          placeItems: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
+                      <span className={`pm-icon-sq accent-${tile.accent}`} aria-hidden="true">
                         {tile.icon}
                       </span>
                       <span
                         className="pm-tabular"
                         style={{
                           ...tonePillStyle(tile.tone),
-                          fontSize: 12,
+                          fontSize: 11.5,
                           fontWeight: 700,
                           padding: '4px 10px',
                           borderRadius: 999,
                           whiteSpace: 'nowrap',
-                          maxWidth: '78%',
+                          maxWidth: '75%',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                         }}
@@ -1843,38 +2141,40 @@ export const ParentMode: React.FC<{
                 color: 'var(--xplore-text-muted, #9CA3AF)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Globe size={14} color="var(--xplore-accent-cyan, #38BDF8)" />
-                  Remote Console:{' '}
-                  <strong className="pm-mono" style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
-                    https://xploreos.local:8443
-                  </strong>
-                </span>
-                {lanIp ? (
-                  <span className="pm-mono">LAN {lanIp}</span>
-                ) : null}
-                {effectiveTelemetry?.batteryPercent != null ? (
-                  <span className="pm-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <BatteryCharging size={14} />
-                    {effectiveTelemetry.batteryPercent}%
+              <div className="pm-strip-row">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Globe size={14} color="var(--xplore-accent-cyan, #38BDF8)" />
+                    Remote Console:{' '}
+                    <strong className="pm-mono" style={{ color: 'var(--xplore-text-primary, #F3F4F6)' }}>
+                      https://xploreos.local:8443
+                    </strong>
                   </span>
-                ) : null}
-                {overview?.tailscale?.connected ? (
-                  <span style={{ color: 'var(--xplore-semantic-ok, #10B981)', fontWeight: 600 }}>
-                    Tailscale Connected
-                  </span>
-                ) : null}
+                  {lanIp ? (
+                    <span className="pm-mono">LAN {lanIp}</span>
+                  ) : null}
+                  {effectiveTelemetry?.batteryPercent != null ? (
+                    <span className="pm-tabular" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <BatteryCharging size={14} />
+                      {effectiveTelemetry.batteryPercent}%
+                    </span>
+                  ) : null}
+                  {overview?.tailscale?.connected ? (
+                    <span style={{ color: 'var(--xplore-semantic-ok, #10B981)', fontWeight: 600 }}>
+                      Tailscale Connected
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  className="xploreos-pill-btn"
+                  style={{ fontSize: 12.5 }}
+                  onClick={() => void reload()}
+                >
+                  <RefreshCw size={13} />
+                  Refresh
+                </button>
               </div>
-              <button
-                type="button"
-                className="xploreos-pill-btn"
-                style={{ padding: '4px 10px', fontSize: 12 }}
-                onClick={() => void reload()}
-              >
-                <RefreshCw size={12} />
-                Refresh
-              </button>
             </footer>
           </>
         ) : (
@@ -1886,20 +2186,9 @@ export const ParentMode: React.FC<{
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 {activeTileMeta ? (
-                  <div
-                    style={{
-                      width: 38,
-                      height: 38,
-                      borderRadius: 12,
-                      background: activeTileMeta.accentBg,
-                      color: activeTileMeta.accentColor,
-                      display: 'grid',
-                      placeItems: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
+                  <span className={`pm-icon-sq accent-${activeTileMeta.accent}`} style={{ width: 38, height: 38, borderRadius: 12 }}>
                     {activeTileMeta.icon}
-                  </div>
+                  </span>
                 ) : null}
                 <div>
                   <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700 }}>{activeTileMeta?.title}</h2>
@@ -1911,19 +2200,6 @@ export const ParentMode: React.FC<{
                   </div>
                 </div>
               </div>
-
-              <button
-                type="button"
-                className="xploreos-pill-btn"
-                style={{ padding: '6px 12px', fontSize: 13 }}
-                onClick={() => {
-                  setActiveTile(null);
-                  setPivotTab('default');
-                }}
-              >
-                <ArrowLeft size={14} />
-                Back to Hub
-              </button>
             </div>
 
             {/* --------------------------------------------------------
@@ -1931,23 +2207,10 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'screen-time' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Screen Time views">
-                  {[
-                    { id: 'default', label: 'Daily Budget & Extensions' },
-                    { id: 'overrides', label: 'Overrides & Bedtime' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Screen Time views', [
+                  { id: 'default', label: 'Daily Budget & Extensions' },
+                  { id: 'overrides', label: 'Overrides & Bedtime' },
+                ])}
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
@@ -1958,24 +2221,57 @@ export const ParentMode: React.FC<{
                       <p style={{ margin: 0, fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                         Bypass Play coin gates or immediately unfreeze a paused session without disabling the network air-gap.
                       </p>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                      <div className="pm-box-grid-2" style={{ marginTop: 6 }}>
                         <button
                           type="button"
                           data-testid="parent-free-explore-toggle"
-                          className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
+                          aria-pressed={freeExplore}
+                          className={`pm-box-btn ${freeExplore ? 'active-ok' : ''}`}
                           onClick={() => void handleToggleFreeExplore()}
                         >
-                          <Sparkles size={14} />
-                          Free Explore Mode: {freeExplore ? 'ON' : 'OFF'}
+                          <span style={{ fontSize: 13.5, fontWeight: 700 }}>Free Explore</span>
+                          <div className="pm-box-foot">
+                            <span className={`pm-icon-sq sm ${freeExplore ? 'accent-emerald' : 'accent-purple'}`} aria-hidden="true">
+                              <Sparkles size={14} />
+                            </span>
+                            <span
+                              className="pm-tabular"
+                              style={{
+                                ...tonePillStyle(freeExplore ? 'ok' : 'neutral'),
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                padding: '3px 9px',
+                                borderRadius: 999,
+                              }}
+                            >
+                              {freeExplore ? 'ON' : 'OFF'}
+                            </span>
+                          </div>
                         </button>
                         <button
                           type="button"
                           data-testid="parent-clear-all-locks-btn"
-                          className="xploreos-pill-btn xploreos-pill-amber"
+                          className="pm-box-btn"
                           onClick={() => void handleClearAllLocks()}
                         >
-                          <ShieldOff size={14} />
-                          Clear All Locks / Resume App
+                          <span style={{ fontSize: 13.5, fontWeight: 700 }}>Clear Locks</span>
+                          <div className="pm-box-foot">
+                            <span className="pm-icon-sq sm accent-amber" aria-hidden="true">
+                              <ShieldOff size={14} />
+                            </span>
+                            <span
+                              className="pm-tabular"
+                              style={{
+                                ...tonePillStyle('warn'),
+                                fontSize: 11.5,
+                                fontWeight: 700,
+                                padding: '3px 9px',
+                                borderRadius: 999,
+                              }}
+                            >
+                              Resume App
+                            </span>
+                          </div>
                         </button>
                       </div>
                     </div>
@@ -2072,53 +2368,110 @@ export const ParentMode: React.FC<{
                       </div>
                     </div>
 
-                    {/* Extend Today + Overrides */}
+                    {/* Extend Today + Overrides (2-Column Squircle Box Grids) */}
                     <div className="pm-bento-2">
-                      <div className="pm-subcard">
+                      <div className="pm-subcard" style={{ gap: 10 }}>
                         <div style={{ fontSize: 14, fontWeight: 700 }}>Extend Today</div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          {(['plus_15', 'plus_30', 'plus_60', 'until_bedtime'] as const).map((kind) => (
+                        <div className="pm-box-grid-2">
+                          {(
+                            [
+                              { kind: 'plus_15', label: '+15 min', pill: 'Quick' },
+                              { kind: 'plus_30', label: '+30 min', pill: 'Bonus' },
+                              { kind: 'plus_60', label: '+60 min', pill: 'Hour' },
+                              { kind: 'until_bedtime', label: 'Until bedtime', pill: 'Open' },
+                            ] as const
+                          ).map((ext) => (
                             <button
-                              key={kind}
+                              key={ext.kind}
                               type="button"
-                              className="xploreos-pill-btn xploreos-pill-blue"
+                              className="pm-box-btn"
                               onClick={() =>
                                 void save(
                                   `/api/kid/parent/children/${child.id}/extend`,
                                   'POST',
-                                  { kind, source: 'parent_mode' },
-                                  kind === 'until_bedtime'
+                                  { kind: ext.kind, source: 'parent_mode' },
+                                  ext.kind === 'until_bedtime'
                                     ? `Extended ${child.displayName} until bedtime.`
-                                    : `Added +${kind.replace('plus_', '')}m for ${child.displayName}.`
+                                    : `Added +${ext.kind.replace('plus_', '')}m for ${child.displayName}.`
                                 )
                               }
                             >
-                              {kind === 'until_bedtime' ? 'Until bedtime' : `+${kind.replace('plus_', '')}m`}
+                              <span style={{ fontSize: 13.5, fontWeight: 700 }}>{ext.label}</span>
+                              <div className="pm-box-foot">
+                                <span className="pm-icon-sq sm accent-sky" aria-hidden="true">
+                                  <Clock size={14} />
+                                </span>
+                                <span
+                                  className="pm-tabular"
+                                  style={{
+                                    ...tonePillStyle('neutral'),
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    padding: '2px 8px',
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  {ext.pill}
+                                </span>
+                              </div>
                             </button>
                           ))}
                         </div>
                       </div>
 
-                      <div className="pm-subcard">
+                      <div className="pm-subcard" style={{ gap: 10 }}>
                         <div style={{ fontSize: 14, fontWeight: 700 }}>Instant Overrides</div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <div className="pm-box-grid-2">
                           <button
                             type="button"
                             data-testid="parent-free-explore-toggle"
-                            className={`xploreos-pill-btn ${freeExplore ? 'xploreos-pill-green' : ''}`}
+                            aria-pressed={freeExplore}
+                            className={`pm-box-btn ${freeExplore ? 'active-ok' : ''}`}
                             onClick={() => void handleToggleFreeExplore()}
                           >
-                            <Sparkles size={14} />
-                            Free Explore: {freeExplore ? 'ON' : 'OFF'}
+                            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Free Explore</span>
+                            <div className="pm-box-foot">
+                              <span className={`pm-icon-sq sm ${freeExplore ? 'accent-emerald' : 'accent-purple'}`} aria-hidden="true">
+                                <Sparkles size={14} />
+                              </span>
+                              <span
+                                className="pm-tabular"
+                                style={{
+                                  ...tonePillStyle(freeExplore ? 'ok' : 'neutral'),
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                {freeExplore ? 'ON' : 'OFF'}
+                              </span>
+                            </div>
                           </button>
                           <button
                             type="button"
                             data-testid="parent-clear-all-locks-btn"
-                            className="xploreos-pill-btn xploreos-pill-amber"
+                            className="pm-box-btn"
                             onClick={() => void handleClearAllLocks()}
                           >
-                            <ShieldOff size={14} />
-                            Clear Locks
+                            <span style={{ fontSize: 13.5, fontWeight: 700 }}>Clear Locks</span>
+                            <div className="pm-box-foot">
+                              <span className="pm-icon-sq sm accent-amber" aria-hidden="true">
+                                <ShieldOff size={14} />
+                              </span>
+                              <span
+                                className="pm-tabular"
+                                style={{
+                                  ...tonePillStyle('warn'),
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                Unlock
+                              </span>
+                            </div>
                           </button>
                         </div>
                       </div>
@@ -2133,23 +2486,10 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'piggy-bank' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Piggy Bank views">
-                  {[
-                    { id: 'default', label: 'Balance & Quick Grants' },
-                    { id: 'siblings', label: 'All Explorers' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Piggy Bank views', [
+                  { id: 'default', label: 'Balance & Quick Grants' },
+                  { id: 'siblings', label: 'All Explorers' },
+                ])}
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
@@ -2163,21 +2503,13 @@ export const ParentMode: React.FC<{
                           setSelectedId(item.id);
                           setPivotTab('default');
                         }}
-                        className="pm-subcard"
-                        style={{
-                          cursor: 'pointer',
-                          textAlign: 'left',
-                          borderColor:
-                            item.id === child.id
-                              ? 'var(--xplore-accent-cyan, #38BDF8)'
-                              : 'var(--xplore-border-hairline, rgba(255,255,255,0.11))',
-                        }}
+                        className={`pm-box-btn ${item.id === child.id ? 'active' : ''}`}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                           <img src={item.avatarUrl} alt="" width={36} height={36} style={{ borderRadius: '50%', objectFit: 'cover' }} />
                           <div>
                             <div style={{ fontWeight: 700, fontSize: 14 }}>{item.displayName}</div>
-                            <div className="pm-tabular" style={{ fontSize: 13, color: '#F59E0B', fontWeight: 700 }}>
+                            <div className="pm-tabular" style={{ fontSize: 13, color: 'var(--xplore-semantic-warn, #F59E0B)', fontWeight: 700 }}>
                               {item.balance ?? 0} coins
                             </div>
                           </div>
@@ -2192,7 +2524,7 @@ export const ParentMode: React.FC<{
                         {child.displayName}’s Live Balance
                       </span>
                       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                        <strong className="pm-tabular" style={{ fontSize: 40, color: '#F59E0B', lineHeight: 1.1 }}>
+                        <strong className="pm-tabular" style={{ fontSize: 40, color: 'var(--xplore-semantic-warn, #F59E0B)', lineHeight: 1.1 }}>
                           {child.balance ?? 0}
                         </strong>
                         <span style={{ fontSize: 15, color: 'var(--xplore-text-muted, #9CA3AF)', fontWeight: 600 }}>
@@ -2204,8 +2536,8 @@ export const ParentMode: React.FC<{
                       </span>
                     </div>
 
-                    <div className="pm-subcard">
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>Instant Grant / Adjust</div>
+                    <div className="pm-subcard" style={{ gap: 10 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>Quick Grants &amp; Adjustments</div>
                       <input
                         className="pm-input"
                         value={coinNote}
@@ -2213,17 +2545,19 @@ export const ParentMode: React.FC<{
                         placeholder="Optional note (e.g., Great reading today!)"
                         aria-label="Coin adjustment note"
                       />
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
-                        {[
-                          { delta: 15, cls: 'xploreos-pill-green', label: '+15 Coins' },
-                          { delta: 25, cls: 'xploreos-pill-green', label: '+25 Coins' },
-                          { delta: -10, cls: 'xploreos-pill-danger', label: '-10 Coins' },
-                        ].map((btn) => (
+                      <div data-testid="pm-piggy-grants-grid" className="pm-box-grid-2">
+                        {(
+                          [
+                            { delta: 15, label: '+15 Coins', pill: 'Reward', tone: 'ok' as StatusTone, accent: 'emerald' as TileAccent },
+                            { delta: 25, label: '+25 Coins', pill: 'Milestone', tone: 'ok' as StatusTone, accent: 'amber' as TileAccent },
+                            { delta: 50, label: '+50 Coins', pill: 'Big Win', tone: 'ok' as StatusTone, accent: 'sky' as TileAccent },
+                            { delta: -10, label: '-10 Coins', pill: 'Adjust', tone: 'alert' as StatusTone, accent: 'rose' as TileAccent },
+                          ] as const
+                        ).map((btn) => (
                           <button
                             key={btn.delta}
                             type="button"
-                            className={`xploreos-pill-btn ${btn.cls}`}
-                            style={{ padding: '8px 14px', fontSize: 13.5 }}
+                            className="pm-box-btn"
                             onClick={() =>
                               void save(
                                 `/api/kid/parent/children/${child.id}/coins`,
@@ -2235,7 +2569,23 @@ export const ParentMode: React.FC<{
                               })
                             }
                           >
-                            {btn.label}
+                            <span className="pm-tabular" style={{ fontSize: 14, fontWeight: 700 }}>{btn.label}</span>
+                            <div className="pm-box-foot">
+                              <span className={`pm-icon-sq sm accent-${btn.accent}`} aria-hidden="true">
+                                <Coins size={14} />
+                              </span>
+                              <span
+                                style={{
+                                  ...tonePillStyle(btn.tone),
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                }}
+                              >
+                                {btn.pill}
+                              </span>
+                            </div>
                           </button>
                         ))}
                       </div>
@@ -2250,26 +2600,12 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'today-school' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Today and School views">
-                  {[
-                    { id: 'store', label: 'Curriculum Store' },
-                    { id: 'pacing', label: '41-Week Pacing' },
-                    { id: 'default', label: 'Homeschool' },
-                    { id: 'learning', label: 'Learning Desk' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === tab.id}
-                      data-testid={`parent-school-tab-${tab.id}`}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Today and School views', [
+                  { id: 'default', label: 'Homeschool' },
+                  { id: 'learning', label: 'Learning Desk' },
+                  { id: 'store', label: 'Curriculum Store' },
+                  { id: 'pacing', label: '41-Week Pacing' },
+                ])}
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
@@ -2298,30 +2634,39 @@ export const ParentMode: React.FC<{
             ) : null}
 
             {/* --------------------------------------------------------
+                WORKSPACE 3B: CURRICULUM STORE & 41-WEEK SCHEDULE
+               -------------------------------------------------------- */}
+            {activeTile === 'curriculum-store' ? (
+              <>
+                {renderPivotBar('Curriculum Store views', [
+                  { id: 'default', label: 'Curriculum Store' },
+                  { id: 'pacing', label: '41-Week Pacing' },
+                ])}
+
+                {!child ? (
+                  <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : (
+                  <ParentCurriculumSection
+                    token={token}
+                    childId={child.id}
+                    childName={child.displayName}
+                    view={pivotTab === 'pacing' ? 'pacing' : 'store'}
+                  />
+                )}
+              </>
+            ) : null}
+
+            {/* --------------------------------------------------------
                 WORKSPACE 4: ASK SPARKY & GROKBOT (gbot Companion Console)
                -------------------------------------------------------- */}
             {activeTile === 'ask-sparky' ? (
               <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Ask Sparky views">
-                  {[
-                    { id: 'default', label: 'Bots & gbot', testId: 'pm-grokbot-bots-tab' },
-                    { id: 'login', label: 'Grokbot Login & CLI', testId: 'pm-grokbot-login-tab' },
-                    { id: 'guardrails', label: 'Guardrails & Skills', testId: 'pm-grokbot-guardrails-tab' },
-                    { id: 'activity', label: `Transcript (${effectiveTranscriptCount})`, testId: 'pm-grokbot-activity-tab' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      data-testid={tab.testId}
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Ask Sparky views', [
+                  { id: 'default', label: 'Bots & gbot' },
+                  { id: 'login', label: 'Grokbot Login & CLI' },
+                  { id: 'guardrails', label: 'Guardrails & Skills' },
+                  { id: 'activity', label: `Transcript (${effectiveTranscriptCount})` },
+                ])}
 
                 {/* ======================================================
                     TAB 1 (DEFAULT): BOTS & GBOT COMPANION MANAGER
@@ -2562,15 +2907,9 @@ export const ParentMode: React.FC<{
                             </div>
                             <button
                               type="button"
+                              className="pm-icon-btn"
                               aria-label="Dismiss test reply"
                               onClick={() => setTestResult(null)}
-                              style={{
-                                border: 'none',
-                                background: 'transparent',
-                                color: 'var(--xplore-text-muted, #9CA3AF)',
-                                cursor: 'pointer',
-                                padding: 2,
-                              }}
                             >
                               <X size={14} />
                             </button>
@@ -2708,21 +3047,17 @@ export const ParentMode: React.FC<{
                                   <button
                                     key={color}
                                     type="button"
+                                    className="pm-swatch-btn"
                                     aria-label={`Color ${color}`}
                                     aria-pressed={selected}
                                     title={color}
                                     onClick={() => setBotColorDraft(color)}
                                     style={{
-                                      width: 24,
-                                      height: 24,
-                                      borderRadius: '50%',
                                       background: GBOT_COLOR_HEX[color],
                                       border: selected
                                         ? '2.5px solid var(--xplore-text-primary, #F3F4F6)'
                                         : '1.5px solid var(--xplore-border-strong, rgba(255, 255, 255, 0.26))',
                                       boxShadow: selected ? '0 0 0 2px var(--xplore-accent-cyan, #38BDF8)' : 'none',
-                                      cursor: 'pointer',
-                                      padding: 0,
                                     }}
                                   />
                                 );
@@ -3340,7 +3675,7 @@ export const ParentMode: React.FC<{
                             void handleGrokbotAction(
                               'start',
                               () => startParentGrokbotAuth(token, 'local_display'),
-                              'Opened Grokbot app on this device’s secure Parent workspace.'
+                              'Opened Grokbot app on this Mac’s secure Parent workspace.'
                             )
                           }
                         >
@@ -3348,8 +3683,8 @@ export const ParentMode: React.FC<{
                           {grokbotBusy === 'start'
                             ? 'Opening Grokbot…'
                             : effectiveGrokbotSession?.activeAuthMode === 'local_display'
-                              ? 'Grokbot Open on This Device'
-                              : 'Open Grokbot App on This Device'}
+                              ? 'Grokbot Open on This Mac'
+                              : 'Open Grokbot App on This Mac'}
                         </button>
                       </div>
 
@@ -3442,66 +3777,53 @@ export const ParentMode: React.FC<{
                 {pivotTab === 'guardrails' ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                     <div className="pm-bento-2">
-                      {/* Kid Safety Guardrails */}
+                      {/* Kid Safety Guardrails (2-Column Squircle Toggle-Box Grid) */}
                       <div className="pm-subcard" style={{ gap: 10 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
                           <ShieldCheck size={16} color="var(--xplore-semantic-ok, #10B981)" />
                           <strong style={{ fontSize: 14.5 }}>Kid Safety Guardrails</strong>
                         </div>
 
-                        {(
-                          [
-                            {
-                              key: 'redactPii',
-                              label: 'Redact PII',
-                              detail: 'Strips emails, phone numbers & addresses before leaving this device.',
-                              value: grokbotConfig?.redactPii ?? true,
-                            },
-                            {
-                              key: 'blockExternalLinks',
-                              label: 'Block External Links',
-                              detail: 'Replaces web URLs with safe parent-hidden pills.',
-                              value: grokbotConfig?.blockExternalLinks ?? true,
-                            },
-                            {
-                              key: 'ageFilterEnabled',
-                              label: 'Age Filter',
-                              detail: 'Enforces elementary reading level and friendly tone.',
-                              value: grokbotConfig?.ageFilterEnabled ?? true,
-                            },
-                            {
-                              key: 'autoModerate',
-                              label: 'Auto-Moderate',
-                              detail: 'Screens prompts and replies against kid-safety rules.',
-                              value: grokbotConfig?.autoModerate ?? true,
-                            },
-                          ] as const
-                        ).map((guard) => (
-                          <div
-                            key={guard.key}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              padding: '8px 10px',
-                              borderRadius: 10,
-                              background: 'var(--xplore-surface-input, #171E2B)',
-                              border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
-                            }}
-                          >
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{guard.label}</div>
-                              <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                                {guard.detail}
-                              </div>
-                            </div>
+                        <div data-testid="pm-sparky-guardrails-grid" className="pm-box-grid-2">
+                          {(
+                            [
+                              {
+                                key: 'redactPii',
+                                label: 'Redact PII',
+                                detail: 'Strips emails, phones & addresses locally.',
+                                value: grokbotConfig?.redactPii ?? true,
+                                accent: 'emerald' as TileAccent,
+                              },
+                              {
+                                key: 'blockExternalLinks',
+                                label: 'Block External Links',
+                                detail: 'Replaces web URLs with safe hidden pills.',
+                                value: grokbotConfig?.blockExternalLinks ?? true,
+                                accent: 'sky' as TileAccent,
+                              },
+                              {
+                                key: 'ageFilterEnabled',
+                                label: 'Age Filter',
+                                detail: 'Keeps reading level & tone kid-friendly.',
+                                value: grokbotConfig?.ageFilterEnabled ?? true,
+                                accent: 'purple' as TileAccent,
+                              },
+                              {
+                                key: 'autoModerate',
+                                label: 'Auto-Moderate',
+                                detail: 'Screens prompts & replies automatically.',
+                                value: grokbotConfig?.autoModerate ?? true,
+                                accent: 'amber' as TileAccent,
+                              },
+                            ] as const
+                          ).map((guard) => (
                             <button
+                              key={guard.key}
                               type="button"
+                              data-testid={`pm-guardrail-${guard.key}`}
                               disabled={grokbotBusy !== null}
                               aria-pressed={guard.value}
-                              className={`xploreos-pill-btn ${guard.value ? 'xploreos-pill-green' : ''}`}
-                              style={{ padding: '5px 12px', fontSize: 12, flexShrink: 0 }}
+                              className={`pm-toggle-box ${guard.value ? 'active-ok' : ''}`}
                               onClick={() =>
                                 void handleUpdateGrokbotConfig(
                                   `guard:${guard.key}`,
@@ -3510,10 +3832,31 @@ export const ParentMode: React.FC<{
                                 )
                               }
                             >
-                              {guard.value ? 'ON' : 'OFF'}
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.25 }}>{guard.label}</div>
+                                <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 3, lineHeight: 1.3 }}>
+                                  {guard.detail}
+                                </div>
+                              </div>
+                              <div className="pm-box-foot">
+                                <span className={`pm-icon-sq sm accent-${guard.value ? guard.accent : 'teal'}`} aria-hidden="true">
+                                  <ShieldCheck size={14} />
+                                </span>
+                                <span
+                                  style={{
+                                    ...tonePillStyle(guard.value ? 'ok' : 'neutral'),
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    padding: '2px 9px',
+                                    borderRadius: 999,
+                                  }}
+                                >
+                                  {guard.value ? 'ON' : 'OFF'}
+                                </span>
+                              </div>
                             </button>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
 
                       {/* Rate Limits & Curiosity Coins */}
@@ -3798,24 +4141,10 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'games' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Games views">
-                  {[
-                    { id: 'default', label: `Allowed Apps (${allowedAppsCount}/${totalApps})`, testId: 'parent-games-tab-allowed' },
-                    { id: 'emubrowser', label: 'EmuBrowser Library', testId: 'parent-games-tab-emubrowser' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      data-testid={tab.testId}
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Games views', [
+                  { id: 'default', label: `Allowed Apps (${allowedAppsCount}/${totalApps})` },
+                  { id: 'emubrowser', label: 'EmuBrowser Library' },
+                ])}
 
                 {pivotTab === 'emubrowser' ? (
                   <ParentEmuBrowserPanel
@@ -3943,11 +4272,9 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'clubhouse-mail' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Clubhouse Mail views">
-                  <button type="button" role="tab" aria-selected className="pm-pivot-tab active">
-                    Quarantine Review ({quarantineCount})
-                  </button>
-                </div>
+                {renderPivotBar('Clubhouse Mail views', [
+                  { id: 'default', label: `Quarantine Review (${quarantineCount})` },
+                ])}
 
                 {quarantineCount === 0 ? (
                   <div className="pm-subcard" style={{ alignItems: 'center', padding: 26, textAlign: 'center' }}>
@@ -4060,24 +4387,11 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'theme-keys' ? (
               <>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Theme and Keys views">
-                  {[
-                    { id: 'default', label: 'All Appearance & Keys' },
-                    { id: 'themes', label: 'Visual & Age Tier' },
-                    { id: 'avatar-keys', label: 'Avatar & Keyboard Shortcuts' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Theme and Keys views', [
+                  { id: 'default', label: 'All Appearance & Keys' },
+                  { id: 'themes', label: 'Visual & Age Tier' },
+                  { id: 'avatar-keys', label: 'Avatar & Keyboard Shortcuts' },
+                ])}
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
@@ -4088,7 +4402,7 @@ export const ParentMode: React.FC<{
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                         <div className="pm-subcard">
                           <div style={{ fontSize: 13.5, fontWeight: 700 }}>Visual Theme</div>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+                          <div className="pm-box-grid-2">
                             {VISUAL_THEMES.map((vt) => {
                               const meta = VISUAL_THEME_META[vt];
                               const sw = meta.previewPalette;
@@ -4099,6 +4413,7 @@ export const ParentMode: React.FC<{
                                   type="button"
                                   data-testid={`parent-visual-theme-${vt}`}
                                   aria-pressed={selected}
+                                  className={`pm-box-btn ${selected ? 'active' : ''}`}
                                   onClick={() =>
                                     void save(
                                       `/api/kid/parent/children/${child.id}`,
@@ -4107,22 +4422,6 @@ export const ParentMode: React.FC<{
                                       `${child.displayName}’s visual theme set to ${meta.label}.`
                                     )
                                   }
-                                  style={{
-                                    textAlign: 'left',
-                                    padding: '10px 12px',
-                                    borderRadius: 12,
-                                    border: selected
-                                      ? '1.5px solid var(--xplore-accent-cyan, #38BDF8)'
-                                      : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
-                                    background: selected
-                                      ? 'rgba(56, 189, 248, 0.12)'
-                                      : 'var(--xplore-surface-input, #171E2B)',
-                                    color: 'var(--xplore-text-primary, #F3F4F6)',
-                                    cursor: 'pointer',
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: 6,
-                                  }}
                                 >
                                   <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                                     {[sw.canvas, sw.chrome, sw.titlebar, sw.window, sw.accent].map((hex, i) => (
@@ -4212,6 +4511,7 @@ export const ParentMode: React.FC<{
                                 <button
                                   key={avatar.id}
                                   type="button"
+                                  className="pm-avatar-btn"
                                   title={avatar.label}
                                   aria-label={avatar.label}
                                   aria-pressed={selected}
@@ -4224,16 +4524,9 @@ export const ParentMode: React.FC<{
                                     )
                                   }
                                   style={{
-                                    width: 52,
-                                    height: 52,
-                                    padding: 0,
-                                    borderRadius: '50%',
                                     border: selected
                                       ? '2.5px solid var(--xplore-accent-cyan, #38BDF8)'
                                       : '2px solid transparent',
-                                    background: 'transparent',
-                                    overflow: 'hidden',
-                                    cursor: 'pointer',
                                   }}
                                 >
                                   <img
@@ -4292,25 +4585,12 @@ export const ParentMode: React.FC<{
                -------------------------------------------------------- */}
             {activeTile === 'mac-tailscale' ? (
               <div data-testid="parent-mac-fan-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div className="pm-pivot-bar" role="tablist" aria-label="Device hardware views">
-                  {[
-                    { id: 'default', label: 'All Hardware' },
-                    { id: 'thermal', label: 'Thermal & Fan' },
-                    { id: 'wifi', label: 'Wi-Fi' },
-                    { id: 'console', label: 'Console & TLS' },
-                  ].map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={pivotTab === tab.id}
-                      className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
-                      onClick={() => setPivotTab(tab.id)}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                {renderPivotBar('Device hardware views', [
+                  { id: 'default', label: 'All Hardware' },
+                  { id: 'thermal', label: 'Thermal & Fan' },
+                  { id: 'wifi', label: 'Wi-Fi' },
+                  { id: 'console', label: 'Console & TLS' },
+                ])}
 
                 {/* Thermal & Fan Control Panel */}
                 {pivotTab === 'default' || pivotTab === 'thermal' ? (
@@ -4424,42 +4704,32 @@ export const ParentMode: React.FC<{
                             data-testid={`parent-thermal-${item.id}`}
                             aria-pressed={active}
                             disabled={thermalBusy !== null}
+                            className={`pm-box-btn ${active ? 'active' : ''}`}
                             onClick={() => void handleSelectThermalProfile(item.id)}
-                            style={{
-                              textAlign: 'left',
-                              padding: '12px 14px',
-                              borderRadius: 12,
-                              cursor: thermalBusy !== null ? 'wait' : 'pointer',
-                              border: active
-                                ? '1.5px solid var(--xplore-accent-cyan, #38BDF8)'
-                                : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
-                              background: active
-                                ? 'rgba(56, 189, 248, 0.14)'
-                                : 'var(--xplore-surface-input, #171E2B)',
-                              color: 'var(--xplore-text-primary, #F3F4F6)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 4,
-                            }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                            <div style={{ minWidth: 0 }}>
                               <strong style={{ fontSize: 14 }}>{busy ? `${item.label}…` : item.label}</strong>
+                              <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 3 }}>
+                                {item.detail}
+                              </div>
+                            </div>
+                            <div className="pm-box-foot">
+                              <span className={`pm-icon-sq sm ${active ? 'accent-sky' : 'accent-teal'}`} aria-hidden="true">
+                                <Fan size={14} />
+                              </span>
                               <span
                                 className="pm-mono"
                                 style={{
+                                  ...tonePillStyle(active ? 'ok' : 'neutral'),
                                   fontSize: 11,
                                   fontWeight: 700,
-                                  color: active
-                                    ? 'var(--xplore-accent-cyan, #38BDF8)'
-                                    : 'var(--xplore-text-muted, #9CA3AF)',
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
                                 }}
                               >
                                 {item.floor}
                               </span>
                             </div>
-                            <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                              {item.detail}
-                            </span>
                           </button>
                         );
                       })}
@@ -4570,23 +4840,13 @@ export const ParentMode: React.FC<{
                               >
                                 <button
                                   type="button"
+                                  className="pm-wifi-row-btn"
                                   onClick={() => {
                                     if (isConnected) return;
                                     setSelectedSsid((prev) => (prev === net.ssid ? null : net.ssid));
                                     setWifiPassword('');
                                   }}
-                                  style={{
-                                    border: 'none',
-                                    background: 'transparent',
-                                    color: 'inherit',
-                                    padding: 0,
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: 8,
-                                    cursor: isConnected ? 'default' : 'pointer',
-                                    textAlign: 'left',
-                                  }}
+                                  style={{ cursor: isConnected ? 'default' : 'pointer' }}
                                 >
                                   <span style={{ fontSize: 13, fontWeight: 600 }}>{net.ssid}</span>
                                   <span className="pm-tabular" style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>

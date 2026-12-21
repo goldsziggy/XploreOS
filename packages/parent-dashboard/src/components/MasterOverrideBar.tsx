@@ -146,86 +146,165 @@ export const MasterOverrideBar: React.FC<MasterOverrideBarProps> = ({
         )}
       </div>
 
-      <div className="override-actions-row">
+      <div className="gw-quick-grid" data-testid="gw-overrides-grid">
         <button
           type="button"
-          className={`override-btn ${freeExploreMode ? 'active-emerald' : ''}`}
+          className={`gw-box-btn ${freeExploreMode ? 'active-emerald' : ''}`}
           disabled={!connected || busyKey !== null}
           onClick={handleToggleFreeExplore}
           aria-pressed={freeExploreMode}
           data-testid="override-free-explore"
           title="1-click toggle removing all Play-tier padlocks and timers"
         >
-          <span className={`status-dot ${freeExploreMode ? 'dot-emerald' : 'dot-slate'}`} />
-          <Compass size={14} />
-          <span>{freeExploreMode ? 'Free Explore · ON' : 'Free Explore Mode'}</span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">Free Explore Mode</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-emerald" aria-hidden="true">
+              <Compass size={16} />
+            </span>
+            <span className={`gw-tile-status ${freeExploreMode ? 'tone-ok' : 'tone-neutral'}`}>
+              {freeExploreMode ? 'ON' : 'OFF'}
+            </span>
+          </div>
         </button>
 
         <button
           type="button"
-          className="override-btn accent-amber"
+          className="gw-box-btn active-amber"
           disabled={!connected || busyKey !== null}
           onClick={handleClearAll}
           data-testid="override-clear-all"
           title="Master reset: SIGCONT resume, dismiss Time-Up, override bedtime, clear PIN lockout, wake AI"
         >
-          <RotateCcw size={14} className={busyKey === 'clear-all' ? 'spin' : ''} />
-          <span>{busyKey === 'clear-all' ? 'Clearing...' : 'Clear All Locks'}</span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">Clear All Locks</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-amber" aria-hidden="true">
+              <RotateCcw size={16} className={busyKey === 'clear-all' ? 'spin' : ''} />
+            </span>
+            <span className="gw-tile-status tone-warn">
+              {busyKey === 'clear-all' ? 'Clearing…' : 'Reset'}
+            </span>
+          </div>
         </button>
 
         <button
           type="button"
-          className={`override-btn ${timeUp ? 'active-amber' : ''}`}
+          className={`gw-box-btn ${timeUp ? 'active-amber' : ''}`}
           disabled={!connected || busyKey !== null}
           onClick={handleDismissTimeUp}
           data-testid="override-dismiss-timeup"
         >
-          <Clock size={14} />
-          <span>Dismiss Time-Up (+30m)</span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">Dismiss Time-Up</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span
+              className={`gw-tile-icon ${timeUp ? 'accent-amber' : 'accent-purple'}`}
+              aria-hidden="true"
+            >
+              <Clock size={16} />
+            </span>
+            <span className={`gw-tile-status ${timeUp ? 'tone-warn' : 'tone-neutral'}`}>
+              {timeUp ? 'Time Up · +30m' : '+30m'}
+            </span>
+          </div>
         </button>
 
         <button
           type="button"
-          className={`override-btn ${
+          className={`gw-box-btn ${
             bedtimeOverrideActive ? 'active-emerald' : bedtimeActive ? 'active-amber' : ''
           }`}
           disabled={!connected || busyKey !== null}
           onClick={handleToggleBedtimeOverride}
+          aria-pressed={bedtimeOverrideActive}
           data-testid="override-bedtime"
         >
-          <Moon size={14} />
-          <span>
-            {bedtimeOverrideActive
-              ? `Restore Bedtime (${bedtimeOverrideRemainingMin}m left)`
-              : 'Override Bedtime (2h)'}
-          </span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">
+              {bedtimeOverrideActive ? 'Restore Bedtime' : 'Override Bedtime'}
+            </span>
+          </div>
+          <div className="gw-box-bottom">
+            <span
+              className={`gw-tile-icon ${
+                bedtimeOverrideActive
+                  ? 'accent-emerald'
+                  : bedtimeActive
+                    ? 'accent-amber'
+                    : 'accent-blue'
+              }`}
+              aria-hidden="true"
+            >
+              <Moon size={16} />
+            </span>
+            <span
+              className={`gw-tile-status ${
+                bedtimeOverrideActive ? 'tone-ok' : bedtimeActive ? 'tone-warn' : 'tone-neutral'
+              }`}
+            >
+              {bedtimeOverrideActive
+                ? `${bedtimeOverrideRemainingMin}m left`
+                : bedtimeActive
+                  ? 'Active · 2h'
+                  : '+2h'}
+            </span>
+          </div>
         </button>
 
         <button
           type="button"
-          className={`override-btn ${
+          className={`gw-box-btn ${
             playApps.length > 0 && unlockedPlayCount === playApps.length ? 'active-emerald' : ''
           }`}
           disabled={!connected || busyKey !== null}
           onClick={handleUnlockAllPlay}
           data-testid="override-unlock-all-play"
         >
-          <Unlock size={14} />
-          <span>
-            Unlock All Play Apps
-            {playApps.length > 0 ? ` (${unlockedPlayCount}/${playApps.length})` : ''}
-          </span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">Unlock Play Apps</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-sky" aria-hidden="true">
+              <Unlock size={16} />
+            </span>
+            <span
+              className={`gw-tile-status ${
+                playApps.length > 0 && unlockedPlayCount === playApps.length
+                  ? 'tone-ok'
+                  : 'tone-neutral'
+              }`}
+            >
+              {playApps.length > 0 ? `${unlockedPlayCount}/${playApps.length}` : '60m'}
+            </span>
+          </div>
         </button>
 
         <button
           type="button"
-          className={`override-btn ${overrides?.pinLockoutActive ? 'active-crimson' : ''}`}
+          className={`gw-box-btn ${overrides?.pinLockoutActive ? 'active-rose' : ''}`}
           disabled={!connected || busyKey !== null}
           onClick={handleClearPinLockout}
           data-testid="override-clear-pin-lockout"
         >
-          <KeyRound size={14} />
-          <span>Clear PIN Lockout</span>
+          <div className="gw-box-top">
+            <span className="gw-box-title">Clear PIN Lockout</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-rose" aria-hidden="true">
+              <KeyRound size={16} />
+            </span>
+            <span
+              className={`gw-tile-status ${
+                overrides?.pinLockoutActive ? 'tone-danger' : 'tone-neutral'
+              }`}
+            >
+              {overrides?.pinLockoutActive ? 'Locked' : 'Clear'}
+            </span>
+          </div>
         </button>
       </div>
     </section>

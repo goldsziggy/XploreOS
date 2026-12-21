@@ -1,0 +1,853 @@
+/* ============================================================================
+ * XploreOS Shell — Lock Curtain, Unified 3x4 PIN Keypad & Explorer Profile Gate
+ * Shared Gateway Four-Corner Squircle Grid Geometry
+ * Multi-theme native across: obsidian | toybox | fieldcraft | maker
+ * Performance Guardrail: ZERO backdrop-filter: blur(...) anywhere.
+ * ============================================================================ */
+
+:root,
+[data-visual-theme='obsidian'] {
+  --xg-backdrop: rgba(8, 11, 16, 0.78);
+  --xg-submit-bg: #10b981;
+  --xg-submit-bg-hover: #34d399;
+  --xg-submit-border: #10b981;
+  --xg-submit-ink: #042419;
+  --xg-dot-fill: #10b981;
+}
+
+[data-visual-theme='toybox'] {
+  --xg-backdrop: rgba(15, 23, 42, 0.46);
+  --xg-submit-bg: #16a34a;
+  --xg-submit-bg-hover: #15803d;
+  --xg-submit-border: #1e293b;
+  --xg-submit-ink: #ffffff;
+  --xg-dot-fill: #16a34a;
+}
+
+[data-visual-theme='fieldcraft'] {
+  --xg-backdrop: rgba(24, 34, 28, 0.56);
+  --xg-submit-bg: #2d7a53;
+  --xg-submit-bg-hover: #246444;
+  --xg-submit-border: #2d7a53;
+  --xg-submit-ink: #f4f1ea;
+  --xg-dot-fill: #2d7a53;
+}
+
+[data-visual-theme='maker'] {
+  --xg-backdrop: rgba(24, 27, 32, 0.52);
+  --xg-submit-bg: #059669;
+  --xg-submit-bg-hover: #047857;
+  --xg-submit-border: #059669;
+  --xg-submit-ink: #ffffff;
+  --xg-dot-fill: #059669;
+}
+
+/* Visually hidden helper for accessible status */
+.xg-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ============================================================================
+ * Shared Semantic Icon Squircles & Tabular Status Pills
+ * ============================================================================ */
+
+.xg-icon-squircle {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.xg-icon-squircle.accent-emerald {
+  background: var(--xplore-icon-emerald-bg);
+  color: var(--xplore-icon-emerald-ink);
+}
+
+.xg-icon-squircle.accent-amber {
+  background: var(--xplore-icon-amber-bg);
+  color: var(--xplore-icon-amber-ink);
+}
+
+.xg-icon-squircle.accent-blue {
+  background: var(--xplore-icon-blue-bg);
+  color: var(--xplore-icon-blue-ink);
+}
+
+.xg-icon-squircle.accent-purple {
+  background: var(--xplore-icon-purple-bg);
+  color: var(--xplore-icon-purple-ink);
+}
+
+.xg-icon-squircle.accent-rose {
+  background: var(--xplore-icon-rose-bg);
+  color: var(--xplore-icon-rose-ink);
+}
+
+.xg-icon-squircle.accent-sky {
+  background: var(--xplore-icon-sky-bg);
+  color: var(--xplore-icon-sky-ink);
+}
+
+.xg-icon-squircle.accent-teal {
+  background: var(--xplore-icon-teal-bg);
+  color: var(--xplore-icon-teal-ink);
+}
+
+.xg-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xg-status-pill.tone-ok {
+  background: var(--xplore-pill-ok-bg);
+  border-color: var(--xplore-pill-ok-border);
+  color: var(--xplore-pill-ok-ink);
+}
+
+.xg-status-pill.tone-warn {
+  background: var(--xplore-pill-warn-bg);
+  border-color: var(--xplore-pill-warn-border);
+  color: var(--xplore-pill-warn-ink);
+}
+
+.xg-status-pill.tone-danger {
+  background: var(--xplore-pill-danger-bg);
+  border-color: var(--xplore-pill-danger-border);
+  color: var(--xplore-pill-danger-ink);
+}
+
+.xg-status-pill.tone-neutral {
+  background: var(--xplore-pill-neutral-bg);
+  border-color: var(--xplore-pill-neutral-border);
+  color: var(--xplore-pill-neutral-ink);
+}
+
+/* ============================================================================
+ * 1. Unified 3x4 Tactile Squircle PIN Keypad (PinPad & NewPinForm)
+ * ============================================================================ */
+
+.xg-pin-form {
+  width: min(336px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  color: var(--xplore-text-primary);
+}
+
+.xg-pin-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.xg-pin-title {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--xplore-text-primary);
+}
+
+.xg-pin-detail {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.4;
+  color: var(--xplore-text-muted);
+}
+
+.xg-pin-dots-bar {
+  position: relative;
+  min-height: 50px;
+  padding: 8px 12px;
+  border-radius: var(--xplore-keypad-radius, 14px);
+  background: var(--xplore-surface-input);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.xg-pin-dots-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 20px;
+}
+
+.xg-pin-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 5px;
+  border: 2px solid var(--xplore-border-strong);
+  background: transparent;
+  transition: background 110ms ease, border-color 110ms ease, transform 110ms ease;
+}
+
+.xg-pin-dot.is-filled {
+  background: var(--xg-dot-fill);
+  border-color: var(--xg-dot-fill);
+  transform: scale(1.08);
+}
+
+.xg-pin-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  background: var(--xplore-box-bg);
+  color: var(--xplore-text-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 90ms ease;
+}
+
+.xg-pin-clear-btn:hover,
+.xg-pin-clear-btn:focus-visible {
+  background: var(--xplore-box-bg-hover);
+  border-color: var(--xplore-box-border-strong);
+  color: var(--xplore-text-primary);
+  outline: none;
+}
+
+.xg-pin-clear-btn:active {
+  transform: translateY(-50%) scale(0.95);
+}
+
+.xg-pin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--xplore-keypad-gap, 10px);
+  width: 100%;
+}
+
+.xg-pin-cell {
+  min-height: var(--xplore-keypad-cell-modal-min-h, 60px);
+  padding: 0 8px;
+  border-radius: var(--xplore-keypad-radius, 14px);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  background: var(--xplore-box-bg);
+  box-shadow: var(--xplore-box-shadow);
+  color: var(--xplore-text-primary);
+  font-family: var(--xplore-font-sans);
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease, transform 90ms ease;
+}
+
+.xg-pin-form.is-compact .xg-pin-cell {
+  min-height: var(--xplore-keypad-cell-min-h, 56px);
+}
+
+.xg-pin-cell:hover:not(:disabled) {
+  background: var(--xplore-box-bg-hover);
+  border-color: var(--xplore-box-border-strong);
+}
+
+.xg-pin-cell:focus-visible {
+  outline: 2px solid var(--xplore-accent);
+  outline-offset: 2px;
+  border-color: var(--xplore-box-border-strong);
+}
+
+.xg-pin-cell:active:not(:disabled) {
+  transform: scale(var(--xplore-keypad-press-scale, 0.96));
+}
+
+.xg-pin-cell--action {
+  background: var(--xplore-surface-tile);
+  color: var(--xplore-text-secondary);
+}
+
+.xg-pin-cell--action:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.xg-pin-cell--submit {
+  background: var(--xplore-surface-tile);
+  color: var(--xplore-text-muted);
+}
+
+.xg-pin-cell--submit:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.xg-pin-cell--submit.is-ready {
+  background: var(--xg-submit-bg);
+  border-color: var(--xg-submit-border);
+  color: var(--xg-submit-ink);
+}
+
+.xg-pin-cell--submit.is-ready:hover:not(:disabled) {
+  background: var(--xg-submit-bg-hover);
+  border-color: var(--xg-submit-border);
+}
+
+[data-visual-theme='toybox'] .xg-pin-cell:active:not(:disabled) {
+  box-shadow: 0 1px 0 #1e293b;
+}
+
+.xg-pin-alert {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--xplore-pill-danger-border);
+  background: var(--xplore-pill-danger-bg);
+  color: var(--xplore-pill-danger-ink);
+  font-size: 0.84rem;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.xg-pin-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.xg-boxed-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 13px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  background: var(--xplore-box-bg);
+  box-shadow: var(--xplore-box-shadow);
+  color: var(--xplore-text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xg-boxed-btn:hover:not(:disabled) {
+  background: var(--xplore-box-bg-hover);
+  border-color: var(--xplore-box-border-strong);
+}
+
+.xg-boxed-btn:focus-visible {
+  outline: 2px solid var(--xplore-accent);
+  outline-offset: 2px;
+}
+
+.xg-boxed-btn:active:not(:disabled) {
+  transform: scale(var(--xplore-press-scale, 0.97));
+}
+
+.xg-boxed-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.xg-boxed-btn--primary {
+  background: var(--xg-submit-bg);
+  border-color: var(--xg-submit-border);
+  color: var(--xg-submit-ink);
+}
+
+.xg-boxed-btn--primary:hover:not(:disabled) {
+  background: var(--xg-submit-bg-hover);
+  border-color: var(--xg-submit-border);
+}
+
+.xg-boxed-btn--block {
+  width: 100%;
+}
+
+/* NewPinForm boxed fields */
+.xg-newpin-form {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--xplore-text-primary);
+  text-align: left;
+}
+
+.xg-newpin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 650;
+  color: var(--xplore-text-secondary);
+}
+
+.xg-newpin-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border-strong);
+  background: var(--xplore-surface-input);
+  color: var(--xplore-text-primary);
+  font-family: var(--xplore-font-mono);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.18em;
+  text-align: center;
+  outline: none;
+  transition: border-color 110ms ease;
+}
+
+.xg-newpin-input:focus {
+  border-color: var(--xplore-accent);
+}
+
+/* ============================================================================
+ * 2. Meltdown-Free Lock Curtain & 2x2 Squircle Action Grid (TimeUpOverlay)
+ * ============================================================================ */
+
+.xploreos-modal-backdrop.xg-lock-backdrop {
+  background: var(--xg-backdrop);
+  padding: 20px;
+}
+
+.xploreos-modal-card.xg-lock-card {
+  width: min(560px, 94vw);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 24px;
+  border-radius: var(--xplore-box-radius-xl, 22px);
+  background: var(--xplore-surface-elevated);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border-strong);
+  color: var(--xplore-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  text-align: center;
+}
+
+.xg-lock-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.xg-lock-badge-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.xg-lock-title {
+  margin: 0;
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--xplore-text-primary);
+}
+
+.xg-lock-subtitle {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 0.92rem;
+  line-height: 1.48;
+  color: var(--xplore-text-muted);
+}
+
+.xg-lock-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--xplore-grid-gap, 12px);
+  width: 100%;
+}
+
+.xg-lock-box {
+  position: relative;
+  min-height: var(--xplore-box-lock-min-h, 82px);
+  padding: 13px 14px 12px;
+  border-radius: var(--xplore-box-radius-lg, 20px);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  background: var(--xplore-box-bg);
+  box-shadow: var(--xplore-box-shadow);
+  color: var(--xplore-text-primary);
+  font-family: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xg-lock-box:hover:not(:disabled) {
+  background: var(--xplore-box-bg-hover);
+  border-color: var(--xplore-box-border-strong);
+}
+
+.xg-lock-box:focus-visible {
+  outline: 2px solid var(--xplore-accent);
+  outline-offset: 2px;
+}
+
+.xg-lock-box:active:not(:disabled) {
+  transform: scale(var(--xplore-press-scale, 0.97));
+}
+
+.xg-lock-box:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.xg-lock-box.is-locked {
+  opacity: 0.78;
+}
+
+.xg-lock-box--wide {
+  grid-column: 1 / -1;
+}
+
+.xg-lock-box-title {
+  font-size: 0.94rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  line-height: 1.24;
+  color: var(--xplore-text-primary);
+}
+
+.xg-lock-box-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.xg-lock-feedback {
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--xplore-pill-warn-border);
+  background: var(--xplore-pill-warn-bg);
+  color: var(--xplore-pill-warn-ink);
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.xg-lock-feedback.tone-danger {
+  border-color: var(--xplore-pill-danger-border);
+  background: var(--xplore-pill-danger-bg);
+  color: var(--xplore-pill-danger-ink);
+}
+
+.xg-lock-feedback.tone-ok {
+  border-color: var(--xplore-pill-ok-border);
+  background: var(--xplore-pill-ok-bg);
+  color: var(--xplore-pill-ok-ink);
+}
+
+.xg-lock-section-label {
+  width: 100%;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--xplore-text-muted);
+  margin-bottom: -8px;
+  padding-left: 2px;
+}
+
+.xg-lock-choose-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+[data-visual-theme='toybox'] .xg-lock-box:active:not(:disabled) {
+  box-shadow: 0 1px 0 #1e293b;
+}
+
+/* ============================================================================
+ * 3. Explorer Profile Box Grid (ProfilePicker)
+ * ============================================================================ */
+
+.xploreos-profile-picker,
+.xploreos-profile-picker.xg-profile-picker {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 32px 24px;
+  background-image: none;
+  background-color: var(--xplore-canvas-bg);
+  color: var(--xplore-text-primary);
+}
+
+.xg-picker-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+}
+
+.xg-picker-eyebrow {
+  font-size: 0.78rem;
+  font-weight: 750;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--xplore-text-muted);
+}
+
+.xg-picker-title {
+  margin: 0;
+  font-size: clamp(1.9rem, 3.2vw, 2.4rem);
+  font-weight: 800;
+  letter-spacing: -0.028em;
+  color: var(--xplore-text-primary);
+}
+
+.xg-picker-pin-card {
+  width: min(400px, 100%);
+  padding: 24px;
+  border-radius: var(--xplore-box-radius-xl, 22px);
+  background: var(--xplore-surface-elevated);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border-strong);
+  box-shadow: var(--xplore-box-shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.xg-profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+  max-width: 680px;
+}
+
+.xg-profile-grid--cols-3 {
+  max-width: 960px;
+}
+
+@media (min-width: 780px) {
+  .xg-profile-grid--cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .xg-profile-grid,
+  .xg-profile-grid--cols-3 {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 380px;
+  }
+
+  .xg-lock-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.xg-profile-box {
+  position: relative;
+  width: 100%;
+  min-height: var(--xplore-box-profile-min-h, 148px);
+  padding: 16px 16px 15px;
+  border-radius: var(--xplore-box-radius-xl, 22px);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border);
+  background: var(--xplore-box-bg);
+  box-shadow: var(--xplore-box-shadow);
+  color: var(--xplore-text-primary);
+  font-family: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xg-profile-box:hover {
+  background: var(--xplore-box-bg-hover);
+  border-color: var(--xplore-box-border-strong);
+  transform: none;
+}
+
+.xg-profile-box:focus-visible {
+  outline: 2px solid var(--xplore-accent);
+  outline-offset: 2px;
+  border-color: var(--xplore-box-border-strong);
+}
+
+.xg-profile-box:active {
+  transform: scale(var(--xplore-press-scale, 0.97));
+}
+
+[data-visual-theme='toybox'] .xg-profile-box:active {
+  box-shadow: 0 1px 0 #1e293b;
+}
+
+.xg-profile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.xg-profile-avatar-cluster {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.xg-profile-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 18px;
+  object-fit: cover;
+  display: block;
+  background: var(--xplore-surface-tile);
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border-strong);
+}
+
+.xg-profile-guide-badge {
+  position: absolute;
+  right: -8px;
+  bottom: -6px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 2px solid var(--xplore-box-bg);
+  background: var(--xplore-icon-amber-bg);
+  color: var(--xplore-icon-amber-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.24);
+}
+
+.xg-profile-guide-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.xg-profile-unread {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--xplore-semantic-stop);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.xg-profile-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xg-profile-name {
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--xplore-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xg-profile-tier {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--xplore-text-muted);
+}
+
+.xg-profile-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.xg-profile-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}

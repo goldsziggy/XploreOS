@@ -75,20 +75,11 @@ body {
 }
 body[data-theme="little"] { --key: 72px; --label: 20px; --title: 36px; --radius: 22px; --target: 64px; }
 body[data-theme="adventurers"] {
-  --bg: #141a30;
-  --bg-accent: #243056;
-  --parchment: #1e2744;
-  --ink: #f6e7c1;
-  --muted: #c9b48a;
-  --gold: #e0b15a;
-  --gold-deep: #8c6230;
-  --good: #6ee7b7;
-  --bad: #f0a3a0;
   --key: 48px;
   --label: 14px;
   --title: 22px;
   --radius: 10px;
-  --target: 48px;
+  --target: 44px;
 }
 button, [role="button"] { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -198,7 +189,7 @@ body[data-reduce-motion="1"] .map-walker { transition: none; }
   height: 16px;
   border-radius: 50%;
   border: 2px solid var(--gold-deep);
-  background: #efe3c4;
+  background: var(--xg-surface-2, var(--bg-accent));
 }
 .dot.on { background: var(--good); }
 .dot.now { background: var(--gold); }
@@ -220,7 +211,15 @@ body[data-theme="adventurers"] img.pip { width: 36px; height: 36px; }
   background: var(--gold);
   font-weight: 900;
   font-size: var(--label);
-  box-shadow: 0 4px 0 rgba(74, 43, 11, .25);
+  box-shadow: var(--xg-btn-shadow, 0 3px 0 rgba(0, 0, 0, .24));
+  transition: transform 90ms ease, border-color 110ms ease, background 110ms ease;
+}
+.go:active:not(:disabled),
+.choice:active:not(:disabled),
+.key:active:not(:disabled),
+.slot:active:not(:disabled),
+.place-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .go.good { background: var(--good); color: #fff; }
 .go:disabled, .choice:disabled { opacity: .55; }
@@ -244,7 +243,16 @@ body[data-theme="little"] .tile { width: 96px; height: 96px; font-size: 56px; }
 body[data-theme="adventurers"] .tile { width: 64px; height: 64px; font-size: 34px; }
 .tile.done { background: url('/games/keyboard-meadow/art/tile-done.png') center / contain no-repeat; }
 .tile.now { background: url('/games/keyboard-meadow/art/tile-now.png') center / contain no-repeat; }
-.tile.shake { filter: sepia(0.4) saturate(3) hue-rotate(-20deg); }
+@keyframes meadowTileShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
+.tile.shake {
+  border: 3px solid var(--xg-stop, var(--bad));
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.35);
+  animation: meadowTileShake 260ms ease 2;
+}
 .picture-cue { font-size: 72px; line-height: 1; display: flex; align-items: center; justify-content: center; min-width: 96px; min-height: 96px; }
 .picture-cue img { width: 104px; height: 104px; object-fit: contain; }
 body[data-theme="little"] .picture-cue img { width: 112px; height: 112px; }
@@ -252,21 +260,49 @@ body[data-theme="adventurers"] .picture-cue { min-width: 72px; min-height: 72px;
 body[data-theme="adventurers"] .picture-cue img { width: 72px; height: 72px; }
 .panel.play.garden,
 .panel.play.wagon {
-  background-color: #fffdf6;
+  background-color: var(--xg-surface, var(--parchment));
   background-position: center;
   background-size: cover;
   background-repeat: no-repeat;
 }
-.panel.play.garden { background-image: url('/games/keyboard-meadow/art/key-garden-bg-soft.jpg'); }
-.panel.play.wagon { background-image: url('/games/keyboard-meadow/art/word-wagon-bg-soft.jpg'); }
-body[data-theme="adventurers"] .panel.play.garden {
+.panel.play.garden {
   background-image:
-    linear-gradient(rgba(12, 16, 32, 0.64), rgba(12, 16, 32, 0.72)),
+    linear-gradient(rgba(14, 17, 23, 0.76), rgba(14, 17, 23, 0.84)),
     url('/games/keyboard-meadow/art/key-garden-bg-soft.jpg');
 }
-body[data-theme="adventurers"] .panel.play.wagon {
+.panel.play.wagon {
   background-image:
-    linear-gradient(rgba(12, 16, 32, 0.64), rgba(12, 16, 32, 0.72)),
+    linear-gradient(rgba(14, 17, 23, 0.76), rgba(14, 17, 23, 0.84)),
+    url('/games/keyboard-meadow/art/word-wagon-bg-soft.jpg');
+}
+[data-visual-theme="toybox"] .panel.play.garden {
+  background-image:
+    linear-gradient(rgba(238, 246, 255, 0.76), rgba(255, 255, 255, 0.84)),
+    url('/games/keyboard-meadow/art/key-garden-bg-soft.jpg');
+}
+[data-visual-theme="toybox"] .panel.play.wagon {
+  background-image:
+    linear-gradient(rgba(238, 246, 255, 0.76), rgba(255, 255, 255, 0.84)),
+    url('/games/keyboard-meadow/art/word-wagon-bg-soft.jpg');
+}
+[data-visual-theme="fieldcraft"] .panel.play.garden {
+  background-image:
+    linear-gradient(rgba(247, 244, 236, 0.78), rgba(232, 226, 213, 0.86)),
+    url('/games/keyboard-meadow/art/key-garden-bg-soft.jpg');
+}
+[data-visual-theme="fieldcraft"] .panel.play.wagon {
+  background-image:
+    linear-gradient(rgba(247, 244, 236, 0.78), rgba(232, 226, 213, 0.86)),
+    url('/games/keyboard-meadow/art/word-wagon-bg-soft.jpg');
+}
+[data-visual-theme="maker"] .panel.play.garden {
+  background-image:
+    linear-gradient(rgba(242, 243, 245, 0.8), rgba(216, 220, 227, 0.88)),
+    url('/games/keyboard-meadow/art/key-garden-bg-soft.jpg');
+}
+[data-visual-theme="maker"] .panel.play.wagon {
+  background-image:
+    linear-gradient(rgba(242, 243, 245, 0.8), rgba(216, 220, 227, 0.88)),
     url('/games/keyboard-meadow/art/word-wagon-bg-soft.jpg');
 }
 .wagon-sprite {
@@ -295,6 +331,7 @@ body[data-reduce-motion="1"] .wagon-sprite { transition: none; }
 }
 [data-visual-theme="obsidian"] .key { background: #1f2737; color: #f3f4f6; }
 [data-visual-theme="toybox"] .key { background: #ffffff; color: #0f172a; box-shadow: 0 3px 0 #1e293b; }
+[data-visual-theme="fieldcraft"] .key { background: #fbf9f3; color: #1c2420; box-shadow: 0 2px 0 rgba(28, 42, 36, 0.28); }
 [data-visual-theme="maker"] .key { background: #ffffff; color: #181b20; box-shadow: 0 2px 0 #b2b8c4; }
 .key.glow { background: var(--gold); color: #0f172a; box-shadow: 0 0 0 4px rgba(56, 189, 248, .45); }
 .key.wrong { background: #f8c9c5; border-color: var(--bad); }
@@ -313,7 +350,7 @@ body[data-reduce-motion="1"] .wagon-sprite { transition: none; }
 .overlay {
   position: absolute;
   inset: 0;
-  background: rgba(74, 43, 11, .45);
+  background: rgba(14, 17, 23, .52);
   display: flex;
   align-items: center;
   justify-content: center;

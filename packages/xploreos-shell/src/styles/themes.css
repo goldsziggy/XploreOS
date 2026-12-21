@@ -42,6 +42,58 @@
   --xplore-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   --xplore-font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace;
 
+  /* Shared Gateway Grid-Box & 3x4 PIN Keypad Geometry */
+  --xplore-grid-gap: 12px;
+  --xplore-grid-gap-tight: 10px;
+  --xplore-box-min-h: 56px;
+  --xplore-box-lock-min-h: 82px;
+  --xplore-box-profile-min-h: 148px;
+  --xplore-box-cc-min-h: 58px;
+  --xplore-box-radius: 14px;
+  --xplore-box-radius-lg: 20px;
+  --xplore-box-radius-xl: 22px;
+  --xplore-keypad-gap: 10px;
+  --xplore-keypad-cell-min-h: 56px;
+  --xplore-keypad-cell-modal-min-h: 60px;
+  --xplore-keypad-radius: 14px;
+  --xplore-press-scale: 0.97;
+  --xplore-keypad-press-scale: 0.96;
+  --xplore-copilot-btn-min-h: 44px;
+
+  /* Gateway Semantic Box, Icon Squircle & Pill Tokens (Obsidian) */
+  --xplore-box-bg: #18202e;
+  --xplore-box-bg-hover: #212c3f;
+  --xplore-box-border: rgba(255, 255, 255, 0.11);
+  --xplore-box-border-strong: rgba(255, 255, 255, 0.22);
+  --xplore-box-border-w: 1px;
+  --xplore-box-shadow: 0 2px 8px rgba(0, 0, 0, 0.30);
+  --xplore-icon-emerald-bg: rgba(16, 185, 129, 0.16);
+  --xplore-icon-emerald-ink: #34d399;
+  --xplore-icon-amber-bg: rgba(245, 158, 11, 0.17);
+  --xplore-icon-amber-ink: #fbbf24;
+  --xplore-icon-blue-bg: rgba(59, 130, 246, 0.18);
+  --xplore-icon-blue-ink: #93c5fd;
+  --xplore-icon-purple-bg: rgba(139, 92, 246, 0.18);
+  --xplore-icon-purple-ink: #c4b5fd;
+  --xplore-icon-rose-bg: rgba(244, 63, 94, 0.17);
+  --xplore-icon-rose-ink: #fb7185;
+  --xplore-icon-sky-bg: rgba(56, 189, 248, 0.16);
+  --xplore-icon-sky-ink: #7dd3fc;
+  --xplore-icon-teal-bg: rgba(20, 184, 166, 0.16);
+  --xplore-icon-teal-ink: #5eead4;
+  --xplore-pill-ok-bg: rgba(16, 185, 129, 0.14);
+  --xplore-pill-ok-border: rgba(16, 185, 129, 0.36);
+  --xplore-pill-ok-ink: #34d399;
+  --xplore-pill-warn-bg: rgba(245, 158, 11, 0.15);
+  --xplore-pill-warn-border: rgba(245, 158, 11, 0.38);
+  --xplore-pill-warn-ink: #fbbf24;
+  --xplore-pill-danger-bg: rgba(244, 63, 94, 0.16);
+  --xplore-pill-danger-border: rgba(244, 63, 94, 0.40);
+  --xplore-pill-danger-ink: #fb7185;
+  --xplore-pill-neutral-bg: rgba(148, 163, 184, 0.14);
+  --xplore-pill-neutral-border: rgba(148, 163, 184, 0.26);
+  --xplore-pill-neutral-ink: #cbd5e1;
+
   /* Theme-aware Desktop Icon Vector Palette (Obsidian) */
   --desk-stroke: rgba(255, 255, 255, 0.22);
   --desk-stroke-w: 1.25px;
@@ -98,6 +150,40 @@
   --xplore-scrollbar-thumb-hover: rgba(15, 23, 42, 0.58);
   --xplore-desktop-label: #0f172a;
   --xplore-desktop-label-shadow: 0 1px 0 rgba(255, 255, 255, 0.96), 0 0 4px rgba(255, 255, 255, 0.85);
+
+  /* Gateway Semantic Box, Icon Squircle & Pill Tokens (Toybox Pop) */
+  --xplore-box-bg: #ffffff;
+  --xplore-box-bg-hover: #fef9c3;
+  --xplore-box-border: #1e293b;
+  --xplore-box-border-strong: #0f172a;
+  --xplore-box-border-w: 2px;
+  --xplore-box-shadow: 0 3px 0 #1e293b;
+  --xplore-icon-emerald-bg: #bbf7d0;
+  --xplore-icon-emerald-ink: #14532d;
+  --xplore-icon-amber-bg: #fde68a;
+  --xplore-icon-amber-ink: #78350f;
+  --xplore-icon-blue-bg: #bfdbfe;
+  --xplore-icon-blue-ink: #1e3a8a;
+  --xplore-icon-purple-bg: #ddd6fe;
+  --xplore-icon-purple-ink: #4c1d95;
+  --xplore-icon-rose-bg: #fecdd3;
+  --xplore-icon-rose-ink: #881337;
+  --xplore-icon-sky-bg: #bae6fd;
+  --xplore-icon-sky-ink: #0c4a6e;
+  --xplore-icon-teal-bg: #99f6e4;
+  --xplore-icon-teal-ink: #134e4a;
+  --xplore-pill-ok-bg: #bbf7d0;
+  --xplore-pill-ok-border: #1e293b;
+  --xplore-pill-ok-ink: #14532d;
+  --xplore-pill-warn-bg: #fef08a;
+  --xplore-pill-warn-border: #1e293b;
+  --xplore-pill-warn-ink: #713f12;
+  --xplore-pill-danger-bg: #fecdd3;
+  --xplore-pill-danger-border: #1e293b;
+  --xplore-pill-danger-ink: #881337;
+  --xplore-pill-neutral-bg: #f1f5f9;
+  --xplore-pill-neutral-border: #1e293b;
+  --xplore-pill-neutral-ink: #0f172a;
 
   /* Desktop Icon Vector Palette (Mock 18 Toybox Pop) */
   --desk-stroke: #1e293b;
@@ -156,6 +242,40 @@
   --xplore-desktop-label: #1c2420;
   --xplore-desktop-label-shadow: 0 1px 0 rgba(247, 244, 236, 0.92);
 
+  /* Gateway Semantic Box, Icon Squircle & Pill Tokens (Fieldcraft Atlas) */
+  --xplore-box-bg: #fbf9f3;
+  --xplore-box-bg-hover: #efe8d8;
+  --xplore-box-border: rgba(28, 42, 36, 0.22);
+  --xplore-box-border-strong: rgba(28, 42, 36, 0.38);
+  --xplore-box-border-w: 1px;
+  --xplore-box-shadow: 0 2px 6px rgba(28, 42, 36, 0.08);
+  --xplore-icon-emerald-bg: #d9eadf;
+  --xplore-icon-emerald-ink: #1f5c3d;
+  --xplore-icon-amber-bg: #f4e2bf;
+  --xplore-icon-amber-ink: #7d4a11;
+  --xplore-icon-blue-bg: #d7e4e8;
+  --xplore-icon-blue-ink: #1f4c5c;
+  --xplore-icon-purple-bg: #e5dfec;
+  --xplore-icon-purple-ink: #4f3a6b;
+  --xplore-icon-rose-bg: #f2dad6;
+  --xplore-icon-rose-ink: #8a261d;
+  --xplore-icon-sky-bg: #d9e7ea;
+  --xplore-icon-sky-ink: #1e4f5c;
+  --xplore-icon-teal-bg: #d6e9e3;
+  --xplore-icon-teal-ink: #1c5447;
+  --xplore-pill-ok-bg: #d9eadf;
+  --xplore-pill-ok-border: rgba(45, 122, 83, 0.42);
+  --xplore-pill-ok-ink: #1b5136;
+  --xplore-pill-warn-bg: #f4e2bf;
+  --xplore-pill-warn-border: rgba(200, 125, 32, 0.48);
+  --xplore-pill-warn-ink: #7a4910;
+  --xplore-pill-danger-bg: #f2dad6;
+  --xplore-pill-danger-border: rgba(185, 56, 44, 0.45);
+  --xplore-pill-danger-ink: #8a261d;
+  --xplore-pill-neutral-bg: #ebe5d7;
+  --xplore-pill-neutral-border: rgba(28, 42, 36, 0.18);
+  --xplore-pill-neutral-ink: #34423b;
+
   /* Desktop Icon Vector Palette (Mock 19 Fieldcraft Atlas) */
   --desk-stroke: #3c3a2e;
   --desk-stroke-w: 1.5px;
@@ -212,6 +332,40 @@
   --xplore-scrollbar-thumb-hover: rgba(24, 27, 32, 0.52);
   --xplore-desktop-label: #181b20;
   --xplore-desktop-label-shadow: 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  /* Gateway Semantic Box, Icon Squircle & Pill Tokens (Maker Bench) */
+  --xplore-box-bg: #f7f8fa;
+  --xplore-box-bg-hover: #e5e8ee;
+  --xplore-box-border: #c4c9d2;
+  --xplore-box-border-strong: #8d95a5;
+  --xplore-box-border-w: 1px;
+  --xplore-box-shadow: 0 1px 3px rgba(24, 27, 32, 0.08);
+  --xplore-icon-emerald-bg: #d1fae5;
+  --xplore-icon-emerald-ink: #047857;
+  --xplore-icon-amber-bg: #ffedd5;
+  --xplore-icon-amber-ink: #c2410c;
+  --xplore-icon-blue-bg: #dbeafe;
+  --xplore-icon-blue-ink: #1d4ed8;
+  --xplore-icon-purple-bg: #ede9fe;
+  --xplore-icon-purple-ink: #6d28d9;
+  --xplore-icon-rose-bg: #ffe4e6;
+  --xplore-icon-rose-ink: #be123c;
+  --xplore-icon-sky-bg: #e0f2fe;
+  --xplore-icon-sky-ink: #0369a1;
+  --xplore-icon-teal-bg: #ccfbf1;
+  --xplore-icon-teal-ink: #0f766e;
+  --xplore-pill-ok-bg: #d1fae5;
+  --xplore-pill-ok-border: #6ee7b7;
+  --xplore-pill-ok-ink: #047857;
+  --xplore-pill-warn-bg: #ffedd5;
+  --xplore-pill-warn-border: #fdba74;
+  --xplore-pill-warn-ink: #c2410c;
+  --xplore-pill-danger-bg: #ffe4e6;
+  --xplore-pill-danger-border: #fda4af;
+  --xplore-pill-danger-ink: #be123c;
+  --xplore-pill-neutral-bg: #e5e8ee;
+  --xplore-pill-neutral-border: #c4c9d2;
+  --xplore-pill-neutral-ink: #343a46;
 
   /* Desktop Icon Vector Palette (Mock 20 Maker Bench) */
   --desk-stroke: #566070;
@@ -546,6 +700,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 11px 14px;
   border-bottom: 1px solid var(--xplore-border-hairline);
 }
@@ -558,26 +713,51 @@ body {
   color: var(--xplore-text-primary);
 }
 
+.daily-checklist .check-section-count {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--xplore-pill-neutral-bg);
+  border: 1px solid var(--xplore-pill-neutral-border);
+  color: var(--xplore-pill-neutral-ink);
+  white-space: nowrap;
+}
+
+.daily-checklist .check-collapse-wrap {
+  padding: 0 12px 12px;
+}
+
 .daily-checklist .check-collapse-btn {
-  border: none;
-  background: transparent;
-  color: var(--xplore-text-muted);
-  font-size: 12px;
-  font-weight: 600;
+  width: 100%;
+  min-height: 38px;
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline));
+  background: var(--xplore-box-bg, var(--xplore-surface-tile));
+  color: var(--xplore-text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
-  padding: 4px 6px;
-  border-radius: 7px;
-  transition: color 120ms ease, background 120ms ease;
+  padding: 6px 12px;
+  border-radius: 11px;
+  transition: color 120ms ease, background 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 90ms ease;
 }
 
 .daily-checklist .check-collapse-btn:hover,
 .daily-checklist .check-collapse-btn:focus-visible {
   color: var(--xplore-text-primary);
-  background: var(--xplore-surface-tile-hover);
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover));
+  border-color: var(--xplore-box-border-strong, var(--xplore-border-strong));
   outline: none;
+}
+
+.daily-checklist .check-collapse-btn:active {
+  transform: scale(0.98);
 }
 
 .daily-checklist .check-speech {
@@ -597,7 +777,7 @@ body {
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .daily-checklist .check-empty {
@@ -608,65 +788,188 @@ body {
 
 .daily-checklist .check-item {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 4px;
-  border-radius: 10px;
-  min-height: 36px;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 13px;
+  min-height: 56px;
+  background: var(--xplore-box-bg, var(--xplore-surface-tile));
+  border: var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline));
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease, box-shadow 90ms ease;
 }
 
-.daily-checklist .check-circle {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid var(--xplore-border-strong);
-  background: transparent;
-  color: #ffffff;
+.daily-checklist .check-item:hover,
+.daily-checklist .check-item:focus-visible {
+  background: var(--xplore-box-bg-hover, var(--xplore-surface-tile-hover));
+  border-color: var(--xplore-box-border-strong, var(--xplore-border-strong));
+  outline: none;
 }
 
-.daily-checklist .check-circle.done {
-  background: var(--xplore-semantic-ok);
-  border-color: var(--xplore-semantic-ok);
-  color: #06281c;
+.daily-checklist .check-item:focus-visible {
+  box-shadow: 0 0 0 2px var(--xplore-accent-cyan, var(--xplore-accent));
 }
 
-.daily-checklist .check-circle.waiting {
-  border-color: var(--xplore-semantic-warn);
-  background: rgba(245, 158, 11, 0.18);
-  color: var(--xplore-semantic-warn);
+.daily-checklist .check-item:active {
+  transform: scale(0.98);
 }
 
-.daily-checklist .check-copy {
+.daily-checklist .check-item.is-done {
+  border-color: var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.38));
+}
+
+.daily-checklist .check-item.is-active {
+  border-color: var(--xplore-accent-cyan, var(--xplore-accent));
+}
+
+.daily-checklist .check-item.is-waiting {
+  border-color: var(--xplore-pill-warn-border, rgba(245, 158, 11, 0.42));
+}
+
+.daily-checklist .check-box-top {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
-  flex: 1;
+}
+
+.daily-checklist .check-box-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.daily-checklist .check-subject-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  background: var(--xplore-icon-emerald-bg);
+  color: var(--xplore-icon-emerald-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-blue {
+  background: var(--xplore-icon-blue-bg);
+  color: var(--xplore-icon-blue-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-purple {
+  background: var(--xplore-icon-purple-bg);
+  color: var(--xplore-icon-purple-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-amber {
+  background: var(--xplore-icon-amber-bg);
+  color: var(--xplore-icon-amber-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-teal {
+  background: var(--xplore-icon-teal-bg);
+  color: var(--xplore-icon-teal-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-sky {
+  background: var(--xplore-icon-sky-bg);
+  color: var(--xplore-icon-sky-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-emerald {
+  background: var(--xplore-icon-emerald-bg);
+  color: var(--xplore-icon-emerald-ink);
+}
+
+.daily-checklist .check-subject-icon.accent-rose {
+  background: var(--xplore-icon-rose-bg);
+  color: var(--xplore-icon-rose-ink);
+}
+
+.daily-checklist .check-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: calc(100% - 34px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: 1px solid var(--xplore-pill-neutral-border);
+  background: var(--xplore-pill-neutral-bg);
+  color: var(--xplore-pill-neutral-ink);
+}
+
+.daily-checklist .check-status-pill.tone-ok {
+  border-color: var(--xplore-pill-ok-border);
+  background: var(--xplore-pill-ok-bg);
+  color: var(--xplore-pill-ok-ink);
+}
+
+.daily-checklist .check-status-pill.tone-warn {
+  border-color: var(--xplore-pill-warn-border);
+  background: var(--xplore-pill-warn-bg);
+  color: var(--xplore-pill-warn-ink);
+}
+
+.daily-checklist .check-claim-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid var(--xplore-pill-ok-border);
+  background: var(--xplore-pill-ok-bg);
+  color: var(--xplore-pill-ok-ink);
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.daily-checklist .check-claim-btn:hover,
+.daily-checklist .check-claim-btn:focus-visible {
+  border-color: var(--xplore-semantic-ok);
+  filter: brightness(1.06);
+  outline: none;
+}
+
+.daily-checklist .check-claim-btn:active {
+  transform: scale(0.96);
 }
 
 .daily-checklist .check-title {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--xplore-text-secondary);
-  line-height: 1.3;
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--xplore-text-primary);
+  line-height: 1.28;
   word-break: break-word;
 }
 
 .daily-checklist .check-title.is-done {
-  color: var(--xplore-text-primary);
-  font-weight: 600;
+  color: var(--xplore-semantic-ok);
+  font-weight: 700;
 }
 
 [data-age-theme='little'] .daily-checklist .check-title {
-  font-size: 20px;
+  font-size: 17px;
 }
 
 .daily-checklist .check-meta {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--xplore-text-muted);
+  line-height: 1.3;
+  word-break: break-word;
 }
 
 .daily-checklist .check-work-list {
@@ -680,10 +983,11 @@ body {
 }
 
 .daily-checklist .check-footer {
-  padding: 10px 14px 13px;
+  padding: 10px 14px 10px;
   border-top: 1px solid var(--xplore-border-hairline);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--xplore-text-muted);
   display: flex;
   flex-direction: column;
@@ -691,7 +995,7 @@ body {
 }
 
 [data-age-theme='little'] .daily-checklist .check-footer {
-  font-size: 15px;
+  font-size: 14.5px;
 }
 
 .daily-checklist .check-progress-track {
@@ -746,15 +1050,21 @@ body {
 
 [data-visual-theme='toybox'] .daily-checklist .check-collapse-btn {
   color: #0f172a;
-  border: 1.5px solid #1e293b;
+  border: 2px solid #1e293b;
   background: #f8fafc;
-  padding: 3px 8px;
-  border-radius: 999px;
+  border-radius: 12px;
+  font-weight: 700;
   box-shadow: 0 2px 0 #1e293b;
 }
 
-[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn:hover {
+[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn:hover,
+[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn:focus-visible {
   background: #fef9c3;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-collapse-btn:active {
+  transform: scale(0.98);
+  box-shadow: 0 1px 0 #1e293b;
 }
 
 [data-visual-theme='toybox'] .daily-checklist .check-list {
@@ -765,27 +1075,40 @@ body {
 [data-visual-theme='toybox'] .daily-checklist .check-item {
   background: #ffffff;
   border: 2px solid #1e293b;
-  border-radius: 11px;
-  padding: 7px 10px;
-  box-shadow: 0 2px 0 #1e293b;
+  border-radius: 13px;
+  padding: 9px 10px;
+  box-shadow: 0 3px 0 #1e293b;
 }
 
-[data-visual-theme='toybox'] .daily-checklist .check-circle {
-  width: 21px;
-  height: 21px;
-  border: 2px solid #1e293b;
-  background: #ffffff;
+[data-visual-theme='toybox'] .daily-checklist .check-item:hover,
+[data-visual-theme='toybox'] .daily-checklist .check-item:focus-visible {
+  background: #fef9c3;
+  border-color: #0f172a;
 }
 
-[data-visual-theme='toybox'] .daily-checklist .check-circle.done {
-  background: #22c55e;
+[data-visual-theme='toybox'] .daily-checklist .check-item:active {
+  transform: scale(0.98);
+  box-shadow: 0 1px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-subject-icon {
+  border: 1.5px solid #1e293b;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-status-pill,
+[data-visual-theme='toybox'] .daily-checklist .check-claim-btn {
+  border-width: 1.5px;
   border-color: #1e293b;
-  color: #ffffff;
+  font-weight: 800;
 }
 
 [data-visual-theme='toybox'] .daily-checklist .check-title {
   color: #0f172a;
-  font-weight: 600;
+  font-weight: 700;
+}
+
+[data-visual-theme='toybox'] .daily-checklist .check-title.is-done {
+  color: #15803d;
 }
 
 [data-visual-theme='toybox'] .daily-checklist .check-speech {
@@ -796,7 +1119,7 @@ body {
 }
 
 [data-visual-theme='toybox'] .daily-checklist .check-footer {
-  margin: 4px 12px 12px;
+  margin: 4px 12px 10px;
   padding: 8px 10px;
   border: 2px solid #1e293b;
   border-radius: 10px;
@@ -827,15 +1150,28 @@ body {
   letter-spacing: 0.12em;
 }
 
-[data-visual-theme='fieldcraft'] .daily-checklist .check-circle {
-  border-color: rgba(28, 42, 36, 0.4);
+[data-visual-theme='fieldcraft'] .daily-checklist .check-item {
   background: #fbf9f3;
+  border: 1px solid rgba(28, 42, 36, 0.22);
+  box-shadow: 0 2px 5px rgba(28, 42, 36, 0.06);
 }
 
-[data-visual-theme='fieldcraft'] .daily-checklist .check-circle.done {
-  background: #2d7a53;
-  border-color: #2d7a53;
-  color: #f4f1ea;
+[data-visual-theme='fieldcraft'] .daily-checklist .check-item:hover,
+[data-visual-theme='fieldcraft'] .daily-checklist .check-item:focus-visible {
+  background: #efe8d8;
+  border-color: rgba(28, 42, 36, 0.38);
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-collapse-btn {
+  background: #fbf9f3;
+  border: 1px solid rgba(28, 42, 36, 0.24);
+  color: #1c2a24;
+}
+
+[data-visual-theme='fieldcraft'] .daily-checklist .check-collapse-btn:hover,
+[data-visual-theme='fieldcraft'] .daily-checklist .check-collapse-btn:focus-visible {
+  background: #e5dcc9;
+  border-color: rgba(28, 42, 36, 0.4);
 }
 
 [data-visual-theme='fieldcraft'] .daily-checklist .check-speech {
@@ -866,29 +1202,34 @@ body {
 }
 
 [data-visual-theme='maker'] .daily-checklist .check-list {
-  gap: 7px;
+  gap: 8px;
 }
 
 [data-visual-theme='maker'] .daily-checklist .check-item {
-  background: #f5f6f9;
-  border: 1px solid #d1d6df;
-  border-radius: 9px;
-  padding: 6px 10px;
+  background: #f7f8fa;
+  border: 1px solid #c4c9d2;
+  border-radius: 13px;
+  padding: 9px 10px;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
-[data-visual-theme='maker'] .daily-checklist .check-circle {
-  width: 18px;
-  height: 18px;
-  border: 1.5px solid #9aa2b1;
-  background: #ffffff;
+[data-visual-theme='maker'] .daily-checklist .check-item:hover,
+[data-visual-theme='maker'] .daily-checklist .check-item:focus-visible {
+  background: #e5e8ee;
+  border-color: #8d95a5;
 }
 
-[data-visual-theme='maker'] .daily-checklist .check-circle.done {
-  background: #10b981;
-  border-color: #059669;
-  color: #ffffff;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.18);
+[data-visual-theme='maker'] .daily-checklist .check-collapse-btn {
+  background: #f7f8fa;
+  border: 1px solid #c4c9d2;
+  color: #181b20;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-visual-theme='maker'] .daily-checklist .check-collapse-btn:hover,
+[data-visual-theme='maker'] .daily-checklist .check-collapse-btn:focus-visible {
+  background: #dfe3eb;
+  border-color: #8d95a5;
 }
 
 [data-visual-theme='maker'] .daily-checklist .check-speech {

@@ -20,6 +20,7 @@ import {
   DeskFolderSchema,
   ThermalProfileSchema,
   isVisualTheme,
+  type ActivePlaySession,
   type AppManifest,
   type CoinLedgerEntry,
   type DeskFolder,
@@ -79,7 +80,7 @@ import {
 } from './starter-seed.js';
 import { ensureLearningSchema, type PayResult } from './services/learning-store.js';
 import { registerLearningRoutes } from './services/learning-routes.js';
-import { ensureHomeschoolSchema, type ChecklistPay } from './services/homeschool.js';
+import { ensureHomeschoolSchema, readTodayChecklistSummary, type ChecklistPay } from './services/homeschool.js';
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
 import {
   applyProposal,
@@ -2200,8 +2201,39 @@ function broadcastScreenTime(profileId = sessionChildId): void {
 }
 
 kidServer.get('/api/kid/profiles', async () => {
+  const profiles = listPickerProfiles(sqlite).map((profile) => {
+    if (profile.kind !== 'child') return profile;
+    const coins = withEconomyChild(profile.id, () => bridge.getPiggyBankBalance());
+    let todayDone = 0;
+    let todayTotal = 0;
+    let guideId = 'tumble';
+    try {
+      const check = readTodayChecklistSummary(sqlite, profile.id);
+      todayDone += check.done;
+      todayTotal += check.total;
+      guideId = check.guideId;
+    } catch {
+      // Ignore if checklist schema not yet populated
+    }
+    try {
+      const curr = getToday(sqlite, profile.id);
+      if (curr.weekNumber > 0 && Array.isArray(curr.assignments)) {
+        todayTotal += curr.assignments.length;
+        todayDone += curr.assignments.filter((a) => a.status === 'done' || a.status === 'approved').length;
+      }
+    } catch {
+      // Ignore if curriculum not enrolled
+    }
+    return {
+      ...profile,
+      coins,
+      todayDone,
+      todayTotal,
+      guideId,
+    };
+  });
   return {
-    profiles: listPickerProfiles(sqlite),
+    profiles,
     activeChildId: sessionChildId,
     mustChangePin: systemControls.mustChangePin(),
     unreadByChild: unreadCountsByChild(),
@@ -2929,6 +2961,86 @@ kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, r
     ok: true,
     balance,
     session,
+    unlockedSlugs: economy.getUnlockedSlugs(),
+  };
+});
+
+kidServer.post<{ Body?: { cost?: number; minutes?: number } }>('/api/kid/play/spend-extend', async (req, reply) => {
+  const policies = bridge.getPolicies();
+  const stOverrides = {
+    freeExploreMode: policies.freeExploreMode,
+    bedtimeOverrideUntilMs: policies.bedtimeOverrideUntilMs,
+  };
+  const currentSt = screenTime.status(
+    sessionChildId,
+    policies.bedtimeStart,
+    policies.bedtimeEnd,
+    new Date(),
+    stOverrides
+  );
+  if (currentSt.bedtimeActive) {
+    return reply.code(400).send({
+      ok: false,
+      error: `Bedtime quiet hours run until ${currentSt.bedtimeEnd}. Ask a grown-up for PIN override.`,
+    });
+  }
+
+  const frozen = economy.getFrozenSession();
+  const cost = Math.max(5, Math.min(200, Math.round(Number(req.body?.cost ?? frozen?.unlockCostCoins ?? 20))));
+  const bonusMinutes = Math.max(5, Math.min(60, Math.round(Number(req.body?.minutes ?? 15))));
+  const currentBalance = bridge.getPiggyBankBalance();
+
+  if (currentBalance < cost) {
+    return reply.code(400).send({
+      ok: false,
+      error: `Need ${cost - currentBalance} more Magic Coins (${currentBalance}/${cost}).`,
+      needed: cost - currentBalance,
+      balance: currentBalance,
+    });
+  }
+
+  const note = frozen ? `Extended ${frozen.appTitle} (+${bonusMinutes}m)` : `Earned +${bonusMinutes}m Screen Time`;
+  const balance = bridge.addLedgerEntry(-cost, 'PLAY_UNLOCK', note, frozen?.appSlug ?? undefined);
+  bridge.broadcastShellEvent({
+    type: 'COINS_UPDATED',
+    balance,
+    delta: -cost,
+    note,
+    profileId: sessionChildId,
+  });
+
+  let resumedSession: ActivePlaySession | null = null;
+  if (frozen) {
+    resumedSession = economy.resumePlaySession(bonusMinutes);
+    swayIpc.markWindowFrozen(frozen.appSlug, false);
+    bridge.broadcastShellEvent({ type: 'PLAY_RESUMED', session: resumedSession });
+    const extWin = swayIpc.getCachedWindows().find((w) => w.slug === frozen.appSlug);
+    if (extWin) {
+      void swayIpc.focusWindow({ id: extWin.id, workspace: extWin.workspace });
+    }
+  }
+
+  let nextScreenTime = currentSt;
+  if (currentSt.timeUp || currentSt.remainingMinutes < bonusMinutes) {
+    const grant = screenTime.grant({
+      profileId: sessionChildId,
+      kind: 'plus_15',
+      source: 'shell_override',
+      bedtimeStart: policies.bedtimeStart,
+      bedtimeEnd: policies.bedtimeEnd,
+      overrides: stOverrides,
+    });
+    if (grant.ok) {
+      nextScreenTime = grant.status;
+      broadcastScreenTime(sessionChildId);
+    }
+  }
+
+  return {
+    ok: true,
+    balance,
+    session: resumedSession,
+    screenTime: nextScreenTime,
     unlockedSlugs: economy.getUnlockedSlugs(),
   };
 });
@@ -3748,6 +3860,25 @@ kidServer.post<{ Body?: { token?: string; profileId?: string } }>(
     if (!requireParent(req, reply)) return;
     const res = await bridge.clearAllLocks!(req.body?.profileId);
     return { ok: true, ...res };
+  }
+);
+
+kidServer.post<{ Body?: { token?: string; bonusMinutes?: number } }>(
+  '/api/kid/parent/overrides/resume',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const bonusMinutes = Math.max(1, Math.min(180, Number(req.body?.bonusMinutes ?? 15)));
+    const session = economy.resumePlaySession(bonusMinutes);
+    if (session) {
+      swayIpc.markWindowFrozen(session.appSlug, false);
+      bridge.broadcastShellEvent({ type: 'PLAY_RESUMED', session });
+      const extWin = swayIpc.getCachedWindows().find((w) => w.slug === session.appSlug);
+      if (extWin) {
+        await swayIpc.focusWindow({ id: extWin.id, workspace: extWin.workspace });
+      }
+      return { ok: true, resumed: true, session, unlockedSlugs: economy.getUnlockedSlugs() };
+    }
+    return { ok: true, resumed: false, session: null, unlockedSlugs: economy.getUnlockedSlugs() };
   }
 );
 

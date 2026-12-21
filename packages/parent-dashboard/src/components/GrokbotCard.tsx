@@ -11,6 +11,7 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
+  EyeOff,
   Globe,
   KeyRound,
   Lock,
@@ -489,11 +490,46 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
         ? 'Age 9–12'
         : 'Age 6–8';
 
-  const guardrailPills: Array<{ key: GuardrailKey; label: string; value: boolean }> = [
-    { key: 'redactPii', label: 'Redact PII', value: config.redactPii },
-    { key: 'blockExternalLinks', label: 'Block External Links', value: config.blockExternalLinks },
-    { key: 'ageFilterEnabled', label: `Age Filter (${ageLabel})`, value: config.ageFilterEnabled },
-    { key: 'autoModerate', label: 'Auto-Moderate', value: config.autoModerate },
+  const guardrailBoxes: Array<{
+    key: GuardrailKey;
+    title: string;
+    toastLabel: string;
+    value: boolean;
+    accent: 'blue' | 'purple' | 'teal' | 'emerald';
+    icon: React.ReactNode;
+  }> = [
+    {
+      key: 'redactPii',
+      title: 'Redact PII',
+      toastLabel: 'Redact PII',
+      value: config.redactPii,
+      accent: 'blue',
+      icon: <EyeOff size={16} />,
+    },
+    {
+      key: 'blockExternalLinks',
+      title: 'Block External Links',
+      toastLabel: 'Block External Links',
+      value: config.blockExternalLinks,
+      accent: 'purple',
+      icon: <Unlink size={16} />,
+    },
+    {
+      key: 'ageFilterEnabled',
+      title: 'Age Filter',
+      toastLabel: `Age Filter (${ageLabel})`,
+      value: config.ageFilterEnabled,
+      accent: 'teal',
+      icon: <Sparkles size={16} />,
+    },
+    {
+      key: 'autoModerate',
+      title: 'Auto-Moderate',
+      toastLabel: 'Auto-Moderate',
+      value: config.autoModerate,
+      accent: 'emerald',
+      icon: <ShieldCheck size={16} />,
+    },
   ];
 
   const displayedMessages = mode === 'compact' ? transcript.slice(-4) : transcript;
@@ -502,91 +538,101 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     : 'Live';
 
   const renderHeroHeader = () => (
-    <div className="sparky-hero-header">
-      <div className="sparky-hero-left">
-        <SparkyEmblem size={54} active={config.enabled} />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <div className="sparky-title-row">
-            <h2 className="sparky-title">
-              Ask {activeCompanionName} · Safety &amp; Live Transcript
-            </h2>
-            <span
-              className={`pill-badge ${config.enabled ? 'pill-emerald' : 'pill-amber'}`}
-              data-testid="grokbot-enabled-badge"
-            >
-              {config.enabled ? 'Active · Kid-Safe Guardrails' : 'Paused · Kill Switch'}
-            </span>
-            <span
-              className={`pill-badge ${
-                config.mode === 'live'
-                  ? config.cliAvailable
-                    ? 'pill-emerald'
-                    : 'pill-amber'
-                  : 'pill-slate'
-              }`}
-              data-testid="grokbot-mode-pill"
-              title={
-                config.cliAvailable
-                  ? `grok-bot-cli ${config.cliVersion ?? ''} detected`
-                  : 'Running via managed agent bridge'
-              }
-            >
-              <Terminal size={11} />
-              {config.engine === 'grok-bot-cli' ? 'grok-bot-cli' : config.engine}
-              {config.cliVersion ? ` v${config.cliVersion.replace(/^v/, '')}` : ''}
-              {config.mode === 'mock' ? ' · Mock' : ''}
-            </span>
-            {config.connectionStatus === 'error' && (
-              <span className="pill-badge pill-crimson">
-                <WifiOff size={11} /> Error
-              </span>
-            )}
-          </div>
-
-          {/* Inline Guardrail Toggle Pills */}
-          <div className="guardrail-pills-row">
-            {guardrailPills.map((pill) => (
-              <button
-                key={pill.key}
-                type="button"
-                className={`guardrail-toggle ${pill.value ? 'on' : 'off'}`}
-                disabled={!connected || guardrailBusy === pill.key}
-                onClick={() => void handleToggleGuardrail(pill.key, pill.label)}
-                aria-pressed={pill.value}
+    <>
+      <div className="sparky-hero-header">
+        <div className="sparky-hero-left">
+          <SparkyEmblem size={54} active={config.enabled} />
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="sparky-title-row">
+              <h2 className="sparky-title">
+                Ask {activeCompanionName} · Safety &amp; Live Transcript
+              </h2>
+              <span
+                className={`pill-badge ${config.enabled ? 'pill-emerald' : 'pill-amber'}`}
+                data-testid="grokbot-enabled-badge"
               >
-                <span className="guardrail-label">{pill.label}</span>
-                <span className={`guardrail-state ${pill.value ? 'on' : 'off'}`}>
-                  <span className={`status-dot ${pill.value ? 'dot-emerald' : 'dot-slate'}`} />
-                  {pill.value ? 'ON' : 'OFF'}
+                {config.enabled ? 'Active · Kid-Safe Guardrails' : 'Paused · Kill Switch'}
+              </span>
+              <span
+                className={`pill-badge ${
+                  config.mode === 'live'
+                    ? config.cliAvailable
+                      ? 'pill-emerald'
+                      : 'pill-amber'
+                    : 'pill-slate'
+                }`}
+                data-testid="grokbot-mode-pill"
+                title={
+                  config.cliAvailable
+                    ? `grok-bot-cli ${config.cliVersion ?? ''} detected`
+                    : 'Running via managed agent bridge'
+                }
+              >
+                <Terminal size={11} />
+                {config.engine === 'grok-bot-cli' ? 'grok-bot-cli' : config.engine}
+                {config.cliVersion ? ` v${config.cliVersion.replace(/^v/, '')}` : ''}
+                {config.mode === 'mock' ? ' · Mock' : ''}
+              </span>
+              {config.connectionStatus === 'error' && (
+                <span className="pill-badge pill-crimson">
+                  <WifiOff size={11} /> Error
                 </span>
-              </button>
-            ))}
+              )}
+            </div>
           </div>
+        </div>
+
+        <div className="sparky-hero-right">
+          <button
+            type="button"
+            className={`btn ${config.enabled ? 'btn-crimson' : 'btn-emerald'} sparky-kill-btn`}
+            disabled={toggleBusy}
+            onClick={() => void handleToggleEnabled()}
+            data-testid="grokbot-kill-switch"
+          >
+            {config.enabled ? (
+              <>
+                <PauseCircle size={15} />
+                {toggleBusy ? 'Pausing...' : 'Pause AI'}
+              </>
+            ) : (
+              <>
+                <PlayCircle size={15} />
+                {toggleBusy ? 'Resuming...' : 'Resume AI'}
+              </>
+            )}
+          </button>
         </div>
       </div>
 
-      <div className="sparky-hero-right">
-        <button
-          type="button"
-          className={`btn ${config.enabled ? 'btn-crimson' : 'btn-emerald'} sparky-kill-btn`}
-          disabled={toggleBusy}
-          onClick={() => void handleToggleEnabled()}
-          data-testid="grokbot-kill-switch"
-        >
-          {config.enabled ? (
-            <>
-              <PauseCircle size={15} />
-              {toggleBusy ? 'Pausing...' : 'Pause AI'}
-            </>
-          ) : (
-            <>
-              <PlayCircle size={15} />
-              {toggleBusy ? 'Resuming...' : 'Resume AI'}
-            </>
-          )}
-        </button>
+      {/* 2-Column Squircle Guardrail Toggle Grid */}
+      <div className="gw-quick-grid" data-testid="gw-guardrails-grid">
+        {guardrailBoxes.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={`gw-box-btn gw-box-toggle ${item.value ? 'active-emerald' : 'is-off'}`}
+            disabled={!connected || guardrailBusy === item.key}
+            onClick={() => void handleToggleGuardrail(item.key, item.toastLabel)}
+            aria-pressed={item.value}
+            data-testid={`guardrail-box-${item.key}`}
+            title={item.toastLabel}
+          >
+            <div className="gw-box-top">
+              <span className="gw-box-title">{item.title}</span>
+            </div>
+            <div className="gw-box-bottom">
+              <span className={`gw-tile-icon accent-${item.accent}`} aria-hidden="true">
+                {item.icon}
+              </span>
+              <span className={`gw-tile-status ${item.value ? 'tone-ok' : 'tone-neutral'}`}>
+                {item.value ? 'ON' : 'OFF'}
+              </span>
+            </div>
+          </button>
+        ))}
       </div>
-    </div>
+    </>
   );
 
   const renderTranscriptBox = (isCompact: boolean) => (
@@ -962,18 +1008,20 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                 <span>Max Messages / Hour</span>
                 <strong className="mono-value">{maxMessagesPerHour} msg/hr</strong>
               </span>
-              <input
-                type="range"
-                className="pill-slider"
-                min={5}
-                max={60}
-                step={5}
-                value={maxMessagesPerHour}
-                onChange={(e) => {
-                  setSettingsDirty(true);
-                  setMaxMessagesPerHour(Number(e.target.value));
-                }}
-              />
+              <div className="pill-slider-row">
+                <input
+                  type="range"
+                  className="pill-slider"
+                  min={5}
+                  max={60}
+                  step={5}
+                  value={maxMessagesPerHour}
+                  onChange={(e) => {
+                    setSettingsDirty(true);
+                    setMaxMessagesPerHour(Number(e.target.value));
+                  }}
+                />
+              </div>
             </label>
 
             <label className="field-label" style={{ marginBottom: 12 }}>
@@ -983,7 +1031,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                   <Coins size={11} /> +{earnCoinsPerQuest} Coins
                 </span>
               </span>
-              <div className="inline-form-row">
+              <div className="inline-form-row pill-slider-row">
                 <input
                   type="range"
                   className="pill-slider"

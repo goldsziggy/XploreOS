@@ -459,28 +459,51 @@ function handleDojoKeydown(event) {
 function paintHome() {
   const weak = topWeakKeysList();
   const hasVerse = Boolean(state.ctx?.verses?.[0]);
+  const tierRaw = state.director?.tier || 'core';
+  const tierLabel = tierRaw[0].toUpperCase() + tierRaw.slice(1);
+  const dojoTotal = state.round?.dojoChallenges?.length || state.dojoList.length || 4;
+  const dojoDone = state.dojoDoneIds.size;
+  const gardenPillClass = weak.length ? 'warn' : 'ok';
+  const gardenPillLabel = weak.length ? `Focus · ${weak.length} keys` : 'Ready';
+  const dojoPillClass = dojoDone >= dojoTotal && dojoTotal > 0 ? 'ok' : 'warn';
+  const dojoPillLabel = dojoDone > 0 ? `${dojoDone}/${dojoTotal} Belts` : `${dojoTotal} Belts`;
   return `<div class="stage">
     <section class="panel play km-home-panel">
       <div class="km-hero-head">
         <h2>Keyboard Meadow</h2>
         <span class="xg-pill">${esc(state.round?.stageLabel || 'Adaptive Typing')}</span>
       </div>
-      <p>Accuracy first — every round adapts to your fingers! Explore Key Garden, Word Wagon, or master real keyboard shortcuts in the Shortcut Key Dojo.</p>
+      <p>Accuracy first — every round adapts to your fingers! Explore Key Garden, Word Wagon, or master real Mac shortcuts in Mac Key Dojo.</p>
       <div class="km-mode-grid">
-        <button class="xg-btn xg-btn-primary km-mode-card" data-go="garden" type="button">
-          <span class="km-mode-icon">🌱</span>
-          <strong>Key Garden</strong>
-          <small>Adaptive letter sprouts weighted toward tricky keys</small>
+        <button class="xg-btn km-mode-card km-mode-garden" data-go="garden" type="button">
+          <div class="km-mode-top">
+            <span class="km-mode-icon" aria-hidden="true">🌱</span>
+            <span class="xg-pill ${gardenPillClass} km-mode-pill">${esc(gardenPillLabel)}</span>
+          </div>
+          <div class="km-mode-copy">
+            <strong>Key Garden</strong>
+            <small>Adaptive letter sprouts weighted toward tricky keys</small>
+          </div>
         </button>
-        <button class="xg-btn xg-btn-ok km-mode-card" data-go="wagon" type="button">
-          <span class="km-mode-icon">🧺</span>
-          <strong>Word Wagon</strong>
-          <small>Endless words, phrases & sentences</small>
+        <button class="xg-btn km-mode-card km-mode-wagon" data-go="wagon" type="button">
+          <div class="km-mode-top">
+            <span class="km-mode-icon" aria-hidden="true">🧺</span>
+            <span class="xg-pill ok km-mode-pill">${esc(tierLabel)} · Ready</span>
+          </div>
+          <div class="km-mode-copy">
+            <strong>Word Wagon</strong>
+            <small>Endless words, phrases &amp; sentences</small>
+          </div>
         </button>
-        <button class="xg-btn xg-btn-warn km-mode-card" data-go="dojo" type="button" data-testid="mac-dojo-btn">
-          <span class="km-mode-icon">⌘</span>
-          <strong>Shortcut Key Dojo</strong>
-          <small>Live sandbox for ⌘←, ⌘→, ⌥←, ⌥→, ⌘⌫, ⌘C/V/Z/S</small>
+        <button class="xg-btn km-mode-card km-mode-dojo" data-go="dojo" type="button" data-testid="mac-dojo-btn">
+          <div class="km-mode-top">
+            <span class="km-mode-icon" aria-hidden="true">⌘</span>
+            <span class="xg-pill ${dojoPillClass} km-mode-pill">${esc(dojoPillLabel)}</span>
+          </div>
+          <div class="km-mode-copy">
+            <strong>Mac Key Dojo</strong>
+            <small>Live sandbox for ⌘←, ⌘→, ⌥←, ⌥→, ⌘⌫, ⌘C/V/Z/S</small>
+          </div>
         </button>
       </div>
       ${hasVerse ? `<div class="row-actions" style="margin-top:10px;"><button class="xg-btn xg-btn-sm" data-go="verse" type="button">🏮 Practice Family Memory Verse</button></div>` : ''}
@@ -602,7 +625,7 @@ function paintResult() {
       <div class="row-actions">
         <button class="xg-btn xg-btn-primary" data-go="garden" type="button">🌱 Key Garden</button>
         <button class="xg-btn xg-btn-ok" data-go="wagon" type="button">🧺 Word Wagon</button>
-        <button class="xg-btn xg-btn-warn" data-go="dojo" type="button">⌘ Shortcut Key Dojo</button>
+        <button class="xg-btn xg-btn-warn" data-go="dojo" type="button">⌘ Mac Key Dojo</button>
         <button class="xg-btn" data-go="home" type="button">Barn Home</button>
       </div>
     </div>

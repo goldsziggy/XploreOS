@@ -307,84 +307,155 @@
       white-space: nowrap;
     }
 
-    /* Embedded Co-Pilot strip */
+    /* Embedded Co-Pilot Footer Bar (Unified 3-Zone Boxed Contract) */
     .luk-copilot {
       flex: none;
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
+      display: grid;
+      grid-template-columns: auto minmax(200px, 1fr) auto;
+      align-items: stretch;
+      gap: 10px;
       padding: 10px 12px;
       border-radius: var(--xg-radius);
       border: var(--xg-border-width) solid var(--xg-border-strong);
-      background: var(--xg-surface-2);
+      background: var(--xg-surface);
+      box-shadow: var(--xg-shadow);
     }
-    .luk-copilot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .luk-cp-left {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      max-width: 280px;
+    }
+    .luk-nudge {
+      min-height: 44px;
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-weight: 700;
+      white-space: nowrap;
+      align-self: flex-start;
+    }
+    .luk-nudge[aria-busy="true"] { opacity: 0.7; }
+    .luk-cp-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     .luk-mcp-tag {
       font-family: var(--xg-font-mono);
-      font-size: 12.5px;
+      font-size: 11.5px;
       font-weight: 700;
-      padding: 2px 8px;
+      padding: 2px 7px;
       border-radius: 6px;
       color: var(--xg-muted);
       border: 1px solid var(--xg-border);
-      background: var(--xg-surface);
-      max-width: 100%;
+      background: var(--xg-surface-2);
+      max-width: 260px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
     .luk-mcp-tag.is-active { color: var(--xg-warn); border-color: var(--xg-warn); }
-    .luk-badge { font-size: 12px; font-weight: 700; color: var(--xg-muted); }
-    .luk-badge.is-live { color: var(--xg-ok); }
-    .luk-hint {
-      font-size: calc(var(--xg-body) * 0.9);
-      font-weight: 600;
-      line-height: 1.35;
-      padding: 8px 10px;
-      border-radius: 9px;
+    .luk-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
       border: 1px solid var(--xg-border);
-      background: var(--xg-surface);
-      min-height: 2.6em;
+      background: var(--xg-surface-2);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--xg-muted);
+      white-space: nowrap;
     }
-    .luk-copilot-row { display: flex; align-items: center; gap: 10px; }
-    .luk-nudge { flex: none; }
-    .luk-nudge[aria-busy="true"] { opacity: 0.7; }
-    .luk-wave {
-      flex: 1;
-      min-width: 0;
-      height: 30px;
+    .luk-badge.is-live {
+      color: var(--xg-ok);
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.14);
+    }
+    .luk-hint {
       display: flex;
       align-items: center;
+      font-size: calc(var(--xg-body) * 0.9);
+      font-weight: 600;
+      line-height: 1.38;
+      padding: 8px 12px;
+      border-radius: 12px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
+      min-height: 44px;
+    }
+    .luk-cp-right {
+      display: flex;
+      align-items: center;
+    }
+    .luk-talk {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
+      box-shadow: var(--xg-btn-shadow);
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      touch-action: none;
+      user-select: none;
+      transition: border-color 110ms ease, background 110ms ease, transform 90ms ease;
+    }
+    .luk-talk:hover:not(:disabled) {
+      border-color: var(--xg-accent);
+    }
+    .luk-talk:active:not(:disabled) {
+      transform: scale(0.97);
+      box-shadow: none;
+    }
+    .luk-talk[aria-pressed="true"] {
+      border-color: var(--xg-ok);
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--xg-ok);
+    }
+    .luk-wave {
+      display: inline-flex;
+      align-items: center;
       gap: 2px;
-      overflow: hidden;
+      height: 18px;
+      flex: none;
     }
     .luk-wave span {
-      flex: 1;
-      min-width: 1px;
+      display: block;
+      width: 2px;
       border-radius: 2px;
       background: var(--xg-accent);
       opacity: 0.85;
-      transform-origin: 50% 50%;
+      transition: transform 140ms ease, opacity 140ms ease;
     }
     .luk-wave span.is-warm { background: var(--xg-warn); }
-    .luk-wave.is-busy span { animation: luk-wave 700ms ease-in-out infinite alternate; }
-    @keyframes luk-wave { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
-    .luk-talk {
-      align-self: center;
-      border: 1px solid transparent;
-      background: transparent;
-      padding: 3px 10px;
-      border-radius: 999px;
-      text-align: center;
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--xg-muted);
+    .luk-wave.is-busy span {
+      opacity: 1;
+      transform: scaleY(1.22);
     }
-    .luk-talk:hover { color: var(--xg-ink); border-color: var(--xg-border); }
 
     @media (prefers-reduced-motion: reduce) {
       .luk-flipper { transition: none; }
-      .is-pulse, .luk-wave.is-busy span { animation: none; }
+      .is-pulse { animation: none; }
+      .luk-wave span { transition: none; }
+    }
+
+    @media (max-width: 900px) {
+      .luk-copilot { grid-template-columns: 1fr; }
+      .luk-cp-left { max-width: none; }
+      .luk-talk { width: 100%; }
     }
 
     @media (max-width: 780px) {
@@ -443,20 +514,26 @@
               </div>
             </div>
           </div>
-          <div class="luk-copilot" aria-label="Sparky Co-Pilot">
-            <div class="luk-copilot-head">
-              <span class="luk-mcp-tag" id="mcpTag">[mcp: idle]</span>
-              <span class="luk-badge" id="copilotBadge">✦ Sparky · Offline Tutor</span>
-            </div>
-            <div class="luk-hint" id="hintText" aria-live="polite">Pick a numbered tile, then tap its match in the tray. Flip the case to check!</div>
-            <div class="luk-copilot-row">
-              <button type="button" class="xg-btn xg-btn-sm xg-btn-primary luk-nudge" id="nudgeBtn">✦ Nudge Me</button>
-              <div class="luk-wave" id="wave" aria-hidden="true"></div>
-            </div>
-            <button type="button" class="luk-talk" id="talkLabel">🎙 Hold Right Cmd to Talk</button>
-          </div>
         </section>
       </div>
+
+      <section class="luk-copilot" aria-label="Sparky Co-Pilot" data-testid="sparky-copilot-bar">
+        <div class="luk-cp-left">
+          <button type="button" class="xg-btn xg-btn-primary luk-nudge" id="nudgeBtn" data-testid="sparky-copilot-nudge">✦ Nudge Me</button>
+          <div class="luk-cp-meta">
+            <code class="luk-mcp-tag" id="mcpTag" data-testid="sparky-copilot-mcp-tag">[mcp: ready]</code>
+            <span class="luk-badge" id="copilotBadge" data-testid="sparky-copilot-status">Local Coach</span>
+          </div>
+        </div>
+        <div class="luk-hint" id="hintText" role="status" aria-live="polite" data-testid="sparky-copilot-hint">Pick a numbered tile, then tap its match in the tray. Flip the case to check!</div>
+        <div class="luk-cp-right">
+          <button type="button" class="luk-talk" id="talkLabel" aria-pressed="false" data-testid="sparky-copilot-talk">
+            <span aria-hidden="true">🎙</span>
+            <span id="talkText">Hold Right Cmd to Talk</span>
+            <span class="luk-wave" id="wave" aria-hidden="true"></span>
+          </button>
+        </div>
+      </section>
     </main>
   </div>
   <script type="module" src="./app.js"></script>

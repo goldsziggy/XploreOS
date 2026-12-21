@@ -32,8 +32,9 @@ function blankItem(): ItemDraft {
 }
 
 const controlStyle: React.CSSProperties = {
-  padding: '7px 10px',
-  borderRadius: 9,
+  minHeight: 40,
+  padding: '8px 11px',
+  borderRadius: 11,
   border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14))',
   background: 'var(--xplore-surface-input, #171E2B)',
   color: 'var(--xplore-text-primary, #F3F4F6)',
@@ -43,11 +44,17 @@ const controlStyle: React.CSSProperties = {
 
 const subCardStyle: React.CSSProperties = {
   display: 'grid',
-  gap: 8,
-  padding: 12,
-  borderRadius: 12,
-  background: 'var(--xplore-surface-tile, #1D2534)',
-  border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.11))',
+  gap: 10,
+  padding: 14,
+  borderRadius: 14,
+  background: 'var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534))',
+  border: 'var(--xplore-box-border-w, 1px) solid var(--xplore-box-border, var(--xplore-border-hairline, rgba(255, 255, 255, 0.11)))',
+};
+
+const boxedBtnStyle: React.CSSProperties = {
+  minHeight: 40,
+  padding: '8px 14px',
+  borderRadius: 11,
 };
 
 const labelStyle: React.CSSProperties = {
@@ -212,7 +219,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
                 <button
                   type="button"
                   className="xploreos-pill-btn xploreos-pill-danger"
-                  style={{ marginLeft: 'auto', fontSize: 12, padding: '6px 10px' }}
+                  style={{ ...boxedBtnStyle, marginLeft: 'auto', fontSize: 12.5 }}
                   onClick={() => setItems((prev) => prev.filter((_, i) => i !== index))}
                 >
                   Remove
@@ -284,10 +291,10 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="xploreos-pill-btn" onClick={() => setItems((prev) => [...prev, blankItem()])}>
+        <button type="button" className="xploreos-pill-btn" style={boxedBtnStyle} onClick={() => setItems((prev) => [...prev, blankItem()])}>
           Add item
         </button>
-        <button type="button" className="xploreos-pill-btn xploreos-pill-green" onClick={() => void saveTemplate()}>
+        <button type="button" className="xploreos-pill-btn xploreos-pill-green" style={boxedBtnStyle} onClick={() => void saveTemplate()}>
           Save weekday template
         </button>
       </div>
@@ -314,6 +321,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
             <button
               type="button"
               className="xploreos-pill-btn"
+              style={boxedBtnStyle}
               onClick={() =>
                 void parentJson(token, `/api/kid/parent/homeschool/${childId}/day?day=${encodeURIComponent(day)}`, 'GET').then((result) => {
                   const checklist = result.json.checklist as { bonusCoins?: number; items?: ItemDraft[]; customized?: boolean } | undefined;
@@ -332,6 +340,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
             <button
               type="button"
               className="xploreos-pill-btn xploreos-pill-blue"
+              style={boxedBtnStyle}
               onClick={() =>
                 void parentJson(token, `/api/kid/parent/homeschool/${childId}/day`, 'PUT', {
                   day,
@@ -345,6 +354,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
             <button
               type="button"
               className="xploreos-pill-btn"
+              style={boxedBtnStyle}
               onClick={() =>
                 void parentJson(token, `/api/kid/parent/homeschool/${childId}/day/reset`, 'POST', { day }).then((result) =>
                   setNote(result.ok ? 'This day follows the template again.' : result.error ?? 'Could not reset the day')
@@ -373,6 +383,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
               <button
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-green"
+                style={boxedBtnStyle}
                 onClick={() =>
                   void parentJson(token, `/api/kid/parent/homeschool/items/${item.id}/confirm`, 'POST', {
                     stickerId: stickers[item.id] || '',
@@ -414,6 +425,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
               <button
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-green"
+                style={boxedBtnStyle}
                 onClick={() =>
                   void parentJson(token, `/api/kid/parent/homeschool/work/${item.id}/approve`, 'POST', {
                     stickerId: stickers[item.id] || '',
@@ -432,6 +444,7 @@ export const HomeschoolParent: React.FC<{ token: string; childId: string }> = ({
               <button
                 type="button"
                 className="xploreos-pill-btn xploreos-pill-amber"
+                style={boxedBtnStyle}
                 onClick={() =>
                   void parentJson(token, `/api/kid/parent/homeschool/work/${item.id}/return`, 'POST', {
                     note: returnNotes[item.id] ?? '',

@@ -362,7 +362,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                       disabled={!connected || busyWeek !== null}
                       onClick={() => void toggleBreak(week)}
                     >
-                      <Sun size={11} />
+                      <Sun size={12} style={{ flexShrink: 0 }} />
                       {busyWeek === week.weekNumber ? '…' : week.isBreakWeek ? 'Break' : 'Break?'}
                     </button>
                   </div>
@@ -454,7 +454,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                           disabled={!connected || idx === 0 || busyEnrollment !== null}
                           onClick={() => void moveProject(idx, -1)}
                         >
-                          <ArrowUp size={13} />
+                          <ArrowUp size={15} />
                         </button>
                         <button
                           type="button"
@@ -463,7 +463,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                           disabled={!connected || idx === projectQueue.length - 1 || busyEnrollment !== null}
                           onClick={() => void moveProject(idx, 1)}
                         >
-                          <ArrowDown size={13} />
+                          <ArrowDown size={15} />
                         </button>
                       </span>
                     </li>
@@ -536,7 +536,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                         disabled={!connected || busyEnrollment !== null}
                         onClick={() => setEditing(enrollment)}
                       >
-                        <Pencil size={13} />
+                        <Pencil size={15} />
                       </button>
                       <button
                         type="button"
@@ -545,7 +545,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                         disabled={!connected || busyEnrollment !== null}
                         onClick={() => void unenroll(enrollment)}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>

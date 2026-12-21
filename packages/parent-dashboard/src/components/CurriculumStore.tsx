@@ -576,11 +576,11 @@ export const CurriculumStore: React.FC<CurriculumStoreProps> = ({
                             >
                               {enrollment ? (
                                 <>
-                                  Added <Check size={11} />
+                                  Added <Check size={13} />
                                 </>
                               ) : (
                                 <>
-                                  <Plus size={11} /> Add
+                                  <Plus size={13} /> Add
                                 </>
                               )}
                             </button>

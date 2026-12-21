@@ -143,15 +143,26 @@
       justify-content: flex-end;
     }
     .mini-icon-btn {
-      border: 1px solid var(--xg-border-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 40px;
+      min-height: 40px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
       background: var(--xg-surface-2);
-      border-radius: 6px;
-      padding: 1px 5px;
-      font-size: 10.5px;
+      border-radius: 10px;
+      padding: 4px 8px;
+      font-size: 13px;
       font-weight: 800;
+      box-shadow: var(--xg-btn-shadow);
+      transition: border-color 110ms ease, transform 90ms ease;
     }
-    .mini-icon-btn:hover {
+    .mini-icon-btn:hover:not(:disabled) {
       border-color: var(--xg-accent);
+    }
+    .mini-icon-btn:active:not(:disabled) {
+      transform: scale(0.97);
+      box-shadow: none;
     }
     .forgotten-chute {
       border-radius: 10px;
@@ -288,7 +299,10 @@
     }
     .trait-chip:hover {
       border-color: var(--xg-accent);
-      transform: translateY(-1px);
+    }
+    .trait-chip:active {
+      transform: scale(0.97);
+      box-shadow: none;
     }
     .trait-chip.is-active {
       background: var(--xg-ok);

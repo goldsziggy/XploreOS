@@ -2597,6 +2597,60 @@ export async function clearParentLocks(
   return { ok: result.ok, error: result.error };
 }
 
+export async function resumeParentFrozenApp(
+  token: string,
+  bonusMinutes = 15
+): Promise<{ ok: boolean; resumed?: boolean; session?: ActivePlaySession | null; unlockedSlugs?: string[]; error?: string }> {
+  const result = await parentJson(token, '/api/kid/parent/overrides/resume', 'POST', { bonusMinutes });
+  if (!result.ok) return { ok: false, error: result.error ?? 'Could not resume paused app' };
+  const data = result.json ?? {};
+  return {
+    ok: true,
+    resumed: Boolean(data.resumed),
+    session: (data.session as ActivePlaySession | null | undefined) ?? null,
+    unlockedSlugs: Array.isArray(data.unlockedSlugs) ? (data.unlockedSlugs as string[]) : undefined,
+  };
+}
+
+export async function spendCoinsExtendTime(opts?: {
+  cost?: number;
+  minutes?: number;
+}): Promise<{
+  ok: boolean;
+  balance?: number;
+  session?: ActivePlaySession | null;
+  screenTime?: ScreenTimeStatus;
+  unlockedSlugs?: string[];
+  needed?: number;
+  error?: string;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/play/spend-extend`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(opts ?? {}),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        needed: typeof json.needed === 'number' ? json.needed : undefined,
+        balance: typeof json.balance === 'number' ? json.balance : undefined,
+        error: typeof json.error === 'string' ? json.error : 'Not enough coins right now',
+      };
+    }
+    return {
+      ok: true,
+      balance: typeof json.balance === 'number' ? json.balance : undefined,
+      session: (json.session as ActivePlaySession | null | undefined) ?? null,
+      screenTime: json.screenTime as ScreenTimeStatus | undefined,
+      unlockedSlugs: Array.isArray(json.unlockedSlugs) ? (json.unlockedSlugs as string[]) : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'Offline: could not spend coins right now.' };
+  }
+}
+
 export function fallbackGamePackageSpec(app: AppManifest): GamePackageSpec {
   if (app.packageSpec) return app.packageSpec;
   const isRetroCd = app.runner === 'retro';

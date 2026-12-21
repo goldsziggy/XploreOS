@@ -1,9 +1,40 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgeTheme, DailyBatchedAssignment, GuideCue, HomeschoolLineId } from '@xploreos/shared';
-import { Check, ChevronLeft, Clock, Play } from 'lucide-react';
+import {
+  BookMarked,
+  BookOpen,
+  Calculator,
+  Check,
+  ChevronLeft,
+  Clock,
+  FlaskConical,
+  Keyboard,
+  Palette,
+  Play,
+  Puzzle,
+  Sparkles,
+} from 'lucide-react';
 import { claimChecklistItem, fetchKidChecklist, speakText } from '../utils/api';
 import { fetchKidCurriculumToday, type KidCurriculumToday } from '../utils/curriculum-api';
 import { uiSfx } from '../utils/sound-fx';
+
+type SubjectAccent = 'blue' | 'purple' | 'amber' | 'teal' | 'sky' | 'emerald' | 'rose';
+
+function subjectVisual(subject: string): { accent: SubjectAccent; icon: React.ReactNode } {
+  const s = (subject || '').toLowerCase();
+  if (s === 'math') return { accent: 'blue', icon: <Calculator size={14} /> };
+  if (s === 'reading' || s === 'writing' || s === 'language_arts') {
+    return { accent: 'amber', icon: <BookOpen size={14} /> };
+  }
+  if (s === 'science' || s === 'stem') return { accent: 'teal', icon: <FlaskConical size={14} /> };
+  if (s === 'logic' || s === 'thinking_skills' || s === 'geography' || s === 'history') {
+    return { accent: 'teal', icon: <Puzzle size={14} /> };
+  }
+  if (s === 'typing') return { accent: 'sky', icon: <Keyboard size={14} /> };
+  if (s === 'art') return { accent: 'purple', icon: <Palette size={14} /> };
+  if (s === 'bible') return { accent: 'emerald', icon: <BookMarked size={14} /> };
+  return { accent: 'emerald', icon: <Sparkles size={14} /> };
+}
 
 function capitalize(s: string): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
@@ -247,24 +278,16 @@ export const DailyChecklist: React.FC<{
         </div>
       </div>
 
-      {/* TODAY Header + Collapse Control */}
+      {/* TODAY Header */}
       <div className="check-section-bar">
         <span className="check-section-title" data-testid="checklist-week-title">
           {headerTitle}
         </span>
-        <button
-          type="button"
-          data-testid="checklist-collapse-btn"
-          className="check-collapse-btn"
-          onMouseEnter={() => uiSfx.hoverPop()}
-          onClick={() => {
-            uiSfx.clickThunk();
-            onToggleCollapse();
-          }}
-        >
-          <ChevronLeft size={13} />
-          <span>Collapse</span>
-        </button>
+        {totalCount > 0 ? (
+          <span className="check-section-count">
+            {totalDone}/{totalCount}
+          </span>
+        ) : null}
       </div>
 
       {speech ? (
@@ -274,7 +297,7 @@ export const DailyChecklist: React.FC<{
       ) : null}
 
       {curriculumActive && (curriculum?.weekLabel || totalCount > 0) ? (
-        <p className="check-meta" data-testid="checklist-week-meta" style={{ margin: '0 0 2px', padding: '0 14px 4px' }}>
+        <p className="check-meta" data-testid="checklist-week-meta" style={{ margin: '0 0 2px', padding: '4px 14px 2px' }}>
           {curriculum?.weekLabel ? `${curriculum.weekLabel} · ` : ''}
           {totalDone} of {totalCount} completed
         </p>
@@ -293,6 +316,8 @@ export const DailyChecklist: React.FC<{
             const active = a.status === 'in_progress';
             const staged = a.status === 'staged_review';
             const copy = describeAssignment(a);
+            const visual = subjectVisual(a.subject);
+            const iconAccent: SubjectAccent = done ? 'emerald' : staged ? 'amber' : visual.accent;
             const launch = () => {
               if (!onLaunchAssignment) return;
               uiSfx.clickThunk();
@@ -301,7 +326,7 @@ export const DailyChecklist: React.FC<{
             return (
               <li
                 key={a.enrollmentId}
-                className={`check-item check-curriculum-item status-${a.status}`}
+                className={`check-item check-curriculum-item status-${a.status} ${done ? 'is-done' : active ? 'is-active' : staged ? 'is-waiting' : ''}`}
                 data-kind="curriculum"
                 data-testid={`curriculum-card-${a.slug}`}
                 data-launch-target={a.launchTarget}
@@ -316,65 +341,36 @@ export const DailyChecklist: React.FC<{
                     launch();
                   }
                 }}
-                style={{
-                  cursor: onLaunchAssignment ? 'pointer' : 'default',
-                  padding: '7px 8px',
-                  outlineOffset: 2,
-                  ...(done
-                    ? { boxShadow: 'inset 0 0 0 1.5px var(--xplore-semantic-ok)' }
-                    : active
-                      ? { boxShadow: 'inset 0 0 0 1.5px var(--xplore-accent-cyan, var(--xplore-accent))' }
-                      : null),
-                }}
+                style={{ cursor: onLaunchAssignment ? 'pointer' : 'default' }}
               >
-                <span
-                  className={`check-circle ${done ? 'done' : staged ? 'waiting' : ''}`}
-                  aria-hidden="true"
-                  style={active ? { color: 'var(--xplore-accent-cyan, var(--xplore-accent))' } : undefined}
-                >
-                  {done ? <Check size={12} strokeWidth={3} /> : staged ? <Clock size={11} /> : active ? <Play size={11} fill="currentColor" /> : null}
-                </span>
-                <div className="check-copy">
-                  <span
-                    className={`check-title ${done ? 'is-done' : ''}`}
-                    style={done ? { color: 'var(--xplore-semantic-ok)', textDecoration: 'none' } : undefined}
-                  >
-                    {copy.title}
-                  </span>
+                <div className="check-box-top">
+                  <span className={`check-title ${done ? 'is-done' : ''}`}>{copy.title}</span>
                   <span className="check-meta">{copy.meta}</span>
                 </div>
-                {active || staged ? (
-                  <span
-                    data-testid="curriculum-card-pill"
-                    style={{
-                      flex: '0 0 auto',
-                      padding: '2px 7px',
-                      borderRadius: 999,
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
-                      color: 'var(--xplore-semantic-warn)',
-                      border: '1px solid var(--xplore-semantic-warn)',
-                    }}
-                  >
-                    {staged ? 'In Review' : 'In Progress'}
+                <div className="check-box-bottom">
+                  <span className={`check-subject-icon accent-${iconAccent}`} aria-hidden="true">
+                    {done ? (
+                      <Check size={14} strokeWidth={3} />
+                    ) : staged ? (
+                      <Clock size={13} />
+                    ) : active ? (
+                      <Play size={12} fill="currentColor" />
+                    ) : (
+                      visual.icon
+                    )}
                   </span>
-                ) : !done && a.rewardCoins > 0 ? (
-                  <span
-                    style={{
-                      flex: '0 0 auto',
-                      padding: '2px 7px',
-                      borderRadius: 999,
-                      fontSize: 10.5,
-                      fontWeight: 700,
-                      whiteSpace: 'nowrap',
-                      color: 'var(--xplore-semantic-ok)',
-                      border: '1px solid var(--xplore-semantic-ok)',
-                    }}
-                  >
-                    +{a.rewardCoins} Coins
-                  </span>
-                ) : null}
+                  {done ? (
+                    <span className="check-status-pill tone-ok">Done</span>
+                  ) : active || staged ? (
+                    <span className="check-status-pill tone-warn" data-testid="curriculum-card-pill">
+                      {staged ? 'In Review' : 'In Progress'}
+                    </span>
+                  ) : a.rewardCoins > 0 ? (
+                    <span className="check-status-pill tone-ok">+{a.rewardCoins} Coins</span>
+                  ) : (
+                    <span className="check-status-pill">Start</span>
+                  )}
+                </div>
               </li>
             );
           })}
@@ -390,13 +386,16 @@ export const DailyChecklist: React.FC<{
               const isDone = item.status === 'done' || item.status === 'approved';
               const isWaiting = item.status === 'awaiting_parent' || item.status === 'turned_in' || item.status === 'sent_back';
               const canClaim = Boolean(list) && item.kind === 'offline' && (item.status === 'open' || item.status === 'sent_back');
+              const visual = subjectVisual(item.subject);
+              const iconAccent: SubjectAccent = isDone ? 'emerald' : isWaiting ? 'amber' : visual.accent;
 
               return (
-                <li key={item.id} className={`check-item status-${item.status}`} data-kind={item.kind}>
-                  <span className={`check-circle ${isDone ? 'done' : isWaiting ? 'waiting' : ''}`} aria-hidden="true">
-                    {isDone ? <Check size={12} strokeWidth={3} /> : isWaiting ? <Clock size={11} /> : null}
-                  </span>
-                  <div className="check-copy">
+                <li
+                  key={item.id}
+                  className={`check-item status-${item.status} ${isDone ? 'is-done' : isWaiting ? 'is-waiting' : ''}`}
+                  data-kind={item.kind}
+                >
+                  <div className="check-box-top">
                     <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
                     {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting) && (
                       <span className="check-meta">
@@ -407,21 +406,40 @@ export const DailyChecklist: React.FC<{
                       </span>
                     )}
                   </div>
-                  {canClaim ? (
-                    <button
-                      type="button"
-                      className="xploreos-pill-btn xploreos-pill-green"
-                      style={{ padding: '4px 9px', fontSize: 11.5 }}
-                      onClick={() => {
-                        uiSfx.clickThunk();
-                        void claimChecklistItem(item.id).then(() =>
-                          fetchKidChecklist().then((payload) => apply(payload as ChecklistPayload | null))
-                        );
-                      }}
-                    >
-                      Done
-                    </button>
-                  ) : null}
+                  <div className="check-box-bottom">
+                    <span className={`check-subject-icon accent-${iconAccent}`} aria-hidden="true">
+                      {isDone ? (
+                        <Check size={14} strokeWidth={3} />
+                      ) : isWaiting ? (
+                        <Clock size={13} />
+                      ) : (
+                        visual.icon
+                      )}
+                    </span>
+                    {canClaim ? (
+                      <button
+                        type="button"
+                        className="check-claim-btn"
+                        onClick={() => {
+                          uiSfx.clickThunk();
+                          void claimChecklistItem(item.id).then(() =>
+                            fetchKidChecklist().then((payload) => apply(payload as ChecklistPayload | null))
+                          );
+                        }}
+                      >
+                        <Check size={12} strokeWidth={3} />
+                        Done
+                      </button>
+                    ) : isDone ? (
+                      <span className="check-status-pill tone-ok">Done</span>
+                    ) : isWaiting ? (
+                      <span className="check-status-pill tone-warn">{STATUS_LABEL[item.status] ?? 'In Review'}</span>
+                    ) : item.coins > 0 ? (
+                      <span className="check-status-pill tone-ok">+{item.coins} Coins</span>
+                    ) : (
+                      <span className="check-status-pill">To do</span>
+                    )}
+                  </div>
                 </li>
               );
             })
@@ -454,6 +472,22 @@ export const DailyChecklist: React.FC<{
             />
           </div>
         )}
+      </div>
+
+      <div className="check-collapse-wrap">
+        <button
+          type="button"
+          data-testid="checklist-collapse-btn"
+          className="check-collapse-btn"
+          onMouseEnter={() => uiSfx.hoverPop()}
+          onClick={() => {
+            uiSfx.clickThunk();
+            onToggleCollapse();
+          }}
+        >
+          <ChevronLeft size={14} />
+          <span>Collapse</span>
+        </button>
       </div>
     </aside>
   );

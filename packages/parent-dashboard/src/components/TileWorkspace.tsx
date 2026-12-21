@@ -424,7 +424,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
             <h1 className="gw-workspace-title">{meta.title}</h1>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             <span className={`gw-tile-status tone-${summary.pillTone}`}>{summary.statusText}</span>
             <button
               type="button"
@@ -434,7 +434,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
               aria-pressed={pinned}
               onClick={() => onTogglePin(tileId)}
             >
-              <Pin size={13} />
+              <Pin size={14} />
             </button>
           </div>
         </div>

@@ -1,17 +1,18 @@
 import React, { useMemo } from 'react';
 import type { CanvasMcpCommand, VisualTheme } from '@xploreos/shared';
-import { resolveVisualTheme } from '@xploreos/shared';
+import { resolveVisualTheme, SPARKY_COPILOT_CONTRACT } from '@xploreos/shared';
 import { Mic, Sparkles, Volume2 } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
 
 // ============================================================
-// Sparky Co-Pilot Bar — window-embedded MCP tutor strip (Mocks 22 / 23 / 24 / 18)
-// - Monospace `[mcp: tool(args)]` tag pill, 1–2 sentence Socratic hint,
-//   `✦ Nudge Me`, `Hold Right Cmd to Talk` waveform pill (never steals focus),
-//   and `Sparky MCP · Live` vs `Offline Tutor` indicator.
-// - Flat, opaque surfaces only: no blur filters (60fps i915 budget).
-// - Type scales from root `--xplore-type-*` vars so little / explorers /
-//   adventurers age tiers stay legible.
+// Sparky Co-Pilot Bar — unified 3-zone boxed MCP footer contract
+// - Left zone: 44px `✦ Nudge Me` tactile squircle button + monospace
+//   `[mcp: ...]` status pill + `Sparky MCP · Live` / `Local Coach` badge.
+// - Center zone: bounded Socratic hint card (min-height 44px).
+// - Right zone: 44px interactive `Hold Right Cmd to Talk` waveform <button>
+//   (never steals focus; falls back cleanly to `onNudge()` if voice hooks omitted)
+//   plus optional Read Aloud / secondary action controls.
+// - Flat, opaque surfaces only: zero backdrop-filter (60fps i915 budget).
 // ============================================================
 
 export interface SparkyCoPilotBarProps {
@@ -59,6 +60,7 @@ interface BarPalette {
   talkSurface: string;
   talkText: string;
   talkBorder: string;
+  hoverBorder: string;
   waveA: string;
   waveB: string;
   radius: number;
@@ -67,6 +69,60 @@ interface BarPalette {
 }
 
 const MONO = "'JetBrains Mono', 'SFMono-Regular', ui-monospace, Menlo, Consolas, monospace";
+const MIN_BTN_H = SPARKY_COPILOT_CONTRACT.minButtonHeightPx;
+
+const COPILOT_BAR_CSS = `
+.sparky-copilot-grid {
+  display: grid;
+  grid-template-columns: auto minmax(200px, 1fr) auto;
+  align-items: stretch;
+  gap: 10px;
+}
+.sparky-copilot-left {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 260px;
+}
+.sparky-copilot-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.sparky-copilot-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sparky-copilot-talk-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sparky-copilot-btn {
+  transition: transform 90ms ease, border-color 110ms ease, background 110ms ease;
+}
+.sparky-copilot-btn:hover:not(:disabled) {
+  border-color: var(--sparky-cp-hover-border, currentColor) !important;
+}
+.sparky-copilot-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+@media (max-width: 860px) {
+  .sparky-copilot-grid {
+    grid-template-columns: 1fr;
+  }
+  .sparky-copilot-left {
+    max-width: none;
+  }
+}
+`;
 
 const PALETTES: Record<VisualTheme, BarPalette> = {
   obsidian: {
@@ -87,10 +143,11 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
     offlineSurface: 'rgba(100, 116, 139, 0.22)',
     nudgeSurface: 'rgba(45, 212, 191, 0.14)',
     nudgeText: '#5eead4',
-    nudgeBorder: 'rgba(45, 212, 191, 0.45)',
+    nudgeBorder: 'rgba(45, 212, 191, 0.48)',
     talkSurface: '#151b26',
-    talkText: '#cbd5e1',
-    talkBorder: 'rgba(148, 163, 184, 0.24)',
+    talkText: '#e2e8f0',
+    talkBorder: 'rgba(148, 163, 184, 0.28)',
+    hoverBorder: '#38bdf8',
     waveA: '#22d3ee',
     waveB: '#f59e0b',
     radius: 12,
@@ -124,6 +181,7 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
     talkSurface: '#fde68a',
     talkText: '#111827',
     talkBorder: '#1f2937',
+    hoverBorder: '#0284c7',
     waveA: '#3b82f6',
     waveB: '#f97316',
     radius: 14,
@@ -143,7 +201,7 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
     hintSurface: '#fffaf0',
     hintBorder: '#d9c7a3',
     text: '#3b2f22',
-    muted: '#7a6a52',
+    muted: '#6b5c47',
     tagText: '#9a5b0b',
     tagSurface: '#fff4d6',
     tagBorder: '#e2b866',
@@ -157,9 +215,10 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
     talkSurface: '#c98a2c',
     talkText: '#fffaf0',
     talkBorder: '#a86e1d',
+    hoverBorder: '#2d7a53',
     waveA: '#fff1cf',
     waveB: '#ffe2a8',
-    radius: 10,
+    radius: 12,
     fontFamily: 'inherit',
     tones: {
       emerald: { bg: '#2f6b4f', fg: '#f3fbf5', border: '#24563f' },
@@ -170,26 +229,27 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
   },
   maker: {
     surface: '#f4f1ea',
-    border: '#d6d0c4',
+    border: '#c4c9d2',
     borderWidth: 1,
-    shadow: '0 4px 12px rgba(68, 54, 36, 0.12)',
-    hintSurface: '#fdf3e3',
-    hintBorder: '#efc99a',
-    text: '#2b2620',
-    muted: '#776d60',
-    tagText: '#3f3a33',
-    tagSurface: '#fbfaf7',
-    tagBorder: '#cfc8ba',
-    live: '#c2410c',
-    liveSurface: '#ffedd5',
+    shadow: '0 4px 12px rgba(24, 27, 32, 0.12)',
+    hintSurface: '#ffffff',
+    hintBorder: '#d6d0c4',
+    text: '#181b20',
+    muted: '#5b6270',
+    tagText: '#c2410c',
+    tagSurface: '#fff7ed',
+    tagBorder: '#fdba74',
+    live: '#15803d',
+    liveSurface: '#dcfce7',
     offline: '#57534e',
     offlineSurface: '#e7e5e4',
     nudgeSurface: '#fff7ed',
     nudgeText: '#c2410c',
-    nudgeBorder: '#fdba74',
-    talkSurface: '#efebe3',
-    talkText: '#3f3a33',
-    talkBorder: '#cfc8ba',
+    nudgeBorder: '#fb923c',
+    talkSurface: '#e5e8ee',
+    talkText: '#181b20',
+    talkBorder: '#8d95a5',
+    hoverBorder: '#ff5a1f',
     waveA: '#ea580c',
     waveB: '#f59e0b',
     radius: 12,
@@ -203,10 +263,10 @@ const PALETTES: Record<VisualTheme, BarPalette> = {
   },
 };
 
-/** Deterministic static waveform heights (no per-frame animation cost when idle). */
-const WAVE_BARS = Array.from({ length: 36 }, (_, i) => {
-  const v = Math.abs(Math.sin(i * 0.9) * 0.6 + Math.sin(i * 0.37) * 0.4);
-  return 0.25 + v * 0.75;
+/** Deterministic static waveform heights (zero idle animation CPU cost). */
+const WAVE_BARS = Array.from({ length: 14 }, (_, i) => {
+  const v = Math.abs(Math.sin(i * 1.05) * 0.6 + Math.sin(i * 0.43) * 0.4);
+  return 0.28 + v * 0.72;
 });
 
 const preventFocusSteal = (e: React.PointerEvent | React.MouseEvent) => {
@@ -221,8 +281,8 @@ export const SparkyCoPilotBar: React.FC<SparkyCoPilotBarProps> = React.memo(
     mcpLive = false,
     lastCommand = null,
     hintText = null,
-    nudgeLabel = '✦ Nudge Me',
-    talkLabel = 'Hold Right Cmd to Talk',
+    nudgeLabel = SPARKY_COPILOT_CONTRACT.nudgeLabel,
+    talkLabel = SPARKY_COPILOT_CONTRACT.talkLabel,
     busy = false,
     isListening = false,
     onNudge,
@@ -234,23 +294,32 @@ export const SparkyCoPilotBar: React.FC<SparkyCoPilotBarProps> = React.memo(
     const vt = resolveVisualTheme(visualTheme);
     const p = PALETTES[vt];
     const hint = (hintText ?? lastCommand?.spokenHint ?? '').trim();
-    const displayTag = lastCommand?.displayTag?.trim() || '';
+    const displayTag = lastCommand?.displayTag?.trim() || '[mcp: ready]';
     const hasTalk = Boolean(onStartTalk || onStopTalk);
 
     const waveform = useMemo(
       () => (
-        <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center', gap: 2, height: 18, flex: '1 1 auto', minWidth: 60, overflow: 'hidden' }}>
+        <span
+          aria-hidden="true"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 2,
+            height: 18,
+            flex: '0 0 auto',
+          }}
+        >
           {WAVE_BARS.map((h, i) => (
             <span
               key={i}
               className={isListening ? 'sparky-copilot-wave-live' : undefined}
               style={{
                 width: 2,
-                height: `${Math.round(h * (isListening ? 100 : 55))}%`,
+                height: `${Math.round(h * (isListening ? 100 : 62))}%`,
                 borderRadius: 1,
                 background: i < WAVE_BARS.length / 2 ? p.waveA : p.waveB,
-                opacity: isListening ? 1 : 0.7,
-                transition: 'height 160ms ease',
+                opacity: isListening ? 1 : 0.78,
+                transition: 'height 140ms ease',
                 flex: '0 0 auto',
               }}
             />
@@ -260,16 +329,19 @@ export const SparkyCoPilotBar: React.FC<SparkyCoPilotBarProps> = React.memo(
       [isListening, p.waveA, p.waveB]
     );
 
-    const pillBase: React.CSSProperties = {
+    const boxBtnBase: React.CSSProperties = {
       display: 'inline-flex',
       alignItems: 'center',
-      gap: 6,
-      borderRadius: 999,
-      fontWeight: 600,
-      fontSize: 'max(var(--xplore-label-min, 11px), 12px)',
+      justifyContent: 'center',
+      gap: 7,
+      minHeight: MIN_BTN_H,
+      borderRadius: 12,
+      fontWeight: 700,
+      fontSize: 'max(var(--xplore-label-min, 12px), 13px)',
       lineHeight: 1.2,
       whiteSpace: 'nowrap',
       cursor: 'pointer',
+      boxShadow: vt === 'toybox' ? '2px 2px 0 #1f2937' : 'none',
     };
 
     const tone = secondaryAction ? p.tones[secondaryAction.tone ?? 'emerald'] : null;
@@ -281,214 +353,247 @@ export const SparkyCoPilotBar: React.FC<SparkyCoPilotBarProps> = React.memo(
         data-app-slug={appSlug}
         data-mcp-live={mcpLive ? 'true' : 'false'}
         aria-label={`Sparky Co-Pilot for ${appTitle}`}
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 8,
-          padding: '10px 12px',
-          background: p.surface,
-          color: p.text,
-          border: `${p.borderWidth}px solid ${p.border}`,
-          borderRadius: p.radius,
-          boxShadow: p.shadow,
-          fontFamily: p.fontFamily,
-          fontSize: 'var(--xplore-type-body, 13.5px)',
-          contain: 'layout paint',
-        }}
+        style={
+          {
+            padding: '10px 12px',
+            background: p.surface,
+            color: p.text,
+            border: `${p.borderWidth}px solid ${p.border}`,
+            borderRadius: p.radius,
+            boxShadow: p.shadow,
+            fontFamily: p.fontFamily,
+            fontSize: 'var(--xplore-type-body, 13.5px)',
+            contain: 'layout paint',
+            '--sparky-cp-hover-border': p.hoverBorder,
+          } as React.CSSProperties
+        }
       >
-        {/* Header row: [mcp: ...] tag + status indicator */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          {displayTag ? (
-            <code
-              data-testid="sparky-copilot-mcp-tag"
-              title={displayTag}
-              style={{
-                fontFamily: MONO,
-                fontSize: 12,
-                color: p.tagText,
-                background: p.tagSurface,
-                border: `${p.borderWidth}px solid ${p.tagBorder}`,
-                borderRadius: 6,
-                padding: '2px 7px',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                minWidth: 0,
-                maxWidth: '62%',
-              }}
-            >
-              {displayTag}
-            </code>
-          ) : (
-            <span style={{ fontSize: 12, color: p.muted, fontWeight: 600 }}>{appTitle}</span>
-          )}
-          <span style={{ flex: '1 1 auto' }} />
-          <span
-            data-testid="sparky-copilot-status"
-            style={{
-              ...pillBase,
-              cursor: 'default',
-              padding: '2px 8px',
-              fontSize: 11.5,
-              color: mcpLive ? p.live : p.offline,
-              background: mcpLive ? p.liveSurface : p.offlineSurface,
-            }}
-          >
-            <Sparkles size={12} aria-hidden="true" />
-            {mcpLive ? 'Sparky MCP · Live' : 'Offline Tutor'}
-          </span>
-        </div>
-
-        {/* Socratic hint */}
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="sparky-copilot-hint"
-          style={{
-            background: p.hintSurface,
-            border: `${p.borderWidth}px solid ${p.hintBorder}`,
-            borderRadius: Math.max(6, p.radius - 4),
-            padding: '7px 10px',
-            minHeight: 20,
-            lineHeight: 1.4,
-            color: hint ? p.text : p.muted,
-            display: '-webkit-box',
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: 'vertical',
-            overflow: 'hidden',
-          }}
-        >
-          {busy ? 'Sparky is thinking…' : hint || 'Stuck? Tap Nudge Me and Sparky will ask a helpful question.'}
-        </div>
-
-        {/* Action row */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            data-testid="sparky-copilot-nudge"
-            disabled={busy}
-            onPointerDown={preventFocusSteal}
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={() => {
-              uiSfx.clickThunk();
-              onNudge();
-            }}
-            style={{
-              ...pillBase,
-              padding: '6px 12px',
-              color: p.nudgeText,
-              background: p.nudgeSurface,
-              border: `${p.borderWidth}px solid ${p.nudgeBorder}`,
-              opacity: busy ? 0.6 : 1,
-              cursor: busy ? 'progress' : 'pointer',
-            }}
-          >
-            {nudgeLabel}
-          </button>
-
-          {hasTalk ? (
+        <style>{COPILOT_BAR_CSS}</style>
+        <div className="sparky-copilot-grid">
+          {/* Left Zone: 44px Nudge Me box + [mcp: ...] tag + Live/Local status */}
+          <div className="sparky-copilot-left">
             <button
               type="button"
-              data-testid="sparky-copilot-talk"
-              aria-pressed={isListening}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                onStartTalk?.();
-              }}
-              onPointerUp={(e) => {
-                e.preventDefault();
-                onStopTalk?.();
-              }}
-              onPointerLeave={() => {
-                if (isListening) onStopTalk?.();
-              }}
-              onKeyDown={(e) => {
-                if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
-                  e.preventDefault();
-                  onStartTalk?.();
-                }
-              }}
-              onKeyUp={(e) => {
-                if (e.key === ' ' || e.key === 'Enter') {
-                  e.preventDefault();
-                  onStopTalk?.();
-                }
+              className="sparky-copilot-btn"
+              data-testid="sparky-copilot-nudge"
+              disabled={busy}
+              onPointerDown={preventFocusSteal}
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={() => {
+                uiSfx.clickThunk();
+                onNudge();
               }}
               style={{
-                ...pillBase,
-                flex: '1 1 180px',
-                minWidth: 0,
-                padding: '6px 12px',
-                color: p.talkText,
-                background: p.talkSurface,
-                border: `${p.borderWidth}px solid ${isListening ? p.live : p.talkBorder}`,
-                touchAction: 'none',
+                ...boxBtnBase,
+                alignSelf: 'flex-start',
+                padding: '8px 14px',
+                color: p.nudgeText,
+                background: p.nudgeSurface,
+                border: `${p.borderWidth}px solid ${p.nudgeBorder}`,
+                opacity: busy ? 0.6 : 1,
+                cursor: busy ? 'progress' : 'pointer',
               }}
             >
-              <Mic size={14} aria-hidden="true" />
-              <span style={{ flex: '0 0 auto' }}>{isListening ? 'Listening…' : talkLabel}</span>
-              {waveform}
+              {nudgeLabel}
             </button>
-          ) : (
+
+            <div className="sparky-copilot-meta">
+              <code
+                data-testid="sparky-copilot-mcp-tag"
+                title={`${appTitle} · ${displayTag}`}
+                style={{
+                  fontFamily: MONO,
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  color: lastCommand?.displayTag ? p.tagText : p.muted,
+                  background: lastCommand?.displayTag ? p.tagSurface : p.hintSurface,
+                  border: `${p.borderWidth}px solid ${lastCommand?.displayTag ? p.tagBorder : p.border}`,
+                  borderRadius: 6,
+                  padding: '2px 7px',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  minWidth: 0,
+                  maxWidth: 165,
+                }}
+              >
+                {displayTag}
+              </code>
+              <span
+                data-testid="sparky-copilot-status"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  borderRadius: 999,
+                  fontWeight: 700,
+                  lineHeight: 1.2,
+                  whiteSpace: 'nowrap',
+                  padding: '2px 8px',
+                  fontSize: 11.5,
+                  color: mcpLive ? p.live : p.offline,
+                  background: mcpLive ? p.liveSurface : p.offlineSurface,
+                  border: `${p.borderWidth}px solid ${mcpLive ? p.live : p.border}`,
+                }}
+              >
+                <Sparkles size={11} aria-hidden="true" />
+                {mcpLive ? SPARKY_COPILOT_CONTRACT.liveBadge : SPARKY_COPILOT_CONTRACT.offlineBadge}
+              </span>
+            </div>
+          </div>
+
+          {/* Center Zone: Bounded Socratic hint card */}
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="sparky-copilot-hint"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              minHeight: MIN_BTN_H,
+              background: p.hintSurface,
+              border: `${p.borderWidth}px solid ${p.hintBorder}`,
+              borderRadius: 12,
+              padding: '8px 12px',
+              lineHeight: 1.38,
+              color: hint ? p.text : p.muted,
+              fontWeight: 600,
+            }}
+          >
             <span
-              aria-hidden="true"
-              style={{ ...pillBase, cursor: 'default', flex: '1 1 160px', padding: '6px 12px', color: p.muted, background: p.talkSurface, border: `${p.borderWidth}px solid ${p.talkBorder}` }}
+              style={{
+                display: '-webkit-box',
+                WebkitLineClamp: 3,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }}
             >
-              <Mic size={14} />
-              <span>{talkLabel}</span>
-              {waveform}
+              {busy ? 'Sparky is thinking…' : hint || 'Stuck? Tap Nudge Me and Sparky will ask a helpful question.'}
             </span>
-          )}
+          </div>
 
-          {onReadAloud ? (
-            <button
-              type="button"
-              data-testid="sparky-copilot-read-aloud"
-              aria-label="Read the hint aloud"
-              onPointerDown={preventFocusSteal}
-              onClick={() => {
-                uiSfx.clickThunk();
-                onReadAloud();
-              }}
-              style={{
-                ...pillBase,
-                padding: '6px 9px',
-                color: p.text,
-                background: p.hintSurface,
-                border: `${p.borderWidth}px solid ${p.hintBorder}`,
-              }}
-            >
-              <Volume2 size={14} aria-hidden="true" />
-            </button>
-          ) : null}
+          {/* Right Zone: Always-interactive 44px Hold Right Cmd to Talk button + optional actions */}
+          <div className="sparky-copilot-right">
+            <div className="sparky-copilot-talk-row">
+              <button
+                type="button"
+                className="sparky-copilot-btn"
+                data-testid="sparky-copilot-talk"
+                aria-pressed={isListening}
+                disabled={!hasTalk && busy}
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  if (hasTalk) {
+                    uiSfx.clickThunk();
+                    onStartTalk?.();
+                  }
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  if (hasTalk) {
+                    onStopTalk?.();
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (hasTalk && isListening) onStopTalk?.();
+                }}
+                onPointerCancel={() => {
+                  if (hasTalk && isListening) onStopTalk?.();
+                }}
+                onClick={() => {
+                  if (!hasTalk && !busy) {
+                    uiSfx.clickThunk();
+                    onNudge();
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (hasTalk && (e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+                    e.preventDefault();
+                    uiSfx.clickThunk();
+                    onStartTalk?.();
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (hasTalk && (e.key === ' ' || e.key === 'Enter')) {
+                    e.preventDefault();
+                    onStopTalk?.();
+                  }
+                }}
+                style={{
+                  ...boxBtnBase,
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  padding: '8px 12px',
+                  color: p.talkText,
+                  background: p.talkSurface,
+                  border: `${p.borderWidth}px solid ${isListening ? p.live : p.talkBorder}`,
+                  touchAction: 'none',
+                  userSelect: 'none',
+                }}
+              >
+                <Mic size={15} aria-hidden="true" />
+                <span style={{ flex: '0 0 auto' }}>{isListening ? 'Listening…' : talkLabel}</span>
+                {waveform}
+              </button>
 
-          {secondaryAction && tone ? (
-            <button
-              type="button"
-              data-testid="sparky-copilot-secondary"
-              disabled={secondaryAction.disabled}
-              onPointerDown={preventFocusSteal}
-              onClick={() => {
-                if (secondaryAction.disabled) return;
-                uiSfx.clickThunk();
-                secondaryAction.onClick();
-              }}
-              style={{
-                ...pillBase,
-                borderRadius: Math.max(8, p.radius - 2),
-                padding: '7px 14px',
-                color: tone.fg,
-                background: tone.bg,
-                border: `${p.borderWidth}px solid ${tone.border}`,
-                boxShadow: vt === 'toybox' ? '2px 2px 0 #1f2937' : 'none',
-                opacity: secondaryAction.disabled ? 0.55 : 1,
-                cursor: secondaryAction.disabled ? 'not-allowed' : 'pointer',
-                marginLeft: 'auto',
-              }}
-            >
-              {secondaryAction.label}
-            </button>
-          ) : null}
+              {onReadAloud ? (
+                <button
+                  type="button"
+                  className="sparky-copilot-btn"
+                  data-testid="sparky-copilot-read-aloud"
+                  aria-label="Read the hint aloud"
+                  onPointerDown={preventFocusSteal}
+                  onMouseEnter={() => uiSfx.hoverPop()}
+                  onClick={() => {
+                    uiSfx.clickThunk();
+                    onReadAloud();
+                  }}
+                  style={{
+                    ...boxBtnBase,
+                    minWidth: MIN_BTN_H,
+                    padding: '8px 10px',
+                    color: p.text,
+                    background: p.hintSurface,
+                    border: `${p.borderWidth}px solid ${p.hintBorder}`,
+                    flex: '0 0 auto',
+                  }}
+                >
+                  <Volume2 size={16} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+
+            {secondaryAction && tone ? (
+              <button
+                type="button"
+                className="sparky-copilot-btn"
+                data-testid="sparky-copilot-secondary"
+                disabled={secondaryAction.disabled}
+                onPointerDown={preventFocusSteal}
+                onMouseEnter={() => {
+                  if (!secondaryAction.disabled) uiSfx.hoverPop();
+                }}
+                onClick={() => {
+                  if (secondaryAction.disabled) return;
+                  uiSfx.clickThunk();
+                  secondaryAction.onClick();
+                }}
+                style={{
+                  ...boxBtnBase,
+                  width: '100%',
+                  padding: '8px 14px',
+                  color: tone.fg,
+                  background: tone.bg,
+                  border: `${p.borderWidth}px solid ${tone.border}`,
+                  opacity: secondaryAction.disabled ? 0.55 : 1,
+                  cursor: secondaryAction.disabled ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {secondaryAction.label}
+              </button>
+            ) : null}
+          </div>
         </div>
       </section>
     );

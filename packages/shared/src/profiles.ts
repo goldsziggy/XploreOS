@@ -45,6 +45,10 @@ export const PickerProfileSchema = z.object({
   theme: AgeThemeSchema.optional(),
   visualTheme: VisualThemeSchema.optional(),
   macKeyboardMode: z.boolean().optional(),
+  coins: z.number().int().optional(),
+  todayDone: z.number().int().nonnegative().optional(),
+  todayTotal: z.number().int().nonnegative().optional(),
+  guideId: z.string().optional(),
 });
 export type PickerProfile = z.infer<typeof PickerProfileSchema>;
 

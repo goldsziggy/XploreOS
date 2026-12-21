@@ -718,3 +718,4 @@ export * from './homeschool.js';
 export * from './admin-url.js';
 export * from './shell-apps.js';
 export * from './curriculum.js';
+export * from './ui-contracts.js';

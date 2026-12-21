@@ -128,12 +128,13 @@ export const GatewayTile: React.FC<GatewayTileProps> = ({
             aria-label={pinned ? `Unpin ${meta.title}` : `Pin ${meta.title} to bottom bar`}
             aria-pressed={pinned}
             title={pinned ? 'Pinned to bottom bar (click to unpin)' : 'Pin to bottom bar'}
+            onPointerDown={(ev) => ev.stopPropagation()}
             onClick={(ev) => {
               ev.stopPropagation();
               onTogglePin(id);
             }}
           >
-            <Pin size={12} />
+            <Pin size={14} />
           </button>
         </div>
       </div>
