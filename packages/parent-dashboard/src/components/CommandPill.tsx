@@ -5,8 +5,17 @@ import {
   getJumpSuggestions,
   parseGatewayCommand,
   type CommandContext,
+  type CurriculumCommandResult,
   type ParsedCommandAction,
 } from '../utils/command-parser';
+import {
+  applyCurriculumProposal,
+  cancelCurriculumProposal,
+  proposeCurriculumMcp,
+  publishCurriculumPlan,
+  setStagedProposal,
+} from '../utils/curriculum-api';
+import { McpActionPreviewCard, useStagedMcpProposal } from './McpActionPreviewCard';
 
 interface CommandPillProps {
   inputRef: React.RefObject<HTMLInputElement>;
@@ -47,19 +56,82 @@ export const CommandPill: React.FC<CommandPillProps> = ({
   const [focused, setFocused] = useState(false);
   const [applying, setApplying] = useState(false);
   const [listening, setListening] = useState(false);
+  const [stageError, setStageError] = useState<string | null>(null);
+  const [proposalBusy, setProposalBusy] = useState(false);
+  const [proposalError, setProposalError] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const staged = useStagedMcpProposal();
 
   const speechSupported = useMemo(() => getSpeechRecognitionCtor() !== null, []);
   const parsed = useMemo(() => parseGatewayCommand(query, context), [query, context]);
   const suggestions = useMemo(
-    () => (parsed?.kind === 'mutation' ? [] : getJumpSuggestions(query)),
+    () =>
+      parsed?.kind === 'mutation' || parsed?.kind === 'curriculum' ? [] : getJumpSuggestions(query),
     [parsed, query]
   );
 
   const reset = () => {
     setQuery('');
     setFocused(false);
+    setStageError(null);
     inputRef.current?.blur();
+  };
+
+  const stageCurriculum = async (cmd: CurriculumCommandResult) => {
+    const profileId = cmd.profileId ?? context.activeChildId;
+    if (!profileId) {
+      setStageError('Select an explorer profile first.');
+      return;
+    }
+    setApplying(true);
+    setStageError(null);
+    try {
+      const res = await proposeCurriculumMcp({
+        profileId,
+        commandText: cmd.commandText,
+        toolName: cmd.toolName,
+        args: cmd.args,
+      });
+      if (!res.proposal) throw new Error('Grokbot could not stage that change');
+      setProposalError(null);
+      setStagedProposal(res.proposal, 'command');
+      reset();
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : 'Could not stage MCP preview');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleApplyProposal = async () => {
+    const proposal = staged.proposal;
+    if (!proposal) return;
+    setProposalBusy(true);
+    setProposalError(null);
+    try {
+      const res = await applyCurriculumProposal(proposal.proposalId);
+      publishCurriculumPlan(proposal.profileId, res.plan);
+      setStagedProposal(null);
+    } catch (err) {
+      setProposalError(err instanceof Error ? err.message : 'Could not apply changes');
+    } finally {
+      setProposalBusy(false);
+    }
+  };
+
+  const handleCancelProposal = async () => {
+    const proposal = staged.proposal;
+    if (!proposal) return;
+    setProposalBusy(true);
+    try {
+      await cancelCurriculumProposal(proposal.proposalId);
+    } catch {
+      // Proposal may already be expired server-side; clear locally regardless.
+    } finally {
+      setProposalBusy(false);
+      setProposalError(null);
+      setStagedProposal(null);
+    }
   };
 
   const handleApply = async () => {
@@ -67,6 +139,10 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     if (parsed.kind === 'navigate') {
       onNavigate(parsed.tileId, parsed.tab, parsed.openGrokbotAuth);
       reset();
+      return;
+    }
+    if (parsed.kind === 'curriculum') {
+      await stageCurriculum(parsed);
       return;
     }
     setApplying(true);
@@ -110,10 +186,62 @@ export const CommandPill: React.FC<CommandPillProps> = ({
   };
 
   const showOverlay = focused && query.trim().length > 0 && (parsed !== null || suggestions.length > 0);
+  const stagedChildName = staged.proposal
+    ? context.children.find((c) => c.id === staged.proposal?.profileId)?.displayName ??
+      context.activeChildName
+    : undefined;
 
   return (
     <div className="gw-command-dock" aria-label="Command and quick jump bar">
       <div className="gw-command-inner">
+        {staged.proposal && !showOverlay && (
+          <McpActionPreviewCard
+            variant="dock"
+            proposal={staged.proposal}
+            childName={stagedChildName}
+            busy={proposalBusy}
+            error={proposalError}
+            connected={connected}
+            onApply={() => void handleApplyProposal()}
+            onCancel={() => void handleCancelProposal()}
+          />
+        )}
+
+        {showOverlay && parsed?.kind === 'curriculum' && (
+          <div className="gw-diff-card" data-testid="command-mcp-card" role="region" aria-live="polite">
+            <div className="gw-diff-head">
+              <span className="gw-diff-title">{parsed.title}</span>
+              <span className="pill-badge pill-slate">
+                <Sparkles size={11} /> MCP
+              </span>
+            </div>
+            <div className="gw-suggestion-sub cur-command-sub">{parsed.subtitle}</div>
+            <code className="cur-mcp-call cur-command-call">
+              <span className="cur-mcp-plus">+</span> mcp: {parsed.mcpPreview}
+            </code>
+            {stageError && (
+              <div className="alert-banner alert-crimson cur-command-error" role="alert">
+                <span>{stageError}</span>
+              </div>
+            )}
+            <div className="gw-diff-actions">
+              <button type="button" className="btn btn-ghost btn-xs" onClick={reset} disabled={applying}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-emerald btn-xs"
+                data-testid="command-stage-mcp-btn"
+                disabled={!connected || applying}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => void handleApply()}
+              >
+                <Sparkles size={13} />
+                {applying ? 'Staging…' : 'Preview Changes'}
+              </button>
+            </div>
+          </div>
+        )}
         {showOverlay && parsed?.kind === 'mutation' && (
           <div className="gw-diff-card" data-testid="command-diff-card" role="region" aria-live="polite">
             <div className="gw-diff-head">

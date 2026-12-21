@@ -210,6 +210,14 @@ export interface XploreOsStateBridge {
   clearAllLocks?: (profileId?: string) => Promise<Record<string, unknown>>;
   unlockAppOverride?: (slug: string, durationMinutes?: number) => { unlockedSlugs: string[] };
   getTailscaleStatus?: () => Promise<Record<string, unknown>>;
+  curriculum?: {
+    getPlan: (profileId?: string) => Record<string, unknown>;
+    propose: (input: {
+      profileId?: string;
+      toolName: string;
+      args?: Record<string, unknown>;
+    }) => Promise<{ ok: boolean; proposal?: unknown; data?: Record<string, unknown>; error?: string }>;
+  };
 }
 
 export function createXploreOsMcpServer(
@@ -1017,6 +1025,156 @@ export function createXploreOsMcpServer(
         };
       }
     }
+  );
+
+  // =========================================================================
+  // PLANE B CURRICULUM STORE & 41-WEEK PLANNER (`mcp:parent_store`)
+  // All mutating tools stage a ScheduleMutationDiff proposal and NEVER mutate
+  // enrollments or academic weeks until the parent explicitly applies them.
+  // =========================================================================
+
+  mcp.resource('curriculum-plan', 'xploreos://curriculum/plan', async (uri) => ({
+    contents: [
+      {
+        uri: uri.href,
+        mimeType: 'application/json',
+        text: JSON.stringify(bridge.curriculum ? bridge.curriculum.getPlan() : { configured: false }, null, 2),
+      },
+    ],
+  }));
+
+  const runParentCurriculumTool = async (
+    toolName: string,
+    profileId: string | undefined,
+    args: Record<string, unknown>
+  ) => {
+    if (!bridge.curriculum) {
+      return {
+        isError: true,
+        content: [{ type: 'text' as const, text: 'Curriculum store is not configured on this Device.' }],
+      };
+    }
+    try {
+      const res = await bridge.curriculum.propose({ profileId, toolName, args });
+      if (!res.ok) {
+        return {
+          isError: true,
+          content: [{ type: 'text' as const, text: res.error ?? `Failed to run ${toolName}` }],
+        };
+      }
+      return {
+        content: [{ type: 'text' as const, text: JSON.stringify(res, null, 2) }],
+      };
+    } catch (err) {
+      return {
+        isError: true,
+        content: [{ type: 'text' as const, text: err instanceof Error ? err.message : `Failed to run ${toolName}` }],
+      };
+    }
+  };
+
+  mcp.tool(
+    'store.search_catalog',
+    'Search the XploreOS Curriculum Store kits and courses by subject, grade band, or keyword',
+    {
+      profileId: z.string().optional(),
+      q: z.string().optional(),
+      subject: z.string().optional(),
+      grade: z.string().optional(),
+    },
+    async ({ profileId, q, subject, grade }) =>
+      runParentCurriculumTool('store.search_catalog', profileId, { q, subject, grade })
+  );
+
+  mcp.tool(
+    'store.enroll',
+    'Stage enrolling a child in a curriculum kit, catalog course, or custom physical book/kit (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+      kitId: z.string().optional(),
+      courseId: z.string().optional(),
+      title: z.string().optional(),
+      weeklyPace: z.number().nonnegative().optional(),
+      weekdays: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri'])).optional(),
+      rewardCoins: z.number().int().min(0).max(25).optional(),
+      startDate: z.string().optional(),
+      breakWeeks: z.array(z.number().int().positive()).optional(),
+      customCourse: z
+        .object({
+          title: z.string().min(1),
+          subject: z.string().optional(),
+          totalUnits: z.number().int().positive().nullable().optional(),
+          unitLabel: z.string().optional(),
+          weeklyPace: z.number().nonnegative().optional(),
+          weekdays: z.array(z.enum(['mon', 'tue', 'wed', 'thu', 'fri'])).optional(),
+        })
+        .optional(),
+    },
+    async ({ profileId, ...args }) => runParentCurriculumTool('store.enroll', profileId, args)
+  );
+
+  mcp.tool(
+    'store.unenroll',
+    'Stage removing an enrolled course from a child plan (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+      enrollmentId: z.string().optional(),
+      courseId: z.string().optional(),
+      title: z.string().optional(),
+    },
+    async ({ profileId, ...args }) => runParentCurriculumTool('store.unenroll', profileId, args)
+  );
+
+  mcp.tool(
+    'store.parse_curriculum_plan',
+    'Parse a Timberdoodle Scheduler PDF (base64 or bundled fixture) and stage a 41-week import proposal (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+      filename: z.string().optional(),
+      pdfBase64: z.string().optional(),
+    },
+    async ({ profileId, ...args }) => runParentCurriculumTool('store.parse_curriculum_plan', profileId, args)
+  );
+
+  mcp.tool(
+    'schedule.set_break',
+    'Stage toggling one or more academic weeks as break weeks and reflowing finite courses (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+      weekNumber: z.number().int().min(1).max(60).optional(),
+      weeks: z.array(z.number().int().min(1).max(60)).optional(),
+      isBreakWeek: z.boolean().default(true),
+      reason: z.string().optional(),
+    },
+    async ({ profileId, ...args }) => runParentCurriculumTool('schedule.set_break', profileId, args)
+  );
+
+  mcp.tool(
+    'schedule.balance_days',
+    'Stage rebalancing flexible courses across Monday–Friday to smooth heavy weekdays (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+    },
+    async ({ profileId }) => runParentCurriculumTool('schedule.balance_days', profileId, {})
+  );
+
+  mcp.tool(
+    'schedule.queue_projects',
+    'Stage reordering sequential Friday craft projects in the project slot (requires parent Apply)',
+    {
+      profileId: z.string().optional(),
+      order: z.array(z.string().min(1)).min(1),
+    },
+    async ({ profileId, order }) => runParentCurriculumTool('schedule.queue_projects', profileId, { order })
+  );
+
+  mcp.tool(
+    'curriculum.analyze_telemetry',
+    'Analyze a child profile pacing telemetry across active courses and weekday load',
+    {
+      profileId: z.string().optional(),
+    },
+    async ({ profileId }) => runParentCurriculumTool('curriculum.analyze_telemetry', profileId, {})
   );
 
   return mcp;

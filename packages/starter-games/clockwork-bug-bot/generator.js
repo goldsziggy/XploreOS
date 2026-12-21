@@ -487,3 +487,277 @@ export function verifyRound(round) {
 
   return true;
 }
+
+/* ============================================================================
+ * Paper-Code & Bug Lab (v0.7) — deterministic seeded debugging puzzles.
+ * A tiny grid + a visual arrow program with EXACTLY ONE buggy step. The child
+ * spots the wrong step, swaps it from the palette and runs the bot to the goal.
+ * Pure functions only (no DOM) so Node tests can import them directly.
+ * ========================================================================== */
+
+export const BUGLAB_COMMANDS = {
+  U: { cmd: 'U', glyph: '↑', label: 'Up', kind: 'move', dir: 0 },
+  R: { cmd: 'R', glyph: '→', label: 'Right', kind: 'move', dir: 1 },
+  D: { cmd: 'D', glyph: '↓', label: 'Down', kind: 'move', dir: 2 },
+  L: { cmd: 'L', glyph: '←', label: 'Left', kind: 'move', dir: 3 },
+  F: { cmd: 'F', glyph: '▲', label: 'Forward', kind: 'forward' },
+  TL: { cmd: 'TL', glyph: '↺', label: 'Turn Left', kind: 'turn', turn: -1 },
+  TR: { cmd: 'TR', glyph: '↻', label: 'Turn Right', kind: 'turn', turn: 1 },
+};
+
+export const BUGLAB_SPECS = {
+  core: { size: 4, minMoves: 3, maxMoves: 4, minLen: 3, maxLen: 4, rocks: [2, 3], relative: false },
+  medium: { size: 5, minMoves: 5, maxMoves: 6, minLen: 5, maxLen: 6, rocks: [4, 6], relative: false },
+  hard: { size: 5, minMoves: 3, maxMoves: 5, minLen: 5, maxLen: 8, rocks: [4, 6], relative: true },
+};
+
+const HEADING_WORDS = ['up', 'right', 'down', 'left'];
+
+function normalizeBugTier(tier) {
+  return tier === 'medium' || tier === 'hard' ? tier : 'core';
+}
+
+export function buglabPalette(tier) {
+  return BUGLAB_SPECS[normalizeBugTier(tier)].relative ? ['F', 'TL', 'TR'] : ['U', 'R', 'D', 'L'];
+}
+
+/**
+ * Executes a Bug Lab program step by step.
+ * Returns { ok, crashed, crashReason, crashStep, final, trace } where trace[0] is
+ * the start pose and trace[i + 1] is the pose after step i.
+ */
+export function runBugLabProgram(puzzle, program) {
+  const { size, start, goal } = puzzle;
+  const rockSet = new Set((puzzle.rocks || []).map((r) => keyOf(r.x, r.y)));
+  let x = start.x;
+  let y = start.y;
+  let h = Number.isInteger(puzzle.startHeading) ? puzzle.startHeading : 1;
+  const trace = [{ x, y, heading: h, step: -1 }];
+  for (let i = 0; i < program.length; i += 1) {
+    const def = BUGLAB_COMMANDS[program[i]];
+    if (!def) {
+      return { ok: false, crashed: true, crashReason: 'unknown', crashStep: i, final: { x, y, heading: h }, trace };
+    }
+    if (def.kind === 'turn') {
+      h = (h + def.turn + 4) % 4;
+      trace.push({ x, y, heading: h, step: i });
+      continue;
+    }
+    const dir = def.kind === 'move' ? def.dir : h;
+    if (def.kind === 'move') h = dir;
+    const nx = x + DX[dir];
+    const ny = y + DY[dir];
+    if (nx < 0 || ny < 0 || nx >= size || ny >= size) {
+      return { ok: false, crashed: true, crashReason: 'wall', crashStep: i, final: { x, y, heading: h }, trace };
+    }
+    if (rockSet.has(keyOf(nx, ny))) {
+      return { ok: false, crashed: true, crashReason: 'rock', crashStep: i, final: { x, y, heading: h }, trace };
+    }
+    x = nx;
+    y = ny;
+    trace.push({ x, y, heading: h, step: i });
+  }
+  const ok = x === goal.x && y === goal.y;
+  return { ok, crashed: false, crashReason: null, crashStep: -1, final: { x, y, heading: h }, trace };
+}
+
+function encodeRelative(dirs, startHeading) {
+  const out = [];
+  let h = startHeading;
+  for (const d of dirs) {
+    const diff = (d - h + 4) % 4;
+    if (diff === 2) return null;
+    if (diff === 1) out.push('TR');
+    else if (diff === 3) out.push('TL');
+    out.push('F');
+    h = d;
+  }
+  return out;
+}
+
+/** Lists every single-step swap that makes `program` succeed. */
+export function findBugLabFixes(puzzle, program) {
+  const palette = puzzle.palette || buglabPalette(puzzle.tier);
+  const fixes = [];
+  for (let j = 0; j < program.length; j += 1) {
+    for (const c of palette) {
+      if (c === program[j]) continue;
+      const trial = program.slice();
+      trial[j] = c;
+      if (runBugLabProgram(puzzle, trial).ok) fixes.push({ index: j, cmd: c });
+    }
+  }
+  return fixes;
+}
+
+function tryBuildBugLab(rng, tier, spec) {
+  const { size } = spec;
+  const start = { x: rng.int(0, size - 1), y: rng.int(0, size - 1) };
+  const moves = rng.int(spec.minMoves, spec.maxMoves);
+  const visited = new Set([keyOf(start.x, start.y)]);
+  const path = [{ ...start }];
+  const dirs = [];
+  let cx = start.x;
+  let cy = start.y;
+  for (let m = 0; m < moves; m += 1) {
+    const options = [0, 1, 2, 3].filter((d) => {
+      const nx = cx + DX[d];
+      const ny = cy + DY[d];
+      return nx >= 0 && ny >= 0 && nx < size && ny < size && !visited.has(keyOf(nx, ny));
+    });
+    if (options.length === 0) return null;
+    // Bias toward straight runs so programs read like real paper-code cards.
+    const prev = dirs[dirs.length - 1];
+    const d = prev !== undefined && options.includes(prev) && rng.chance(0.45) ? prev : rng.pick(options);
+    cx += DX[d];
+    cy += DY[d];
+    visited.add(keyOf(cx, cy));
+    path.push({ x: cx, y: cy });
+    dirs.push(d);
+  }
+
+  let startHeading = null;
+  let correct;
+  if (spec.relative) {
+    const first = dirs[0];
+    startHeading = rng.chance(0.5) ? first : (first + (rng.chance(0.5) ? 1 : 3)) % 4;
+    correct = encodeRelative(dirs, startHeading);
+    if (!correct) return null;
+  } else {
+    correct = dirs.map((d) => ['U', 'R', 'D', 'L'][d]);
+  }
+  if (correct.length < spec.minLen || correct.length > spec.maxLen) return null;
+
+  const goal = path[path.length - 1];
+  const adjacent = [];
+  const others = [];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const k = keyOf(x, y);
+      if (visited.has(k)) continue;
+      const touches = path.some((p) => Math.abs(p.x - x) + Math.abs(p.y - y) === 1);
+      (touches ? adjacent : others).push({ x, y });
+    }
+  }
+  const rockCount = rng.int(spec.rocks[0], spec.rocks[1]);
+  const rocks = [...rng.shuffle(adjacent), ...rng.shuffle(others)].slice(0, rockCount);
+
+  const palette = buglabPalette(tier);
+  const base = { tier, size, start, startHeading, goal, rocks, relative: spec.relative, palette };
+  if (!runBugLabProgram(base, correct).ok) return null;
+
+  const indices = rng.shuffle(correct.map((_, i) => i));
+  for (const bugIndex of indices) {
+    for (const alt of rng.shuffle(palette)) {
+      if (alt === correct[bugIndex]) continue;
+      const buggy = correct.slice();
+      buggy[bugIndex] = alt;
+      if (runBugLabProgram(base, buggy).ok) continue;
+      const fixes = findBugLabFixes(base, buggy);
+      if (fixes.length === 1 && fixes[0].index === bugIndex && fixes[0].cmd === correct[bugIndex]) {
+        return { ...base, correctProgram: correct, program: buggy, bugIndex, fixCommand: correct[bugIndex] };
+      }
+    }
+  }
+  return null;
+}
+
+const BUGLAB_FALLBACKS = {
+  core: {
+    size: 4, start: { x: 0, y: 3 }, startHeading: null, goal: { x: 2, y: 2 },
+    rocks: [{ x: 1, y: 2 }, { x: 0, y: 2 }], correctProgram: ['R', 'R', 'U'], program: ['R', 'U', 'U'], bugIndex: 1,
+  },
+  medium: {
+    size: 5, start: { x: 0, y: 4 }, startHeading: null, goal: { x: 3, y: 1 },
+    rocks: [{ x: 1, y: 3 }, { x: 0, y: 3 }, { x: 2, y: 2 }, { x: 4, y: 3 }],
+    correctProgram: ['R', 'R', 'R', 'U', 'U', 'U'], program: ['R', 'R', 'R', 'U', 'L', 'U'], bugIndex: 4,
+  },
+  hard: {
+    size: 5, start: { x: 0, y: 4 }, startHeading: 1, goal: { x: 2, y: 2 },
+    rocks: [{ x: 0, y: 3 }, { x: 1, y: 3 }, { x: 3, y: 3 }, { x: 3, y: 4 }],
+    correctProgram: ['F', 'F', 'TL', 'F', 'F'], program: ['F', 'F', 'TR', 'F', 'F'], bugIndex: 2,
+  },
+};
+
+function finalizeBugLab(p, tier, roundIndex, seed) {
+  const rockSig = p.rocks.map((r) => `${r.x}.${r.y}`).sort().join('-');
+  return {
+    kind: 'buglab',
+    tier,
+    roundIndex,
+    seed: String(seed),
+    size: p.size,
+    start: { ...p.start },
+    startHeading: p.startHeading,
+    goal: { ...p.goal },
+    rocks: p.rocks.map((r) => ({ x: r.x, y: r.y })),
+    relative: BUGLAB_SPECS[tier].relative,
+    palette: buglabPalette(tier),
+    correctProgram: p.correctProgram.slice(),
+    program: p.program.slice(),
+    bugIndex: p.bugIndex,
+    fixCommand: p.correctProgram[p.bugIndex],
+    skillId: tier === 'hard' ? 'logic.debug.turtle' : tier === 'medium' ? 'logic.debug.sequence' : 'logic.debug.single_step',
+    signature: `buglab:${tier}:${p.start.x}.${p.start.y}>${p.goal.x}.${p.goal.y}:${p.program.join('')}:b${p.bugIndex}:${rockSig}`,
+  };
+}
+
+/**
+ * Deterministic: identical (tier, roundIndex, seed) => identical puzzle.
+ */
+export function generateBugLabPuzzle(opts = {}) {
+  const tier = normalizeBugTier(opts.tier);
+  const roundIndex = Number.isInteger(opts.roundIndex) && opts.roundIndex >= 0 ? opts.roundIndex : 0;
+  const seed = opts.seed ?? 'paper-code';
+  const spec = BUGLAB_SPECS[tier];
+  const rng = createRng(`buglab:${seed}:${tier}:${roundIndex}`);
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const built = tryBuildBugLab(rng, tier, spec);
+    if (!built) continue;
+    const puzzle = finalizeBugLab(built, tier, roundIndex, seed);
+    if (verifyBugLabPuzzle(puzzle)) return puzzle;
+  }
+  return finalizeBugLab(BUGLAB_FALLBACKS[tier], tier, roundIndex, seed);
+}
+
+/**
+ * Constructive check: correct program reaches the goal, the shown program differs
+ * in exactly one step (bugIndex) and fails, and swapping that step fixes it.
+ */
+export function verifyBugLabPuzzle(p) {
+  if (!p || p.kind !== 'buglab') return false;
+  const tier = normalizeBugTier(p.tier);
+  if (p.size !== BUGLAB_SPECS[tier].size) return false;
+  const inB = (c) => c && Number.isInteger(c.x) && Number.isInteger(c.y) && c.x >= 0 && c.y >= 0 && c.x < p.size && c.y < p.size;
+  if (!inB(p.start) || !inB(p.goal)) return false;
+  if (p.start.x === p.goal.x && p.start.y === p.goal.y) return false;
+  if (!Array.isArray(p.rocks) || !p.rocks.every(inB)) return false;
+  if (p.rocks.some((r) => (r.x === p.start.x && r.y === p.start.y) || (r.x === p.goal.x && r.y === p.goal.y))) return false;
+  if (!Array.isArray(p.program) || !Array.isArray(p.correctProgram)) return false;
+  if (p.program.length !== p.correctProgram.length || p.program.length < 3) return false;
+  const palette = buglabPalette(tier);
+  if (![...p.program, ...p.correctProgram].every((c) => palette.includes(c))) return false;
+  const diffs = p.program.reduce((acc, c, i) => (c !== p.correctProgram[i] ? [...acc, i] : acc), []);
+  if (diffs.length !== 1 || diffs[0] !== p.bugIndex) return false;
+  if (!runBugLabProgram(p, p.correctProgram).ok) return false;
+  if (runBugLabProgram(p, p.program).ok) return false;
+  return true;
+}
+
+/** Deterministic, spoiler-light Socratic hint ladder (level 0..2). */
+export function buglabHint(p, level = 0) {
+  const n = p.program.length;
+  const stepNo = p.bugIndex + 1;
+  if (level <= 0) {
+    return p.relative
+      ? 'Pretend you are the bot. Point to each card and turn your body the same way. Where do you stop heading toward the acorn?'
+      : 'Put your finger on the bot and follow each arrow, one square at a time. Where does it first leave the safe path to the acorn?';
+  }
+  if (level === 1) {
+    const lo = Math.max(1, stepNo - 1);
+    const hi = Math.min(n, stepNo + 1);
+    return `Look closely at steps ${lo} to ${hi}. Does every one of them move the bot closer to the acorn without bumping anything?`;
+  }
+  const facing = p.relative && Number.isInteger(p.startHeading) ? ` The bot starts facing ${HEADING_WORDS[p.startHeading]}.` : '';
+  return `Step ${stepNo} looks a little buggy. Which card would keep the bot on a safe path there?${facing}`;
+}

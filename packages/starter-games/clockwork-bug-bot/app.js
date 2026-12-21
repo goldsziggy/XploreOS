@@ -1,6 +1,9 @@
 import { sdk } from '/games/_sdk/xploreos-sdk.js';
 import { DifficultyDirector, mountModeBar } from '/games/_sdk/procedural-director.js';
 import { generateRound, verifyRound, formatClock, DIRS } from '/games/clockwork-bug-bot/generator.js';
+import { mountBugLab } from './bug-lab.js';
+
+const APP_SLUG = 'clockwork-bug-bot';
 
 const DIR_BY_CMD = Object.fromEntries(DIRS.map((d) => [d.cmd, d]));
 const QUESTS_PER_MILESTONE = 2;
@@ -28,6 +31,13 @@ const marchBtn = document.getElementById('marchBtn');
 const clearQueueBtn = document.getElementById('clearQueueBtn');
 const undoQueueBtn = document.getElementById('undoQueueBtn');
 const statusBannerEl = document.getElementById('statusBanner');
+const classicViewEl = document.getElementById('classicView');
+const bugLabViewEl = document.getElementById('bugLabView');
+const modeToggleEl = document.getElementById('modeToggle');
+const modeHintEl = document.getElementById('modeHint');
+
+let gameMode = 'classic'; // 'classic' | 'buglab'
+let bugLab = null;
 
 let ctx = null;
 let director = null;
@@ -453,8 +463,8 @@ async function runBot() {
       }
 
       window.setTimeout(() => {
-        sdk.sfx('window-snap');
-        loadNextRound(true);
+        if (gameMode === 'classic') sdk.sfx('window-snap');
+        loadNextRound(gameMode === 'classic');
       }, 1900);
       return;
     }
@@ -593,6 +603,7 @@ clearQueueBtn.addEventListener('click', () => {
 marchBtn.addEventListener('click', () => void runBot());
 
 window.addEventListener('keydown', (e) => {
+  if (gameMode !== 'classic') return;
   if (e.metaKey || e.ctrlKey || e.altKey || running) return;
   if (e.key === 'ArrowUp') { e.preventDefault(); pushCommand('U'); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); pushCommand('R'); }
@@ -601,21 +612,107 @@ window.addEventListener('keydown', (e) => {
   else if (e.key === 'Enter' && clockUnlocked) { e.preventDefault(); void runBot(); }
 });
 
+function classicState() {
+  return {
+    appSlug: APP_SLUG,
+    mode: 'classic',
+    tier: round?.tier ?? director?.tier ?? 'core',
+    phase: clockUnlocked ? 'program' : 'clock',
+    clock: formatClock(curHour, curMin),
+    programSteps: expandProgram().length,
+    completedQuests,
+  };
+}
+
+function getMcp() {
+  return window.XploreOS?.mcp ?? sdk.mcp ?? null;
+}
+
+async function setGameMode(next, { persist = true } = {}) {
+  const mode = next === 'buglab' ? 'buglab' : 'classic';
+  if (mode === gameMode && (mode === 'classic' || bugLab?.active)) return;
+  if (running && mode === 'buglab') return;
+  gameMode = mode;
+  modeToggleEl.querySelectorAll('[data-mode]').forEach((btn) => {
+    const on = btn.dataset.mode === mode;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  classicViewEl.hidden = mode !== 'classic';
+  bugLabViewEl.hidden = mode !== 'buglab';
+  if (mode === 'buglab') {
+    modeHintEl.textContent = 'Find the ONE buggy step, swap it, then press Run!';
+    await bugLab.activate();
+  } else {
+    bugLab?.deactivate();
+    modeHintEl.textContent = 'Set the clock, then program Sir Clanks!';
+    if (round && director && round.tier !== director.tier) loadNextRound(false);
+    try {
+      getMcp()?.pushState?.(classicState());
+    } catch {
+      // standalone preview
+    }
+  }
+  if (persist) void sdk.save?.('game-mode', mode)?.catch?.(() => {});
+}
+
+modeToggleEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn || btn.dataset.mode === gameMode) return;
+  sdk.sfx('window-snap');
+  void setGameMode(btn.dataset.mode);
+});
+
 async function boot() {
   buildClockFaceTicks();
   ctx = await sdk.ready();
   director = new DifficultyDirector({ slug: 'clockwork-bug-bot', sdk });
   await director.hydrate(ctx, 'logic');
 
+  bugLab = mountBugLab({
+    sdk,
+    rootEl: bugLabViewEl,
+    getTier: () => director.tier,
+    getCtx: () => ctx,
+    onCoinsChanged: () => updateStats(),
+  });
+
   modeBar = mountModeBar(topBarEl, director, {
     title: "🪲 Sir Clanks-a-Lot's Clockwork Quest",
     onTierChange: () => {
       sdk.sfx('window-snap');
-      loadNextRound(true);
+      if (gameMode === 'buglab') void bugLab.onTierChange();
+      else loadNextRound(true);
     },
   });
 
-  loadNextRound(true);
+  try {
+    window.XploreOS?.mcp?.registerApp?.(APP_SLUG, {
+      getState: () => (gameMode === 'buglab' ? bugLab.getState() : classicState()),
+      onCommand: (cmd) => {
+        const tool = String(cmd?.toolName || '');
+        if (tool.startsWith('buglab.') && gameMode !== 'buglab') {
+          void setGameMode('buglab').then(() => bugLab.applyCommand(cmd));
+          return;
+        }
+        if (gameMode === 'buglab') bugLab.applyCommand(cmd);
+      },
+    });
+  } catch {
+    // mcp bridge unavailable (standalone preview / older SDK)
+  }
+
+  const qsMode = new URLSearchParams(window.location.search).get('mode');
+  let savedMode = null;
+  try {
+    savedMode = await sdk.load?.('game-mode');
+  } catch {
+    savedMode = null;
+  }
+  const startMode = qsMode === 'buglab' || qsMode === 'classic' ? qsMode : savedMode;
+
+  loadNextRound(startMode !== 'buglab');
+  if (startMode === 'buglab') await setGameMode('buglab', { persist: false });
 }
 
 void boot();

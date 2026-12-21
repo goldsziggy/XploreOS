@@ -39,6 +39,7 @@ import type { AppearancePreference, ResolvedTheme } from '../hooks/useColorSchem
 import { GATEWAY_TILE_META, type LiveTileSummary } from '../utils/gateway-tiles';
 import { CertTrustHelp } from './CertTrustHelp';
 import { ChildThemeCard } from './ChildThemeCard';
+import { CurriculumStore } from './CurriculumStore';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
 import { GrokbotBotsPanel } from './GrokbotBotsPanel';
@@ -53,6 +54,7 @@ import { TailscaleCard } from './TailscaleCard';
 import { ThermalControlPanel } from './ThermalControlPanel';
 import { TileIcon } from './TileIcon';
 import { TypingSkillsCard } from './TypingSkillsCard';
+import { WeeklySchedulePacing } from './WeeklySchedulePacing';
 
 interface TileWorkspaceProps {
   tileId: GatewayTileId;
@@ -572,6 +574,28 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {/* 3. TODAY & SCHOOL */}
+        {tileId === 'today-school' && activeTab === 'store' && (
+          <CurriculumStore
+            key={`store-${selectedChildId}`}
+            profileId={selectedChildId}
+            childName={activeChild?.displayName}
+            connected={connected}
+            onToast={onToast}
+            onOpenPacing={() => onSelectTab('pacing')}
+          />
+        )}
+
+        {tileId === 'today-school' && activeTab === 'pacing' && (
+          <WeeklySchedulePacing
+            key={`pacing-${selectedChildId}`}
+            profileId={selectedChildId}
+            childName={activeChild?.displayName}
+            connected={connected}
+            onToast={onToast}
+            onOpenStore={() => onSelectTab('store')}
+          />
+        )}
+
         {tileId === 'today-school' && activeTab === 'review' && (
           <HomeschoolPanels
             profileId={selectedChildId}

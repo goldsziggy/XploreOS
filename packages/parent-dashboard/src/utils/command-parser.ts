@@ -64,6 +64,25 @@ export type ParsedCommandAction =
       muted?: boolean;
     };
 
+export type CurriculumMcpToolName =
+  | 'schedule.set_break'
+  | 'schedule.balance_days'
+  | 'schedule.queue_projects'
+  | 'store.enroll';
+
+export interface CurriculumCommandResult {
+  kind: 'curriculum';
+  title: string;
+  subtitle: string;
+  toolName: CurriculumMcpToolName;
+  args: Record<string, unknown>;
+  /** Monospace preview, rendered as `+ mcp: <mcpPreview>` before the backend stages the diff. */
+  mcpPreview: string;
+  commandText: string;
+  profileId?: string;
+  childName: string;
+}
+
 export type ParsedCommandResult =
   | {
       kind: 'mutation';
@@ -78,7 +97,8 @@ export type ParsedCommandResult =
       tileId: GatewayTileId;
       tab?: string;
       openGrokbotAuth?: boolean;
-    };
+    }
+  | CurriculumCommandResult;
 
 export interface JumpSuggestion {
   id: string;
@@ -123,6 +143,22 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
     tileId: 'today-school',
     tab: 'review',
     keywords: ['school', 'homeschool', 'today', 'checklist', 'review', 'typing', 'records', 'print', 'verse'],
+  },
+  {
+    id: 'curriculum-store',
+    label: 'Curriculum Store',
+    subtitle: 'Year kits, courses, custom books & PDF import',
+    tileId: 'today-school',
+    tab: 'store',
+    keywords: ['curriculum', 'store', 'kit', 'kits', 'course', 'courses', 'enroll', 'pdf', 'import', 'workbook', 'book'],
+  },
+  {
+    id: 'weekly-pacing',
+    label: '41-Week Pacing',
+    subtitle: 'Weekly schedule, vacation breaks, task load & Friday projects',
+    tileId: 'today-school',
+    tab: 'pacing',
+    keywords: ['pacing', 'weeks', 'week', 'vacation', 'break', 'balance', 'load', 'calendar', 'curriculum', 'friday', 'project'],
   },
   {
     id: 'ask-sparky',
@@ -225,6 +261,10 @@ export function parseGatewayCommand(
       openGrokbotAuth: true,
     };
   }
+
+  // 1b. Curriculum Store & 41-Week Pacing (Plane B `mcp:parent_store` staged proposals)
+  const curriculum = parseCurriculumCommand(input, context);
+  if (curriculum) return curriculum;
 
   // 2. Coins: "Give <child> 15 coins", "+20 coins", "-5 coins", "deduct 10 coins"
   const coinMatch =
@@ -443,6 +483,134 @@ export function parseGatewayCommand(
         volumePercent: targetVol,
         muted: targetVol === 0 ? true : false,
       },
+    };
+  }
+
+  return null;
+}
+
+export const FIRST_GRADE_KIT_COMMAND_ID = 'kit-first-grade-2026';
+
+/** Extract academic week numbers mentioned after "week"/"weeks" (supports lists & ranges). */
+export function extractWeekNumbers(text: string): number[] {
+  const anchor = text.search(/\bweeks?\b/i);
+  if (anchor < 0) return [];
+  const rest = text.slice(anchor).replace(/^weeks?/i, '');
+  const found = new Set<number>();
+  const re = /(\d{1,2})\s*(?:-|–|—|to|through|thru)\s*(\d{1,2})|(\d{1,2})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rest)) !== null) {
+    if (m[1] && m[2]) {
+      const a = Number.parseInt(m[1], 10);
+      const b = Number.parseInt(m[2], 10);
+      const lo = Math.min(a, b);
+      const hi = Math.max(a, b);
+      if (hi - lo <= 20) {
+        for (let n = lo; n <= hi; n += 1) if (n >= 1 && n <= 60) found.add(n);
+      }
+    } else if (m[3]) {
+      const n = Number.parseInt(m[3], 10);
+      if (n >= 1 && n <= 60) found.add(n);
+    }
+  }
+  return [...found].sort((a, b) => a - b);
+}
+
+export function parseCurriculumCommand(
+  rawInput: string,
+  context: CommandContext
+): CurriculumCommandResult | null {
+  const input = rawInput.trim();
+  if (!input) return null;
+  const target = matchTargetChild(input, context);
+  const base = { commandText: input, profileId: target.id, childName: target.displayName };
+
+  // a) Vacation / break weeks: "Make weeks 17 and 18 vacation break", "Week 17 off"
+  const weeks = extractWeekNumbers(input);
+  if (weeks.length > 0 && /\b(vacation|break|holidays?|off|no\s+school|time\s+off|school\s+week)\b/i.test(input)) {
+    const undo =
+      /\b(remove|cancel|undo|unbreak|un-break|resume|back\s+to\s+school|school\s+week|not\s+a\s+break)\b/i.test(input);
+    const isBreakWeek = !undo;
+    const list = weeks.join(', ');
+    const plural = weeks.length === 1 ? '' : 's';
+    return {
+      kind: 'curriculum',
+      title: isBreakWeek
+        ? `Make Week${plural} ${list} a Vacation Break (${target.displayName})`
+        : `Restore Week${plural} ${list} as School (${target.displayName})`,
+      subtitle: isBreakWeek
+        ? '0 tasks those weeks · remaining units reflow across the year'
+        : 'Tasks return to those weeks · schedule reflows',
+      toolName: 'schedule.set_break',
+      args: { weeks, isBreakWeek, ...(isBreakWeek ? { breakReason: 'Vacation Break' } : {}) },
+      mcpPreview: isBreakWeek
+        ? `schedule.set_break(weeks=[${list}])`
+        : `schedule.set_break(weeks=[${list}], isBreakWeek=false)`,
+      ...base,
+    };
+  }
+
+  // b) Auto-balance weekday load: "Balance daily tasks", "Even out the week"
+  if (
+    /\b(re)?balance\b|\beven\s*out\b|\blevel\s*out\b|\bspread\s*out\b|\bredistribute\b/i.test(input) &&
+    /\b(day|days|daily|tasks?|load|week|weekly|schedule|workload|mon|fri)\b/i.test(input)
+  ) {
+    return {
+      kind: 'curriculum',
+      title: `Auto-Balance Daily Tasks (${target.displayName})`,
+      subtitle: 'Even out Mon–Fri task load without changing weekly totals',
+      toolName: 'schedule.balance_days',
+      args: { weekdays: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+      mcpPreview: 'schedule.balance_days(mon..fri)',
+      ...base,
+    };
+  }
+
+  // c) Enroll in the First-Grade year kit: "Enroll in First Grade Kit"
+  const enrollIntent = /\b(enroll|enrol|sign\s*up|register|subscribe)\b/i.test(input);
+  const kitMention = /\b(first[\s-]*grade|1st[\s-]*grade|grade\s*(?:1|one)|year\s*kit|balanced\s*kit)\b/i.test(input);
+  if ((enrollIntent && kitMention) || (/\badd\b/i.test(input) && kitMention && /\bkit\b/i.test(input))) {
+    return {
+      kind: 'curriculum',
+      title: `Enroll ${target.displayName} in 2026 First-Grade Balanced Kit`,
+      subtitle: '23 courses · 8 subjects · 41 weeks (breaks: weeks 17 & 18)',
+      toolName: 'store.enroll',
+      args: { kitId: FIRST_GRADE_KIT_COMMAND_ID },
+      mcpPreview: `store.enroll(kit="${FIRST_GRADE_KIT_COMMAND_ID}")`,
+      ...base,
+    };
+  }
+
+  // d) Enroll in a single course: "Enroll Maya in Math-U-See Alpha"
+  const courseMatch = input.match(/\b(?:enroll|enrol)\b(?:\s+[\w'’-]+)?\s+in(?:to)?\s+(.{3,80})$/i);
+  if (courseMatch) {
+    const courseQuery = courseMatch[1].replace(/[.!?]+$/, '').trim();
+    if (courseQuery) {
+      return {
+        kind: 'curriculum',
+        title: `Enroll ${target.displayName} in “${courseQuery}”`,
+        subtitle: 'Grokbot matches the catalog course and stages the weekly pace',
+        toolName: 'store.enroll',
+        args: { courseQuery },
+        mcpPreview: `store.enroll(course="${courseQuery}")`,
+        ...base,
+      };
+    }
+  }
+
+  // e) Friday craft project queue: "Queue Clay Cat first", "Move tree house project next"
+  if (
+    /\b(queue|reorder|move|put)\b/i.test(input) &&
+    /\b(projects?|crafts?|clay|tree\s*house|garland)\b/i.test(input)
+  ) {
+    return {
+      kind: 'curriculum',
+      title: `Reorder Friday Craft Queue (${target.displayName})`,
+      subtitle: 'Sequential maker projects advance one at a time on Fridays',
+      toolName: 'schedule.queue_projects',
+      args: { request: input },
+      mcpPreview: 'schedule.queue_projects(slot="friday-craft")',
+      ...base,
     };
   }
 

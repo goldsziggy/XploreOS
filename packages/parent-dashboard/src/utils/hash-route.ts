@@ -20,7 +20,7 @@ export const DEFAULT_TILE_TABS: Record<GatewayTileId, string> = {
 export const VALID_TILE_TABS: Record<GatewayTileId, readonly string[]> = {
   'screen-time': ['overrides', 'limits', 'schedule'],
   'piggy-bank': ['grant', 'quests', 'ledger'],
-  'today-school': ['review', 'checklist', 'typing', 'records'],
+  'today-school': ['store', 'pacing', 'review', 'checklist', 'typing', 'records'],
   'ask-sparky': ['bots', 'grokbot-auth', 'transcript', 'guardrails'],
   games: ['catalog', 'emu-url', 'zip-upload'],
   'clubhouse-mail': ['quarantine', 'contacts'],

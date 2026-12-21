@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  extractWeekNumbers,
   getJumpSuggestions,
   parseGatewayCommand,
   type CommandContext,
@@ -152,5 +153,53 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
 
     const gbotSuggestions = getJumpSuggestions('gbot');
     assert.ok(gbotSuggestions.some((s) => s.tileId === 'ask-sparky' && s.tab === 'bots'));
+  });
+
+  it('stages curriculum & schedule MCP commands (Plane B parent_store)', () => {
+    const breakRes = parseGatewayCommand('Make weeks 17 and 18 vacation break', BASE_CONTEXT);
+    assert.ok(breakRes && breakRes.kind === 'curriculum');
+    assert.equal(breakRes.toolName, 'schedule.set_break');
+    assert.deepEqual(breakRes.args.weeks, [17, 18]);
+    assert.equal(breakRes.args.isBreakWeek, true);
+    assert.equal(breakRes.mcpPreview, 'schedule.set_break(weeks=[17, 18])');
+    assert.equal(breakRes.profileId, 'child-leo');
+
+    const rangeRes = parseGatewayCommand('Maya weeks 17-19 off', BASE_CONTEXT);
+    assert.ok(rangeRes && rangeRes.kind === 'curriculum');
+    assert.deepEqual(rangeRes.args.weeks, [17, 18, 19]);
+    assert.equal(rangeRes.profileId, 'child-maya');
+
+    const undoRes = parseGatewayCommand('Remove the break from week 17', BASE_CONTEXT);
+    assert.ok(undoRes && undoRes.kind === 'curriculum');
+    assert.equal(undoRes.args.isBreakWeek, false);
+
+    const balance = parseGatewayCommand('Balance daily tasks', BASE_CONTEXT);
+    assert.ok(balance && balance.kind === 'curriculum');
+    assert.equal(balance.toolName, 'schedule.balance_days');
+    assert.match(balance.mcpPreview, /^schedule\.balance_days\(/);
+
+    const kit = parseGatewayCommand('Enroll in First Grade Kit', BASE_CONTEXT);
+    assert.ok(kit && kit.kind === 'curriculum');
+    assert.equal(kit.toolName, 'store.enroll');
+    assert.equal(kit.args.kitId, 'kit-first-grade-2026');
+
+    const course = parseGatewayCommand('Enroll Maya in Math-U-See Alpha', BASE_CONTEXT);
+    assert.ok(course && course.kind === 'curriculum');
+    assert.equal(course.toolName, 'store.enroll');
+    assert.equal(course.args.courseQuery, 'Math-U-See Alpha');
+    assert.equal(course.profileId, 'child-maya');
+
+    // Existing commands must not be hijacked by the curriculum parser.
+    const fan = parseGatewayCommand('Set fan to balanced', BASE_CONTEXT);
+    assert.ok(fan && fan.kind === 'mutation');
+    assert.equal(fan.action.type, 'set_thermal_profile');
+
+    assert.deepEqual(extractWeekNumbers('weeks 3, 5 and 7 to 8'), [3, 5, 7, 8]);
+    assert.deepEqual(extractWeekNumbers('no week numbers here'), []);
+
+    const storeJump = getJumpSuggestions('curriculum store');
+    assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'store'));
+    const pacingJump = getJumpSuggestions('pacing');
+    assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'pacing'));
   });
 });

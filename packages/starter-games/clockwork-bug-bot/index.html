@@ -193,13 +193,134 @@
     @media (max-width: 900px) {
       .cb-split { grid-template-columns: 1fr; }
     }
+
+    /* ---- v0.7 Mode toggle + Paper-Code & Bug Lab ---- */
+    .cb-split[hidden], .bl-view[hidden], .bl-mcp-pill[hidden] { display: none !important; }
+    .cb-mode-row {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .cb-mode-hint { font-size: 13px; font-weight: 700; color: var(--xg-muted); }
+    .bl-view {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 14px;
+    }
+    .bl-card { gap: 10px; overflow-y: auto; }
+    .bl-board-wrap { flex: 1; min-height: 0; display: grid; place-items: center; }
+    .bl-grid { display: grid; gap: 6px; width: min(340px, 100%); aspect-ratio: 1; }
+    .bl-cell {
+      position: relative;
+      border-radius: 10px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      display: grid;
+      place-items: center;
+      font-size: clamp(20px, 2.6vw, 30px);
+      transition: background 160ms ease, transform 160ms ease;
+    }
+    .bl-cell.is-trail { background: color-mix(in srgb, var(--xg-accent) 18%, var(--xg-surface-2)); }
+    .bl-cell.is-goal { border-color: var(--xg-warn); background: color-mix(in srgb, var(--xg-warn) 20%, var(--xg-surface-2)); }
+    .bl-cell.is-rock { background: color-mix(in srgb, var(--xg-muted) 22%, var(--xg-surface-2)); }
+    .bl-cell.is-bot { border-color: var(--xg-accent); box-shadow: inset 0 0 0 2px var(--xg-accent); transform: scale(1.05); }
+    .bl-cell.is-crash { border-color: var(--xg-stop); box-shadow: inset 0 0 0 2px var(--xg-stop); animation: blShake 300ms ease 2; }
+    .bl-heading {
+      position: absolute;
+      top: 2px;
+      right: 4px;
+      font-size: 12px;
+      color: var(--xg-accent);
+      line-height: 1;
+      transition: transform 200ms ease;
+    }
+    @keyframes blShake {
+      0%, 100% { translate: 0 0; }
+      25% { translate: -3px 0; }
+      75% { translate: 3px 0; }
+    }
+    .bl-legend { font-size: 12.5px; font-weight: 700; color: var(--xg-muted); text-align: center; }
+    .bl-mcp-pill {
+      font-family: var(--xg-font-mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--xg-warn);
+      color: var(--xg-warn);
+      background: color-mix(in srgb, var(--xg-warn) 12%, transparent);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bl-program {
+      list-style: none;
+      margin: 0;
+      padding: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      border-radius: 10px;
+      border: var(--xg-border-width) dashed var(--xg-border-strong);
+      background: var(--xg-paper);
+      color: var(--xg-paper-ink);
+    }
+    .bl-step {
+      width: 56px;
+      height: 64px;
+      border-radius: 10px;
+      border: 2px solid var(--xg-border-strong);
+      background: var(--xg-surface);
+      color: var(--xg-ink);
+      box-shadow: var(--xg-btn-shadow);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      transition: transform 110ms ease, border-color 110ms ease, outline-color 110ms ease;
+    }
+    .bl-step:hover:not(:disabled) { transform: translateY(-1px); border-color: var(--xg-accent); }
+    .bl-step-num { font-family: var(--xg-font-mono); font-size: 11px; font-weight: 800; color: var(--xg-muted); }
+    .bl-step-glyph { font-size: 26px; font-weight: 900; line-height: 1; }
+    .bl-step.is-edited { border-style: dashed; border-color: var(--xg-accent); }
+    .bl-step.is-selected { background: var(--xg-accent); color: var(--xg-accent-ink); border-color: var(--xg-accent); }
+    .bl-step.is-selected .bl-step-num { color: inherit; }
+    .bl-step.is-highlighted { outline: 3px solid var(--xg-warn); outline-offset: 3px; }
+    .bl-step.is-running { border-color: var(--xg-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--xg-ok) 40%, transparent); }
+    .bl-step.is-crash { border-color: var(--xg-stop); background: color-mix(in srgb, var(--xg-stop) 16%, var(--xg-surface)); }
+    .bl-step.is-solved { border-color: var(--xg-ok); }
+    .bl-step:disabled { cursor: default; }
+    .bl-palette-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .bl-palette-label { font-size: 13px; font-weight: 800; }
+    .bl-palette { display: flex; gap: 6px; flex-wrap: wrap; }
+    .bl-pal-btn { min-width: 58px; flex-direction: column; gap: 0; font-size: 22px; padding: 4px 10px; }
+    .bl-pal-btn small { font-size: 10.5px; font-weight: 700; }
+    .bl-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    @media (max-width: 900px) {
+      .bl-view { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
   <div class="xg-app">
     <header id="topBar"></header>
     <main class="xg-main">
-      <div class="cb-split">
+      <div class="cb-mode-row">
+        <div class="xg-tier-group" role="tablist" aria-label="Game Mode" id="modeToggle">
+          <button type="button" role="tab" class="xg-tier-pill is-active" data-mode="classic" data-testid="mode-classic" aria-selected="true">🕰️ Clockwork Quest</button>
+          <button type="button" role="tab" class="xg-tier-pill" data-mode="buglab" data-testid="mode-buglab" aria-selected="false">🧪 Paper-Code &amp; Bug Lab</button>
+        </div>
+        <span id="modeHint" class="cb-mode-hint">Set the clock, then program Sir Clanks!</span>
+      </div>
+      <div id="bugLabView" class="bl-view" hidden></div>
+      <div class="cb-split" id="classicView">
         <section class="xg-card">
           <div class="cb-panel-head">
             <span id="phaseBadge" class="xg-pill warn">Step 1: Set Clock</span>

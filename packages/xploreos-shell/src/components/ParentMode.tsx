@@ -99,6 +99,7 @@ import {
 } from '../utils/api';
 import { HomeschoolParent } from './HomeschoolParent';
 import { LearningDesk } from './LearningDesk';
+import { ParentCurriculumSection } from './ParentCurriculumSection';
 
 type StatusTone = 'neutral' | 'ok' | 'warn' | 'alert';
 
@@ -2249,6 +2250,8 @@ export const ParentMode: React.FC<{
               <>
                 <div className="pm-pivot-bar" role="tablist" aria-label="Today and School views">
                   {[
+                    { id: 'store', label: 'Curriculum Store' },
+                    { id: 'pacing', label: '41-Week Pacing' },
                     { id: 'default', label: 'Homeschool' },
                     { id: 'learning', label: 'Learning Desk' },
                   ].map((tab) => (
@@ -2257,6 +2260,7 @@ export const ParentMode: React.FC<{
                       type="button"
                       role="tab"
                       aria-selected={pivotTab === tab.id}
+                      data-testid={`parent-school-tab-${tab.id}`}
                       className={`pm-pivot-tab ${pivotTab === tab.id ? 'active' : ''}`}
                       onClick={() => setPivotTab(tab.id)}
                     >
@@ -2267,6 +2271,20 @@ export const ParentMode: React.FC<{
 
                 {!child ? (
                   <p style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>Add an explorer profile first.</p>
+                ) : pivotTab === 'store' ? (
+                  <ParentCurriculumSection
+                    token={token}
+                    childId={child.id}
+                    childName={child.displayName}
+                    view="store"
+                  />
+                ) : pivotTab === 'pacing' ? (
+                  <ParentCurriculumSection
+                    token={token}
+                    childId={child.id}
+                    childName={child.displayName}
+                    view="pacing"
+                  />
                 ) : pivotTab === 'learning' ? (
                   <div className="pm-learning-host">
                     <LearningDesk token={token} childId={child.id} />

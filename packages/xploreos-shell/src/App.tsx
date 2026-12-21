@@ -3,6 +3,9 @@ import type {
   ActivePlaySession,
   AgeTheme,
   AppManifest,
+  CanvasMcpCommand,
+  CanvasStateSnapshot,
+  DailyBatchedAssignment,
   DeskFileEntry,
   DeskFolder,
   DeviceControlsState,
@@ -28,11 +31,15 @@ import {
 } from '@xploreos/shared';
 import {
   AppWindow,
+  BookOpen,
+  Camera,
+  Compass,
   Folder,
   FolderPlus,
   Gamepad2,
   LayoutGrid,
   Lock,
+  Magnet,
   Mail,
   Mic,
   Monitor,
@@ -107,6 +114,18 @@ import {
 import { installShellMacKeymap } from './utils/mac-keymap';
 import { installShellGamepadNav } from './utils/gamepad-nav';
 import { uiSfx } from './utils/sound-fx';
+import {
+  BUILTIN_CURRICULUM_APP_SLUGS,
+  CURRICULUM_APP_TITLES,
+  askKidMcpCoPilot,
+  isBuiltinCurriculumAppSlug,
+  postKidCanvasState,
+  type BuiltinCurriculumAppSlug,
+  type CurriculumAppWindowProps,
+  type KidCurriculumToday,
+} from './utils/curriculum-api';
+
+type CurriculumWindowId = BuiltinCurriculumAppSlug;
 
 type AppWindowId =
   | 'finder'
@@ -117,7 +136,8 @@ type AppWindowId =
   | 'grokbot'
   | 'active-game'
   | 'telemetry'
-  | 'personalize';
+  | 'personalize'
+  | CurriculumWindowId;
 
 type ShellPhase = 'picker' | 'desk' | 'parent';
 
@@ -199,6 +219,30 @@ const lazyAppsLauncher = createPreloadableLazy(() =>
 const lazyGamesLibrary = createPreloadableLazy(() =>
   import('./apps/GamesLibrary').then((m) => ({ default: m.GamesLibrary }))
 );
+
+// v0.7 built-in curriculum windows (authored by curriculum-apps), lazy so the desk boot stays lean.
+const lazyPhonogramChunkStudio = createPreloadableLazy<React.ComponentType<CurriculumAppWindowProps>>(() =>
+  import('./apps/PhonogramChunkStudio').then((m) => ({ default: m.PhonogramChunkStudio }))
+);
+const lazyAncientChronicle = createPreloadableLazy<React.ComponentType<CurriculumAppWindowProps>>(() =>
+  import('./apps/AncientChronicle').then((m) => ({ default: m.AncientChronicle }))
+);
+const lazyScrunchMapCaller = createPreloadableLazy<React.ComponentType<CurriculumAppWindowProps>>(() =>
+  import('./apps/ScrunchMapCaller').then((m) => ({ default: m.ScrunchMapCaller }))
+);
+const lazyMakerQuestSnap = createPreloadableLazy<React.ComponentType<CurriculumAppWindowProps>>(() =>
+  import('./apps/MakerQuestSnap').then((m) => ({ default: m.MakerQuestSnap }))
+);
+
+const CURRICULUM_WINDOWS: Record<
+  CurriculumWindowId,
+  { Component: React.FC<CurriculumAppWindowProps>; preload: () => void; title: string }
+> = {
+  'phonogram-chunk-studio': { ...lazyPhonogramChunkStudio, title: CURRICULUM_APP_TITLES['phonogram-chunk-studio'] },
+  'ancient-chronicle': { ...lazyAncientChronicle, title: CURRICULUM_APP_TITLES['ancient-chronicle'] },
+  'scrunchmap-caller': { ...lazyScrunchMapCaller, title: CURRICULUM_APP_TITLES['scrunchmap-caller'] },
+  'maker-quest-snap': { ...lazyMakerQuestSnap, title: CURRICULUM_APP_TITLES['maker-quest-snap'] },
+};
 
 export const preloadFinder = lazyFinder.preload;
 export const preloadWriter = lazyWriter.preload;
@@ -411,6 +455,26 @@ export const App: React.FC = () => {
   const [todayCollapsed, setTodayCollapsed] = useState<boolean>(false);
   const [todaySummary, setTodaySummary] = useState<{ done: number; total: number }>({ done: 2, total: 4 });
   const [checklistRefreshNonce, setChecklistRefreshNonce] = useState<number>(0);
+  // v0.7 Curriculum + Sparky MCP (kid_tutor plane)
+  const [curriculumRefreshNonce, setCurriculumRefreshNonce] = useState<number>(0);
+  const [curriculumToday, setCurriculumToday] = useState<KidCurriculumToday | null>(null);
+  const [curriculumEnrollments, setCurriculumEnrollments] = useState<Record<string, string>>({});
+  const [mcpCommands, setMcpCommands] = useState<Record<string, CanvasMcpCommand>>({});
+  const seenMcpCommandIdsRef = useRef<string[]>([]);
+  const mcpLive = Boolean(curriculumToday?.ok && curriculumToday.mcpLive);
+  /** Explicit Today-card launch wins; else the first unfinished (then any) assignment targeting that app. */
+  const enrollmentForSlug = useCallback(
+    (slug: string): string | null => {
+      if (curriculumEnrollments[slug]) return curriculumEnrollments[slug];
+      const list = curriculumToday?.assignments ?? [];
+      const open = list.find((a) => a.launchTarget === slug && a.status !== 'done' && a.status !== 'approved');
+      const any = open ?? list.find((a) => a.launchTarget === slug);
+      return any?.enrollmentId ?? null;
+    },
+    [curriculumEnrollments, curriculumToday]
+  );
+  const enrollmentForSlugRef = useRef(enrollmentForSlug);
+  enrollmentForSlugRef.current = enrollmentForSlug;
   const [visualTheme, setVisualTheme] = useState<VisualTheme>(() => {
     const stored = readStoredSession();
     return resolveVisualTheme(stored.child?.visualTheme ?? readStoredVisualTheme(stored.child?.id));
@@ -517,6 +581,29 @@ export const App: React.FC = () => {
   const lastFanfareAtRef = useRef<number>(0);
   const grokbotDisplayNameRef = useRef<string>('Sparky');
   const gameFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const activeGameRef = useRef<AppManifest | null>(activeGame);
+  activeGameRef.current = activeGame;
+
+  /**
+   * Routes a Sparky `CanvasMcpCommand` to its target: built-in curriculum windows read it from
+   * `mcpCommands[appSlug]`; matching starter-game iframes receive `XPLOREOS_MCP_COMMAND`.
+   * Deduped by `commandId` so the `/ws/kid` broadcast + ask reply never double-fire.
+   */
+  const routeMcpCommand = useCallback((command: CanvasMcpCommand, opts?: { skipIframe?: boolean }) => {
+    if (!command || typeof command !== 'object' || !command.appSlug) return;
+    const seen = seenMcpCommandIdsRef.current;
+    if (command.commandId) {
+      if (seen.includes(command.commandId)) return;
+      seen.push(command.commandId);
+      if (seen.length > 60) seen.shift();
+    }
+    setMcpCommands((prev) => ({ ...prev, [command.appSlug]: command }));
+    if (opts?.skipIframe) return;
+    const frame = gameFrameRef.current?.contentWindow;
+    if (frame && activeGameRef.current?.slug === command.appSlug) {
+      frame.postMessage({ type: 'XPLOREOS_MCP_COMMAND', command }, '*');
+    }
+  }, []);
 
   // Sync deviceControls volume/mute/mode into Avionics SFX, unified single-channel TTS, and active game iframe
   useEffect(() => {
@@ -762,7 +849,13 @@ export const App: React.FC = () => {
       currentTheme === 'little' &&
       typeof window !== 'undefined' &&
       window.innerWidth <= 1366 &&
-      (id === 'writer' || id === 'finder' || id === 'active-game' || id === 'games')
+      (id === 'writer' ||
+        id === 'finder' ||
+        id === 'active-game' ||
+        id === 'games' ||
+        id === 'phonogram-chunk-studio' ||
+        id === 'ancient-chronicle' ||
+        id === 'maker-quest-snap')
     ) {
       setTodayCollapsed(true);
     }
@@ -1731,6 +1824,17 @@ export const App: React.FC = () => {
             }
             break;
           }
+          case 'CURRICULUM_UPDATED': {
+            const signedIn = activeChildRef.current;
+            if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
+              setCurriculumRefreshNonce((n) => n + 1);
+            }
+            break;
+          }
+          case 'MCP_CANVAS_COMMAND': {
+            if (phaseRef.current === 'desk') routeMcpCommand(msg.command);
+            break;
+          }
           case 'GAMEPADS_UPDATED': {
             setGamepadsState(msg.gamepads);
             break;
@@ -1750,7 +1854,7 @@ export const App: React.FC = () => {
         // ignore
       }
     };
-  }, [notifyGameIframeTheme, openOrFocus, refreshDeskList, showToast, syncBootstrap, triggerHardwareOsd]);
+  }, [notifyGameIframeTheme, openOrFocus, refreshDeskList, routeMcpCommand, showToast, syncBootstrap, triggerHardwareOsd]);
 
   // Starter game milestone bridge
   useEffect(() => {
@@ -1826,6 +1930,12 @@ export const App: React.FC = () => {
         openShellApp(SHELL_APP_SLUGS.mail, 'mail');
         return;
       }
+      if (isBuiltinCurriculumAppSlug(app.slug)) {
+        uiSfx.clickThunk();
+        CURRICULUM_WINDOWS[app.slug].preload();
+        openShellApp(app.slug, app.slug);
+        return;
+      }
 
       if (frozenSession && frozenSession.appSlug === app.slug) {
         setFrozenOverlayMinimized(false);
@@ -1896,6 +2006,103 @@ export const App: React.FC = () => {
     [coins, freeExploreMode, frozenSession, openFinderAt, openOrFocus, openShellApp, showToast, unlockedSlugs]
   );
 
+  // ---------------- v0.7 Curriculum window + Today-card wiring ----------------
+  const handleCurriculumChange = useCallback((today: KidCurriculumToday) => {
+    setCurriculumToday(today);
+  }, []);
+
+  const handleCurriculumUpdated = useCallback(() => {
+    setCurriculumRefreshNonce((n) => n + 1);
+  }, []);
+
+  const handleCurriculumCoins = useCallback(
+    (newBalance: number, delta: number, note?: string) => {
+      if (typeof newBalance === 'number' && Number.isFinite(newBalance)) handleCoinsSynced(newBalance);
+      if (delta > 0) {
+        lastFanfareAtRef.current = Date.now();
+        uiSfx.coinMintFanfare();
+        showToast(`+${delta} Coins · ${note ?? 'Great school work!'}`, 3400);
+      }
+    },
+    [handleCoinsSynced, showToast]
+  );
+
+  const openCurriculumTarget = useCallback(
+    (target: string, fallbackTitle?: string): boolean => {
+      if (isBuiltinCurriculumAppSlug(target)) {
+        CURRICULUM_WINDOWS[target].preload();
+        openShellApp(target, target);
+        return true;
+      }
+      if (target === SHELL_APP_SLUGS.storyWriter || target === 'writer') {
+        openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+        return true;
+      }
+      if (target === 'grokbot-pal' || target === 'grokbot') {
+        openOrFocus('grokbot');
+        return true;
+      }
+      if (target === SHELL_APP_SLUGS.mail) {
+        openShellApp(SHELL_APP_SLUGS.mail, 'mail');
+        return true;
+      }
+      const app = apps.find((x) => x.slug === target) ?? FALLBACK_APPS.find((x) => x.slug === target);
+      if (app) {
+        void launchApp(app);
+        return true;
+      }
+      if (target === 'luk-logic-deck' || target === 'wrap-ups-drill') {
+        void launchApp({
+          slug: target,
+          title: CURRICULUM_APP_TITLES[target] ?? fallbackTitle ?? target,
+          subtitle: target === 'luk-logic-deck' ? 'Visual Logic & Spatial Analogies' : 'String-Wrap Fact Keys & Integer Bars',
+          runner: 'webapp',
+          economyTier: 'learn',
+          iconUrl: `/assets/card-${target}.svg`,
+          visible: true,
+          earnCoinsPer15Min: 15,
+          dailyEarnCap: 60,
+          maxMilestoneCoinsPerHour: 45,
+          unlockCostCoins: 0,
+          sessionBlockMinutes: 15,
+          webapp: { mode: 'local-bundle', entryUrl: `/games/${target}/index.html`, allowedDomains: [] },
+        });
+        return true;
+      }
+      showToast(`${fallbackTitle ?? 'That activity'} happens away from the screen today. Tell a grown-up when it is done!`, 3800);
+      return false;
+    },
+    [apps, launchApp, openOrFocus, openShellApp, showToast]
+  );
+
+  const handleLaunchAssignment = useCallback(
+    (assignment: DailyBatchedAssignment) => {
+      const target = assignment.launchTarget;
+      setCurriculumEnrollments((prev) =>
+        prev[target] === assignment.enrollmentId ? prev : { ...prev, [target]: assignment.enrollmentId }
+      );
+      openCurriculumTarget(target, assignment.title);
+    },
+    [openCurriculumTarget]
+  );
+
+  const handleCurriculumOpenApp = useCallback(
+    (slug: string, initialDraft?: { title?: string; body?: string }) => {
+      if ((slug === SHELL_APP_SLUGS.storyWriter || slug === 'writer') && initialDraft && (initialDraft.title || initialDraft.body)) {
+        const title = (initialDraft.title || 'SCHOOL NOTES').trim();
+        setExternalStoryDoc({
+          filename: `${title.replace(/[^A-Z0-9]+/gi, '_').slice(0, 28) || 'SCHOOL_NOTES'}.DOC`,
+          folder: 'School',
+          title,
+          body: initialDraft.body ?? '',
+          nonce: Date.now(),
+        });
+      }
+      openCurriculumTarget(slug, CURRICULUM_APP_TITLES[slug]);
+    },
+    [openCurriculumTarget]
+  );
+
   // Game SDK postMessage bridge — with SINGLE-CHANNEL TTS + XPLOREOS_SPOKEN reply!
   useEffect(() => {
     const reply = (source: MessageEventSource | null, message: unknown) => {
@@ -1952,6 +2159,50 @@ export const App: React.FC = () => {
           audio: gameAudio(),
         };
       };
+
+      if (data.type === 'XPLOREOS_MCP_STATE' || data.type === 'XPLOREOS_MCP_ASK') {
+        // Only the hosted starter-game iframe may drive the kid_tutor MCP plane.
+        const frameWin = gameFrameRef.current?.contentWindow;
+        if (!frameWin || source !== frameWin) return;
+        const gameSlugNow = activeGameRef.current?.slug ?? 'starter-game';
+        const mcpData = event.data as {
+          snapshot?: Partial<CanvasStateSnapshot>;
+          appSlug?: string;
+          prompt?: string;
+          nudge?: boolean;
+          state?: Record<string, unknown>;
+        };
+        if (data.type === 'XPLOREOS_MCP_STATE') {
+          const snap = mcpData.snapshot ?? {};
+          const appSlug = typeof snap.appSlug === 'string' && snap.appSlug ? snap.appSlug : gameSlugNow;
+          void postKidCanvasState({
+            appSlug,
+            appTitle:
+              typeof snap.appTitle === 'string' && snap.appTitle
+                ? snap.appTitle
+                : activeGameRef.current?.title ?? CURRICULUM_APP_TITLES[appSlug] ?? appSlug,
+            enrollmentId: snap.enrollmentId ?? enrollmentForSlugRef.current(appSlug),
+            unitNumber: snap.unitNumber,
+            prompt: snap.prompt,
+            state: snap.state && typeof snap.state === 'object' ? snap.state : {},
+            updatedAt: typeof snap.updatedAt === 'string' ? snap.updatedAt : new Date().toISOString(),
+          });
+          return;
+        }
+        const appSlug = typeof mcpData.appSlug === 'string' && mcpData.appSlug ? mcpData.appSlug : gameSlugNow;
+        void askKidMcpCoPilot({
+          appSlug,
+          prompt: typeof mcpData.prompt === 'string' ? mcpData.prompt : undefined,
+          nudge: Boolean(mcpData.nudge),
+          state: mcpData.state && typeof mcpData.state === 'object' ? mcpData.state : undefined,
+          enrollmentId: enrollmentForSlugRef.current(appSlug) ?? undefined,
+        }).then((res) => {
+          const command = res.command ?? null;
+          if (command) routeMcpCommand(command, { skipIframe: true });
+          reply(source, { type: 'XPLOREOS_MCP_COMMAND', requestId, command });
+        });
+        return;
+      }
 
       if (data.type === 'XPLOREOS_READY') {
         const effAgeTheme: AgeTheme = child?.theme ?? 'explorers';
@@ -2138,7 +2389,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [apps, coins, guideOverride, launchApp, refreshDeskList, screenTime?.remainingMinutes, showToast]);
+  }, [apps, coins, guideOverride, launchApp, refreshDeskList, routeMcpCommand, screenTime?.remainingMinutes, showToast]);
 
   // Unified Cmd+Tab Switcher Entries (Built-in MacWindows + External Sway Wayland Windows)
   const switcherEntries: SwitcherEntry[] = useMemo(() => {
@@ -2151,6 +2402,7 @@ export const App: React.FC = () => {
       if (id === 'grokbot') return `Ask ${grokbotDisplayName}`;
       if (id === 'telemetry') return 'About This Device';
       if (id === 'personalize') return 'Personalize';
+      if (isBuiltinCurriculumAppSlug(id)) return CURRICULUM_WINDOWS[id].title;
       return activeGame?.title ?? 'App';
     };
     const builtins: SwitcherEntry[] = [...windowOrder]
@@ -2647,6 +2899,28 @@ export const App: React.FC = () => {
     },
   ].filter((item) => item.allowed);
 
+  // Running curriculum windows get dynamic Dock tiles (restore after minimize, Mock 23/24 Dock).
+  const curriculumDockIcons: Record<CurriculumWindowId, React.ReactElement> = {
+    'phonogram-chunk-studio': <Magnet size={21} strokeWidth={1.75} />,
+    'ancient-chronicle': <BookOpen size={21} strokeWidth={1.75} />,
+    'scrunchmap-caller': <Compass size={21} strokeWidth={1.75} />,
+    'maker-quest-snap': <Camera size={21} strokeWidth={1.75} />,
+  };
+  for (const slug of BUILTIN_CURRICULUM_APP_SLUGS) {
+    if (!openWindows.includes(slug)) continue;
+    dockItems.push({
+      id: slug,
+      label: CURRICULUM_WINDOWS[slug].title,
+      testId: `dock-icon-${slug}`,
+      icon: curriculumDockIcons[slug],
+      running: true,
+      minimized: minimizedWindows.includes(slug),
+      onPreload: CURRICULUM_WINDOWS[slug].preload,
+      onClick: () => handleDockToggle(slug, slug),
+      allowed: true,
+    });
+  }
+
   const activeMenuTitle =
     focusedWindow === 'apps'
       ? 'Apps'
@@ -2664,7 +2938,9 @@ export const App: React.FC = () => {
                 ? 'System'
                 : focusedWindow === 'personalize'
                   ? 'Personalize'
-                  : 'Finder';
+                  : focusedWindow && isBuiltinCurriculumAppSlug(focusedWindow)
+                    ? CURRICULUM_WINDOWS[focusedWindow].title
+                    : 'Finder';
 
   const zIndexFor = (id: AppWindowId) => {
     const idx = windowOrder.indexOf(id);
@@ -2859,6 +3135,72 @@ export const App: React.FC = () => {
   const gameSpawn = spawnCentered(920, 650, 8);
   const telemetrySpawn = spawnCentered(620, 470, 22);
   const personalizeSpawn = spawnCentered(600, 560, 28);
+
+  // Curriculum window spawns: Ancient Chronicle (left) + ScrunchMap Radio Caller (right companion) overlap cleanly (Mock 24).
+  const chronicleW = Math.min(820, Math.max(360, safeAvailW - (safeAvailW >= 1180 ? 420 : 0)));
+  const scrunchW = Math.min(420, safeAvailW);
+  const curriculumSpawns: Record<CurriculumWindowId, { left: number; top: number; width: number; height: number }> = {
+    'phonogram-chunk-studio': spawnCentered(1000, 640, 8),
+    'ancient-chronicle': {
+      left: safeLeftMin,
+      top: safeMenuH + 10,
+      width: chronicleW,
+      height: Math.min(600, safeAvailH),
+    },
+    'scrunchmap-caller': {
+      left: Math.max(safeLeftMin, vpW - safeRightGutter - scrunchW),
+      top: safeMenuH + 48,
+      width: scrunchW,
+      height: Math.min(470, safeAvailH),
+    },
+    'maker-quest-snap': spawnCentered(960, 640, 12),
+  };
+
+  const renderCurriculumWindow = (id: CurriculumWindowId) => {
+    if (!openWindows.includes(id)) return null;
+    const entry = CURRICULUM_WINDOWS[id];
+    const CurriculumComponent = entry.Component;
+    const spawn = curriculumSpawns[id];
+    return (
+      <MacWindow
+        key={id}
+        windowId={id}
+        title={entry.title}
+        focused={focusedWindow === id}
+        minimized={minimizedWindows.includes(id)}
+        zIndex={zIndexFor(id)}
+        left={spawn.left}
+        top={spawn.top}
+        width={spawn.width}
+        height={spawn.height}
+        minWidth={id === 'scrunchmap-caller' ? 340 : 520}
+        minHeight={id === 'scrunchmap-caller' ? 280 : 380}
+        safeLeftMin={safeLeftMin}
+        safeRightGutter={safeRightGutter}
+        noPadding
+        onFocus={() => focusWindow(id)}
+        onClose={() => closeWindow(id)}
+        onMinimize={() => minimizeWindow(id)}
+        onSnapOrMaximize={handleWindowSnapOrMaximize}
+      >
+        <Suspense fallback={<WindowLazyFallback />}>
+          <CurriculumComponent
+            visualTheme={visualTheme}
+            profileId={activeChild.id}
+            enrollmentId={enrollmentForSlug(id)}
+            mcpCommand={mcpCommands[id] ?? null}
+            mcpLive={mcpLive}
+            dictation={dictation}
+            onDictationTranscript={deliverDictatedTranscript}
+            onCoinsUpdated={handleCurriculumCoins}
+            onCurriculumUpdated={handleCurriculumUpdated}
+            onOpenApp={handleCurriculumOpenApp}
+            onNotify={handleGrokbotNotify}
+          />
+        </Suspense>
+      </MacWindow>
+    );
+  };
 
   return (
     <div
@@ -3073,6 +3415,31 @@ export const App: React.FC = () => {
             </span>
           </button>
 
+          {/* Sparky MCP live / Offline Tutor pill (Mock 22) */}
+          <span
+            data-testid="topbar-sparky-mcp-pill"
+            data-mcp-live={mcpLive ? 'true' : 'false'}
+            className="xploreos-telemetry-pill"
+            role="status"
+            title={mcpLive ? 'Sparky Co-Pilot is live and helping inside your school apps' : 'Sparky is using offline hints right now'}
+            style={
+              mcpLive
+                ? {
+                    color: visualTheme === 'toybox' ? '#14532D' : visualTheme === 'obsidian' ? '#34D399' : '#047857',
+                    background: visualTheme === 'toybox' ? '#BBF7D0' : 'rgba(16, 185, 129, 0.14)',
+                    borderColor: visualTheme === 'toybox' ? '#1F2937' : 'rgba(16, 185, 129, 0.45)',
+                  }
+                : {
+                    color: 'var(--xplore-chrome-muted, var(--xplore-text-muted))',
+                    background: visualTheme === 'toybox' ? '#E2E8F0' : 'rgba(100, 116, 139, 0.14)',
+                    borderColor: visualTheme === 'toybox' ? '#1F2937' : 'rgba(100, 116, 139, 0.35)',
+                  }
+            }
+          >
+            <span aria-hidden="true">✦</span>
+            <span>{mcpLive ? 'Sparky MCP · Live' : 'Sparky · Offline Tutor'}</span>
+          </span>
+
           {/* Coins Telemetry Pill */}
           <button
             type="button"
@@ -3284,8 +3651,11 @@ export const App: React.FC = () => {
         guideOverride={guideOverride}
         collapsed={todayCollapsed}
         refreshNonce={checklistRefreshNonce}
+        curriculumRefreshNonce={curriculumRefreshNonce}
         onToggleCollapse={handleToggleTodayCollapse}
         onSummaryChange={handleTodaySummaryChange}
+        onLaunchAssignment={handleLaunchAssignment}
+        onCurriculumChange={handleCurriculumChange}
       />
 
       {/* Right-Aligned 4 Spatial Desktop Icons (Mock 14) */}
@@ -3643,6 +4013,9 @@ export const App: React.FC = () => {
           )}
         </MacWindow>
       )}
+
+      {/* v0.7 Built-in Curriculum Windows (Mocks 23 / 24) */}
+      {BUILTIN_CURRICULUM_APP_SLUGS.map((slug) => renderCurriculumWindow(slug))}
 
       {/* About This Mac / System Telemetry Window (No Locks!) */}
       {openWindows.includes('telemetry') && (

@@ -388,6 +388,20 @@ export function installSdk() {
         notifyTheme({ visualTheme, theme, tokens });
         return;
       }
+      if (data.type === 'XPLOREOS_MCP_COMMAND' && data.command && typeof data.command === 'object') {
+        const command = data.command;
+        const waiter = data.requestId ? waiters.get(data.requestId) : null;
+        if (waiter) {
+          waiters.delete(data.requestId);
+          waiter(command);
+        }
+        mcpDispatchCommand(command);
+        return;
+      }
+      if (data.type === 'XPLOREOS_MCP_REQUEST_STATE') {
+        mcpRespondState(data.requestId);
+        return;
+      }
       const resolve = data.requestId ? waiters.get(data.requestId) : null;
       if (!resolve) return;
       waiters.delete(data.requestId);
@@ -645,7 +659,7 @@ export function installSdk() {
   async function getTelemetry() {
     if (alone) {
       return {
-        hardwareModel: 'MacBookPro12,1 (Retina 13")',
+        hardwareModel: 'XploreOS Device (Retina 13")',
         cpuModel: 'Intel Core i5-5257U @ 2.70GHz',
         cpuLoadPercent: 4,
         memoryUsedMb: 1620,
@@ -797,7 +811,154 @@ export function installSdk() {
       .map((p) => ({ index: p.index, id: p.id, mapping: p.mapping }));
   }
 
+  // ============================================================
+  // XploreOS.mcp — Sparky Co-Pilot canvas bridge (mcp:kid_tutor plane)
+  // Games register a state getter + command handler; the shell relays
+  // Socratic CanvasMcpCommands (e.g. luk.pulse_tiles) and snapshots.
+  // The tutor never mints coins or reveals answers — hints only.
+  // ============================================================
+  const mcpRegistration = { appSlug: '', appTitle: '', getState: null, onCommand: null };
+  const mcpSeenCommandIds = [];
+  let mcpLastState = {};
+  let mcpLastMeta = {};
+  let mcpPushTimer = 0;
+
+  function mcpAppSlug() {
+    return mcpRegistration.appSlug || gameSlug();
+  }
+
+  function mcpBuildSnapshot(state, meta) {
+    const m = meta && typeof meta === 'object' ? meta : {};
+    const snapshot = {
+      appSlug: mcpAppSlug(),
+      appTitle: String(m.appTitle || mcpRegistration.appTitle || (typeof document !== 'undefined' && document.title) || mcpAppSlug()),
+      state: state && typeof state === 'object' ? state : {},
+      updatedAt: new Date().toISOString(),
+    };
+    if (m.enrollmentId !== undefined) snapshot.enrollmentId = m.enrollmentId;
+    if (typeof m.unitNumber === 'number' && m.unitNumber >= 0) snapshot.unitNumber = Math.floor(m.unitNumber);
+    if (typeof m.prompt === 'string') snapshot.prompt = m.prompt;
+    return snapshot;
+  }
+
+  function mcpCurrentState() {
+    if (typeof mcpRegistration.getState === 'function') {
+      try {
+        const s = mcpRegistration.getState();
+        if (s && typeof s === 'object') return s;
+      } catch {}
+    }
+    return mcpLastState;
+  }
+
+  function mcpDispatchCommand(command) {
+    if (!command || typeof command !== 'object') return;
+    if (command.appSlug && command.appSlug !== mcpAppSlug()) return;
+    if (command.commandId) {
+      if (mcpSeenCommandIds.includes(command.commandId)) return;
+      mcpSeenCommandIds.push(command.commandId);
+      if (mcpSeenCommandIds.length > 40) mcpSeenCommandIds.shift();
+    }
+    if (typeof mcpRegistration.onCommand === 'function') {
+      try {
+        mcpRegistration.onCommand(command);
+      } catch {}
+    }
+    if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('xploreos:mcp-command', { detail: command }));
+    }
+    if (typeof command.spokenHint === 'string' && command.spokenHint.trim()) {
+      // Single-channel speech: routed via the shell's unified TTS controller.
+      void speakLine(command.spokenHint.trim());
+    }
+  }
+
+  function mcpRespondState(requestId) {
+    const snapshot = mcpBuildSnapshot(mcpCurrentState(), mcpLastMeta);
+    if (alone || typeof window === 'undefined') return snapshot;
+    window.parent.postMessage({ type: 'XPLOREOS_MCP_STATE', requestId, snapshot }, '*');
+    return snapshot;
+  }
+
+  function mcpRegisterApp(appSlug, handlers) {
+    const h = handlers && typeof handlers === 'object' ? handlers : {};
+    mcpRegistration.appSlug = String(appSlug || gameSlug());
+    mcpRegistration.appTitle = typeof h.appTitle === 'string' ? h.appTitle : mcpRegistration.appTitle;
+    mcpRegistration.getState = typeof h.getState === 'function' ? h.getState : null;
+    mcpRegistration.onCommand = typeof h.onCommand === 'function' ? h.onCommand : null;
+    return () => {
+      if (mcpRegistration.appSlug !== String(appSlug || gameSlug())) return;
+      mcpRegistration.getState = null;
+      mcpRegistration.onCommand = null;
+    };
+  }
+
+  function mcpPushState(state, meta) {
+    if (state && typeof state === 'object') mcpLastState = state;
+    if (meta && typeof meta === 'object') mcpLastMeta = { ...mcpLastMeta, ...meta };
+    if (typeof window === 'undefined') return;
+    if (mcpPushTimer) window.clearTimeout(mcpPushTimer);
+    mcpPushTimer = window.setTimeout(() => {
+      mcpPushTimer = 0;
+      const snapshot = mcpBuildSnapshot(mcpLastState, mcpLastMeta);
+      if (alone) {
+        // Standalone demo mode: keep the latest snapshot locally for debugging.
+        window.__xploreosMcpLastSnapshot = snapshot;
+        return;
+      }
+      window.parent.postMessage({ type: 'XPLOREOS_MCP_STATE', snapshot }, '*');
+    }, 250);
+  }
+
+  const MCP_LOCAL_HINTS = {
+    'luk-logic-deck': ['luk.inspect_mismatches', 'Pick one tile and look at its corners. What happens if it turns one quarter-step?'],
+    'wrap-ups-drill': ['mathbars.ghost_rod', 'Start with the bigger number. How many more steps do you need to count on?'],
+    'clockwork-bug-bot': ['buglab.step_highlight', 'Walk the bot one step at a time. Where does it go a different way than you planned?'],
+    'dispatch-desk': ['canvas.get_state', 'Look closely at the clues. Which detail did you notice first?'],
+  };
+
+  function mcpLocalCommand(appSlug) {
+    const preset = MCP_LOCAL_HINTS[appSlug] || ['canvas.get_state', 'Tell me what you tried so far. What is the very next small step?'];
+    return {
+      commandId: `local-${appSlug}-${Date.now().toString(36)}`,
+      appSlug,
+      toolName: preset[0],
+      args: {},
+      spokenHint: preset[1],
+      displayTag: `[mcp: ${preset[0]}()]`,
+      createdAt: new Date().toISOString(),
+    };
+  }
+
+  async function mcpAskCoPilot(opts) {
+    const o = opts && typeof opts === 'object' ? opts : {};
+    const appSlug = mcpAppSlug();
+    const state = o.state && typeof o.state === 'object' ? o.state : mcpCurrentState();
+    if (alone) {
+      const command = mcpLocalCommand(appSlug);
+      mcpDispatchCommand(command);
+      return command;
+    }
+    const command = await ask(
+      'XPLOREOS_MCP_ASK',
+      { appSlug, prompt: typeof o.prompt === 'string' ? o.prompt : undefined, nudge: Boolean(o.nudge), state },
+      15000
+    );
+    if (command && typeof command === 'object' && command.toolName) return command;
+    const fallback = mcpLocalCommand(appSlug);
+    mcpDispatchCommand(fallback);
+    return fallback;
+  }
+
+  const mcp = {
+    registerApp: mcpRegisterApp,
+    pushState: mcpPushState,
+    askCoPilot: mcpAskCoPilot,
+    getSnapshot: () => mcpBuildSnapshot(mcpCurrentState(), mcpLastMeta),
+  };
+
   const api = {
+    mcp,
     ready,
     report,
     queue,

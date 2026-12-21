@@ -51,6 +51,8 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     accent: 'amber',
     shortcut: '3',
     pivots: [
+      { id: 'store', label: 'Store' },
+      { id: 'pacing', label: 'Pacing' },
       { id: 'review', label: 'Review' },
       { id: 'checklist', label: 'Checklist' },
       { id: 'typing', label: 'Typing' },

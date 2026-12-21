@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ChildProfileSchema, ScreenTimeStatusSchema, VisualThemeSchema } from './profiles.js';
+import { CanvasMcpCommandSchema, ScheduleMutationDiffSchema } from './curriculum.js';
 
 export const EconomyTierSchema = z.enum(['learn', 'create', 'play']);
 export type EconomyTier = z.infer<typeof EconomyTierSchema>;
@@ -567,6 +568,20 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('THERMAL_UPDATED'),
     thermal: ThermalTelemetrySchema,
   }),
+  z.object({
+    type: z.literal('CURRICULUM_UPDATED'),
+    profileId: z.string().optional(),
+    weekNumber: z.number().int().optional(),
+  }),
+  z.object({
+    type: z.literal('MCP_CANVAS_COMMAND'),
+    command: CanvasMcpCommandSchema,
+  }),
+  z.object({
+    type: z.literal('MCP_PROPOSAL_UPDATED'),
+    profileId: z.string(),
+    proposal: ScheduleMutationDiffSchema.nullable(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -791,3 +806,4 @@ export * from './games.js';
 export * from './homeschool.js';
 export * from './admin-url.js';
 export * from './shell-apps.js';
+export * from './curriculum.js';

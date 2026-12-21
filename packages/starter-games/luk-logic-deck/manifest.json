@@ -1,0 +1,21 @@
+{
+  "slug": "luk-logic-deck",
+  "title": "SYMMETRY DECK 12",
+  "subtitle": "190 Visual Logic, Symmetry & Spatial Analogy Decks",
+  "runner": "webapp",
+  "economyTier": "learn",
+  "iconUrl": "/assets/card-luk-logic-deck.svg",
+  "visible": true,
+  "earnCoinsPer15Min": 15,
+  "dailyEarnCap": 60,
+  "maxMilestoneCoinsPerHour": 45,
+  "unlockCostCoins": 0,
+  "sessionBlockMinutes": 15,
+  "subjects": ["logic"],
+  "gradePacks": ["K", "1", "2"],
+  "webapp": {
+    "mode": "local-bundle",
+    "entryUrl": "/games/luk-logic-deck/index.html",
+    "allowedDomains": []
+  }
+}

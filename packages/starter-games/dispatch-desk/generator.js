@@ -737,3 +737,233 @@ export function verifyRound(round) {
 
   return false;
 }
+
+/* ============================================================================
+ * Town Courier Visual Scan (v0.7) — Postman Observation Game companion.
+ * A 6×6 = 36-tile board of town objects (kind × color × variant). A delivery
+ * card lists 1–3 exact objects; each target appears EXACTLY ONCE on the board,
+ * surrounded by near-miss look-alikes. Fully deterministic per (seed, tier, roundIndex).
+ * ========================================================================== */
+
+export const COURIER_BOARD_SIZE = 6;
+
+export const COURIER_COLORS = {
+  red: { id: 'red', label: 'red', hex: '#ef4444' },
+  blue: { id: 'blue', label: 'blue', hex: '#3b82f6' },
+  green: { id: 'green', label: 'green', hex: '#22c55e' },
+  yellow: { id: 'yellow', label: 'yellow', hex: '#facc15' },
+  purple: { id: 'purple', label: 'purple', hex: '#a855f7' },
+  orange: { id: 'orange', label: 'orange', hex: '#f97316' },
+  pink: { id: 'pink', label: 'pink', hex: '#ec4899' },
+};
+
+export const COURIER_KINDS = [
+  {
+    id: 'house',
+    colors: ['red', 'blue', 'yellow', 'green', 'purple'],
+    variants: [
+      { id: 'peak', noun: 'house', detail: 'with a pointy roof' },
+      { id: 'flat', noun: 'house', detail: 'with a flat roof' },
+    ],
+  },
+  {
+    id: 'mailbox',
+    colors: ['red', 'blue', 'green', 'yellow'],
+    variants: [
+      { id: 'up', noun: 'mailbox', detail: 'with its flag up' },
+      { id: 'down', noun: 'mailbox', detail: 'with its flag down' },
+    ],
+  },
+  {
+    id: 'tree',
+    colors: ['green', 'orange', 'pink'],
+    variants: [
+      { id: 'round', noun: 'tree', detail: 'with a round top' },
+      { id: 'pine', noun: 'tree', detail: 'with a pointy top' },
+    ],
+  },
+  {
+    id: 'bike',
+    colors: ['red', 'blue', 'purple', 'orange'],
+    variants: [
+      { id: 'basket', noun: 'bike', detail: 'with a basket' },
+      { id: 'plain', noun: 'bike', detail: 'with no basket' },
+    ],
+  },
+  {
+    id: 'parcel',
+    colors: ['yellow', 'orange', 'blue', 'pink'],
+    variants: [
+      { id: 'bow', noun: 'parcel', detail: 'with a bow' },
+      { id: 'tape', noun: 'parcel', detail: 'with tape' },
+    ],
+  },
+  {
+    id: 'letter',
+    colors: ['red', 'blue', 'green', 'purple'],
+    variants: [
+      { id: 'heart', noun: 'letter', detail: 'with a heart stamp' },
+      { id: 'star', noun: 'letter', detail: 'with a star stamp' },
+    ],
+  },
+  {
+    id: 'car',
+    colors: ['red', 'blue', 'yellow', 'green'],
+    variants: [
+      { id: 'car', noun: 'car', detail: '' },
+      { id: 'van', noun: 'van', detail: '' },
+    ],
+  },
+];
+
+const COURIER_KIND_BY_ID = new Map(COURIER_KINDS.map((k) => [k.id, k]));
+
+export const COURIER_SPECS = {
+  core: { targets: 1, nearMissPerTarget: 3, singleDiffRatio: 0.3 },
+  medium: { targets: 2, nearMissPerTarget: 4, singleDiffRatio: 0.6 },
+  hard: { targets: 3, nearMissPerTarget: 5, singleDiffRatio: 0.9 },
+};
+
+function normalizeCourierTier(tier) {
+  return tier === 'medium' || tier === 'hard' ? tier : 'core';
+}
+
+export function courierComboKey(t) {
+  return `${t.kindId}:${t.color}:${t.variant}`;
+}
+
+export function isValidCourierCombo(t) {
+  const kind = COURIER_KIND_BY_ID.get(t?.kindId);
+  return Boolean(kind && kind.colors.includes(t.color) && kind.variants.some((v) => v.id === t.variant));
+}
+
+/** Kid-friendly description, e.g. "blue house with a pointy roof" or "red van". */
+export function describeCourierObject(t) {
+  const kind = COURIER_KIND_BY_ID.get(t.kindId);
+  const variant = kind?.variants.find((v) => v.id === t.variant);
+  const color = COURIER_COLORS[t.color]?.label ?? t.color;
+  const noun = variant?.noun ?? t.kindId;
+  return `${color} ${noun}${variant?.detail ? ` ${variant.detail}` : ''}`;
+}
+
+function allCourierCombos() {
+  const out = [];
+  for (const k of COURIER_KINDS) {
+    for (const c of k.colors) {
+      for (const v of k.variants) out.push({ kindId: k.id, color: c, variant: v.id });
+    }
+  }
+  return out;
+}
+
+const COURIER_ALL_COMBOS = allCourierCombos();
+
+function nearMisses(target, singleOnly) {
+  return COURIER_ALL_COMBOS.filter((c) => {
+    if (c.kindId !== target.kindId) return false;
+    const diffs = (c.color !== target.color ? 1 : 0) + (c.variant !== target.variant ? 1 : 0);
+    return singleOnly ? diffs === 1 : diffs === 2;
+  });
+}
+
+export function generateCourierBoard(opts = {}) {
+  const tier = normalizeCourierTier(opts.tier);
+  const roundIndex = Number.isInteger(opts.roundIndex) && opts.roundIndex >= 0 ? opts.roundIndex : 0;
+  const seed = opts.seed ?? 'town-courier';
+  const spec = COURIER_SPECS[tier];
+  const rng = createRng(`courier:${seed}:${tier}:${roundIndex}`);
+  const total = COURIER_BOARD_SIZE * COURIER_BOARD_SIZE;
+
+  // Targets: distinct kinds for core/medium; hard may reuse a kind (same kind, different look).
+  const targets = [];
+  const usedKinds = new Set();
+  const usedKeys = new Set();
+  let guard = 0;
+  while (targets.length < spec.targets && guard < 200) {
+    guard += 1;
+    const t = rng.pick(COURIER_ALL_COMBOS);
+    if (usedKeys.has(courierComboKey(t))) continue;
+    if (tier !== 'hard' && usedKinds.has(t.kindId)) continue;
+    targets.push({ ...t });
+    usedKinds.add(t.kindId);
+    usedKeys.add(courierComboKey(t));
+  }
+
+  const fill = [];
+  for (const t of targets) {
+    for (let i = 0; i < spec.nearMissPerTarget; i += 1) {
+      const single = rng.chance(spec.singleDiffRatio);
+      let pool = nearMisses(t, single).filter((c) => !usedKeys.has(courierComboKey(c)));
+      if (pool.length === 0) pool = nearMisses(t, !single).filter((c) => !usedKeys.has(courierComboKey(c)));
+      const pick = rng.pick(pool);
+      if (pick) fill.push({ ...pick });
+    }
+  }
+  const randomPool = COURIER_ALL_COMBOS.filter((c) => !usedKeys.has(courierComboKey(c)));
+  while (fill.length < total - targets.length) fill.push({ ...rng.pick(randomPool) });
+
+  const positions = rng.shuffle(Array.from({ length: total }, (_, i) => i));
+  const tiles = new Array(total);
+  targets.forEach((t, i) => {
+    t.index = positions[i];
+    tiles[t.index] = { kindId: t.kindId, color: t.color, variant: t.variant };
+  });
+  const rest = rng.shuffle(fill);
+  let r = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (!tiles[i]) tiles[i] = rest[r++];
+  }
+  tiles.forEach((t, i) => {
+    t.index = i;
+  });
+
+  const board = {
+    kind: 'courier',
+    tier,
+    roundIndex,
+    seed: String(seed),
+    size: COURIER_BOARD_SIZE,
+    tiles,
+    targets: targets.map((t) => ({ ...t, label: describeCourierObject(t) })),
+    skillId: `observation.visual_scan.${tier}`,
+    signature: `courier:${tier}:${roundIndex}:${targets.map((t) => `${courierComboKey(t)}@${t.index}`).join('|')}`,
+  };
+  return board;
+}
+
+export function verifyCourierBoard(board) {
+  if (!board || board.kind !== 'courier') return false;
+  const tier = normalizeCourierTier(board.tier);
+  const total = COURIER_BOARD_SIZE * COURIER_BOARD_SIZE;
+  if (!Array.isArray(board.tiles) || board.tiles.length !== total) return false;
+  if (!board.tiles.every((t, i) => t && t.index === i && isValidCourierCombo(t))) return false;
+  const targets = board.targets;
+  if (!Array.isArray(targets) || targets.length !== COURIER_SPECS[tier].targets) return false;
+  const keys = new Set();
+  for (const t of targets) {
+    const k = courierComboKey(t);
+    if (keys.has(k)) return false;
+    keys.add(k);
+    const matches = board.tiles.filter((tile) => courierComboKey(tile) === k);
+    if (matches.length !== 1 || matches[0].index !== t.index) return false;
+  }
+  return true;
+}
+
+/** Spoiler-light Socratic hint ladder for the next unfound target. */
+export function courierHint(board, foundIndices = [], level = 0) {
+  const found = new Set(foundIndices);
+  const next = board.targets.find((t) => !found.has(t.index));
+  if (!next) return 'You found everything on the card! Ready for the next delivery?';
+  const kind = COURIER_KIND_BY_ID.get(next.kindId);
+  const variant = kind?.variants.find((v) => v.id === next.variant);
+  const row = Math.floor(next.index / COURIER_BOARD_SIZE) + 1;
+  const col = (next.index % COURIER_BOARD_SIZE) + 1;
+  if (level <= 0) {
+    return `Let's find the ${describeCourierObject(next)}. First spot every ${variant?.noun ?? next.kindId}. Which ones are ${next.color}?`;
+  }
+  if (level === 1) {
+    return `Scan slowly, row by row, left to right. Look for the ${next.color} ${variant?.noun ?? next.kindId}${variant?.detail ? ` ${variant.detail}` : ''}. Try the ${row <= 3 ? 'top' : 'bottom'} half of the town.`;
+  }
+  return `Peek at row ${row}, counting from the top. Which ${variant?.noun ?? next.kindId} there matches the card exactly?${col <= 3 ? ' Start on the left side.' : ' Start on the right side.'}`;
+}

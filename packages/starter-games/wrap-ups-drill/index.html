@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wrap-Ups Drill — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    /* ---------- Per-theme key / mat materials (4-theme parity) ---------- */
+    :root,
+    [data-visual-theme="obsidian"] {
+      --wu-key: #1d2636;
+      --wu-key-edge: #334155;
+      --wu-key-groove: rgba(255, 255, 255, 0.05);
+      --wu-key-back: #161d29;
+      --wu-key-ink: #f3f4f6;
+      --wu-pin: #cbd5e1;
+      --wu-string: #38bdf8;
+      --wu-track-hi: rgba(255, 255, 255, 0.16);
+      --wu-track-lo: rgba(0, 0, 0, 0.45);
+      --wu-mat: #10151e;
+      --wu-mat-line: rgba(255, 255, 255, 0.08);
+      --wu-mat-ten: rgba(56, 189, 248, 0.45);
+      --wu-cp-bg: #0f141c;
+      --wu-tag: #f59e0b;
+    }
+    [data-visual-theme="toybox"] {
+      --wu-key: #fb923c;
+      --wu-key-edge: #1e293b;
+      --wu-key-groove: rgba(255, 255, 255, 0.22);
+      --wu-key-back: #f97316;
+      --wu-key-ink: #0f172a;
+      --wu-pin: #fef08a;
+      --wu-string: #1d4ed8;
+      --wu-track-hi: rgba(255, 255, 255, 0.55);
+      --wu-track-lo: rgba(30, 41, 59, 0.35);
+      --wu-mat: #fffbeb;
+      --wu-mat-line: rgba(30, 41, 59, 0.14);
+      --wu-mat-ten: #1e293b;
+      --wu-cp-bg: #ffffff;
+      --wu-tag: #c2410c;
+    }
+    [data-visual-theme="fieldcraft"] {
+      --wu-key: #2d4a3c;
+      --wu-key-edge: #1c2a24;
+      --wu-key-groove: rgba(244, 241, 234, 0.08);
+      --wu-key-back: #24392f;
+      --wu-key-ink: #f4f1ea;
+      --wu-pin: #e8d8b0;
+      --wu-string: #e8b04a;
+      --wu-track-hi: rgba(244, 241, 234, 0.22);
+      --wu-track-lo: rgba(0, 0, 0, 0.35);
+      --wu-mat: #fbf9f3;
+      --wu-mat-line: rgba(28, 42, 36, 0.12);
+      --wu-mat-ten: #2d7a53;
+      --wu-cp-bg: #1c2a24;
+      --wu-tag: #e8b04a;
+    }
+    [data-visual-theme="maker"] {
+      --wu-key: #202328;
+      --wu-key-edge: #0f1114;
+      --wu-key-groove: rgba(255, 255, 255, 0.05);
+      --wu-key-back: #17191d;
+      --wu-key-ink: #f3f4f6;
+      --wu-pin: #e5e8ee;
+      --wu-string: #ff5a1f;
+      --wu-track-hi: rgba(255, 255, 255, 0.16);
+      --wu-track-lo: rgba(0, 0, 0, 0.5);
+      --wu-mat: #ffffff;
+      --wu-mat-line: rgba(24, 27, 32, 0.1);
+      --wu-mat-ten: #ff5a1f;
+      --wu-cp-bg: #202328;
+      --wu-tag: #ff8a4c;
+    }
+
+    .wu-main {
+      padding: 10px 14px 12px;
+      gap: 10px;
+    }
+    .wu-view {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .wu-view[hidden] { display: none; }
+
+    .wu-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .wu-card-title {
+      font-size: var(--xg-label);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .wu-sub {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--xg-muted);
+    }
+    .wu-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* ---------- Tab 1: String-Wrap Fact Keys ---------- */
+    .wu-keys-grid {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 196px minmax(0, 1fr);
+      gap: 10px;
+    }
+    .wu-picker { overflow-y: auto; }
+    .wu-picker-label {
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--xg-muted);
+    }
+    .wu-picker-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .wu-key-btn {
+      position: relative;
+      min-height: 38px;
+      border-radius: 9px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      box-shadow: var(--xg-btn-shadow);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 13.5px;
+      padding: 0;
+      transition: transform 90ms ease, border-color 110ms ease;
+    }
+    .wu-key-btn:hover { border-color: var(--xg-accent); transform: translateY(-1px); }
+    .wu-key-btn.is-current { background: var(--xg-accent); color: var(--xg-accent-ink); }
+    .wu-key-btn.is-done::after,
+    .wu-key-btn.is-clean::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      right: 3px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--xg-warn);
+    }
+    .wu-key-btn.is-clean::after { background: var(--xg-ok); }
+    .wu-legend {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+      color: var(--xg-muted);
+      font-weight: 600;
+    }
+    .wu-legend i {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .wu-key-card { min-height: 0; }
+    .wu-flip-scene {
+      flex: 1;
+      min-height: 340px;
+      perspective: 1100px;
+    }
+    .wu-flip-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transition: transform 560ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    .wu-flip-inner.is-flipped { transform: rotateY(180deg); }
+    [data-motion="reduce"] .wu-flip-inner { transition: none; }
+    .wu-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .wu-back { transform: rotateY(180deg); }
+    .wu-flip-inner.is-flipped .wu-front,
+    .wu-flip-inner:not(.is-flipped) .wu-back { pointer-events: none; }
+    .wu-face svg {
+      width: 100%;
+      height: 100%;
+      max-width: 520px;
+      touch-action: none;
+      user-select: none;
+    }
+    .wu-key-body { fill: var(--wu-key); stroke: var(--wu-key-edge); stroke-width: 3; }
+    .wu-back .wu-key-body { fill: var(--wu-key-back); }
+    .wu-key-groove { fill: var(--wu-key-groove); stroke: none; }
+    .wu-notch { fill: var(--xg-surface); stroke: var(--wu-key-edge); stroke-width: 2; }
+    .wu-prob-text,
+    .wu-ans-text {
+      fill: var(--wu-key-ink);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 22px;
+    }
+    .wu-prob-text.is-done { opacity: 0.62; }
+    .wu-ans-text.is-used { opacity: 0.45; }
+    .wu-row-num {
+      fill: var(--wu-key-ink);
+      opacity: 0.45;
+      font-family: var(--xg-font-mono);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .wu-back-note {
+      fill: var(--wu-key-ink);
+      font-size: 15px;
+      font-weight: 700;
+      font-family: var(--xg-font-sans);
+    }
+    .wu-back-note-box { fill: var(--wu-key-edge); opacity: 0.85; }
+    .wu-hit { fill: transparent; }
+    .wu-pin { fill: var(--wu-pin); stroke: var(--wu-key-edge); stroke-width: 2.5; }
+    .wu-pin-g { cursor: pointer; outline: none; }
+    .wu-pin-g.is-used, .wu-left:not(.is-active) { cursor: default; }
+    .wu-pin-g:focus-visible .wu-pin { stroke: var(--xg-accent); stroke-width: 4; }
+    .wu-right:not(.is-used):hover .wu-pin { fill: var(--xg-accent); }
+    .wu-left.is-linked .wu-pin { fill: var(--wu-string); }
+    .wu-right.is-used .wu-pin { fill: var(--wu-string); opacity: 0.8; }
+    .wu-ring {
+      fill: none;
+      stroke: var(--xg-accent);
+      stroke-width: 3;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: wu-ring 1.4s ease-in-out infinite;
+    }
+    .wu-pin-g.is-pulse .wu-ring { stroke: var(--xg-warn); }
+    @keyframes wu-ring {
+      0%, 100% { opacity: 0.95; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(1.25); }
+    }
+    [data-motion="reduce"] .wu-ring { animation: none; }
+    .wu-string {
+      fill: none;
+      stroke: var(--wu-string);
+      stroke-width: 3.5;
+      stroke-linecap: round;
+      pointer-events: none;
+    }
+    .wu-string.is-drag { stroke-dasharray: 6 6; opacity: 0.85; }
+    .wu-string.is-pending { opacity: 0.6; }
+    .wu-string.ok { stroke: var(--xg-ok); stroke-width: 4; }
+    .wu-string.bad { stroke: var(--xg-warn); stroke-width: 4; }
+    .wu-track-hi { fill: none; stroke: var(--wu-track-hi); stroke-width: 11; stroke-linecap: round; }
+    .wu-track-lo { fill: none; stroke: var(--wu-track-lo); stroke-width: 4; stroke-linecap: round; }
+
+    /* ---------- Tab 2: Integer Bar Workbench ---------- */
+    .wu-lesson-card { gap: 8px; flex: none; }
+    .wu-lesson-strip {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 3px;
+    }
+    .wu-lesson-chip {
+      flex: none;
+      width: 32px;
+      height: 30px;
+      border-radius: 8px;
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 12.5px;
+      padding: 0;
+    }
+    .wu-lesson-chip.is-done { border-color: var(--xg-ok); color: var(--xg-ok); }
+    .wu-lesson-chip.is-current { background: var(--xg-accent); color: var(--xg-accent-ink); border-color: var(--xg-accent); }
+
+    .wu-mat-card { flex: none; }
+    .wu-eq-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .wu-equation {
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: calc(var(--xg-title) * 1.45);
+      letter-spacing: 0.02em;
+    }
+    .wu-q {
+      display: inline-block;
+      min-width: 1.4em;
+      padding: 0 0.2em;
+      text-align: center;
+      border-radius: 8px;
+      border: 2px dashed var(--xg-warn);
+      color: var(--xg-warn);
+    }
+    .wu-q.ok { border-style: solid; border-color: var(--xg-ok); color: var(--xg-ok); }
+    .wu-dots { display: flex; gap: 6px; align-items: center; }
+    .wu-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 2px solid var(--xg-border-strong);
+      background: transparent;
+    }
+    .wu-dot.is-solved { background: var(--xg-ok); border-color: var(--xg-ok); }
+    .wu-dot.is-current { border-color: var(--xg-accent); box-shadow: 0 0 0 2px var(--xg-accent); }
+
+    .wu-mat {
+      position: relative;
+      padding: 30px 18px 14px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--wu-mat);
+      color: var(--xg-paper-ink);
+    }
+    [data-visual-theme="obsidian"] .wu-mat { color: var(--xg-ink); }
+    .wu-mat.is-drop { border-color: var(--xg-accent); box-shadow: inset 0 0 0 2px var(--xg-accent); }
+    .wu-scale {
+      position: absolute;
+      top: 6px;
+      left: 18px;
+      right: 18px;
+      height: 18px;
+      font-family: var(--xg-font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      opacity: 0.7;
+    }
+    .wu-scale span { position: absolute; transform: translateX(-50%); }
+    .wu-band {
+      position: absolute;
+      top: 0;
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      font-weight: 800;
+      color: var(--wu-mat-ten);
+      transform: none !important;
+    }
+    .wu-row-label {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      opacity: 0.62;
+      margin: 4px 0 2px;
+    }
+    .wu-track {
+      position: relative;
+      height: 48px;
+      border-radius: 8px;
+      background-color: rgba(128, 128, 128, 0.06);
+      background-image: linear-gradient(to right, var(--wu-mat-line) 1px, transparent 1px);
+      background-size: calc(100% / var(--scale, 10)) 100%;
+      border: 1px solid var(--wu-mat-line);
+    }
+    .wu-track.has-ten::after {
+      content: '';
+      position: absolute;
+      top: -4px;
+      bottom: -4px;
+      left: 50%;
+      width: 2px;
+      background: var(--wu-mat-ten);
+      opacity: 0.55;
+      pointer-events: none;
+    }
+    .wu-rod {
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      border-radius: 7px;
+      border: 2px solid rgba(15, 23, 42, 0.45);
+      background-color: var(--rod);
+      background-image: linear-gradient(to right, rgba(15, 23, 42, 0.2) 1px, transparent 1px);
+      background-size: calc(100% / var(--v, 1)) 100%;
+      box-shadow: inset 0 -4px 0 rgba(15, 23, 42, 0.18), inset 0 3px 0 rgba(255, 255, 255, 0.28);
+      color: var(--rod-ink);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      z-index: 2;
+    }
+    button.wu-rod { cursor: pointer; transition: transform 90ms ease, filter 90ms ease; }
+    button.wu-rod:hover { filter: brightness(1.08); transform: translateY(-2px); }
+    .wu-rod.is-locked { cursor: default; }
+    .wu-outline {
+      position: absolute;
+      top: 5px;
+      bottom: 5px;
+      left: 0;
+      border-radius: 7px;
+      border: 2px dashed currentColor;
+      opacity: 0.55;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+    }
+    .wu-slot {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      border-radius: 9px;
+      border: 2px dashed var(--xg-warn);
+      background: rgba(245, 158, 11, 0.08);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--xg-warn);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 18px;
+      z-index: 1;
+    }
+    .wu-slot.is-ok { border-style: solid; border-color: var(--xg-ok); background: rgba(16, 185, 129, 0.08); }
+    .wu-slot.is-over { border-color: var(--xg-stop); }
+    .wu-ghost {
+      position: absolute;
+      top: 7px;
+      bottom: 7px;
+      border-radius: 7px;
+      border: 2px dashed var(--rod);
+      background-color: rgba(245, 158, 11, 0.08);
+      background-image: linear-gradient(to right, var(--rod) 1px, transparent 1px);
+      background-size: calc(100% / var(--v, 1)) 100%;
+      opacity: 0.72;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .wu-zero {
+      position: absolute;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px dashed currentColor;
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 12px;
+      opacity: 0.7;
+      z-index: 3;
+    }
+    .wu-goal {
+      position: absolute;
+      top: 24px;
+      bottom: 8px;
+      width: 0;
+      border-left: 2px dashed var(--xg-muted);
+      opacity: 0.55;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wu-tray-card { flex: none; gap: 8px; }
+    .wu-tray {
+      --rod-unit: 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+    [data-theme="little"] .wu-tray { --rod-unit: 27px; }
+    .wu-tray-rod {
+      position: relative;
+      height: 36px;
+      width: calc(var(--rod-unit) * var(--v));
+      min-width: 30px;
+      border-radius: 7px;
+      border: 2px solid rgba(15, 23, 42, 0.45);
+      background-color: var(--rod);
+      background-image: linear-gradient(to right, rgba(15, 23, 42, 0.2) 1px, transparent 1px);
+      background-size: calc(100% / var(--v)) 100%;
+      box-shadow: inset 0 -4px 0 rgba(15, 23, 42, 0.18), inset 0 3px 0 rgba(255, 255, 255, 0.28), var(--xg-btn-shadow);
+      color: var(--rod-ink);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      font-size: 14px;
+      padding: 0;
+      touch-action: none;
+      transition: transform 90ms ease;
+    }
+    .wu-tray-rod:hover:not(:disabled) { transform: translateY(-2px); }
+    .wu-tray-rod:disabled { opacity: 0.5; cursor: not-allowed; }
+    .wu-tray-rod.is-pulse { outline: 3px solid var(--xg-warn); outline-offset: 2px; }
+    .wu-drag-rod {
+      position: fixed;
+      z-index: 50;
+      pointer-events: none;
+      height: 36px;
+      border-radius: 7px;
+      border: 2px solid rgba(15, 23, 42, 0.5);
+      background: var(--rod);
+      color: var(--rod-ink);
+      font-family: var(--xg-font-mono);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0.92;
+      box-shadow: 0 10px 22px rgba(0, 0, 0, 0.3);
+    }
+    .wu-bars-footer {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* ---------- Co-Pilot strip (Mock 22 style) ---------- */
+    .wu-copilot {
+      flex: none;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 12px;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--wu-cp-bg);
+      box-shadow: var(--xg-shadow);
+    }
+    [data-visual-theme="fieldcraft"] .wu-copilot,
+    [data-visual-theme="maker"] .wu-copilot { color: #f4f1ea; }
+    .wu-cp-top {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .wu-mcp-tag {
+      font-family: var(--xg-font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--wu-tag);
+      padding: 2px 9px;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      background: rgba(245, 158, 11, 0.1);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .wu-mcp-tag.is-idle { opacity: 0.55; }
+    .wu-cp-brand { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; opacity: 0.85; }
+    .wu-cp-mode { font-size: 11.5px; font-weight: 700; opacity: 0.65; }
+    .wu-hint {
+      grid-column: 1 / 2;
+      margin: 0;
+      padding: 7px 11px;
+      border-radius: 9px;
+      border: 1px solid rgba(128, 128, 128, 0.35);
+      font-size: calc(var(--xg-body) * 0.9);
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .wu-cp-actions {
+      grid-column: 2 / 3;
+      grid-row: 1 / span 2;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+    .wu-talk {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px dashed rgba(128, 128, 128, 0.5);
+      font-size: 12px;
+      font-weight: 700;
+      opacity: 0.85;
+      user-select: none;
+    }
+    .wu-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; }
+    .wu-wave i { display: block; width: 2px; border-radius: 2px; background: #2dd4bf; }
+    .wu-wave i:nth-child(n + 7) { background: #f59e0b; }
+
+    @media (max-width: 780px) {
+      .wu-keys-grid { grid-template-columns: 1fr; }
+      .wu-copilot { grid-template-columns: 1fr; }
+      .wu-cp-actions { grid-column: auto; grid-row: auto; flex-direction: row; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header class="xg-topbar" id="topbar">
+      <div class="xg-topbar-left">
+        <span class="xg-brand-title">🧵 Wrap-Ups Drill</span>
+        <div class="xg-tier-group" role="tablist" aria-label="Workbench mode">
+          <button type="button" class="xg-tier-pill is-active" role="tab" data-tab="keys" aria-selected="true">String-Wrap Fact Keys</button>
+          <button type="button" class="xg-tier-pill" role="tab" data-tab="bars" aria-selected="false">Integer Bar Workbench</button>
+        </div>
+      </div>
+      <div class="xg-topbar-right">
+        <span class="xg-pill" id="progressPill">Keys 0/20 · Lessons 0/30</span>
+        <span class="xg-pill ok" id="coinPill">🪙 0</span>
+      </div>
+    </header>
+
+    <main class="xg-main wu-main">
+      <!-- Tab 1: String-Wrap Fact Keys -->
+      <section class="wu-view" id="keysView" role="tabpanel" aria-label="String-Wrap Fact Keys">
+        <div class="wu-keys-grid">
+          <aside class="xg-card wu-picker" aria-label="Pick a fact key">
+            <span class="wu-card-title">🔑 Fact Keys</span>
+            <span class="wu-picker-label">Addition</span>
+            <div class="wu-picker-grid" id="addPicker"></div>
+            <span class="wu-picker-label">Subtraction</span>
+            <div class="wu-picker-grid" id="subPicker"></div>
+            <div class="wu-legend">
+              <span><i style="background:var(--xg-ok)"></i>Clean key</span>
+              <span><i style="background:var(--xg-warn)"></i>Wrapped with a fix</span>
+            </div>
+          </aside>
+
+          <section class="xg-card wu-key-card" aria-label="Fact key">
+            <div class="wu-card-head">
+              <div>
+                <div class="wu-card-title"><span id="keyTitle">Addition Key +1</span> <span class="xg-pill" id="keyStatus">String 1 of 10</span></div>
+                <div class="wu-sub" id="keySub">Tap the glowing problem pin's answer — or drag a string across.</div>
+              </div>
+              <div class="wu-actions">
+                <button type="button" class="xg-btn xg-btn-sm" id="undoStringBtn" title="Unwrap the last string (Backspace)">↶ Undo</button>
+                <button type="button" class="xg-btn xg-btn-sm xg-btn-warn" id="unwrapBtn" hidden>Unwrap Amber</button>
+                <button type="button" class="xg-btn xg-btn-sm" id="resetKeyBtn">Reset Key</button>
+                <button type="button" class="xg-btn xg-btn-sm xg-btn-primary" id="flipBtn">⟲ Flip Key (F)</button>
+              </div>
+            </div>
+            <div class="wu-flip-scene">
+              <div class="wu-flip-inner" id="flipInner">
+                <div class="wu-face wu-front">
+                  <svg id="frontSvg" viewBox="0 0 440 480" role="group" aria-label="Front of the key"></svg>
+                </div>
+                <div class="wu-face wu-back" aria-hidden="true">
+                  <svg id="backSvg" viewBox="0 0 440 480" role="img" aria-label="Back of the key with raised verification tracks"></svg>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Tab 2: Integer Bar Workbench -->
+      <section class="wu-view" id="barsView" role="tabpanel" aria-label="Integer Bar Workbench" hidden>
+        <section class="xg-card wu-lesson-card" aria-label="Lessons">
+          <div class="wu-card-head">
+            <div>
+              <div class="wu-card-title" id="lessonTitle">Lesson 1 · Build Numbers</div>
+              <div class="wu-sub" id="lessonFocus"></div>
+            </div>
+            <span class="xg-pill" id="lessonStatus">Problem 1 of 6</span>
+          </div>
+          <div class="wu-lesson-strip" id="lessonStrip" aria-label="Choose a lesson"></div>
+        </section>
+
+        <section class="xg-card wu-mat-card" aria-label="Place-value equation mat">
+          <div class="wu-eq-row">
+            <div class="wu-equation" id="equation" aria-live="polite"></div>
+            <div class="wu-actions">
+              <div class="wu-dots" id="problemDots"></div>
+              <button type="button" class="xg-btn xg-btn-sm" id="readEqBtn" title="Read aloud">🔊 Read</button>
+            </div>
+          </div>
+          <div class="wu-mat" id="mat"></div>
+        </section>
+
+        <section class="xg-card wu-tray-card" aria-label="Rod tray">
+          <div class="wu-card-head">
+            <span class="wu-card-title">🧱 Rod Tray</span>
+            <span class="wu-sub">Click a rod or drag it onto the bottom bar. Tap a placed rod to take it back.</span>
+          </div>
+          <div class="wu-tray" id="rodTray"></div>
+        </section>
+
+        <div class="wu-bars-footer">
+          <div class="wu-actions">
+            <button type="button" class="xg-btn xg-btn-sm" id="undoRodBtn">↶ Undo</button>
+            <button type="button" class="xg-btn xg-btn-sm" id="clearRodsBtn">Clear Bar</button>
+          </div>
+          <div class="wu-actions">
+            <button type="button" class="xg-btn xg-btn-primary" id="checkBtn">✓ Check (Enter)</button>
+            <button type="button" class="xg-btn xg-btn-ok" id="nextBtn" hidden>Next Problem →</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Co-Pilot strip -->
+      <section class="wu-copilot" aria-label="Sparky co-pilot">
+        <div class="wu-cp-top">
+          <span class="wu-cp-brand">✦ Sparky Co-Pilot</span>
+          <code class="wu-mcp-tag is-idle" id="mcpTag">[mcp: standing by]</code>
+          <span class="wu-cp-mode" id="cpMode">Offline Tutor</span>
+        </div>
+        <p class="wu-hint" id="hintText" aria-live="polite">Stuck? Tap ✦ Nudge Me for a question that helps you think — never the answer.</p>
+        <div class="wu-cp-actions">
+          <button type="button" class="xg-btn xg-btn-sm xg-btn-primary" id="nudgeBtn">✦ Nudge Me</button>
+          <span class="wu-talk" aria-label="Hold Right Cmd to Talk">
+            <span class="wu-wave" aria-hidden="true">
+              <i style="height:5px"></i><i style="height:9px"></i><i style="height:14px"></i><i style="height:8px"></i><i style="height:12px"></i><i style="height:6px"></i><i style="height:11px"></i><i style="height:15px"></i><i style="height:7px"></i><i style="height:10px"></i><i style="height:5px"></i>
+            </span>
+            Hold Right Cmd to Talk
+          </span>
+        </div>
+      </section>
+
+      <div class="xg-banner" id="feedback">Pick a fact key and wrap the strings in order — then flip it to check!</div>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

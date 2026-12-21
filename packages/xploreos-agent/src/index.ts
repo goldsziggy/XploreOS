@@ -1,4 +1,4 @@
-import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import Database from 'better-sqlite3';
@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
+  CanvasStateSnapshotSchema,
   DEFAULT_VISUAL_THEME,
   SystemPoliciesSchema,
   DeskFolderSchema,
@@ -80,6 +81,26 @@ import { ensureLearningSchema, type PayResult } from './services/learning-store.
 import { registerLearningRoutes } from './services/learning-routes.js';
 import { ensureHomeschoolSchema, type ChecklistPay } from './services/homeschool.js';
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
+import {
+  applyProposal,
+  buildPlan,
+  cancelProposal,
+  enrollCourse,
+  enrollKit,
+  ensureCurriculumSchema,
+  getPendingProposal,
+  getToday,
+  listCatalog,
+  listMcpAudit,
+  proposalProfile,
+  recordProgress,
+  setBreakWeek,
+  unenrollCourse,
+  updateEnrollment,
+  type CustomCourseInput,
+} from './services/curriculum-store.js';
+import { importBundledFixturePdf, importTimberdoodlePdf } from './services/curriculum-pdf-importer.js';
+import { CurriculumMcpHost } from './services/curriculum-mcp.js';
 import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
@@ -308,6 +329,7 @@ if (!policyColNames.has('mac_keyboard_mode')) {
 ensureProfileWorld(sqlite);
 ensureLearningSchema(sqlite);
 ensureHomeschoolSchema(sqlite);
+ensureCurriculumSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -528,6 +550,8 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'WINDOWS_UPDATED',
   'GROKBOT_SESSION_UPDATED',
   'THERMAL_UPDATED',
+  'CURRICULUM_UPDATED',
+  'MCP_PROPOSAL_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -1664,6 +1688,61 @@ const grokbotSession = new GrokbotSessionService({
   recordLog: recordSystemLog,
 });
 
+const curriculumMcp = new CurriculumMcpHost({
+  sqlite,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  fixtureRoots: [AGENT_PKG_DIR, path.resolve(AGENT_PKG_DIR, '..', '..')],
+  isLiveAiAvailable: () => {
+    const cfg = grokbotBridge.getPublicConfig();
+    return Boolean(cfg.enabled && cfg.mode === 'live' && cfg.connectionStatus === 'connected' && (cfg.cliAvailable || cfg.hasCredentials));
+  },
+  enhanceSocraticHint: async ({ profileId, appSlug, toolName, baseHint, prompt }) => {
+    const cfg = grokbotBridge.getPublicConfig();
+    if (!cfg.enabled || cfg.mode !== 'live') return null;
+    const socraticPrompt = [
+      `You are a gentle, Socratic first-grade homeschool tutor inside "${appSlug}" (${toolName}).`,
+      'Reply in 1-2 short, warm sentences. NEVER spoil or state the direct answer, NEVER promise or mint coins, and NEVER mention Mac/MacBook/macOS.',
+      prompt ? `Child said: "${prompt.slice(0, 180)}"` : '',
+      `Suggested hint direction: "${baseHint}"`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
+    const call = grokbotBridge
+      .sendParentTestPrompt({ profileId, prompt: socraticPrompt })
+      .then((res) => (res.ok && res.reply ? res.reply : null))
+      .catch(() => null);
+    return Promise.race([call, timer]);
+  },
+  recordSparkyAuditEntry: (profileId, text) => {
+    db.insert(schema.grokbotMessages)
+      .values({
+        id: `mcp-audit-${crypto.randomUUID()}`,
+        remoteEntryId: null,
+        role: 'bot',
+        textSanitized: text.slice(0, 600),
+        attachmentsJson: '[]',
+        suggestedRepliesJson: '[]',
+        status: 'complete',
+        coinsAwarded: 0,
+        createdAt: new Date(),
+        profileId,
+      })
+      .run();
+  },
+});
+
+bridge.curriculum = {
+  getPlan: (profileId?: string) => {
+    const targetId = profileId && isChildId(sqlite, profileId) ? profileId : sessionChildId;
+    return buildPlan(sqlite, targetId) as unknown as Record<string, unknown>;
+  },
+  propose: async ({ profileId, toolName, args }) => {
+    const targetId = profileId && isChildId(sqlite, profileId) ? profileId : sessionChildId;
+    return curriculumMcp.invokeParentStore({ profileId: targetId, toolName, args });
+  },
+};
+
 const systemControls = new SystemControlsService({
   sqlite,
   adminPort: ADMIN_PORT,
@@ -1995,6 +2074,14 @@ await kidServer.register(cors, {
   },
 });
 await kidServer.register(websocket);
+
+kidServer.addContentTypeParser(
+  ['application/pdf', 'application/octet-stream', 'multipart/form-data'],
+  { parseAs: 'buffer' },
+  (_req, body, done) => {
+    done(null, body);
+  }
+);
 
 kidServer.addHook('onRequest', async (req) => {
   const header = req.headers['x-xplore-profile'];
@@ -4250,6 +4337,342 @@ registerHomeschoolRoutes({
   readDocument: readDeskDocument,
 });
 
+// ===========================================================================
+// Curriculum Store, 41-Week Pacing Engine, PDF Importer & Two-Plane MCP Routes
+// ===========================================================================
+
+function resolveCurriculumProfile(requested: unknown): string | null {
+  if (typeof requested !== 'string' || !requested.trim()) return sessionChildId;
+  const trimmed = requested.trim();
+  return isChildId(sqlite, trimmed) ? trimmed : null;
+}
+
+function broadcastCurriculumChanged(profileId: string, weekNumber?: number): void {
+  bridge.broadcastShellEvent({
+    type: 'CURRICULUM_UPDATED',
+    profileId,
+    ...(typeof weekNumber === 'number' ? { weekNumber } : {}),
+  });
+}
+
+// Kid Loopback (:4000) — Today's batched assignments, progress & Plane A Kid Tutor MCP
+kidServer.get('/api/kid/curriculum/today', async () => {
+  const today = getToday(sqlite, sessionChildId);
+  return {
+    ok: true,
+    profileId: today.profileId,
+    weekNumber: today.weekNumber,
+    weekLabel: today.weekLabel,
+    isBreakWeek: today.isBreakWeek,
+    assignments: today.assignments,
+    mcpLive: curriculumMcp.isMcpLive(),
+  };
+});
+
+kidServer.post('/api/kid/curriculum/progress', async (req, reply) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const profileId = sessionChildId;
+  const result = recordProgress(
+    sqlite,
+    profileId,
+    {
+      enrollmentId: String(body.enrollmentId ?? ''),
+      unitsDelta: body.unitsDelta === undefined ? undefined : Number(body.unitsDelta),
+      unitNumber: body.unitNumber === undefined ? undefined : Number(body.unitNumber),
+      status: typeof body.status === 'string' ? body.status : undefined,
+      notes: typeof body.notes === 'string' ? body.notes : undefined,
+      transcript: typeof body.transcript === 'string' ? body.transcript : undefined,
+      artFilename: typeof body.artFilename === 'string' ? body.artFilename : undefined,
+    },
+    {
+      pay: (pid, coins, note, appSlug) =>
+        withEconomyChild(pid, () => {
+          const balance = bridge.addLedgerEntry(coins, 'CURRICULUM_UNIT', note, appSlug);
+          bridge.broadcastShellEvent({
+            type: 'COINS_UPDATED',
+            balance,
+            delta: coins,
+            note,
+            profileId: pid,
+          });
+          return { awarded: coins, balance };
+        }),
+      coins: (pid) => withEconomyChild(pid, () => bridge.getPiggyBankBalance()),
+    }
+  );
+  if (!result.ok) return reply.code(400).send(result);
+  broadcastCurriculumChanged(profileId);
+  if (result.submissionId) {
+    bridge.broadcastShellEvent({ type: 'CHECKLIST_UPDATED', profileId });
+  }
+  return {
+    ok: true,
+    assignment: result.assignment,
+    coinsAwarded: result.coinsAwarded,
+    balance: result.balance,
+    ...(result.submissionId ? { submissionId: result.submissionId } : {}),
+  };
+});
+
+kidServer.post('/api/kid/mcp/canvas-state', async (req, reply) => {
+  const parsed = CanvasStateSnapshotSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return reply.code(400).send({ ok: false, error: 'Invalid canvas state snapshot' });
+  }
+  curriculumMcp.saveCanvasState(sessionChildId, parsed.data);
+  return { ok: true };
+});
+
+kidServer.post('/api/kid/mcp/ask', async (req, reply) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const appSlug = String(body.appSlug ?? '').trim();
+  if (!appSlug) {
+    return reply.code(400).send({ ok: false, error: 'appSlug is required' });
+  }
+  const result = await curriculumMcp.invokeKidTutor({
+    profileId: sessionChildId,
+    appSlug,
+    prompt: typeof body.prompt === 'string' ? body.prompt : undefined,
+    nudge: typeof body.nudge === 'boolean' ? body.nudge : undefined,
+    state: body.state && typeof body.state === 'object' ? (body.state as Record<string, unknown>) : undefined,
+    enrollmentId: typeof body.enrollmentId === 'string' ? body.enrollmentId : null,
+    toolName: typeof body.toolName === 'string' ? body.toolName : undefined,
+    args: body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : undefined,
+  });
+  if (!result.ok) {
+    return reply.code(result.blocked ? 403 : 400).send({ ok: false, error: result.error });
+  }
+  return result;
+});
+
+function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, parentGate: boolean): void {
+  const allowParent = (req: FastifyRequest, reply: FastifyReply): boolean => {
+    if (!parentGate) return true;
+    return requireParent(req, reply);
+  };
+
+  server.get<{ Querystring: { subject?: string; grade?: string; q?: string; profileId?: string } }>(
+    `${prefix}/curriculum/catalog`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const profileId = resolveCurriculumProfile(req.query?.profileId);
+      if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      const { kits, courses } = listCatalog(sqlite, {
+        subject: req.query?.subject,
+        grade: req.query?.grade,
+        q: req.query?.q,
+        profileId,
+      });
+      return { ok: true, kits, courses };
+    }
+  );
+
+  server.get<{ Querystring: { profileId?: string; week?: string } }>(
+    `${prefix}/curriculum/plan`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const profileId = resolveCurriculumProfile(req.query?.profileId);
+      if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      const weekNum = req.query?.week ? Number(req.query.week) : undefined;
+      const plan = buildPlan(sqlite, profileId, { week: Number.isFinite(weekNum) ? weekNum : undefined });
+      const pendingProposal = getPendingProposal(sqlite, profileId);
+      const audit = listMcpAudit(sqlite, profileId, 40);
+      return { ok: true, plan, pendingProposal, audit };
+    }
+  );
+
+  server.post<{ Params: { kitId: string } }>(`${prefix}/curriculum/kits/:kitId/enroll`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const profileId = resolveCurriculumProfile(body.profileId);
+    if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+    const res = enrollKit(sqlite, profileId, req.params.kitId, {
+      startDate: typeof body.startDate === 'string' ? body.startDate : undefined,
+      breakWeeks: Array.isArray(body.breakWeeks) ? body.breakWeeks.map(Number).filter(Number.isFinite) : undefined,
+    });
+    if (!res.ok) return reply.code(400).send(res);
+    broadcastCurriculumChanged(profileId);
+    return { ok: true, plan: buildPlan(sqlite, profileId) };
+  });
+
+  server.post(`${prefix}/curriculum/enroll`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const profileId = resolveCurriculumProfile(body.profileId);
+    if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+    const res = enrollCourse(sqlite, profileId, {
+      courseId: typeof body.courseId === 'string' ? body.courseId : null,
+      customCourse:
+        body.customCourse && typeof body.customCourse === 'object'
+          ? (body.customCourse as CustomCourseInput)
+          : null,
+      weeklyPace: body.weeklyPace === undefined ? undefined : Number(body.weeklyPace),
+      weekdays: Array.isArray(body.weekdays) ? body.weekdays.map(String) : undefined,
+      rewardCoins: body.rewardCoins === undefined ? undefined : Number(body.rewardCoins),
+    });
+    if (!res.ok) return reply.code(400).send(res);
+    broadcastCurriculumChanged(profileId);
+    return { ok: true, enrollment: res.enrollment, plan: buildPlan(sqlite, profileId) };
+  });
+
+  server.patch<{ Params: { id: string } }>(`${prefix}/curriculum/enrollments/:id`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const profileId = resolveCurriculumProfile(body.profileId);
+    if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+    const res = updateEnrollment(sqlite, profileId, req.params.id, {
+      weeklyPace: body.weeklyPace === undefined ? undefined : Number(body.weeklyPace),
+      weekdays: Array.isArray(body.weekdays) ? body.weekdays.map(String) : undefined,
+      rewardCoins: body.rewardCoins === undefined ? undefined : Number(body.rewardCoins),
+      active: typeof body.active === 'boolean' ? body.active : undefined,
+      projectOrder: body.projectOrder === undefined ? undefined : Number(body.projectOrder),
+      completedUnits: body.completedUnits === undefined ? undefined : Number(body.completedUnits),
+    });
+    if (!res.ok) return reply.code(404).send(res);
+    broadcastCurriculumChanged(profileId);
+    return { ok: true, enrollment: res.enrollment, plan: buildPlan(sqlite, profileId) };
+  });
+
+  server.delete<{ Params: { id: string }; Querystring: { profileId?: string } }>(
+    `${prefix}/curriculum/enrollments/:id`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const profileId = resolveCurriculumProfile(req.query?.profileId);
+      if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      const res = unenrollCourse(sqlite, profileId, req.params.id);
+      if (!res.ok) return reply.code(404).send(res);
+      broadcastCurriculumChanged(profileId);
+      return { ok: true, plan: buildPlan(sqlite, profileId) };
+    }
+  );
+
+  server.post<{ Params: { weekNumber: string } }>(
+    `${prefix}/curriculum/weeks/:weekNumber/break`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const profileId = resolveCurriculumProfile(body.profileId);
+      if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      const weekNum = Number(req.params.weekNumber);
+      const res = setBreakWeek(
+        sqlite,
+        profileId,
+        weekNum,
+        Boolean(body.isBreakWeek),
+        typeof body.breakReason === 'string' ? body.breakReason : undefined
+      );
+      if (!res.ok) return reply.code(400).send(res);
+      broadcastCurriculumChanged(profileId, weekNum);
+      return { ok: true, plan: buildPlan(sqlite, profileId) };
+    }
+  );
+
+  server.post<{ Querystring: { profileId?: string; filename?: string } }>(
+    `${prefix}/curriculum/import-pdf`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+      let profileId = resolveCurriculumProfile(req.query?.profileId);
+      let filename = req.query?.filename;
+      let pdfBuffer: Buffer | null = null;
+      let useBundledFixture = false;
+
+      if (contentType.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+        try {
+          const parsed = parseMultipartFormData(req.body, String(req.headers['content-type'] ?? ''));
+          if (parsed.fields.profileId) profileId = resolveCurriculumProfile(parsed.fields.profileId);
+          if (parsed.fields.useBundledFixture === 'true') useBundledFixture = true;
+          const file = parsed.files[0];
+          if (file) {
+            pdfBuffer = file.data;
+            filename = file.filename || filename;
+          }
+        } catch (err) {
+          return reply.code(400).send({ ok: false, error: err instanceof Error ? err.message : 'Invalid multipart PDF upload' });
+        }
+      } else if (contentType.includes('application/pdf') && Buffer.isBuffer(req.body)) {
+        pdfBuffer = req.body;
+      } else if (Buffer.isBuffer(req.body)) {
+        pdfBuffer = req.body;
+      } else {
+        const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+        if (body.profileId) profileId = resolveCurriculumProfile(body.profileId);
+        if (typeof body.filename === 'string') filename = body.filename;
+        if (body.useBundledFixture === true) useBundledFixture = true;
+        if (typeof body.pdfBase64 === 'string' && body.pdfBase64.trim()) {
+          const cleaned = body.pdfBase64.replace(/^data:application\/pdf;base64,/i, '').trim();
+          pdfBuffer = Buffer.from(cleaned, 'base64');
+        }
+      }
+
+      if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+
+      const imported =
+        pdfBuffer && pdfBuffer.length > 0
+          ? importTimberdoodlePdf(sqlite, profileId, pdfBuffer, { filename })
+          : useBundledFixture
+            ? await importBundledFixturePdf(sqlite, profileId, [AGENT_PKG_DIR, path.resolve(AGENT_PKG_DIR, '..', '..')])
+            : { ok: false as const, error: 'Upload a Timberdoodle PDF or set useBundledFixture: true' };
+
+      if (!imported.ok) return reply.code(400).send(imported);
+      bridge.broadcastShellEvent({
+        type: 'MCP_PROPOSAL_UPDATED',
+        profileId,
+        proposal: imported.importResult.proposal,
+      });
+      return { ok: true, importResult: imported.importResult };
+    }
+  );
+
+  server.post(`${prefix}/curriculum/mcp/propose`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const profileId = resolveCurriculumProfile(body.profileId);
+    if (!profileId) return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+    const res = await curriculumMcp.invokeParentStore({
+      profileId,
+      commandText: typeof body.commandText === 'string' ? body.commandText : undefined,
+      toolName: typeof body.toolName === 'string' ? body.toolName : undefined,
+      args: body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : undefined,
+    });
+    if (!res.ok) return reply.code(400).send(res);
+    return { ok: true, proposal: res.proposal, ...(res.data ? { data: res.data } : {}) };
+  });
+
+  server.post<{ Params: { proposalId: string } }>(
+    `${prefix}/curriculum/mcp/proposals/:proposalId/apply`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const res = applyProposal(sqlite, req.params.proposalId);
+      if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
+      broadcastCurriculumChanged(res.proposal.profileId);
+      bridge.broadcastShellEvent({
+        type: 'MCP_PROPOSAL_UPDATED',
+        profileId: res.proposal.profileId,
+        proposal: null,
+      });
+      return { ok: true, proposal: res.proposal, plan: res.plan };
+    }
+  );
+
+  server.post<{ Params: { proposalId: string } }>(
+    `${prefix}/curriculum/mcp/proposals/:proposalId/cancel`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const pid = proposalProfile(sqlite, req.params.proposalId);
+      const res = cancelProposal(sqlite, req.params.proposalId);
+      if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
+      if (pid) {
+        bridge.broadcastShellEvent({ type: 'MCP_PROPOSAL_UPDATED', profileId: pid, proposal: null });
+      }
+      return { ok: true, proposal: res.proposal };
+    }
+  );
+}
+
+mountParentCurriculumRoutes(kidServer, '/api/kid/parent', true);
+mountParentCurriculumRoutes(adminServer, '/api/admin', false);
+
 function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {
   reply.header(
     'set-cookie',
@@ -4322,9 +4745,9 @@ adminServer.post<{ Body?: { newPin?: string } }>('/api/admin/pin/first-run', asy
   return { ok: true, token, mustChangePin: false };
 });
 
-// Accept raw ZIP binary and multipart/form-data cleanly with zero extra npm deps
+// Accept raw ZIP/PDF binary and multipart/form-data cleanly with zero extra npm deps
 adminServer.addContentTypeParser(
-  ['application/zip', 'application/octet-stream', 'multipart/form-data'],
+  ['application/zip', 'application/pdf', 'application/octet-stream', 'multipart/form-data'],
   { parseAs: 'buffer' },
   (_req, body, done) => {
     done(null, body);

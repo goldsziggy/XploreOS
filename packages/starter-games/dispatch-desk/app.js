@@ -10,6 +10,7 @@ import {
   parseCoord,
   verifyRound,
 } from './generator.js';
+import { mountTownCourier } from './town-courier.js';
 
 const SLUG = 'dispatch-desk';
 const MILESTONE_EVERY = 3;
@@ -28,6 +29,11 @@ const els = {
   feedbackBanner: document.getElementById('feedbackBanner'),
   checkBtn: document.getElementById('checkBtn'),
   nextBtn: document.getElementById('nextBtn'),
+  modeToggle: document.getElementById('modeToggle'),
+  modeHint: document.getElementById('modeHint'),
+  classicSplit: document.getElementById('classicSplit'),
+  classicFooter: document.getElementById('classicFooter'),
+  courierView: document.getElementById('courierView'),
 };
 
 const state = {
@@ -35,6 +41,8 @@ const state = {
   director: null,
   modeBar: null,
   round: null,
+  gameMode: 'classic', // 'classic' | 'courier'
+  courier: null,
   // Core state
   pickedGrammar: null,
   selectedCoord: null,
@@ -457,7 +465,7 @@ function stepRoute(dir) {
   renderMap();
 }
 
-function loadNextRound() {
+function loadNextRound(speakNow = true) {
   stopReadSweep();
   state.round = state.director.nextRound(generateRound, verifyRound);
   state.pickedGrammar = null;
@@ -482,7 +490,7 @@ function loadNextRound() {
   }
 
   renderAll();
-  if (state.ctx?.readAloud) {
+  if (speakNow && state.ctx?.readAloud) {
     void readAloudWithSweep(state.round.spokenPrompt);
   }
 }
@@ -827,6 +835,7 @@ els.nextBtn.addEventListener('click', () => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if (state.gameMode !== 'classic') return;
   if (document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT') {
     return;
   }
@@ -847,21 +856,86 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+function classicState() {
+  return {
+    appSlug: SLUG,
+    mode: 'classic',
+    tier: state.round?.tier ?? state.director?.tier ?? 'core',
+    roundSolved: state.roundSolved,
+    selectedCoord: state.selectedCoord,
+    solvedCount: state.solvedCount,
+    streak: state.streak,
+  };
+}
+
+function getMcp() {
+  return window.XploreOS?.mcp ?? sdk.mcp ?? null;
+}
+
+async function setGameMode(next, { persist = true } = {}) {
+  const mode = next === 'courier' ? 'courier' : 'classic';
+  if (mode === state.gameMode && (mode === 'classic' || state.courier?.active)) return;
+  state.gameMode = mode;
+  els.modeToggle.querySelectorAll('[data-mode]').forEach((btn) => {
+    const on = btn.dataset.mode === mode;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  els.classicSplit.hidden = mode !== 'classic';
+  els.classicFooter.hidden = mode !== 'classic';
+  els.courierView.hidden = mode !== 'courier';
+  if (mode === 'courier') {
+    stopReadSweep();
+    els.modeHint.textContent = 'Scan the 6×6 town board and tap every object on your delivery card!';
+    await state.courier.activate();
+  } else {
+    state.courier?.deactivate();
+    els.modeHint.textContent = 'Read the field dispatch and plot your answer on the A1–F6 map!';
+    if (state.round && state.director && state.round.tier !== state.director.tier) {
+      loadNextRound();
+    }
+    try {
+      getMcp()?.pushState?.(classicState());
+    } catch {
+      // standalone preview
+    }
+  }
+  if (persist) void sdk.save?.('game-mode', mode)?.catch?.(() => {});
+}
+
+els.modeToggle.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-mode]');
+  if (!btn || btn.dataset.mode === state.gameMode) return;
+  sdk.sfx('window-snap');
+  void setGameMode(btn.dataset.mode);
+});
+
 async function boot() {
   state.ctx = await sdk.ready();
   state.director = new DifficultyDirector({ slug: SLUG, sdk });
   await state.director.hydrate(state.ctx, 'reading');
 
+  state.courier = mountTownCourier({
+    sdk,
+    rootEl: els.courierView,
+    getTier: () => state.director.tier,
+    getCtx: () => state.ctx,
+    onCoinsChanged: () => updateStatsBar(),
+  });
+
   state.modeBar = mountModeBar(els.topbar, state.director, {
     title: 'Signal & Dispatch Desk',
-    onTierChange: () => loadNextRound(),
+    onTierChange: () => {
+      if (state.gameMode === 'courier') void state.courier.onTierChange();
+      else loadNextRound();
+    },
     onDictate: (text) => {
-      appendEvidenceText(text);
+      if (state.gameMode === 'classic') appendEvidenceText(text);
     },
   });
 
   sdk.onDictation((text) => {
-    if (state.round?.tier === 'hard') {
+    if (state.gameMode === 'classic' && state.round?.tier === 'hard') {
       appendEvidenceText(text);
       return true;
     }
@@ -869,10 +943,42 @@ async function boot() {
   });
 
   sdk.onThemeChange(() => {
-    renderAll();
+    if (state.gameMode === 'classic') renderAll();
   });
 
-  loadNextRound();
+  try {
+    window.XploreOS?.mcp?.registerApp?.(SLUG, {
+      getState: () => (state.gameMode === 'courier' ? state.courier.getState() : classicState()),
+      onCommand: (cmd) => {
+        const tool = String(cmd?.toolName || '');
+        if (/courier|scan/i.test(tool) && state.gameMode !== 'courier') {
+          void setGameMode('courier').then(() => state.courier.applyCommand(cmd));
+          return;
+        }
+        if (state.gameMode === 'courier') {
+          state.courier.applyCommand(cmd);
+        } else if (cmd?.spokenHint) {
+          setFeedback(`✦ ${cmd.spokenHint}`, 'warn');
+        }
+      },
+    });
+  } catch {
+    // mcp bridge unavailable (standalone preview / older SDK)
+  }
+
+  const qsMode = new URLSearchParams(window.location.search).get('mode');
+  let savedMode = null;
+  try {
+    savedMode = await sdk.load?.('game-mode');
+  } catch {
+    savedMode = null;
+  }
+  const startMode = qsMode === 'courier' || qsMode === 'classic' ? qsMode : savedMode;
+
+  loadNextRound(startMode !== 'courier');
+  if (startMode === 'courier') {
+    await setGameMode('courier', { persist: false });
+  }
 }
 
 void boot();

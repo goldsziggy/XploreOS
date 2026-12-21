@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Symmetry Deck 12 — XploreOS</title>
+  <link rel="stylesheet" href="/games/_sdk/game-theme.css" />
+  <style>
+    :root {
+      /* Puzzle content palette (tile faces stay on theme paper in every theme). */
+      --luk-c0: #0d9488;
+      --luk-c1: #d97706;
+      --luk-c2: #e11d48;
+      --luk-c3: #7c3aed;
+      --luk-c4: #2563eb;
+      --luk-c5: #16a34a;
+      --luk-ink: var(--xg-paper-ink);
+      --luk-face: var(--xg-paper);
+    }
+
+    .luk-main {
+      padding: 10px 14px 12px;
+      gap: 10px;
+    }
+
+    /* Deck switcher bar */
+    .luk-deckbar {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface);
+    }
+    .luk-deck-nav { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .luk-deck-title { display: flex; flex-direction: column; min-width: 0; }
+    .luk-deck-title strong { font-size: var(--xg-label); font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .luk-deck-sub { font-size: 12.5px; color: var(--xg-muted); font-weight: 600; }
+    .luk-deck-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .luk-nav-btn { min-width: 40px; padding-left: 8px; padding-right: 8px; }
+
+    .luk-split { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }
+    .luk-split > .xg-card { overflow-y: auto; }
+
+    .luk-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .luk-card-title { font-size: var(--xg-label); font-weight: 800; letter-spacing: 0.01em; }
+
+    /* 12-Tile Challenge Grid */
+    .luk-grid-wrap {
+      padding: 10px;
+      border-radius: calc(var(--xg-radius) + 4px);
+      background: var(--xg-surface-2);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
+      width: min(100%, 60vh);
+      margin: 0 auto;
+    }
+    .luk-prompt-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .luk-tile, .luk-slot {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      padding: 0;
+      border-radius: calc(var(--xg-radius) - 2px);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--luk-face);
+      color: var(--luk-ink);
+      box-shadow: var(--xg-btn-shadow), inset 0 -3px 0 rgba(0, 0, 0, 0.08);
+      transition: transform 90ms ease, box-shadow 120ms ease, opacity 120ms ease, border-color 120ms ease;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+    .luk-tile:hover, .luk-slot:hover { transform: translateY(-1px); border-color: var(--xg-accent); }
+    .luk-tile:active, .luk-slot:active { transform: translateY(1px); }
+    .luk-svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+    .luk-num {
+      position: absolute;
+      top: 3px;
+      left: 4px;
+      min-width: 18px;
+      padding: 0 4px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 18px;
+      font-family: var(--xg-font-sans);
+      color: var(--luk-ink);
+      background: var(--luk-face);
+      border: 1px solid var(--xg-border-strong);
+      pointer-events: none;
+      z-index: 1;
+    }
+    .luk-tile.is-selected {
+      border-color: var(--xg-accent);
+      box-shadow: 0 0 0 3px var(--xg-accent), var(--xg-btn-shadow);
+      transform: translateY(-2px);
+    }
+    .luk-tile.is-placed { opacity: 0.5; }
+    .luk-tile.is-placed .luk-num { background: var(--xg-accent); color: var(--xg-accent-ink); border-color: var(--xg-accent); }
+    .luk-tile.is-placed.is-selected { opacity: 1; }
+    .luk-tile.is-check {
+      opacity: 1;
+      border-color: var(--xg-warn);
+      box-shadow: 0 0 0 3px var(--xg-warn), var(--xg-btn-shadow);
+    }
+
+    .luk-tray-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--xg-muted);
+      width: min(100%, 60vh);
+      margin: 0 auto;
+    }
+    .luk-tray {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 6px;
+      width: min(100%, 60vh);
+      margin: 0 auto;
+    }
+    .luk-slot .luk-chip {
+      position: absolute;
+      right: 3px;
+      bottom: 3px;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 5px;
+      border-radius: 7px;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      background: var(--xg-accent);
+      color: var(--xg-accent-ink);
+      border: 1px solid var(--xg-border-strong);
+      box-shadow: var(--xg-btn-shadow);
+      pointer-events: none;
+    }
+    .luk-slot.has-tile .luk-chip { display: inline-flex; }
+    .luk-slot.is-drop { border-color: var(--xg-accent); box-shadow: 0 0 0 3px var(--xg-accent); }
+    .luk-slot.is-check { border-color: var(--xg-warn); box-shadow: 0 0 0 3px var(--xg-warn); }
+    .luk-slot.is-check .luk-chip { background: var(--xg-warn); color: var(--xg-paper-ink); }
+
+    .is-pulse { animation: luk-pulse 900ms ease-in-out 4; border-color: var(--xg-warn) !important; }
+    @keyframes luk-pulse {
+      0%, 100% { box-shadow: 0 0 0 2px var(--xg-warn); }
+      50% { box-shadow: 0 0 0 5px var(--xg-warn), 0 0 18px var(--xg-warn); }
+    }
+
+    /* Verification Pattern · 3D Flipped View */
+    .luk-flip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      color: var(--xg-ink);
+      border-radius: 999px;
+      padding: 4px 6px 4px 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .luk-switch {
+      position: relative;
+      width: 38px;
+      height: 22px;
+      border-radius: 999px;
+      background: var(--xg-border-strong);
+      transition: background 160ms ease;
+      flex: none;
+    }
+    .luk-switch i {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--xg-surface);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: transform 160ms ease;
+    }
+    .luk-flip-toggle[aria-checked="true"] .luk-switch { background: var(--xg-ok); }
+    .luk-flip-toggle[aria-checked="true"] .luk-switch i { transform: translateX(16px); }
+
+    .luk-stage {
+      position: relative;
+      flex: 1;
+      min-height: 220px;
+      perspective: 1100px;
+    }
+    .luk-flipper {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      transition: transform 560ms cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+    .luk-flipper.is-flipped { transform: rotateY(180deg); }
+    .luk-face {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      border-radius: var(--xg-radius);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border: var(--xg-border-width) solid var(--xg-border);
+      background: var(--xg-surface-2);
+      overflow: hidden;
+    }
+    .luk-back { transform: rotateY(180deg); perspective: 900px; }
+
+    .luk-case {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      padding: 12px;
+      width: min(92%, 380px);
+      border-radius: calc(var(--xg-radius) + 4px);
+      background: var(--xg-surface);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      box-shadow: var(--xg-shadow);
+    }
+    .luk-socket {
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      background: transparent;
+      border-radius: 9px;
+      border: 2px dashed var(--xg-border-strong);
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--xg-muted);
+    }
+    .luk-socket.has-tile {
+      border-style: solid;
+      background: var(--luk-face);
+      color: var(--luk-ink);
+      box-shadow: var(--xg-btn-shadow);
+    }
+    .luk-socket.is-check { border-color: var(--xg-warn); box-shadow: 0 0 0 3px var(--xg-warn); }
+    .luk-case-caption {
+      grid-column: 1 / -1;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--xg-muted);
+    }
+
+    .luk-board {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 9px;
+      padding: 14px;
+      width: min(90%, 380px);
+      border-radius: 18px;
+      background: var(--xg-surface-elev);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      box-shadow: 0 18px 30px rgba(0, 0, 0, 0.35);
+      transform: rotateX(26deg);
+      transform-origin: 50% 60%;
+    }
+    .luk-cell {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      padding: 4px;
+      color: var(--xg-muted);
+      background: var(--xg-surface-2);
+      border: 2px solid var(--xg-border);
+      opacity: 0.6;
+    }
+    .luk-cell .luk-mandala { width: 100%; height: 100%; display: block; }
+    .luk-cell.is-ok {
+      opacity: 1;
+      color: var(--xg-ok);
+      border-color: var(--xg-ok);
+      box-shadow: 0 0 0 1px var(--xg-ok), 0 0 14px var(--xg-ok);
+    }
+    .luk-cell.is-bad {
+      opacity: 1;
+      color: var(--xg-warn);
+      border-color: var(--xg-warn);
+      box-shadow: 0 0 0 1px var(--xg-warn), 0 0 12px var(--xg-warn);
+    }
+    .luk-cell.is-pulse {
+      opacity: 1;
+      color: var(--xg-warn);
+      border-color: var(--xg-warn);
+    }
+    .luk-board-badge {
+      position: absolute;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+    }
+
+    /* Embedded Co-Pilot strip */
+    .luk-copilot {
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 10px 12px;
+      border-radius: var(--xg-radius);
+      border: var(--xg-border-width) solid var(--xg-border-strong);
+      background: var(--xg-surface-2);
+    }
+    .luk-copilot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .luk-mcp-tag {
+      font-family: var(--xg-font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 6px;
+      color: var(--xg-muted);
+      border: 1px solid var(--xg-border);
+      background: var(--xg-surface);
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .luk-mcp-tag.is-active { color: var(--xg-warn); border-color: var(--xg-warn); }
+    .luk-badge { font-size: 12px; font-weight: 700; color: var(--xg-muted); }
+    .luk-badge.is-live { color: var(--xg-ok); }
+    .luk-hint {
+      font-size: calc(var(--xg-body) * 0.9);
+      font-weight: 600;
+      line-height: 1.35;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--xg-border);
+      background: var(--xg-surface);
+      min-height: 2.6em;
+    }
+    .luk-copilot-row { display: flex; align-items: center; gap: 10px; }
+    .luk-nudge { flex: none; }
+    .luk-nudge[aria-busy="true"] { opacity: 0.7; }
+    .luk-wave {
+      flex: 1;
+      min-width: 0;
+      height: 30px;
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      overflow: hidden;
+    }
+    .luk-wave span {
+      flex: 1;
+      min-width: 1px;
+      border-radius: 2px;
+      background: var(--xg-accent);
+      opacity: 0.85;
+      transform-origin: 50% 50%;
+    }
+    .luk-wave span.is-warm { background: var(--xg-warn); }
+    .luk-wave.is-busy span { animation: luk-wave 700ms ease-in-out infinite alternate; }
+    @keyframes luk-wave { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+    .luk-talk {
+      align-self: center;
+      border: 1px solid transparent;
+      background: transparent;
+      padding: 3px 10px;
+      border-radius: 999px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--xg-muted);
+    }
+    .luk-talk:hover { color: var(--xg-ink); border-color: var(--xg-border); }
+
+    @media (prefers-reduced-motion: reduce) {
+      .luk-flipper { transition: none; }
+      .is-pulse, .luk-wave.is-busy span { animation: none; }
+    }
+
+    @media (max-width: 780px) {
+      .luk-split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="xg-app">
+    <header id="topbar"></header>
+    <main class="xg-main luk-main">
+      <section class="luk-deckbar" aria-label="Deck switcher">
+        <div class="luk-deck-nav">
+          <button type="button" class="xg-btn xg-btn-sm luk-nav-btn" id="prevDeckBtn" aria-label="Previous deck" title="Previous deck ( [ )">◀</button>
+          <div class="luk-deck-title">
+            <strong id="deckTitle">Symmetry Deck 12</strong>
+            <span class="luk-deck-sub" id="deckSub">Visual Logic &amp; Spatial Analogies</span>
+          </div>
+          <button type="button" class="xg-btn xg-btn-sm luk-nav-btn" id="nextDeckBtn" aria-label="Next deck" title="Next deck ( ] )">▶</button>
+        </div>
+        <div class="luk-deck-meta">
+          <span class="xg-pill" id="kindPill">◐ Pattern Match</span>
+          <span class="xg-pill" id="placedPill">0/12 placed</span>
+          <span class="xg-pill ok" id="clearedPill">0/190 cleared</span>
+          <button type="button" class="xg-btn xg-btn-sm" id="readBtn" title="Hear how to play">🔊</button>
+          <button type="button" class="xg-btn xg-btn-sm" id="resetBtn" title="Take all tiles back">↺ Reset</button>
+        </div>
+      </section>
+
+      <div class="xg-split luk-split">
+        <section class="xg-card" aria-label="12-Tile Challenge Grid">
+          <div class="luk-card-head">
+            <span class="luk-card-title">12-Tile Challenge Grid</span>
+            <span class="xg-pill" id="statusPill">Pick a tile</span>
+          </div>
+          <div class="luk-grid-wrap">
+            <div class="luk-prompt-grid" id="promptGrid" role="group" aria-label="Numbered prompt tiles"></div>
+          </div>
+          <div class="luk-tray-label"><span>Answer Tray</span><span>tile → match ↓</span></div>
+          <div class="luk-tray" id="answerTray" role="group" aria-label="Answer tray"></div>
+        </section>
+
+        <section class="xg-card" aria-label="Verification Pattern">
+          <div class="luk-card-head">
+            <span class="luk-card-title">Verification Pattern · 3D Flipped View</span>
+            <button type="button" class="luk-flip-toggle" id="flipBtn" role="switch" aria-checked="false" title="Flip the case to check (F)">
+              <span>Flip Case (F)</span><span class="luk-switch"><i></i></span>
+            </button>
+          </div>
+          <div class="luk-stage">
+            <div class="luk-flipper" id="flipper">
+              <div class="luk-face luk-front"><div class="luk-case" id="caseFront"></div></div>
+              <div class="luk-face luk-back">
+                <div class="luk-board" id="caseBack"></div>
+                <span class="xg-pill luk-board-badge" id="boardBadge">0/12</span>
+              </div>
+            </div>
+          </div>
+          <div class="luk-copilot" aria-label="Sparky Co-Pilot">
+            <div class="luk-copilot-head">
+              <span class="luk-mcp-tag" id="mcpTag">[mcp: idle]</span>
+              <span class="luk-badge" id="copilotBadge">✦ Sparky · Offline Tutor</span>
+            </div>
+            <div class="luk-hint" id="hintText" aria-live="polite">Pick a numbered tile, then tap its match in the tray. Flip the case to check!</div>
+            <div class="luk-copilot-row">
+              <button type="button" class="xg-btn xg-btn-sm xg-btn-primary luk-nudge" id="nudgeBtn">✦ Nudge Me</button>
+              <div class="luk-wave" id="wave" aria-hidden="true"></div>
+            </div>
+            <button type="button" class="luk-talk" id="talkLabel">🎙 Hold Right Cmd to Talk</button>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

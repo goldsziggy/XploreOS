@@ -1,8 +1,41 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { AgeTheme, GuideCue, HomeschoolLineId } from '@xploreos/shared';
-import { Check, ChevronLeft, Clock } from 'lucide-react';
+import type { AgeTheme, DailyBatchedAssignment, GuideCue, HomeschoolLineId } from '@xploreos/shared';
+import { Check, ChevronLeft, Clock, Play } from 'lucide-react';
 import { claimChecklistItem, fetchKidChecklist, speakText } from '../utils/api';
+import { fetchKidCurriculumToday, type KidCurriculumToday } from '../utils/curriculum-api';
 import { uiSfx } from '../utils/sound-fx';
+
+function capitalize(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function isAssignmentDone(a: DailyBatchedAssignment): boolean {
+  return a.status === 'done' || a.status === 'approved';
+}
+
+/** Mock 22/23 card copy: `Animal Poems · 2/2 Done`, `Symmetry Deck 12 · 28/190`, `Ancient Chronicle · Ch 12`. */
+function describeAssignment(a: DailyBatchedAssignment): { title: string; meta: string } {
+  const unit = capitalize(a.unitLabel || 'Unit');
+  const due = Math.max(1, a.unitsDueToday);
+  if (isAssignmentDone(a)) {
+    return {
+      title: due > 1 ? `${a.title} · ${Math.min(a.unitsCompletedToday, due)}/${due} Done` : `${a.title} · Done`,
+      meta: a.status === 'approved' ? 'Approved by a grown-up' : 'Completed today',
+    };
+  }
+  if (a.status === 'staged_review') {
+    return { title: a.title, meta: 'Waiting for a grown-up to look' };
+  }
+  const progress =
+    a.totalCourseUnits && a.totalCourseUnits > 0
+      ? `${a.title} · ${a.completedCourseUnits}/${a.totalCourseUnits}`
+      : `${a.title} · ${unit} ${a.currentUnitStart}`;
+  const batch = due > 1 ? ` · ${a.unitsCompletedToday}/${due} today` : '';
+  if (a.status === 'in_progress') {
+    return { title: progress, meta: `Active · ${unit} #${a.currentUnitStart}${batch}` };
+  }
+  return { title: progress, meta: `${unit} ${a.currentUnitStart}${batch}` };
+}
 
 const STATUS_LABEL: Record<string, string> = {
   open: 'To do',
@@ -75,10 +108,30 @@ export const DailyChecklist: React.FC<{
   guideOverride?: string;
   collapsed: boolean;
   refreshNonce?: number;
+  /** Bumped on `/ws/kid` CURRICULUM_UPDATED so batched curriculum cards refresh instantly. */
+  curriculumRefreshNonce?: number;
   onToggleCollapse: () => void;
   onSummaryChange?: (done: number, total: number) => void;
-}> = React.memo(({ theme, childName, guideOverride, collapsed, refreshNonce = 0, onToggleCollapse, onSummaryChange }) => {
+  /** Click-to-launch straight into `assignment.launchTarget`. */
+  onLaunchAssignment?: (assignment: DailyBatchedAssignment) => void;
+  /** Reports the latest `/api/kid/curriculum/today` payload (week number, MCP live state). */
+  onCurriculumChange?: (today: KidCurriculumToday) => void;
+}> = React.memo(({
+  theme,
+  childName,
+  guideOverride,
+  collapsed,
+  refreshNonce = 0,
+  curriculumRefreshNonce = 0,
+  onToggleCollapse,
+  onSummaryChange,
+  onLaunchAssignment,
+  onCurriculumChange,
+}) => {
   const [list, setList] = useState<ChecklistPayload | null>(null);
+  const [curriculum, setCurriculum] = useState<KidCurriculumToday | null>(null);
+  const onCurriculumChangeRef = useRef(onCurriculumChange);
+  onCurriculumChangeRef.current = onCurriculumChange;
   const [speech, setSpeech] = useState<string>('');
   const [guideId, setGuideId] = useState(guideOverride || 'tumble');
   const [lines, setLines] = useState<string[]>(FALLBACK_LINES);
@@ -115,8 +168,14 @@ export const DailyChecklist: React.FC<{
   useEffect(() => {
     let stop = false;
     const load = async () => {
-      const payload = (await fetchKidChecklist()) as ChecklistPayload | null;
-      if (!stop) apply(payload);
+      const [payload, today] = await Promise.all([
+        fetchKidChecklist() as Promise<ChecklistPayload | null>,
+        fetchKidCurriculumToday(),
+      ]);
+      if (stop) return;
+      apply(payload);
+      setCurriculum(today);
+      onCurriculumChangeRef.current?.(today);
     };
     void load();
     const timer = window.setInterval(() => {
@@ -127,7 +186,7 @@ export const DailyChecklist: React.FC<{
       stop = true;
       window.clearInterval(timer);
     };
-  }, [apply, childName, refreshNonce]);
+  }, [apply, childName, refreshNonce, curriculumRefreshNonce]);
 
   useEffect(() => {
     let stop = false;
@@ -143,18 +202,26 @@ export const DailyChecklist: React.FC<{
     };
   }, [guideId]);
 
-  const items = list ? list.items : FALLBACK_ITEMS;
+  // Curriculum kit enrolled? (backward compatible: no kit -> classic homeschool checklist only)
+  const curriculumActive = Boolean(curriculum?.ok && curriculum.weekNumber > 0);
+  const assignments: DailyBatchedAssignment[] = curriculumActive ? curriculum?.assignments ?? [] : [];
+  const items = list ? list.items : curriculumActive ? [] : FALLBACK_ITEMS;
   const doneCount = items.filter((item) => item.status === 'done' || item.status === 'approved').length;
+  const assignmentsDone = assignments.filter(isAssignmentDone).length;
+  const totalDone = doneCount + assignmentsDone;
+  const totalCount = items.length + assignments.length;
   const bonusCoins = list ? list.bonusCoins : 10;
 
   const onSummaryChangeRef = useRef(onSummaryChange);
   onSummaryChangeRef.current = onSummaryChange;
 
   useEffect(() => {
-    onSummaryChangeRef.current?.(doneCount, items.length);
-  }, [doneCount, items.length]);
+    onSummaryChangeRef.current?.(totalDone, totalCount);
+  }, [totalDone, totalCount]);
 
   if (collapsed) return null;
+
+  const headerTitle = curriculumActive ? `Today · Week ${curriculum?.weekNumber}` : 'Today';
 
   return (
     <aside
@@ -182,7 +249,9 @@ export const DailyChecklist: React.FC<{
 
       {/* TODAY Header + Collapse Control */}
       <div className="check-section-bar">
-        <span className="check-section-title">Today</span>
+        <span className="check-section-title" data-testid="checklist-week-title">
+          {headerTitle}
+        </span>
         <button
           type="button"
           data-testid="checklist-collapse-btn"
@@ -204,51 +273,161 @@ export const DailyChecklist: React.FC<{
         </p>
       ) : null}
 
-      <ul className="check-list">
-        {items.length === 0 ? (
-          <li className="check-empty">All clear for today. Explore freely!</li>
-        ) : (
-          items.map((item) => {
-            const isDone = item.status === 'done' || item.status === 'approved';
-            const isWaiting = item.status === 'awaiting_parent' || item.status === 'turned_in' || item.status === 'sent_back';
-            const canClaim = Boolean(list) && item.kind === 'offline' && (item.status === 'open' || item.status === 'sent_back');
+      {curriculumActive && (curriculum?.weekLabel || totalCount > 0) ? (
+        <p className="check-meta" data-testid="checklist-week-meta" style={{ margin: '0 0 2px', padding: '0 14px 4px' }}>
+          {curriculum?.weekLabel ? `${curriculum.weekLabel} · ` : ''}
+          {totalDone} of {totalCount} completed
+        </p>
+      ) : null}
 
+      {curriculumActive && curriculum?.isBreakWeek ? (
+        <p className="check-speech" role="status" data-testid="checklist-break-week">
+          Break week! No school cards today. Rest, play, and explore.
+        </p>
+      ) : null}
+
+      {assignments.length > 0 ? (
+        <ul className="check-list check-curriculum-list" data-testid="checklist-curriculum-list">
+          {assignments.map((a) => {
+            const done = isAssignmentDone(a);
+            const active = a.status === 'in_progress';
+            const staged = a.status === 'staged_review';
+            const copy = describeAssignment(a);
+            const launch = () => {
+              if (!onLaunchAssignment) return;
+              uiSfx.clickThunk();
+              onLaunchAssignment(a);
+            };
             return (
-              <li key={item.id} className={`check-item status-${item.status}`} data-kind={item.kind}>
-                <span className={`check-circle ${isDone ? 'done' : isWaiting ? 'waiting' : ''}`} aria-hidden="true">
-                  {isDone ? <Check size={12} strokeWidth={3} /> : isWaiting ? <Clock size={11} /> : null}
+              <li
+                key={a.enrollmentId}
+                className={`check-item check-curriculum-item status-${a.status}`}
+                data-kind="curriculum"
+                data-testid={`curriculum-card-${a.slug}`}
+                data-launch-target={a.launchTarget}
+                role={onLaunchAssignment ? 'button' : undefined}
+                tabIndex={onLaunchAssignment ? 0 : undefined}
+                aria-label={`${copy.title}. ${copy.meta}`}
+                onMouseEnter={onLaunchAssignment ? () => uiSfx.hoverPop() : undefined}
+                onClick={launch}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    launch();
+                  }
+                }}
+                style={{
+                  cursor: onLaunchAssignment ? 'pointer' : 'default',
+                  padding: '7px 8px',
+                  outlineOffset: 2,
+                  ...(done
+                    ? { boxShadow: 'inset 0 0 0 1.5px var(--xplore-semantic-ok)' }
+                    : active
+                      ? { boxShadow: 'inset 0 0 0 1.5px var(--xplore-accent-cyan, var(--xplore-accent))' }
+                      : null),
+                }}
+              >
+                <span
+                  className={`check-circle ${done ? 'done' : staged ? 'waiting' : ''}`}
+                  aria-hidden="true"
+                  style={active ? { color: 'var(--xplore-accent-cyan, var(--xplore-accent))' } : undefined}
+                >
+                  {done ? <Check size={12} strokeWidth={3} /> : staged ? <Clock size={11} /> : active ? <Play size={11} fill="currentColor" /> : null}
                 </span>
                 <div className="check-copy">
-                  <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
-                  {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting) && (
-                    <span className="check-meta">
-                      {isWaiting ? STATUS_LABEL[item.status] : ''}
-                      {item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressMinutes}/${item.targetMinutes}m` : ''}
-                      {item.targetCount && !item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressCount}/${item.targetCount}` : ''}
-                      {item.parentNote ? ` · ${item.parentNote}` : ''}
-                    </span>
-                  )}
+                  <span
+                    className={`check-title ${done ? 'is-done' : ''}`}
+                    style={done ? { color: 'var(--xplore-semantic-ok)', textDecoration: 'none' } : undefined}
+                  >
+                    {copy.title}
+                  </span>
+                  <span className="check-meta">{copy.meta}</span>
                 </div>
-                {canClaim ? (
-                  <button
-                    type="button"
-                    className="xploreos-pill-btn xploreos-pill-green"
-                    style={{ padding: '4px 9px', fontSize: 11.5 }}
-                    onClick={() => {
-                      uiSfx.clickThunk();
-                      void claimChecklistItem(item.id).then(() =>
-                        fetchKidChecklist().then((payload) => apply(payload as ChecklistPayload | null))
-                      );
+                {active || staged ? (
+                  <span
+                    data-testid="curriculum-card-pill"
+                    style={{
+                      flex: '0 0 auto',
+                      padding: '2px 7px',
+                      borderRadius: 999,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                      color: 'var(--xplore-semantic-warn)',
+                      border: '1px solid var(--xplore-semantic-warn)',
                     }}
                   >
-                    Done
-                  </button>
+                    {staged ? 'In Review' : 'In Progress'}
+                  </span>
+                ) : !done && a.rewardCoins > 0 ? (
+                  <span
+                    style={{
+                      flex: '0 0 auto',
+                      padding: '2px 7px',
+                      borderRadius: 999,
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      whiteSpace: 'nowrap',
+                      color: 'var(--xplore-semantic-ok)',
+                      border: '1px solid var(--xplore-semantic-ok)',
+                    }}
+                  >
+                    +{a.rewardCoins} Coins
+                  </span>
                 ) : null}
               </li>
             );
-          })
-        )}
-      </ul>
+          })}
+        </ul>
+      ) : null}
+
+      {items.length > 0 || assignments.length === 0 ? (
+        <ul className="check-list">
+          {items.length === 0 ? (
+            <li className="check-empty">All clear for today. Explore freely!</li>
+          ) : (
+            items.map((item) => {
+              const isDone = item.status === 'done' || item.status === 'approved';
+              const isWaiting = item.status === 'awaiting_parent' || item.status === 'turned_in' || item.status === 'sent_back';
+              const canClaim = Boolean(list) && item.kind === 'offline' && (item.status === 'open' || item.status === 'sent_back');
+
+              return (
+                <li key={item.id} className={`check-item status-${item.status}`} data-kind={item.kind}>
+                  <span className={`check-circle ${isDone ? 'done' : isWaiting ? 'waiting' : ''}`} aria-hidden="true">
+                    {isDone ? <Check size={12} strokeWidth={3} /> : isWaiting ? <Clock size={11} /> : null}
+                  </span>
+                  <div className="check-copy">
+                    <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
+                    {(item.targetMinutes || item.targetCount || item.parentNote || isWaiting) && (
+                      <span className="check-meta">
+                        {isWaiting ? STATUS_LABEL[item.status] : ''}
+                        {item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressMinutes}/${item.targetMinutes}m` : ''}
+                        {item.targetCount && !item.targetMinutes ? `${isWaiting ? ' · ' : ''}${item.progressCount}/${item.targetCount}` : ''}
+                        {item.parentNote ? ` · ${item.parentNote}` : ''}
+                      </span>
+                    )}
+                  </div>
+                  {canClaim ? (
+                    <button
+                      type="button"
+                      className="xploreos-pill-btn xploreos-pill-green"
+                      style={{ padding: '4px 9px', fontSize: 11.5 }}
+                      onClick={() => {
+                        uiSfx.clickThunk();
+                        void claimChecklistItem(item.id).then(() =>
+                          fetchKidChecklist().then((payload) => apply(payload as ChecklistPayload | null))
+                        );
+                      }}
+                    >
+                      Done
+                    </button>
+                  ) : null}
+                </li>
+              );
+            })
+          )}
+        </ul>
+      ) : null}
 
       {(list?.work ?? []).some((piece) => !piece.dayItemId && piece.status !== 'approved') ? (
         <div className="check-work-list">
@@ -264,14 +443,14 @@ export const DailyChecklist: React.FC<{
 
       <div className="check-footer">
         <span>
-          {items.length > 0 ? `${doneCount} of ${items.length} done` : 'No items set'}
+          {totalCount > 0 ? `${totalDone} of ${totalCount} done` : 'No items set'}
           {bonusCoins > 0 ? ` · ${list?.bonusAwarded ? 'Bonus earned' : `+${bonusCoins} Coins`}` : ''}
         </span>
-        {items.length > 0 && (
+        {totalCount > 0 && (
           <div className="check-progress-track" aria-hidden="true">
             <div
               className="check-progress-fill"
-              style={{ width: `${Math.round((doneCount / Math.max(1, items.length)) * 100)}%` }}
+              style={{ width: `${Math.round((totalDone / Math.max(1, totalCount)) * 100)}%` }}
             />
           </div>
         )}
