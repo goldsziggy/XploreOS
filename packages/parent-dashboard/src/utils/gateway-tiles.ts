@@ -66,8 +66,9 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     accent: 'blue',
     shortcut: '4',
     pivots: [
+      { id: 'setup', label: 'Setup Wizard' },
       { id: 'bots', label: 'Bots & gbot' },
-      { id: 'grokbot-auth', label: 'Grokbot Login' },
+      { id: 'terminal', label: 'CLI Terminal' },
       { id: 'transcript', label: 'Transcript' },
       { id: 'guardrails', label: 'Guardrails' },
     ],
@@ -133,8 +134,9 @@ export function computeLiveTileSummaries(params: {
   overview: AdminOverview;
   activeChild?: DashboardChild;
   homeschoolSummary?: HomeschoolDaySummary | null;
+  onboardingSkipped?: boolean;
 }): Record<GatewayTileId, LiveTileSummary> {
-  const { overview, activeChild, homeschoolSummary } = params;
+  const { overview, activeChild, homeschoolSummary, onboardingSkipped } = params;
   const freeExplore = Boolean(
     overview.overrides?.freeExploreMode ?? overview.policies.freeExploreMode
   );
@@ -212,16 +214,21 @@ export function computeLiveTileSummaries(params: {
   let sparkyTone: TilePillTone = 'ok';
   let sparkyAttention: 'warn' | 'danger' | undefined;
   let sparkyDefaultTab = 'bots';
-  if (!sparkyEnabled) {
+  if (onboardingSkipped) {
+    sparkyStatus = 'Finish Setup';
+    sparkyTone = 'warn';
+    sparkyAttention = 'warn';
+    sparkyDefaultTab = 'setup';
+  } else if (!sparkyEnabled) {
     sparkyStatus = 'Paused';
     sparkyTone = 'danger';
     sparkyAttention = 'danger';
-    sparkyDefaultTab = 'bots';
+    sparkyDefaultTab = 'setup';
   } else if (needsGrokSignIn) {
     sparkyStatus = 'Sign-In Needed';
     sparkyTone = 'warn';
     sparkyAttention = 'warn';
-    sparkyDefaultTab = 'grokbot-auth';
+    sparkyDefaultTab = 'setup';
   } else {
     sparkyStatus = `${shortCompanion} · Active`;
     sparkyTone = 'ok';

@@ -274,11 +274,19 @@ export const DEFAULT_GROKBOT_SESSION: GrokbotSessionStatus = {
   clientKind: 'none',
   serviceState: 'stopped',
   authState: 'needs_login',
+  signedInDetected: false,
+  profileSynced: false,
   cliHealthy: false,
+  gatewayAuthPresent: false,
+  grokBotAppSession: { present: false, usable: false },
+  discoveredUsersCount: 0,
+  discoveredBots: [],
+  activeBotId: null,
   activeAuthMode: 'none',
   authStreamWsPath: null,
   lastCheckedAt: new Date(0).toISOString(),
   lastAuthError: null,
+  suggestedFix: null,
 };
 
 function asArray<T>(val: unknown): T[] {
@@ -781,13 +789,49 @@ export function normalizeGrokbotSession(rawInput: unknown): GrokbotSessionStatus
           ? 'chromium-fallback'
           : 'native'
         : 'none';
+  const rawAppSess =
+    raw.grokBotAppSession && typeof raw.grokBotAppSession === 'object'
+      ? (raw.grokBotAppSession as Record<string, unknown>)
+      : null;
+  const grokBotAppSession: GrokbotSessionStatus['grokBotAppSession'] = {
+    present: Boolean(rawAppSess?.present ?? false),
+    usable: Boolean(rawAppSess?.usable ?? false),
+    ...(typeof rawAppSess?.code === 'string' && rawAppSess.code.trim()
+      ? { code: rawAppSess.code.trim() }
+      : {}),
+    ...(typeof rawAppSess?.error === 'string' && rawAppSess.error.trim()
+      ? { error: rawAppSess.error.trim() }
+      : {}),
+  };
+  const discoveredBots: GrokbotSessionStatus['discoveredBots'] = Array.isArray(raw.discoveredBots)
+    ? raw.discoveredBots
+        .filter((b): b is Record<string, unknown> => Boolean(b) && typeof b === 'object')
+        .map((b) => ({
+          id: String(b.id ?? b.agentId ?? ''),
+          name: String(b.name ?? b.id ?? 'Bot'),
+          status: String(b.status ?? 'ready'),
+          ...(typeof b.title === 'string' && b.title.trim() ? { title: b.title.trim() } : {}),
+          ...(typeof b.description === 'string' ? { description: b.description } : {}),
+          ...(typeof b.avatarColor === 'string' ? { avatarColor: b.avatarColor } : {}),
+          ...(typeof b.avatarShape === 'string' ? { avatarShape: b.avatarShape } : {}),
+        }))
+        .filter((b) => b.id.length > 0)
+    : [];
   return {
     appInstalled: Boolean(raw.appInstalled ?? false),
     appVersion: typeof raw.appVersion === 'string' && raw.appVersion.trim() ? raw.appVersion.trim() : null,
     clientKind,
     serviceState,
     authState,
+    signedInDetected: Boolean(raw.signedInDetected ?? false),
+    profileSynced: Boolean(raw.profileSynced ?? false),
     cliHealthy: Boolean(raw.cliHealthy ?? false),
+    gatewayAuthPresent: Boolean(raw.gatewayAuthPresent ?? false),
+    grokBotAppSession,
+    discoveredUsersCount: Math.max(0, Math.round(Number(raw.discoveredUsersCount ?? 0) || 0)),
+    discoveredBots,
+    activeBotId:
+      typeof raw.activeBotId === 'string' && raw.activeBotId.trim() ? raw.activeBotId.trim() : null,
     activeAuthMode,
     authStreamWsPath:
       typeof raw.authStreamWsPath === 'string' && raw.authStreamWsPath.trim()
@@ -799,6 +843,8 @@ export function normalizeGrokbotSession(rawInput: unknown): GrokbotSessionStatus
         : new Date().toISOString(),
     lastAuthError:
       typeof raw.lastAuthError === 'string' && raw.lastAuthError.trim() ? raw.lastAuthError : null,
+    suggestedFix:
+      typeof raw.suggestedFix === 'string' && raw.suggestedFix.trim() ? raw.suggestedFix.trim() : null,
   };
 }
 
@@ -2085,13 +2131,71 @@ export async function logoutDashboard(): Promise<void> {
   }
 }
 
-export async function fetchGrokbotSessionStatus(): Promise<GrokbotSessionStatus> {
-  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/status');
+export async function fetchGrokbotSessionStatus(force = false): Promise<GrokbotSessionStatus> {
+  const qs = force ? '?force=1' : '';
+  const raw = await apiRequest<Record<string, unknown>>(`/api/admin/grokbot/status${qs}`);
   return normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION };
 }
 
+export async function autofixGrokbotSession(): Promise<{
+  ok: boolean;
+  fixed: boolean;
+  actionsTaken: string[];
+  session: GrokbotSessionStatus;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/autofix', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    fixed: Boolean(raw.fixed ?? false),
+    actionsTaken: Array.isArray(raw.actionsTaken) ? raw.actionsTaken.map((s) => String(s)) : [],
+    session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
+  };
+}
+
+export async function runGrokbotOnboardingTestPrompt(payload?: {
+  agentId?: string;
+  prompt?: string;
+  profileId?: string;
+}): Promise<GrokbotTestPromptResult> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/test-prompt', {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt: payload?.prompt?.trim() || 'Say hi in 1 short sentence',
+      ...(payload?.agentId ? { agentId: payload.agentId } : {}),
+      ...(payload?.profileId ? { profileId: payload.profileId } : {}),
+    }),
+  });
+  const gc =
+    raw.guardrailCheck && typeof raw.guardrailCheck === 'object'
+      ? (raw.guardrailCheck as Record<string, unknown>)
+      : null;
+  const durationMs = Math.max(0, Math.round(Number(raw.durationMs ?? raw.latencyMs ?? 0) || 0));
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    mode: raw.mode === 'live' ? 'live' : 'mock',
+    agentId: String(raw.agentId ?? payload?.agentId ?? ''),
+    botName: String(raw.botName ?? raw.agentId ?? 'Sparky'),
+    prompt: String(raw.prompt ?? payload?.prompt ?? 'Say hi in 1 short sentence'),
+    reply: String(raw.reply ?? ''),
+    durationMs,
+    latencyMs: Math.max(0, Math.round(Number(raw.latencyMs ?? durationMs) || durationMs)),
+    guardrailCheck: gc
+      ? {
+          verified: Boolean(gc.verified ?? true),
+          linksBlocked: Math.max(0, Math.round(Number(gc.linksBlocked ?? 0) || 0)),
+          piiRedacted: Boolean(gc.piiRedacted ?? true),
+          ageFiltered: Boolean(gc.ageFiltered ?? true),
+        }
+      : { verified: true, linksBlocked: 0, piiRedacted: true, ageFiltered: true },
+    ...(typeof raw.error === 'string' && raw.error.trim() ? { error: raw.error.trim() } : {}),
+  };
+}
+
 export async function startGrokbotAuth(
-  mode: 'remote_stream' = 'remote_stream'
+  mode: 'remote_stream' | 'local_display' = 'remote_stream'
 ): Promise<{ ok: boolean; session: GrokbotSessionStatus }> {
   const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/auth/start', {
     method: 'POST',

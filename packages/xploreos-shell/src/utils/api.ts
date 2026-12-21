@@ -1916,12 +1916,58 @@ export interface ParentGrokbotSessionResult {
   error?: string;
 }
 
-export async function fetchParentGrokbotStatus(token: string): Promise<ParentGrokbotSessionResult> {
-  const res = await parentJson(token, '/api/kid/parent/grokbot/status', 'GET');
+export async function fetchParentGrokbotStatus(
+  token: string,
+  force = false
+): Promise<ParentGrokbotSessionResult> {
+  const qs = force ? '?force=1' : '';
+  const res = await parentJson(token, `/api/kid/parent/grokbot/status${qs}`, 'GET');
   return {
     ok: res.ok,
     session: extractGrokbotSession(res.json),
     error: res.error,
+  };
+}
+
+export interface ParentGrokbotAutofixResult extends ParentGrokbotSessionResult {
+  fixed?: boolean;
+  actionsTaken?: string[];
+}
+
+export async function autofixParentGrokbot(token: string): Promise<ParentGrokbotAutofixResult> {
+  const res = await parentJson(token, '/api/kid/parent/grokbot/autofix', 'POST', {}, 30_000);
+  return {
+    ok: res.ok,
+    fixed: Boolean(res.json.fixed),
+    actionsTaken: Array.isArray(res.json.actionsTaken)
+      ? res.json.actionsTaken.map((s) => String(s))
+      : [],
+    session: extractGrokbotSession(res.json),
+    error: res.error,
+  };
+}
+
+export interface ParentTerminalTicketResult {
+  ok: boolean;
+  wsUrl?: string;
+  adminToken?: string;
+  adminPort?: number;
+  error?: string;
+}
+
+export async function fetchParentTerminalTicket(
+  token: string,
+  mode: 'gbot' | 'admin' = 'gbot'
+): Promise<ParentTerminalTicketResult> {
+  const res = await parentJson(token, '/api/kid/parent/terminal-ticket', 'POST', { mode }, 10_000);
+  if (!res.ok) {
+    return { ok: false, error: res.error ?? 'Could not open Parent CLI session' };
+  }
+  return {
+    ok: true,
+    wsUrl: typeof res.json.wsUrl === 'string' ? res.json.wsUrl : undefined,
+    adminToken: typeof res.json.adminToken === 'string' ? res.json.adminToken : undefined,
+    adminPort: typeof res.json.adminPort === 'number' ? res.json.adminPort : 8443,
   };
 }
 
@@ -2134,6 +2180,11 @@ export async function testParentGrokbotPrompt(
   if (!res.ok) {
     return { ok: false, error: res.error };
   }
+  const gc =
+    res.json.guardrailCheck && typeof res.json.guardrailCheck === 'object'
+      ? (res.json.guardrailCheck as Record<string, unknown>)
+      : null;
+  const durationMs = typeof res.json.durationMs === 'number' ? res.json.durationMs : 0;
   return {
     ok: true,
     result: {
@@ -2143,7 +2194,63 @@ export async function testParentGrokbotPrompt(
       botName: typeof res.json.botName === 'string' ? res.json.botName : 'Sparky',
       prompt: typeof res.json.prompt === 'string' ? res.json.prompt : payload.prompt,
       reply: typeof res.json.reply === 'string' ? res.json.reply : '',
-      durationMs: typeof res.json.durationMs === 'number' ? res.json.durationMs : 0,
+      durationMs,
+      latencyMs: typeof res.json.latencyMs === 'number' ? res.json.latencyMs : durationMs,
+      guardrailCheck: gc
+        ? {
+            verified: Boolean(gc.verified ?? true),
+            linksBlocked: Math.max(0, Math.round(Number(gc.linksBlocked ?? 0) || 0)),
+            piiRedacted: Boolean(gc.piiRedacted ?? true),
+            ageFiltered: Boolean(gc.ageFiltered ?? true),
+          }
+        : undefined,
+    },
+  };
+}
+
+export async function testParentGrokbotOnboardingPrompt(
+  token: string,
+  payload?: { agentId?: string; prompt?: string; profileId?: string }
+): Promise<{ ok: boolean; result?: GrokbotTestPromptResult; error?: string }> {
+  const prompt = payload?.prompt?.trim() || 'Say hi in 1 short sentence';
+  const res = await parentJson(
+    token,
+    '/api/kid/parent/grokbot/test-prompt',
+    'POST',
+    {
+      prompt,
+      ...(payload?.agentId ? { agentId: payload.agentId } : {}),
+      ...(payload?.profileId ? { profileId: payload.profileId } : {}),
+    },
+    40_000
+  );
+  if (!res.ok) {
+    return { ok: false, error: res.error };
+  }
+  const gc =
+    res.json.guardrailCheck && typeof res.json.guardrailCheck === 'object'
+      ? (res.json.guardrailCheck as Record<string, unknown>)
+      : null;
+  const durationMs = typeof res.json.durationMs === 'number' ? res.json.durationMs : 0;
+  return {
+    ok: true,
+    result: {
+      ok: true,
+      mode: res.json.mode === 'live' ? 'live' : 'mock',
+      agentId: typeof res.json.agentId === 'string' ? res.json.agentId : (payload?.agentId ?? ''),
+      botName: typeof res.json.botName === 'string' ? res.json.botName : 'Sparky',
+      prompt: typeof res.json.prompt === 'string' ? res.json.prompt : prompt,
+      reply: typeof res.json.reply === 'string' ? res.json.reply : '',
+      durationMs,
+      latencyMs: typeof res.json.latencyMs === 'number' ? res.json.latencyMs : durationMs,
+      guardrailCheck: gc
+        ? {
+            verified: Boolean(gc.verified ?? true),
+            linksBlocked: Math.max(0, Math.round(Number(gc.linksBlocked ?? 0) || 0)),
+            piiRedacted: Boolean(gc.piiRedacted ?? true),
+            ageFiltered: Boolean(gc.ageFiltered ?? true),
+          }
+        : { verified: true, linksBlocked: 0, piiRedacted: true, ageFiltered: true },
     },
   };
 }

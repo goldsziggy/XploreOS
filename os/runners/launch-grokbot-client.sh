@@ -13,6 +13,12 @@ set -euo pipefail
 #   launch-grokbot-client.sh              Headless systemd daemon mode (< 1% idle CPU)
 #   launch-grokbot-client.sh --local-auth Launch directly onto caller's WAYLAND_DISPLAY (Workspace 9)
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -r "${SCRIPT_DIR}/grokbot-env.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "${SCRIPT_DIR}/grokbot-env.sh"
+fi
+
 PROFILE_DIR="${XPLOREOS_GROKBOT_PROFILE_DIR:-/var/lib/xploreos/grokbot-profile}"
 RUNTIME_DIR="${XPLOREOS_GROKBOT_RUNTIME_DIR:-/run/xploreos-grokbot}"
 APP_URL="${XPLOREOS_GROKBOT_APP_URL:-https://cursor.com/dashboard}"
@@ -22,10 +28,25 @@ if [[ "${1:-}" == "--local-auth" ]]; then
   LOCAL_AUTH_MODE="1"
 fi
 
-# Enforce strict root-only 0700 permissions on profile & Grok Bot config directory
+# Enforce strict root-only 0700 permissions on profile & Grok Bot config directory,
+# and keep /root/.config/Grok Bot cleanly symlinked to ${PROFILE_DIR}/Grok Bot.
 umask 077
 mkdir -p "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium" "${RUNTIME_DIR}"
 chmod 0700 "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" "${PROFILE_DIR}/chromium" "${RUNTIME_DIR}" 2>/dev/null || true
+if declare -F ensure_grokbot_profile_symlink >/dev/null 2>&1; then
+  ensure_grokbot_profile_symlink "${PROFILE_DIR}"
+elif [[ "$(id -u)" == "0" ]]; then
+  mkdir -p /root/.config
+  chmod 0700 /root/.config 2>/dev/null || true
+  if [[ -d "/root/.config/Grok Bot" && ! -L "/root/.config/Grok Bot" ]]; then
+    cp -an "/root/.config/Grok Bot/." "${PROFILE_DIR}/Grok Bot/" 2>/dev/null || true
+    rm -rf "/root/.config/Grok Bot"
+  fi
+  if [[ "$(readlink "/root/.config/Grok Bot" 2>/dev/null || true)" != "${PROFILE_DIR}/Grok Bot" ]]; then
+    ln -sfn "${PROFILE_DIR}/Grok Bot" "/root/.config/Grok Bot"
+  fi
+  chmod 0700 /root/.config "${PROFILE_DIR}" "${PROFILE_DIR}/Grok Bot" 2>/dev/null || true
+fi
 
 CLIENT_KIND="none"
 CLIENT_BIN=""

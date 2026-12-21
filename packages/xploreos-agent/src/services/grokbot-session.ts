@@ -1,10 +1,22 @@
-import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
   GrokbotSessionStatusSchema,
+  type GrokbotAppSessionCheck,
   type GrokbotConfig,
+  type GrokbotDiscoveredBot,
   type GrokbotSessionStatus,
   type ShellWsEvent,
 } from '@xploreos/shared';
@@ -50,6 +62,19 @@ export interface GrokbotBridgeAdapterLike {
   probeCli: () => Promise<GrokBotCliProbeResult>;
   getPublicConfig: () => GrokbotConfig;
   updateConfig: (input: GrokbotConfigUpdateInput) => Promise<GrokbotConfig>;
+  listParentAgents?: () => Promise<{
+    agents: Array<{
+      agentId: string;
+      name: string;
+      status?: string;
+      title?: string;
+      description?: string;
+      avatarColor?: string;
+      avatarShape?: string;
+    }>;
+    allowedAgentId?: string;
+    activeCompanion?: { agentId: string };
+  }>;
 }
 
 export interface GrokbotSwayAdapterLike {
@@ -83,6 +108,8 @@ export interface GrokbotSessionServiceOptions {
   binaryExists?: (binPath: string) => boolean;
   recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
   waitForSocketsMs?: number;
+  fetchImpl?: typeof fetch;
+  autoSyncDescriptor?: boolean;
 }
 
 interface ClientMetaInfo {
@@ -94,6 +121,534 @@ interface ClientMetaInfo {
 
 const EXPIRED_ERROR_RE =
   /expired|unauthoriz|unusable|revoked|401|invalid[\s_-]?token|incomplete[\s_-]?credentials|missing_safe_storage|account_changed/i;
+
+const DEFAULT_CURSOR_API_BASE = 'https://api2.cursor.sh';
+const SAFE_STORAGE_SALT = 'saltysalt';
+const LINUX_BASIC_TEXT_PASSWORD = 'peanuts';
+const SAFE_STORAGE_IV = Buffer.alloc(16, 32);
+
+export interface LocalGrokbotProfileInspection {
+  profileDir: string;
+  grokBotDir: string;
+  profileSynced: boolean;
+  desktopStatusPresent: boolean;
+  signedInDetected: boolean;
+  desktopAppVersion: string | null;
+  discoveredUsersCount: number;
+  activeAccountKey: string | null;
+  hasAccessToken: boolean;
+  descriptorPresent: boolean;
+  descriptorVersion: number | null;
+  descriptorEntriesCount: number;
+}
+
+export interface SyncGatewayDescriptorOptions {
+  apiBaseUrl?: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  force?: boolean;
+  appVersion?: string;
+}
+
+export interface SyncGatewayDescriptorResult {
+  synced: boolean;
+  action: 'unchanged' | 'normalized_v4_to_v3' | 'fetched_sandbox' | 'skipped_no_account' | 'error';
+  accountKey: string | null;
+  gatewayUrl?: string;
+  error?: string;
+}
+
+export interface SuggestedFixContext {
+  appInstalled: boolean;
+  serviceState: GrokbotSessionStatus['serviceState'];
+  signedInDetected: boolean;
+  profileSynced: boolean;
+  cliAvailable: boolean;
+  cliHealthy: boolean;
+  gatewayAuthPresent: boolean;
+  appSessionPresent: boolean;
+  appSessionUsable: boolean;
+  appSessionCode?: string | null;
+  appSessionError?: string | null;
+  descriptorVersion?: number | null;
+  authState: GrokbotSessionStatus['authState'];
+  discoveredUsersCount: number;
+}
+
+function deriveLinuxSafeStorageKey(password: string): Buffer {
+  return crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
+}
+
+export function encryptLinuxSafeStorageV10(plaintext: string): string {
+  const key = deriveLinuxSafeStorageKey(LINUX_BASIC_TEXT_PASSWORD);
+  const cipher = crypto.createCipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
+  const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return Buffer.concat([Buffer.from('v10', 'latin1'), body]).toString('base64');
+}
+
+export function decryptLinuxSafeStorage(encryptedBase64: string): string {
+  if (typeof encryptedBase64 !== 'string' || !encryptedBase64) {
+    throw new Error('Encrypted Safe Storage payload is empty');
+  }
+  const encrypted = Buffer.from(encryptedBase64, 'base64');
+  if (encrypted.length <= 3) {
+    throw new Error('Encrypted Safe Storage payload is truncated');
+  }
+  const prefix = encrypted.subarray(0, 3).toString('latin1');
+  let password: string;
+  if (prefix === 'v10') {
+    password = LINUX_BASIC_TEXT_PASSWORD;
+  } else if (prefix === 'v11') {
+    password = execFileSync(
+      'secret-tool',
+      [
+        'lookup',
+        'xdg:schema',
+        'chrome_libsecret_os_crypt_password_v2',
+        'application',
+        'Grok Bot',
+      ],
+      { encoding: 'utf8', timeout: 3_000, stdio: ['ignore', 'pipe', 'ignore'] }
+    ).trimEnd();
+  } else {
+    throw new Error(`Unsupported Grok Bot Safe Storage prefix: ${prefix}`);
+  }
+  const key = deriveLinuxSafeStorageKey(password);
+  const decipher = crypto.createDecipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
+  return Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]).toString('utf8');
+}
+
+function writeJsonAtomic0600(filePath: string, payload: unknown): void {
+  const dir = path.dirname(filePath);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
+  writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+  try {
+    chmodSync(tmpPath, 0o600);
+  } catch {
+    // Non-POSIX filesystems (e.g. Windows dev)
+  }
+  renameSync(tmpPath, filePath);
+  try {
+    chmodSync(filePath, 0o600);
+  } catch {
+    // Non-POSIX filesystems
+  }
+}
+
+interface ParsedSandSecrets {
+  usersCount: number;
+  activeAccountKey: string | null;
+  activeAccount: Record<string, unknown> | null;
+}
+
+function readParsedSandSecrets(grokBotDir: string): ParsedSandSecrets {
+  const stored = readJsonFileSafe<Record<string, unknown>>(path.join(grokBotDir, 'sand-secrets.json'));
+  if (!stored || typeof stored !== 'object') {
+    return { usersCount: 0, activeAccountKey: null, activeAccount: null };
+  }
+  if (stored.version != null && stored.version !== 1) {
+    return { usersCount: 0, activeAccountKey: null, activeAccount: null };
+  }
+  let accountsRoot: Record<string, unknown> | null = null;
+  const rawAccounts = stored['cursor-accounts'];
+  if (typeof rawAccounts === 'string') {
+    try {
+      const parsed = JSON.parse(rawAccounts);
+      if (parsed && typeof parsed === 'object') {
+        accountsRoot = parsed as Record<string, unknown>;
+      }
+    } catch {
+      accountsRoot = null;
+    }
+  } else if (rawAccounts && typeof rawAccounts === 'object') {
+    accountsRoot = rawAccounts as Record<string, unknown>;
+  }
+
+  const accountsMap =
+    accountsRoot?.accounts &&
+    typeof accountsRoot.accounts === 'object' &&
+    !Array.isArray(accountsRoot.accounts)
+      ? (accountsRoot.accounts as Record<string, Record<string, unknown>>)
+      : {};
+  const keys = Object.keys(accountsMap);
+  const activeKey =
+    typeof accountsRoot?.active === 'string' &&
+    Object.prototype.hasOwnProperty.call(accountsMap, accountsRoot.active)
+      ? accountsRoot.active
+      : null;
+
+  return {
+    usersCount: keys.length,
+    activeAccountKey: activeKey,
+    activeAccount: activeKey ? accountsMap[activeKey] ?? null : null,
+  };
+}
+
+export function inspectLocalProfileFiles(profileDir: string): LocalGrokbotProfileInspection {
+  const grokBotDir = path.join(profileDir, 'Grok Bot');
+  const profileSynced = existsSync(profileDir) && existsSync(grokBotDir);
+
+  const desktopStatusPath = path.join(grokBotDir, 'desktop-status.json');
+  const desktopStatusPresent = existsSync(desktopStatusPath);
+  const desktopStatus = readJsonFileSafe<Record<string, unknown>>(desktopStatusPath);
+  const signedInDetected = desktopStatus?.signedIn === true;
+  const desktopAppVersion =
+    typeof desktopStatus?.appVersion === 'string' && desktopStatus.appVersion.trim()
+      ? desktopStatus.appVersion.trim()
+      : null;
+
+  const secrets = readParsedSandSecrets(grokBotDir);
+  const encToken = secrets.activeAccount?.['cursor-access-token'];
+  const hasAccessToken = typeof encToken === 'string' && encToken.trim().length > 0;
+
+  const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+  const descriptorPresent = existsSync(descriptorPath);
+  const descriptor = readJsonFileSafe<Record<string, unknown>>(descriptorPath);
+  const descriptorVersion =
+    typeof descriptor?.version === 'number' && Number.isFinite(descriptor.version)
+      ? descriptor.version
+      : null;
+  let descriptorEntriesCount = 0;
+  if (
+    descriptor?.entries &&
+    typeof descriptor.entries === 'object' &&
+    !Array.isArray(descriptor.entries)
+  ) {
+    descriptorEntriesCount = Object.keys(descriptor.entries as Record<string, unknown>).length;
+  } else if (typeof descriptor?.encrypted === 'string' && descriptor.encrypted.length > 0) {
+    descriptorEntriesCount = 1;
+  }
+
+  return {
+    profileDir,
+    grokBotDir,
+    profileSynced,
+    desktopStatusPresent,
+    signedInDetected,
+    desktopAppVersion,
+    discoveredUsersCount: secrets.usersCount,
+    activeAccountKey: secrets.activeAccountKey,
+    hasAccessToken,
+    descriptorPresent,
+    descriptorVersion,
+    descriptorEntriesCount,
+  };
+}
+
+export function normalizeGatewayDescriptorV4ToV3(profileDir: string): boolean {
+  const grokBotDir = path.join(profileDir, 'Grok Bot');
+  const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+  const wrapped = readJsonFileSafe<Record<string, unknown>>(descriptorPath);
+  if (!wrapped || wrapped.version !== 4) return false;
+
+  const rawEntries = wrapped.entries;
+  if (!rawEntries || typeof rawEntries !== 'object' || Array.isArray(rawEntries)) return false;
+
+  const candidates = Object.entries(rawEntries as Record<string, unknown>).filter(
+    (pair): pair is [string, { savedAtMs?: unknown; encrypted: string }] => {
+      const val = pair[1];
+      return Boolean(
+        val &&
+          typeof val === 'object' &&
+          typeof (val as Record<string, unknown>).encrypted === 'string' &&
+          ((val as Record<string, unknown>).encrypted as string).length > 0
+      );
+    }
+  );
+  if (candidates.length === 0) return false;
+
+  const secrets = readParsedSandSecrets(grokBotDir);
+  const preferredKey = secrets.activeAccountKey;
+  candidates.sort((a, b) => {
+    if (preferredKey) {
+      if (a[0] === preferredKey && b[0] !== preferredKey) return -1;
+      if (b[0] === preferredKey && a[0] !== preferredKey) return 1;
+    }
+    return (Number(b[1].savedAtMs) || 0) - (Number(a[1].savedAtMs) || 0);
+  });
+
+  for (const [entryKey, entryVal] of candidates) {
+    try {
+      const clear = decryptLinuxSafeStorage(entryVal.encrypted);
+      const parsed = JSON.parse(clear) as Record<string, unknown>;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        typeof parsed.baseUrl === 'string' &&
+        parsed.baseUrl.trim().length > 0 &&
+        typeof parsed.token === 'string' &&
+        parsed.token.trim().length > 0
+      ) {
+        const normalized = {
+          version: 3,
+          entries: {
+            [entryKey]: {
+              savedAtMs:
+                typeof entryVal.savedAtMs === 'number' && Number.isFinite(entryVal.savedAtMs)
+                  ? entryVal.savedAtMs
+                  : Date.now(),
+              encrypted: entryVal.encrypted,
+            },
+          },
+        };
+        writeJsonAtomic0600(descriptorPath, normalized);
+        return true;
+      }
+    } catch {
+      // Try next entry
+    }
+  }
+
+  return false;
+}
+
+function normalizeHeaderRecord(obj: unknown): Record<string, string> {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (v == null || v === '') continue;
+    out[String(k).toLowerCase()] = String(v);
+  }
+  return out;
+}
+
+export async function syncGatewayDescriptorFromSecrets(
+  profileDir: string,
+  options: SyncGatewayDescriptorOptions = {}
+): Promise<SyncGatewayDescriptorResult> {
+  const grokBotDir = path.join(profileDir, 'Grok Bot');
+  const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+  const local = inspectLocalProfileFiles(profileDir);
+
+  if (!options.force && local.descriptorVersion === 4) {
+    if (normalizeGatewayDescriptorV4ToV3(profileDir)) {
+      return {
+        synced: true,
+        action: 'normalized_v4_to_v3',
+        accountKey: local.activeAccountKey,
+      };
+    }
+  }
+
+  const secrets = readParsedSandSecrets(grokBotDir);
+  const encAccessToken = secrets.activeAccount?.['cursor-access-token'];
+  if (!secrets.activeAccountKey || typeof encAccessToken !== 'string' || !encAccessToken) {
+    return {
+      synced: false,
+      action: 'skipped_no_account',
+      accountKey: null,
+    };
+  }
+
+  let accessToken: string;
+  let teamId: string | undefined;
+  try {
+    accessToken = decryptLinuxSafeStorage(encAccessToken).trim();
+    const encTeam = secrets.activeAccount?.['cursor-selected-team-id'];
+    if (typeof encTeam === 'string' && encTeam) {
+      const decTeam = decryptLinuxSafeStorage(encTeam).trim();
+      if (/^[1-9][0-9]*$/.test(decTeam) && Number.isSafeInteger(Number(decTeam))) {
+        teamId = decTeam;
+      }
+    }
+  } catch (err) {
+    return {
+      synced: false,
+      action: 'error',
+      accountKey: secrets.activeAccountKey,
+      error: err instanceof Error ? err.message : 'Failed to decrypt sand-secrets.json credentials',
+    };
+  }
+
+  if (!accessToken) {
+    return {
+      synced: false,
+      action: 'skipped_no_account',
+      accountKey: secrets.activeAccountKey,
+    };
+  }
+
+  const apiBase = (
+    options.apiBaseUrl ||
+    process.env.CURSOR_API_BASE_URL ||
+    DEFAULT_CURSOR_API_BASE
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const endpoint = `${apiBase}/aiserver.v1.GrokBotService/EnsureSandBox`;
+  const clientVersion =
+    options.appVersion?.trim() ||
+    process.env.SAND_CLIENT_VERSION?.trim() ||
+    local.desktopAppVersion ||
+    '1.14.0';
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json',
+    'Connect-Protocol-Version': '1',
+    'x-cursor-client-type': 'sand',
+    'x-cursor-client-version': clientVersion,
+    'x-sand-box-namespace': process.env.SAND_BOX_NAMESPACE?.trim() || 'prod',
+  };
+  if (teamId) {
+    headers['x-cursor-team-id'] = teamId;
+  }
+
+  const fetchFn = options.fetchImpl ?? fetch;
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? 12_000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  timer.unref?.();
+
+  try {
+    const resp = await fetchFn(endpoint, {
+      method: 'POST',
+      redirect: 'error',
+      headers,
+      body: JSON.stringify({ wake: true }),
+      signal: controller.signal,
+    });
+
+    const rawText = await resp.text();
+    let body: Record<string, unknown> = {};
+    try {
+      const parsed = rawText ? JSON.parse(rawText) : {};
+      if (parsed && typeof parsed === 'object') {
+        body = parsed as Record<string, unknown>;
+      }
+    } catch {
+      body = {};
+    }
+
+    if (!resp.ok) {
+      const detail =
+        typeof body.message === 'string'
+          ? body.message
+          : typeof body.error === 'string'
+            ? body.error
+            : resp.statusText;
+      return {
+        synced: false,
+        action: 'error',
+        accountKey: secrets.activeAccountKey,
+        error: `EnsureSandBox failed (HTTP ${resp.status}): ${String(detail || 'request error').slice(0, 180)}`,
+      };
+    }
+
+    const gatewayUrl = body.gatewayUrl ?? body.gateway_url;
+    const gatewayToken = body.gatewayToken ?? body.gateway_token;
+    const gatewayCredential = body.gatewayCredential ?? body.gateway_credential;
+    const gatewayPortToken = body.gatewayPortToken ?? body.gateway_port_token;
+    const cleanBaseUrl = typeof gatewayUrl === 'string' ? gatewayUrl.trim().replace(/\/+$/, '') : '';
+    const cleanGatewayToken = typeof gatewayToken === 'string' ? gatewayToken.trim() : '';
+    const cleanCredential = typeof gatewayCredential === 'string' ? gatewayCredential.trim() : '';
+    const cleanPortToken = typeof gatewayPortToken === 'string' ? gatewayPortToken.trim() : '';
+
+    const mappedHeaders = normalizeHeaderRecord(body.gatewayHeaders ?? body.gateway_headers);
+    const netToken =
+      body.anyrunNetworkToken ??
+      body.anyrun_network_token ??
+      body.networkToken ??
+      body.network_token;
+    const cleanNetToken = typeof netToken === 'string' ? netToken.trim() : '';
+
+    const gwHeaders: Record<string, string> = { ...mappedHeaders };
+    if (cleanPortToken) {
+      gwHeaders['x-anyrun-port-token'] = cleanPortToken;
+    } else if (cleanNetToken && !gwHeaders['x-anyrun-network-token']) {
+      gwHeaders['x-anyrun-network-token'] = cleanNetToken;
+    }
+
+    let effectiveToken = cleanGatewayToken;
+    if (cleanCredential) {
+      if (cleanGatewayToken) {
+        gwHeaders['x-sand-gateway-token'] = cleanGatewayToken;
+      }
+      gwHeaders['x-sand-gateway-credential'] = cleanCredential;
+      effectiveToken = cleanCredential;
+    }
+
+    if (!cleanBaseUrl || !effectiveToken) {
+      return {
+        synced: false,
+        action: 'error',
+        accountKey: secrets.activeAccountKey,
+        error: 'EnsureSandBox returned no gatewayUrl/gatewayToken',
+      };
+    }
+
+    const descriptorPayload = {
+      baseUrl: cleanBaseUrl,
+      token: effectiveToken,
+      ...(Object.keys(gwHeaders).length > 0 ? { headers: gwHeaders } : {}),
+    };
+
+    const encrypted = encryptLinuxSafeStorageV10(JSON.stringify(descriptorPayload));
+    writeJsonAtomic0600(descriptorPath, {
+      version: 3,
+      entries: {
+        [secrets.activeAccountKey]: {
+          savedAtMs: Date.now(),
+          encrypted,
+        },
+      },
+    });
+
+    return {
+      synced: true,
+      action: 'fetched_sandbox',
+      accountKey: secrets.activeAccountKey,
+      gatewayUrl: cleanBaseUrl,
+    };
+  } catch (err) {
+    return {
+      synced: false,
+      action: 'error',
+      accountKey: secrets.activeAccountKey,
+      error: err instanceof Error ? err.message : 'EnsureSandBox network request failed',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function computeSuggestedFix(ctx: SuggestedFixContext): string | null {
+  if (!ctx.appInstalled) {
+    return 'Install the native Grok Bot Linux desktop client (or Chromium fallback) on this device.';
+  }
+  if (!ctx.cliAvailable) {
+    return 'grok-bot-cli (gbot) is missing. Run Auto-Fix or redeploy XploreOS to install /usr/local/bin/gbot.';
+  }
+  if (ctx.serviceState !== 'running') {
+    return 'Background Grok Bot service is stopped. Click Auto-Fix or Restart App to start xploreos-grokbot-app.service.';
+  }
+  if (!ctx.profileSynced) {
+    return 'Grok Bot profile directory is missing or unsynced. Click Auto-Fix to repair permissions and symlink.';
+  }
+  if (ctx.cliHealthy && ctx.appSessionUsable) {
+    return null;
+  }
+  if (ctx.descriptorVersion === 4 || ctx.appSessionCode === 'UNSUPPORTED_VERSION') {
+    return 'Grok Bot v1.14+ wrote a v4 gateway descriptor that gbot CLI cannot read yet. Click Auto-Fix to normalize it to v3.';
+  }
+  if ((ctx.signedInDetected || ctx.gatewayAuthPresent || ctx.discoveredUsersCount > 0) && !ctx.appSessionUsable) {
+    return 'Grok Bot is signed in, but the gateway session descriptor needs syncing. Click Auto-Fix to refresh gateway-descriptor.json.';
+  }
+  if (ctx.authState === 'expired') {
+    return 'Grok Bot session expired or could not be decrypted. Click Auto-Fix or Sign In Again to refresh credentials.';
+  }
+  if (ctx.cliHealthy) {
+    return null;
+  }
+  if (ctx.authState === 'needs_login') {
+    return 'Sign into Grok Bot using Remote Sign-In or On-Mac Workspace 9 to connect your bots.';
+  }
+  return ctx.appSessionError || 'Click Auto-Fix to verify and repair the Grok Bot session.';
+}
 
 function defaultExecRunner(
   cmd: string,
@@ -276,6 +831,8 @@ export class GrokbotSessionService {
   private readonly binaryExists: (binPath: string) => boolean;
   private readonly recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
   private readonly waitForSocketsMs: number;
+  private readonly fetchImpl?: typeof fetch;
+  private readonly autoSyncDescriptor: boolean;
 
   private activeAuthMode: GrokbotSessionStatus['activeAuthMode'] = 'none';
   private lastAuthError: string | null = null;
@@ -322,6 +879,8 @@ export class GrokbotSessionService {
     this.binaryExists = options.binaryExists ?? existsSync;
     this.recordLog = options.recordLog;
     this.waitForSocketsMs = options.waitForSocketsMs ?? 4_000;
+    this.fetchImpl = options.fetchImpl;
+    this.autoSyncDescriptor = options.autoSyncDescriptor ?? false;
   }
 
   getVncTarget(): { host: string; port: number } | null {
@@ -341,6 +900,49 @@ export class GrokbotSessionService {
       if (this.platform !== 'win32') {
         await fs.chmod(this.profileDir, 0o700).catch(() => {});
         await fs.chmod(grokBotSubDir, 0o700).catch(() => {});
+      }
+      if (
+        this.platform === 'linux' &&
+        typeof process.getuid === 'function' &&
+        process.getuid() === 0 &&
+        this.profileDir === DEFAULT_GROKBOT_PROFILE_DIR
+      ) {
+        const rootConfigDir = '/root/.config';
+        const rootLinkPath = path.join(rootConfigDir, 'Grok Bot');
+        await fs.mkdir(rootConfigDir, { recursive: true, mode: 0o700 });
+        await fs.chmod(rootConfigDir, 0o700).catch(() => {});
+
+        let shouldRelink = true;
+        try {
+          const lst = await fs.lstat(rootLinkPath);
+          if (lst.isSymbolicLink()) {
+            const target = await fs.readlink(rootLinkPath);
+            if (target === grokBotSubDir) {
+              shouldRelink = false;
+            } else {
+              await fs.unlink(rootLinkPath);
+            }
+          } else if (lst.isDirectory()) {
+            const entries = await fs.readdir(rootLinkPath).catch(() => []);
+            for (const name of entries) {
+              const src = path.join(rootLinkPath, name);
+              const dst = path.join(grokBotSubDir, name);
+              if (!existsSync(dst)) {
+                await fs.cp(src, dst, { recursive: true }).catch(() => {});
+              }
+            }
+            await fs.rm(rootLinkPath, { recursive: true, force: true });
+          } else {
+            await fs.unlink(rootLinkPath);
+          }
+        } catch {
+          // Link does not exist yet
+        }
+
+        if (shouldRelink) {
+          await fs.symlink(grokBotSubDir, rootLinkPath).catch(() => {});
+        }
+        await fs.chmod(rootConfigDir, 0o700).catch(() => {});
       }
     } catch {
       // Best-effort in unprivileged dev environments
@@ -471,7 +1073,15 @@ export class GrokbotSessionService {
     client: ClientMetaInfo;
     serviceState: GrokbotSessionStatus['serviceState'];
     authState: GrokbotSessionStatus['authState'];
+    signedInDetected: boolean;
+    profileSynced: boolean;
     cliHealthy: boolean;
+    gatewayAuthPresent: boolean;
+    grokBotAppSession: GrokbotAppSessionCheck;
+    discoveredUsersCount: number;
+    discoveredBots: GrokbotDiscoveredBot[];
+    activeBotId: string | null;
+    suggestedFix: string | null;
     error: string | null;
   }): GrokbotSessionStatus {
     const authStreamWsPath =
@@ -482,11 +1092,19 @@ export class GrokbotSessionService {
       clientKind: params.client.kind,
       serviceState: params.serviceState,
       authState: params.authState,
+      signedInDetected: params.signedInDetected,
+      profileSynced: params.profileSynced,
       cliHealthy: params.cliHealthy,
+      gatewayAuthPresent: params.gatewayAuthPresent,
+      grokBotAppSession: params.grokBotAppSession,
+      discoveredUsersCount: params.discoveredUsersCount,
+      discoveredBots: params.discoveredBots,
+      activeBotId: params.activeBotId,
       activeAuthMode: this.activeAuthMode,
       authStreamWsPath,
       lastCheckedAt: new Date().toISOString(),
       lastAuthError: params.error ?? this.lastAuthError,
+      suggestedFix: params.suggestedFix,
     });
   }
 
@@ -525,12 +1143,79 @@ export class GrokbotSessionService {
     return run;
   }
 
+  private async listDiscoveredBotsBestEffort(
+    fallbackAllowedAgentId: string | null
+  ): Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }> {
+    const listFn = this.grokbotBridge.listParentAgents;
+    if (!listFn) {
+      return {
+        bots: [],
+        activeBotId: fallbackAllowedAgentId?.trim() || null,
+      };
+    }
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const timeoutPromise = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 5_000);
+        timer.unref?.();
+      });
+      const res = await Promise.race([
+        listFn().catch(() => null),
+        timeoutPromise,
+      ]);
+      if (!res || !Array.isArray(res.agents)) {
+        return {
+          bots: [],
+          activeBotId: fallbackAllowedAgentId?.trim() || null,
+        };
+      }
+      const bots: GrokbotDiscoveredBot[] = res.agents
+        .filter((a) => Boolean(a?.agentId?.trim()))
+        .map((a) => ({
+          id: a.agentId.trim(),
+          name: (a.name || a.agentId).trim(),
+          status: a.status?.trim() || 'ready',
+          ...(a.title?.trim() ? { title: a.title.trim() } : {}),
+          ...(a.description?.trim() ? { description: a.description.trim() } : {}),
+          ...(a.avatarColor?.trim() ? { avatarColor: a.avatarColor.trim() } : {}),
+          ...(a.avatarShape?.trim() ? { avatarShape: a.avatarShape.trim() } : {}),
+        }));
+      const activeBotId =
+        res.activeCompanion?.agentId?.trim() ||
+        res.allowedAgentId?.trim() ||
+        fallbackAllowedAgentId?.trim() ||
+        bots[0]?.id ||
+        null;
+      return { bots, activeBotId };
+    } catch {
+      return {
+        bots: [],
+        activeBotId: fallbackAllowedAgentId?.trim() || null,
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   private async probeFreshStatus(
     probeOverride?: GrokBotCliProbeResult,
     skipPermissionCheck = false
   ): Promise<GrokbotSessionStatus> {
     if (this.platform === 'linux' && !skipPermissionCheck) {
       await this.ensureProfileDirPermissions();
+    }
+
+    let local = inspectLocalProfileFiles(this.profileDir);
+    if (local.descriptorVersion === 4) {
+      if (normalizeGatewayDescriptorV4ToV3(this.profileDir)) {
+        this.recordLog?.(
+          'grokbot-session',
+          'info',
+          'Normalized Grok Bot gateway-descriptor.json from version 4 to version 3 for gbot CLI compatibility'
+        );
+        local = inspectLocalProfileFiles(this.profileDir);
+      }
     }
 
     let probe: GrokBotCliProbeResult | null = probeOverride ?? null;
@@ -549,6 +1234,37 @@ export class GrokbotSessionService {
             }),
     ]);
 
+    if (
+      !probeOverride &&
+      (local.signedInDetected || local.hasAccessToken) &&
+      probe &&
+      probe.gatewayAuthPresent &&
+      !probe.appSessionUsable &&
+      (this.platform === 'linux' || this.autoSyncDescriptor)
+    ) {
+      const syncRes = await syncGatewayDescriptorFromSecrets(this.profileDir, {
+        fetchImpl: this.fetchImpl,
+        timeoutMs: 8_000,
+      }).catch(() => null);
+      if (syncRes?.synced) {
+        this.recordLog?.(
+          'grokbot-session',
+          'info',
+          `Auto-synced Grok Bot gateway-descriptor.json (${syncRes.action})`
+        );
+        local = inspectLocalProfileFiles(this.profileDir);
+        probeErr = null;
+        await this.grokbotBridge
+          .probeCli()
+          .then((res) => {
+            probe = res;
+          })
+          .catch((err) => {
+            probeErr = err instanceof Error ? err.message : String(err);
+          });
+      }
+    }
+
     const cfg = this.grokbotBridge.getPublicConfig();
     const classified = classifyAuthFromProbe(probe, cfg, probeErr);
     const client = this.detectClientInfo(probe?.version ?? null);
@@ -557,11 +1273,50 @@ export class GrokbotSessionService {
       this.lastAuthError = null;
     }
 
+    const { bots: discoveredBots, activeBotId } = classified.cliHealthy
+      ? await this.listDiscoveredBotsBestEffort(cfg.allowedAgentId || null)
+      : { bots: [], activeBotId: null };
+
+    const signedInDetected =
+      local.signedInDetected || (!local.desktopStatusPresent && Boolean(probe?.appSessionUsable));
+    const gatewayAuthPresent = Boolean(probe?.gatewayAuthPresent);
+    const grokBotAppSession: GrokbotAppSessionCheck = {
+      present: Boolean(probe?.appSessionPresent ?? local.descriptorPresent),
+      usable: Boolean(probe?.appSessionUsable),
+      ...(probe?.appSessionCode ? { code: probe.appSessionCode } : {}),
+      ...(probe?.appSessionError ? { error: probe.appSessionError } : {}),
+    };
+
+    const suggestedFix = computeSuggestedFix({
+      appInstalled: client.appInstalled,
+      serviceState,
+      signedInDetected,
+      profileSynced: local.profileSynced,
+      cliAvailable: Boolean(probe?.available ?? cfg.cliAvailable),
+      cliHealthy: classified.cliHealthy,
+      gatewayAuthPresent,
+      appSessionPresent: grokBotAppSession.present,
+      appSessionUsable: grokBotAppSession.usable,
+      appSessionCode: probe?.appSessionCode ?? null,
+      appSessionError: probe?.appSessionError ?? null,
+      descriptorVersion: local.descriptorVersion,
+      authState: classified.authState,
+      discoveredUsersCount: local.discoveredUsersCount,
+    });
+
     const status = this.buildStatus({
       client,
       serviceState,
       authState: classified.authState,
+      signedInDetected,
+      profileSynced: local.profileSynced,
       cliHealthy: classified.cliHealthy,
+      gatewayAuthPresent,
+      grokBotAppSession,
+      discoveredUsersCount: local.discoveredUsersCount,
+      discoveredBots,
+      activeBotId,
+      suggestedFix,
       error: classified.error,
     });
 
@@ -1004,6 +1759,100 @@ export class GrokbotSessionService {
     const status = await this.probeFreshStatus();
     this.broadcast(status);
     return status;
+  }
+
+  async autofix(): Promise<{
+    status: GrokbotSessionStatus;
+    actionsTaken: string[];
+    fixed: boolean;
+  }> {
+    const actionsTaken: string[] = [];
+
+    // 1. Ensure strict root-only 0700 profile dirs + /root/.config/Grok Bot symlink
+    await this.ensureProfileDirPermissions();
+    actionsTaken.push('Verified root-only profile permissions (0700) and config symlink');
+
+    // 2. Inspect local profile files & normalize v4 -> v3 or sync descriptor via EnsureSandBox
+    let local = inspectLocalProfileFiles(this.profileDir);
+    let attemptedSandboxSync = false;
+
+    if (local.descriptorVersion === 4) {
+      if (normalizeGatewayDescriptorV4ToV3(this.profileDir)) {
+        actionsTaken.push('Normalized gateway-descriptor.json from v4 to v3');
+        local = inspectLocalProfileFiles(this.profileDir);
+      }
+    }
+
+    if (local.hasAccessToken) {
+      attemptedSandboxSync = true;
+      const syncRes = await syncGatewayDescriptorFromSecrets(this.profileDir, {
+        fetchImpl: this.fetchImpl,
+        force: true,
+      });
+      if (syncRes.synced) {
+        actionsTaken.push(
+          syncRes.action === 'normalized_v4_to_v3'
+            ? 'Normalized gateway-descriptor.json from v4 to v3'
+            : 'Synced gateway-descriptor.json from active account via EnsureSandBox (wake)'
+        );
+        local = inspectLocalProfileFiles(this.profileDir);
+      } else if (syncRes.error) {
+        actionsTaken.push(`Gateway descriptor sync warning: ${syncRes.error}`);
+      }
+    }
+
+    // 3. Ensure background Grok Bot service is running (start if stopped/error, restart if unsigned)
+    const serviceState = await this.queryServiceState();
+    if (serviceState === 'stopped') {
+      if (this.platform === 'linux') {
+        await this.execRunner('systemctl', ['start', this.serviceName], { timeoutMs: 10_000 });
+      } else {
+        this.mockServiceState = 'running';
+      }
+      actionsTaken.push(`Started ${this.serviceName}`);
+    } else if (serviceState === 'error' || (!local.signedInDetected && !local.hasAccessToken)) {
+      if (this.platform === 'linux') {
+        await this.execRunner('systemctl', ['restart', this.serviceName], { timeoutMs: 12_000 });
+      } else {
+        this.mockServiceState = 'running';
+      }
+      actionsTaken.push(`Restarted ${this.serviceName}`);
+    }
+
+    // 4. Clear cache and probe fresh status
+    this.cachedStatus = null;
+    this.lastCheckedAtMs = 0;
+    this.lastAuthError = null;
+    let status = await this.probeFreshStatus();
+
+    // 5. If descriptor existed (v3) but gbot still reports unusable while secrets exist, force one sandbox sync
+    if (!status.grokBotAppSession.usable && !attemptedSandboxSync && inspectLocalProfileFiles(this.profileDir).hasAccessToken) {
+      const retrySync = await syncGatewayDescriptorFromSecrets(this.profileDir, {
+        fetchImpl: this.fetchImpl,
+        force: true,
+      });
+      if (retrySync.synced) {
+        actionsTaken.push('Refreshed stale gateway-descriptor.json via EnsureSandBox');
+        this.cachedStatus = null;
+        this.lastCheckedAtMs = 0;
+        status = await this.probeFreshStatus();
+      } else if (retrySync.error) {
+        actionsTaken.push(`Gateway descriptor refresh warning: ${retrySync.error}`);
+      }
+    }
+
+    this.broadcast(status);
+    this.recordLog?.(
+      'grokbot-session',
+      'info',
+      `Grok Bot auto-fix completed (fixed=${status.cliHealthy && status.grokBotAppSession.usable}): ${actionsTaken.join('; ')}`
+    );
+
+    return {
+      status,
+      actionsTaken,
+      fixed: Boolean(status.cliHealthy && status.grokBotAppSession.usable),
+    };
   }
 
   dispose(): void {

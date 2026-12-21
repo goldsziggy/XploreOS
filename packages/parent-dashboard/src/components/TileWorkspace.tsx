@@ -22,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   Sun,
+  Terminal,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -45,9 +46,14 @@ import { EmuBrowserSelector } from './EmuBrowserSelector';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
 import { GrokbotBotsPanel } from './GrokbotBotsPanel';
 import { GrokbotCard } from './GrokbotCard';
+import {
+  GrokbotOnboardingWizard,
+  isWizardSessionAuthenticated,
+} from './GrokbotOnboardingWizard';
 import { HomeschoolPanels } from './HomeschoolPanels';
 import { MailQuarantineCard } from './MailQuarantineCard';
 import { MasterOverrideBar } from './MasterOverrideBar';
+import { ParentTerminalWindow } from './ParentTerminalWindow';
 import { PiggyBankCard, QuestSenderCard, type ToastSender } from './PiggyBankCard';
 import { SideloadAppsCard } from './SideloadAppsCard';
 import { SystemAccessPanel } from './SystemAccessPanel';
@@ -74,6 +80,8 @@ interface TileWorkspaceProps {
   onSelectAppearance: (next: AppearancePreference) => void;
   onBack: () => void;
   onSelectTab: (tabId: string) => void;
+  onNavigateTo?: (tileId: GatewayTileId, tab?: string | null) => void;
+  onOnboardingSkipChanged?: (skipped: boolean) => void;
   onTogglePin: (id: GatewayTileId) => void;
   onSelectChild: (id: string) => void;
   onControlsUpdated: (next: DeviceControlsState) => void;
@@ -380,6 +388,8 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
   onSelectAppearance,
   onBack,
   onSelectTab,
+  onNavigateTo,
+  onOnboardingSkipChanged,
   onTogglePin,
   onSelectChild,
   onControlsUpdated,
@@ -390,6 +400,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
   onToast,
 }) => {
   const meta = GATEWAY_TILE_META[tileId];
+  const [wizardForceRun, setWizardForceRun] = useState(false);
   const freeExploreMode = Boolean(
     overview.overrides?.freeExploreMode ?? overview.policies.freeExploreMode
   );
@@ -629,26 +640,130 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
         )}
 
         {/* 4. ASK SPARKY */}
-        {tileId === 'ask-sparky' && activeTab === 'bots' && (
-          <GrokbotBotsPanel
-            grokbot={overview.grokbot}
-            grokbotSession={overview.grokbotSession}
-            activeChild={activeChild}
-            selectedChildId={selectedChildId}
-            connected={connected}
-            onOpenTab={onSelectTab}
-            onRefresh={onRefresh}
-            onToast={onToast}
-          />
+        {tileId === 'ask-sparky' && (activeTab === 'setup' || activeTab === 'grokbot-auth') && (
+          <div className="stack-col">
+            <GrokbotOnboardingWizard
+              key={`wizard-${wizardForceRun ? 'rerun' : 'active'}`}
+              session={overview.grokbotSession}
+              grokbot={overview.grokbot}
+              activeChild={activeChild}
+              selectedChildId={selectedChildId}
+              connected={connected}
+              onSessionUpdated={onGrokbotSessionUpdated}
+              onOpenAuthModal={onOpenGrokbotAuthModal}
+              onOpenTerminalTab={() => onSelectTab('terminal')}
+              onSkipOffline={() => {
+                onOnboardingSkipChanged?.(true);
+                onBack();
+              }}
+              onComplete={() => {
+                onOnboardingSkipChanged?.(false);
+                setWizardForceRun(false);
+                onToast('success', 'Ask Sparky is ready in quiet background mode.');
+                onBack();
+              }}
+              onRefresh={onRefresh}
+              onToast={onToast}
+            />
+            {overview.grokbotSession && isWizardSessionAuthenticated(overview.grokbotSession) && (
+              <details className="emub-advanced-details" data-testid="grokbot-session-advanced">
+                <summary className="emub-advanced-summary">
+                  <span>Advanced Session Controls &amp; Re-run Setup</span>
+                  <span className="emub-advanced-hint">Manual restart, sign-out reset, or re-run onboarding</span>
+                </summary>
+                <div className="emub-advanced-body stack-col">
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '4px 4px 8px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      data-testid="rerun-setup-wizard-btn"
+                      onClick={() => setWizardForceRun((v) => !v)}
+                    >
+                      Re-run Setup Wizard
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() => onSelectTab('terminal')}
+                    >
+                      <Terminal size={14} />
+                      Open CLI Terminal
+                    </button>
+                  </div>
+                  <GrokbotSessionPanel
+                    session={overview.grokbotSession}
+                    connected={connected}
+                    onSessionUpdated={onGrokbotSessionUpdated}
+                    onOpenAuthModal={onOpenGrokbotAuthModal}
+                    onRefresh={onRefresh}
+                    onToast={onToast}
+                  />
+                </div>
+              </details>
+            )}
+          </div>
         )}
 
-        {tileId === 'ask-sparky' && activeTab === 'grokbot-auth' && (
-          <GrokbotSessionPanel
-            session={overview.grokbotSession}
-            connected={connected}
-            onSessionUpdated={onGrokbotSessionUpdated}
-            onOpenAuthModal={onOpenGrokbotAuthModal}
-            onRefresh={onRefresh}
+        {tileId === 'ask-sparky' && activeTab === 'bots' && (
+          <div className="stack-col">
+            <div
+              className="panel-card"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                padding: '12px 14px',
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--gw-ink)' }}>
+                  Guided Setup &amp; Parent CLI
+                </div>
+                <div style={{ fontSize: '0.76rem', color: 'var(--gw-ink-muted)' }}>
+                  Re-run the 5-step Sparky onboarding wizard or inspect <code className="mono-inline">gbot</code> directly.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  data-testid="bots-rerun-wizard-btn"
+                  style={{ minHeight: 40 }}
+                  onClick={() => onSelectTab('setup')}
+                >
+                  Re-run Setup Wizard
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  data-testid="bots-open-terminal-btn"
+                  style={{ minHeight: 40 }}
+                  onClick={() => onSelectTab('terminal')}
+                >
+                  <Terminal size={14} />
+                  Open CLI Terminal
+                </button>
+              </div>
+            </div>
+            <GrokbotBotsPanel
+              grokbot={overview.grokbot}
+              grokbotSession={overview.grokbotSession}
+              activeChild={activeChild}
+              selectedChildId={selectedChildId}
+              connected={connected}
+              onOpenTab={onSelectTab}
+              onRefresh={onRefresh}
+              onToast={onToast}
+            />
+          </div>
+        )}
+
+        {tileId === 'ask-sparky' && activeTab === 'terminal' && (
+          <ParentTerminalWindow
+            initialMode="gbot"
+            onBackToWizard={() => onSelectTab('setup')}
             onToast={onToast}
           />
         )}
@@ -906,6 +1021,29 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
 
         {tileId === 'mac-tailscale' && activeTab === 'logs' && (
           <>
+            <section className="panel-card" aria-label="Parent CLI Terminal Shortcut">
+              <div className="panel-head">
+                <div className="panel-title-group">
+                  <Terminal size={17} className="panel-icon" />
+                  <div>
+                    <h2 className="panel-title">Parent CLI Terminal</h2>
+                    <p className="panel-subtitle">
+                      Open the live authenticated <code className="mono-inline">gbot</code> &amp; admin shell over <code className="mono-inline">:8443</code>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-blue btn-sm"
+                  data-testid="logs-open-terminal-btn"
+                  style={{ minHeight: 42 }}
+                  onClick={() => onNavigateTo?.('ask-sparky', 'terminal')}
+                >
+                  <Terminal size={14} />
+                  Open CLI Terminal
+                </button>
+              </div>
+            </section>
             <SystemAccessPanel
               dictation={overview.dictation}
               systemTelemetry={overview.systemTelemetry}

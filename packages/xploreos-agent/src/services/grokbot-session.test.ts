@@ -14,6 +14,12 @@ import type { GrokbotConfigUpdateInput } from './grokbot-bridge.js';
 import {
   GROKBOT_AUTH_STREAM_WS_PATH,
   GrokbotSessionService,
+  computeSuggestedFix,
+  decryptLinuxSafeStorage,
+  encryptLinuxSafeStorageV10,
+  inspectLocalProfileFiles,
+  normalizeGatewayDescriptorV4ToV3,
+  syncGatewayDescriptorFromSecrets,
   type GrokbotBridgeAdapterLike,
   type SpawnedProcessLike,
 } from './grokbot-session.js';
@@ -487,14 +493,373 @@ test('GrokBotCliAdapter passes XDG_CONFIG_HOME pointing at configured grokbot pr
     const adapter = new GrokBotCliAdapter();
     const envDefault = adapter.buildChildEnv({});
     assert.equal(envDefault.XDG_CONFIG_HOME, '/var/lib/xploreos/grokbot-profile');
+    assert.equal(envDefault.XPLOREOS_GROKBOT_PROFILE_DIR, '/var/lib/xploreos/grokbot-profile');
 
     // Explicit creds.xdgConfigHome override still wins
     const envOverride = adapter.buildChildEnv({ xdgConfigHome: '/override/profile' });
     assert.equal(envOverride.XDG_CONFIG_HOME, '/override/profile');
+    assert.equal(envOverride.XPLOREOS_GROKBOT_PROFILE_DIR, '/override/profile');
   } finally {
     if (prevProfileEnv === undefined) delete process.env.XPLOREOS_GROKBOT_PROFILE_DIR;
     else process.env.XPLOREOS_GROKBOT_PROFILE_DIR = prevProfileEnv;
     if (prevXdgEnv === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = prevXdgEnv;
+  }
+});
+
+test('inspectLocalProfileFiles detects signedInDetected, discoveredUsersCount, and v4 gateway descriptor', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-grokbot-inspect-'));
+  const grokBotDir = path.join(tmpRoot, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+
+  try {
+    fs.writeFileSync(
+      path.join(grokBotDir, 'desktop-status.json'),
+      JSON.stringify({ signedIn: true, appVersion: '1.14.0' })
+    );
+    fs.writeFileSync(
+      path.join(grokBotDir, 'sand-secrets.json'),
+      JSON.stringify({
+        version: 1,
+        'cursor-accounts': JSON.stringify({
+          active: 'acct-primary',
+          accounts: {
+            'acct-primary': {
+              'cursor-access-token': encryptLinuxSafeStorageV10('eyJ-primary-token'),
+            },
+            'acct-secondary': {
+              'cursor-access-token': encryptLinuxSafeStorageV10('eyJ-secondary-token'),
+            },
+          },
+        }),
+      })
+    );
+    fs.writeFileSync(
+      path.join(grokBotDir, 'gateway-descriptor.json'),
+      JSON.stringify({
+        version: 4,
+        entries: {
+          'acct-primary': {
+            savedAtMs: 1730000000000,
+            encrypted: encryptLinuxSafeStorageV10(
+              JSON.stringify({ baseUrl: 'https://box-1.cursorvm.com', token: 'gw-tok-1' })
+            ),
+          },
+        },
+      })
+    );
+
+    const inspected = inspectLocalProfileFiles(tmpRoot);
+    assert.equal(inspected.profileSynced, true);
+    assert.equal(inspected.signedInDetected, true);
+    assert.equal(inspected.desktopAppVersion, '1.14.0');
+    assert.equal(inspected.discoveredUsersCount, 2);
+    assert.equal(inspected.activeAccountKey, 'acct-primary');
+    assert.equal(inspected.hasAccessToken, true);
+    assert.equal(inspected.descriptorPresent, true);
+    assert.equal(inspected.descriptorVersion, 4);
+    assert.equal(inspected.descriptorEntriesCount, 1);
+
+    const fixHint = computeSuggestedFix({
+      appInstalled: true,
+      serviceState: 'running',
+      signedInDetected: true,
+      profileSynced: true,
+      cliAvailable: true,
+      cliHealthy: false,
+      gatewayAuthPresent: true,
+      appSessionPresent: true,
+      appSessionUsable: false,
+      appSessionCode: 'UNSUPPORTED_VERSION',
+      descriptorVersion: 4,
+      authState: 'expired',
+      discoveredUsersCount: 2,
+    });
+    assert.match(fixHint ?? '', /v4.*v3|Auto-Fix/i);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('normalizeGatewayDescriptorV4ToV3 converts v4 descriptor to v3 preserving encrypted payload', () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-grokbot-norm-'));
+  const grokBotDir = path.join(tmpRoot, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+
+  try {
+    const encryptedPayload = encryptLinuxSafeStorageV10(
+      JSON.stringify({
+        baseUrl: 'https://box-abc.cursorvm.com/',
+        token: 'gw-secret-token-42',
+        headers: { 'x-anyrun-network-token': 'net-tok-99' },
+      })
+    );
+
+    const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+    fs.writeFileSync(
+      descriptorPath,
+      JSON.stringify({
+        version: 4,
+        entries: {
+          'acct-main': {
+            savedAtMs: 1735000000123,
+            encrypted: encryptedPayload,
+          },
+        },
+      })
+    );
+
+    const changed = normalizeGatewayDescriptorV4ToV3(tmpRoot);
+    assert.equal(changed, true);
+
+    const rewritten = JSON.parse(fs.readFileSync(descriptorPath, 'utf8')) as {
+      version: number;
+      entries: Record<string, { savedAtMs: number; encrypted: string }>;
+    };
+    assert.equal(rewritten.version, 3);
+    assert.deepEqual(Object.keys(rewritten.entries), ['acct-main']);
+    assert.equal(rewritten.entries['acct-main'].savedAtMs, 1735000000123);
+    assert.equal(rewritten.entries['acct-main'].encrypted, encryptedPayload);
+
+    const decrypted = JSON.parse(
+      decryptLinuxSafeStorage(rewritten.entries['acct-main'].encrypted)
+    ) as { baseUrl: string; token: string; headers: Record<string, string> };
+    assert.equal(decrypted.baseUrl, 'https://box-abc.cursorvm.com/');
+    assert.equal(decrypted.token, 'gw-secret-token-42');
+    assert.equal(decrypted.headers['x-anyrun-network-token'], 'net-tok-99');
+
+    // Second call on already-v3 descriptor is a no-op
+    assert.equal(normalizeGatewayDescriptorV4ToV3(tmpRoot), false);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('syncGatewayDescriptorFromSecrets decrypts v10 secrets, calls EnsureSandBox, and writes decryptable v3 descriptor', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-grokbot-sync-'));
+  const grokBotDir = path.join(tmpRoot, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+
+  try {
+    fs.writeFileSync(
+      path.join(grokBotDir, 'desktop-status.json'),
+      JSON.stringify({ signedIn: true, appVersion: '1.14.0' })
+    );
+    fs.writeFileSync(
+      path.join(grokBotDir, 'sand-secrets.json'),
+      JSON.stringify({
+        version: 1,
+        'cursor-accounts': JSON.stringify({
+          active: 'user-parent-1',
+          accounts: {
+            'user-parent-1': {
+              'cursor-access-token': encryptLinuxSafeStorageV10('access-token-secret-xyz'),
+              'cursor-selected-team-id': encryptLinuxSafeStorageV10('4242'),
+            },
+          },
+        }),
+      })
+    );
+
+    const capturedRequests: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      capturedRequests.push({
+        url: String(input),
+        headers,
+        body: String(init?.body ?? ''),
+      });
+      return new Response(
+        JSON.stringify({
+          gatewayUrl: 'https://sandbox-77.cursorvm.com/',
+          gatewayToken: 'gw-fresh-token-777',
+          gatewayHeaders: { 'X-Anyrun-Network-Token': 'anyrun-abc' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const result = await syncGatewayDescriptorFromSecrets(tmpRoot, {
+      apiBaseUrl: 'https://api2.cursor.sh',
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(result.synced, true);
+    assert.equal(result.action, 'fetched_sandbox');
+    assert.equal(result.accountKey, 'user-parent-1');
+    assert.equal(result.gatewayUrl, 'https://sandbox-77.cursorvm.com');
+
+    assert.equal(capturedRequests.length, 1);
+    assert.equal(
+      capturedRequests[0].url,
+      'https://api2.cursor.sh/aiserver.v1.GrokBotService/EnsureSandBox'
+    );
+    assert.equal(capturedRequests[0].headers.Authorization, 'Bearer access-token-secret-xyz');
+    assert.equal(capturedRequests[0].headers['Connect-Protocol-Version'], '1');
+    assert.equal(capturedRequests[0].headers['x-cursor-team-id'], '4242');
+    assert.equal(capturedRequests[0].body, '{"wake":true}');
+
+    const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+    assert.equal(fs.existsSync(descriptorPath), true);
+    const written = JSON.parse(fs.readFileSync(descriptorPath, 'utf8')) as {
+      version: number;
+      entries: Record<string, { savedAtMs: number; encrypted: string }>;
+    };
+    assert.equal(written.version, 3);
+    assert.ok(written.entries['user-parent-1']);
+    assert.ok(typeof written.entries['user-parent-1'].savedAtMs === 'number');
+
+    const clear = JSON.parse(
+      decryptLinuxSafeStorage(written.entries['user-parent-1'].encrypted)
+    ) as { baseUrl: string; token: string; headers: Record<string, string> };
+    assert.equal(clear.baseUrl, 'https://sandbox-77.cursorvm.com');
+    assert.equal(clear.token, 'gw-fresh-token-777');
+    assert.deepEqual(clear.headers, { 'x-anyrun-network-token': 'anyrun-abc' });
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('GrokbotSessionService.autofix starts stopped service, syncs descriptor, lists bots, and returns all-green status', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-grokbot-autofix-'));
+  const profileDir = path.join(tmpRoot, 'profile');
+  const runtimeDir = path.join(tmpRoot, 'runtime');
+  const grokBotDir = path.join(profileDir, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(runtimeDir, 'client-meta.json'),
+    JSON.stringify({ kind: 'native', binPath: '/opt/grokbot/grok-bot', version: '1.14.0' })
+  );
+  fs.writeFileSync(
+    path.join(grokBotDir, 'desktop-status.json'),
+    JSON.stringify({ signedIn: true, appVersion: '1.14.0' })
+  );
+  fs.writeFileSync(
+    path.join(grokBotDir, 'sand-secrets.json'),
+    JSON.stringify({
+      version: 1,
+      'cursor-accounts': JSON.stringify({
+        active: 'parent-acct-1',
+        accounts: {
+          'parent-acct-1': {
+            'cursor-access-token': encryptLinuxSafeStorageV10('valid-parent-access-token'),
+          },
+        },
+      }),
+    })
+  );
+
+  let serviceActive = false;
+  const execCalls: Array<{ cmd: string; args: string[] }> = [];
+  const events: ShellWsEvent[] = [];
+
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        gatewayUrl: 'https://sandbox-live.cursorvm.com',
+        gatewayToken: 'gw-autofix-token',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+
+  const mockBridge: GrokbotBridgeAdapterLike = {
+    probeCli: async () => {
+      const descriptorPath = path.join(grokBotDir, 'gateway-descriptor.json');
+      const hasV3 =
+        fs.existsSync(descriptorPath) &&
+        (JSON.parse(fs.readFileSync(descriptorPath, 'utf8')) as { version?: number }).version === 3;
+      return makeProbe({
+        gatewayAuthPresent: true,
+        appSessionPresent: hasV3,
+        appSessionUsable: hasV3,
+        appSessionCode: hasV3 ? null : 'MISSING_DESCRIPTOR',
+      });
+    },
+    getPublicConfig: () =>
+      makePublicConfig({
+        mode: 'live',
+        hasCredentials: true,
+        allowedAgentId: 'bot-sparky-live',
+      }),
+    updateConfig: async () => makePublicConfig(),
+    listParentAgents: async () => ({
+      agents: [
+        {
+          agentId: 'bot-sparky-live',
+          name: 'Sparky',
+          status: 'ready',
+          title: 'Explorer Tutor',
+          description: 'Warm science buddy',
+          avatarColor: 'blue',
+          avatarShape: 'gem',
+        },
+        {
+          agentId: 'bot-hoot-live',
+          name: 'Professor Hoot',
+          status: 'ready',
+          title: 'Story Coach',
+          avatarColor: 'violet',
+          avatarShape: 'cloud',
+        },
+      ],
+      allowedAgentId: 'bot-sparky-live',
+      activeCompanion: { agentId: 'bot-sparky-live' },
+    }),
+  };
+
+  const svc = new GrokbotSessionService({
+    profileDir,
+    runtimeDir,
+    platform: 'linux',
+    waitForSocketsMs: 0,
+    grokbotBridge: mockBridge,
+    broadcastShellEvent: (ev) => events.push(ev),
+    binaryExists: (p) => p === '/opt/grokbot/grok-bot',
+    fetchImpl: mockFetch,
+    execRunner: async (cmd, args) => {
+      execCalls.push({ cmd, args });
+      if (cmd === 'systemctl' && args[0] === 'is-active') {
+        return {
+          exitCode: serviceActive ? 0 : 3,
+          stdout: serviceActive ? 'active\n' : 'inactive\n',
+          stderr: '',
+          timedOut: false,
+        };
+      }
+      if (cmd === 'systemctl' && (args[0] === 'start' || args[0] === 'restart')) {
+        serviceActive = true;
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+      }
+      return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+    },
+  });
+
+  try {
+    const res = await svc.autofix();
+    assert.equal(res.fixed, true);
+    assert.ok(res.actionsTaken.some((a) => /Synced gateway-descriptor\.json/i.test(a)));
+    assert.ok(res.actionsTaken.some((a) => /Started xploreos-grokbot-app\.service/i.test(a)));
+    assert.ok(execCalls.some((c) => c.cmd === 'systemctl' && c.args[0] === 'start'));
+
+    assert.equal(res.status.serviceState, 'running');
+    assert.equal(res.status.signedInDetected, true);
+    assert.equal(res.status.profileSynced, true);
+    assert.equal(res.status.cliHealthy, true);
+    assert.equal(res.status.gatewayAuthPresent, true);
+    assert.equal(res.status.grokBotAppSession.present, true);
+    assert.equal(res.status.grokBotAppSession.usable, true);
+    assert.equal(res.status.discoveredUsersCount, 1);
+    assert.equal(res.status.activeBotId, 'bot-sparky-live');
+    assert.equal(res.status.discoveredBots.length, 2);
+    assert.equal(res.status.discoveredBots[0].id, 'bot-sparky-live');
+    assert.equal(res.status.discoveredBots[0].name, 'Sparky');
+    assert.equal(res.status.discoveredBots[0].avatarColor, 'blue');
+    assert.equal(res.status.suggestedFix, null);
+    assert.ok(events.some((e) => e.type === 'GROKBOT_SESSION_UPDATED' && e.session.grokBotAppSession.usable));
+  } finally {
+    svc.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

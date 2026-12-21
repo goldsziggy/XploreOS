@@ -44,6 +44,7 @@ import { CertTrustHelp } from './components/CertTrustHelp';
 import { CommandPill } from './components/CommandPill';
 import { GatewayHub } from './components/GatewayHub';
 import { GrokbotAuthModal } from './components/GrokbotAuthModal';
+import { loadGrokbotOnboardingSkipped } from './components/GrokbotOnboardingWizard';
 import { QuickOverridesSheet } from './components/QuickOverridesSheet';
 import { TileWorkspace } from './components/TileWorkspace';
 import { TopGatewayBar } from './components/TopGatewayBar';
@@ -133,6 +134,9 @@ export default function App() {
 
   const [quickOverridesOpen, setQuickOverridesOpen] = useState(false);
   const [grokbotAuthModalOpen, setGrokbotAuthModalOpen] = useState(false);
+  const [grokbotOnboardingSkipped, setGrokbotOnboardingSkipped] = useState<boolean>(() =>
+    loadGrokbotOnboardingSkipped()
+  );
   const commandInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -472,8 +476,9 @@ export default function App() {
         overview,
         activeChild,
         homeschoolSummary,
+        onboardingSkipped: grokbotOnboardingSkipped,
       }),
-    [overview, activeChild, homeschoolSummary]
+    [overview, activeChild, homeschoolSummary, grokbotOnboardingSkipped]
   );
 
   const controls = overview.deviceControls ?? {
@@ -1013,6 +1018,8 @@ export default function App() {
             onSelectAppearance={setAppearance}
             onBack={() => navigateTo(null)}
             onSelectTab={(tabId) => navigateTo(route.tileId, tabId)}
+            onNavigateTo={navigateTo}
+            onOnboardingSkipChanged={setGrokbotOnboardingSkipped}
             onTogglePin={handleTogglePin}
             onSelectChild={handleSelectChild}
             onControlsUpdated={updateControlsState}

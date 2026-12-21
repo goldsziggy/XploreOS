@@ -21,7 +21,7 @@ export const VALID_TILE_TABS: Record<GatewayTileId, readonly string[]> = {
   'screen-time': ['overrides', 'limits', 'schedule'],
   'piggy-bank': ['grant', 'quests', 'ledger'],
   'today-school': ['store', 'pacing', 'review', 'checklist', 'typing', 'records'],
-  'ask-sparky': ['bots', 'grokbot-auth', 'transcript', 'guardrails'],
+  'ask-sparky': ['setup', 'bots', 'terminal', 'grokbot-auth', 'transcript', 'guardrails'],
   games: ['catalog', 'emu-url', 'zip-upload'],
   'clubhouse-mail': ['quarantine', 'contacts'],
   'theme-keys': ['appearance', 'profile', 'input'],

@@ -64,6 +64,12 @@ import {
   type GrokbotConfigUpdateInput,
 } from './services/grokbot-bridge.js';
 import { GrokbotSessionService } from './services/grokbot-session.js';
+import {
+  normalizeTerminalMode,
+  PARENT_TERMINAL_WS_PATH,
+  ParentTerminalService,
+  sanitizeTerminalDims,
+} from './services/parent-terminal.js';
 import { extractZipBundleSafe, regenerateChromiumPolicy } from './services/sideloader.js';
 import {
   createXploreOsMcpServer,
@@ -1710,6 +1716,11 @@ const grokbotSession = new GrokbotSessionService({
   grokbotBridge,
   swayIpc,
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  recordLog: recordSystemLog,
+});
+
+const parentTerminal = new ParentTerminalService({
+  runnersDir: process.env.XPLOREOS_RUNNERS_DIR?.trim() || '/usr/local/libexec/xploreos',
   recordLog: recordSystemLog,
 });
 
@@ -3931,6 +3942,69 @@ kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/test-cli'
   return { ok: true, probe, session, ...session };
 });
 
+kidServer.post<{ Body?: { token?: string } }>('/api/kid/parent/grokbot/autofix', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const res = await grokbotSession.autofix();
+    return { ok: true, fixed: res.fixed, actionsTaken: res.actionsTaken, session: res.status, ...res.status };
+  } catch (err) {
+    return reply.code(500).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run GrokBot auto-fix',
+    });
+  }
+});
+
+kidServer.post<{
+  Body?: { token?: string; agentId?: string; prompt?: string; profileId?: string };
+}>('/api/kid/parent/grokbot/test-prompt', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    const prompt = String(req.body?.prompt ?? '').trim() || 'Say hi in 1 short sentence';
+    const result = await grokbotBridge.sendParentTestPrompt({
+      agentId: req.body?.agentId,
+      prompt,
+      profileId: focusId,
+    });
+    return result;
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run Sparky test prompt',
+    });
+  }
+});
+
+kidServer.post<{ Body?: { token?: string; mode?: string } }>(
+  '/api/kid/parent/terminal-ticket',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    const mode = normalizeTerminalMode(req.body?.mode);
+    // Mint a short-lived (10m) admin session token ONLY after Parent PIN unlock so On-Mac
+    // ParentMode connects strictly to :8443 /ws/admin/terminal (never exposing a terminal on :4000).
+    const adminToken = createSessionToken(adminSessionSecret, 10 * 60 * 1000);
+    const wsUrl = `wss://127.0.0.1:${ADMIN_PORT}${PARENT_TERMINAL_WS_PATH}?mode=${encodeURIComponent(mode)}&token=${encodeURIComponent(adminToken)}`;
+    recordSystemLog('parent-terminal', 'info', `Issued On-Mac Parent CLI ticket (mode=${mode})`);
+    return { ok: true, wsUrl, adminToken, adminPort: ADMIN_PORT, mode };
+  }
+);
+
+kidServer.get('/api/kid/tls-spki', async (_req, reply) => {
+  try {
+    const cert = new crypto.X509Certificate(tlsMaterial.cert);
+    const spkiDer = cert.publicKey.export({ type: 'spki', format: 'der' });
+    const spki = crypto.createHash('sha256').update(spkiDer).digest('base64');
+    reply.header('Cache-Control', 'no-store');
+    return { ok: true, spki };
+  } catch {
+    return reply.code(503).send({ ok: false, spki: '' });
+  }
+});
+
 kidServer.get('/api/kid/parent/grokbot/config', async (req, reply) => {
   if (!requireParent(req, reply)) return;
   return { ok: true, config: grokbotBridge.getPublicConfig() };
@@ -4324,8 +4398,14 @@ adminServer.addHook('onRequest', async (req, reply) => {
     hostHeader: typeof req.headers.host === 'string' ? req.headers.host : undefined,
     allowedOrigins: configuredCorsOrigins,
   });
-  const isAdminWs = pathOnly === '/ws/admin' || pathOnly === '/ws/admin/grokbot-auth';
-  if (origin && !corsDecision.allow) {
+  const isAdminWs =
+    pathOnly === '/ws/admin' ||
+    pathOnly === '/ws/admin/grokbot-auth' ||
+    pathOnly === PARENT_TERMINAL_WS_PATH;
+  const allowLocalParentTerminalOrigin =
+    pathOnly === PARENT_TERMINAL_WS_PATH &&
+    (origin === `http://127.0.0.1:${KID_PORT}` || origin === `http://localhost:${KID_PORT}`);
+  if (origin && !corsDecision.allow && !allowLocalParentTerminalOrigin) {
     if (
       pathOnly.startsWith('/api/') ||
       pathOnly === '/mcp' ||
@@ -4336,7 +4416,7 @@ adminServer.addHook('onRequest', async (req, reply) => {
     }
     return;
   }
-  if (origin && corsDecision.allow) {
+  if (origin && (corsDecision.allow || allowLocalParentTerminalOrigin)) {
     reply.header('Access-Control-Allow-Origin', origin);
     reply.header('Access-Control-Allow-Credentials', 'true');
     reply.header('Vary', 'Origin');
@@ -4451,6 +4531,38 @@ adminServer.get('/ws/admin/grokbot-auth', { websocket: true }, (socket, req) => 
 
   socket.on('close', () => cleanup());
   socket.on('error', () => cleanup());
+});
+
+adminServer.get(PARENT_TERMINAL_WS_PATH, { websocket: true }, (socket, req) => {
+  const token = readAdminRequestToken(req, true);
+  if (!verifySessionToken(token, adminSessionSecret)) {
+    try {
+      socket.close(4401, 'Parent sign-in required');
+    } catch {
+      // Ignore close errors
+    }
+    return;
+  }
+
+  let mode = normalizeTerminalMode('gbot');
+  let dims = sanitizeTerminalDims(undefined, undefined);
+  try {
+    const parsedUrl = new URL(req.url, 'https://localhost');
+    mode = normalizeTerminalMode(parsedUrl.searchParams.get('mode'));
+    dims = sanitizeTerminalDims(
+      parsedUrl.searchParams.get('cols'),
+      parsedUrl.searchParams.get('rows')
+    );
+  } catch {
+    // Use defaults
+  }
+
+  parentTerminal.attachSession(socket as never, {
+    mode,
+    cols: dims.cols,
+    rows: dims.rows,
+    remoteAddress: req.ip,
+  });
 });
 
 function payLearnCoins(profileId: string, slug: string, coins: number, label: string): PayResult {
@@ -5598,6 +5710,48 @@ adminServer.post('/api/admin/grokbot/test-cli', async () => {
   return { ok: true, probe, session, ...session };
 });
 
+adminServer.post('/api/admin/grokbot/autofix', async (_req, reply) => {
+  try {
+    const res = await grokbotSession.autofix();
+    return {
+      ok: true,
+      fixed: res.fixed,
+      actionsTaken: res.actionsTaken,
+      session: res.status,
+      ...res.status,
+    };
+  } catch (err) {
+    return reply.code(500).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run GrokBot auto-fix',
+    });
+  }
+});
+
+adminServer.post<{ Body?: { agentId?: string; prompt?: string; profileId?: string } }>(
+  '/api/admin/grokbot/test-prompt',
+  async (req, reply) => {
+    try {
+      const focusId =
+        req.body?.profileId && isChildId(sqlite, req.body.profileId)
+          ? req.body.profileId
+          : sessionChildId;
+      const prompt = String(req.body?.prompt ?? '').trim() || 'Say hi in 1 short sentence';
+      const result = await grokbotBridge.sendParentTestPrompt({
+        agentId: req.body?.agentId,
+        prompt,
+        profileId: focusId,
+      });
+      return result;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to run Sparky test prompt',
+      });
+    }
+  }
+);
+
 adminServer.post<{ Body?: { profile?: string } }>(
   '/api/admin/device/thermal-profile',
   async (req, reply) => {
@@ -6496,6 +6650,7 @@ async function shutdown() {
   clearInterval(powerPollTimer);
   clearInterval(tickTimer);
   grokbotSession.dispose();
+  parentTerminal.dispose();
   swayIpc.stopPolling();
   dictationService?.dispose();
   deskFs.stopTuxPaintWatcher();

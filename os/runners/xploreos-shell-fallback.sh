@@ -22,6 +22,24 @@ if command -v pgrep >/dev/null 2>&1 \
   rm -f "${PROFILE_DIR}"/Singleton*
 fi
 
+# Query the local agent's self-signed TLS SPKI pin so PIN-unlocked On-Mac Parent Mode
+# can connect strictly to wss://127.0.0.1:8443/ws/admin/terminal without weakening TLS globally.
+SPKI_ARGS=()
+if command -v curl >/dev/null 2>&1; then
+  SPKI_RAW="$(curl -fsS --connect-timeout 1 -m 1 http://127.0.0.1:4000/api/kid/tls-spki 2>/dev/null || true)"
+  SPKI_PIN=""
+  if [[ -n "${SPKI_RAW}" ]]; then
+    if [[ "${SPKI_RAW}" == \{* ]] && command -v python3 >/dev/null 2>&1; then
+      SPKI_PIN="$(printf '%s' "${SPKI_RAW}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("spki") or d.get("spkiPin") or d.get("spkiSha256") or d.get("pin") or "")' 2>/dev/null || true)"
+    else
+      SPKI_PIN="$(printf '%s' "${SPKI_RAW}" | tr -d '[:space:]"')"
+    fi
+  fi
+  if [[ "${SPKI_PIN}" =~ ^[A-Za-z0-9+/]{40,64}={0,2}$ ]]; then
+    SPKI_ARGS+=(--ignore-certificate-errors-spki-list="${SPKI_PIN}")
+  fi
+fi
+
 CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
 exec "${CHROMIUM_BIN}" \
   --ozone-platform=wayland \
@@ -43,4 +61,5 @@ exec "${CHROMIUM_BIN}" \
   --no-first-run \
   --disable-pinch \
   --overscroll-history-navigation=0 \
+  ${SPKI_ARGS[@]+"${SPKI_ARGS[@]}"} \
   "$@"

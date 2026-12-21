@@ -147,8 +147,9 @@ RUN set -eu; \
     printf 'XPLOREOS_PREFER_WEB_SHELL="${XPLOREOS_PREFER_WEB_SHELL:-1}"\nXPLOREOS_SHELL_URL="${XPLOREOS_SHELL_URL:-http://127.0.0.1:4000/}"\n' \
       > /usr/libexec/xploreos/shell.env; \
     chmod 0644 /usr/libexec/xploreos/shell.env; \
-    chmod 0755 /usr/bin/xploreos-shell /usr/libexec/xploreos/*.sh /usr/libexec/xploreos/*.py; \
-    ln -sf /usr/libexec/xploreos/xdg-open-sinkhole.sh /usr/bin/xdg-open
+    chmod 0755 /usr/bin/xploreos-shell /usr/libexec/xploreos/*.sh /usr/libexec/xploreos/*.py /usr/libexec/xploreos/*.mjs; \
+    ln -sf /usr/libexec/xploreos/xdg-open-sinkhole.sh /usr/bin/xdg-open; \
+    ln -sf /usr/libexec/xploreos/gbot-wrapper.sh /usr/bin/gbot
 
 # 4. Install locked OS configs, systemd units, greetd auto-login, tmpfiles & logind drop-in
 COPY os/etc/modprobe.d/brcmfmac.conf /etc/modprobe.d/brcmfmac.conf

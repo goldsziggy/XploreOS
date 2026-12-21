@@ -64,10 +64,11 @@ fi
 mv "${INSTALL_ROOT}.new" "${INSTALL_ROOT}"
 rm -rf "${INSTALL_ROOT}.prev"
 
-# Install updated runner scripts into /usr/local/libexec/xploreos
-mkdir -p "${RUNNERS_DIR}"
+# Install updated runner scripts into /usr/local/libexec/xploreos and global /usr/local/bin/gbot wrapper
+mkdir -p "${RUNNERS_DIR}" /usr/local/bin
 cp -a "${INSTALL_ROOT}/runners/." "${RUNNERS_DIR}/"
-chmod 0755 "${RUNNERS_DIR}"/*.sh "${RUNNERS_DIR}"/*.py 2>/dev/null || true
+chmod 0755 "${RUNNERS_DIR}"/*.sh "${RUNNERS_DIR}"/*.py "${RUNNERS_DIR}"/*.mjs 2>/dev/null || true
+ln -sfn "${RUNNERS_DIR}/gbot-wrapper.sh" /usr/local/bin/gbot
 
 # Install updated OS configs (/etc/sway/config, /etc/keyd/*.conf, /etc/nftables, chromium policy)
 mkdir -p /etc/sway /etc/keyd /etc/nftables /etc/chromium/policies/managed /etc/xploreos
@@ -137,9 +138,15 @@ if [[ ! -f /etc/xploreos/thermal.json ]]; then
   printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json
   chmod 0644 /etc/xploreos/thermal.json
 fi
-# Ensure root-only 0700 Grokbot Thick Client profile & runtime directories
-mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot
-chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot
+# Ensure root-only 0700 Grokbot Thick Client profile, runtime directories & /root/.config symlink
+mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /root/.config
+chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /root/.config
+if [[ -d "/root/.config/Grok Bot" && ! -L "/root/.config/Grok Bot" ]]; then
+  cp -an "/root/.config/Grok Bot/." /var/lib/xploreos/grokbot-profile/"Grok Bot"/ 2>/dev/null || true
+  rm -rf "/root/.config/Grok Bot"
+fi
+ln -sfn /var/lib/xploreos/grokbot-profile/"Grok Bot" "/root/.config/Grok Bot"
+chmod 0700 /root/.config /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot"
 
 # Provision stock native Linux x86_64 Grok Bot Thick Client into /opt/grokbot/ (idempotent, zero FUSE)
 GROKBOT_DIR="/opt/grokbot"
@@ -380,6 +387,7 @@ Environment=XPLOREOS_PROFILES_ROOT=/var/home/kid/profiles
 Environment=XPLOREOS_STT_DIR=${STT_DIR}
 Environment=XPLOREOS_RUNNERS_DIR=${RUNNERS_DIR}
 Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
+Environment=XDG_CONFIG_HOME=/var/lib/xploreos/grokbot-profile
 Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
 ExecStart=
 ExecStart=/usr/bin/node ${INSTALL_ROOT}/agent/dist/index.js
@@ -481,4 +489,12 @@ curl -fsS -m 3 http://127.0.0.1:4000/api/kid/telemetry | head -c 300
 echo ""
 echo "[deploy] Checking remote-desktop status..."
 "${RUNNERS_DIR}/remote-desktop.sh" status || true
+echo "[deploy] Syncing Grok Bot session descriptor..."
+/usr/bin/node "${RUNNERS_DIR}/grokbot-sync-session.mjs" --force --json || true
+echo "[deploy] Checking gbot doctor..."
+/usr/local/bin/gbot doctor --json || true
+echo "[deploy] Checking gbot bots list..."
+/usr/local/bin/gbot bots list --json || true
+echo "[deploy] Verifying UID kid WAN air-gap..."
+su -s /bin/sh kid -c 'curl -fsS --connect-timeout 2 -m 3 https://1.1.1.1 >/dev/null 2>&1' && echo '[deploy] WARN: kid WAN reachable!' || echo '[deploy] OK: UID kid WAN blocked by nftables'
 echo "[deploy] DONE"

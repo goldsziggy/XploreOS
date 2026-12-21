@@ -224,19 +224,49 @@ export const ThermalTelemetrySchema = z.object({
 });
 export type ThermalTelemetry = z.infer<typeof ThermalTelemetrySchema>;
 
+export const GrokbotAppSessionCheckSchema = z.object({
+  present: z.boolean().default(false),
+  usable: z.boolean().default(false),
+  code: z.string().nullable().optional(),
+  error: z.string().nullable().optional(),
+});
+export type GrokbotAppSessionCheck = z.infer<typeof GrokbotAppSessionCheckSchema>;
+
+export const GrokbotDiscoveredBotSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.string().default('ready'),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  avatarColor: z.string().optional(),
+  avatarShape: z.string().optional(),
+});
+export type GrokbotDiscoveredBot = z.infer<typeof GrokbotDiscoveredBotSchema>;
+
 export const GrokbotSessionStatusSchema = z.object({
   appInstalled: z.boolean(),
   appVersion: z.string().nullable(),
   clientKind: z.enum(['native', 'chromium-fallback', 'none']).default('none'),
   serviceState: z.enum(['running', 'stopped', 'error']),
   authState: z.enum(['authenticated', 'needs_login', 'expired', 'checking']),
+  signedInDetected: z.boolean().default(false),
+  profileSynced: z.boolean().default(false),
   cliHealthy: z.boolean(),
+  gatewayAuthPresent: z.boolean().default(false),
+  grokBotAppSession: GrokbotAppSessionCheckSchema.default({ present: false, usable: false }),
+  discoveredUsersCount: z.number().int().nonnegative().default(0),
+  discoveredBots: z.array(GrokbotDiscoveredBotSchema).default([]),
+  activeBotId: z.string().nullable().default(null),
   activeAuthMode: z.enum(['none', 'remote_stream', 'local_display']),
   authStreamWsPath: z.string().nullable(),
   lastCheckedAt: z.string(),
   lastAuthError: z.string().nullable(),
+  suggestedFix: z.string().nullable().default(null),
 });
 export type GrokbotSessionStatus = z.infer<typeof GrokbotSessionStatusSchema>;
+
+export const ParentTerminalModeSchema = z.enum(['gbot', 'admin']);
+export type ParentTerminalMode = z.infer<typeof ParentTerminalModeSchema>;
 
 export const GatewayTileIdSchema = z.enum([
   'screen-time',
@@ -638,6 +668,16 @@ export const GrokbotTestPromptResultSchema = z.object({
   prompt: z.string(),
   reply: z.string(),
   durationMs: z.number().int().nonnegative(),
+  latencyMs: z.number().int().nonnegative().optional(),
+  guardrailCheck: z
+    .object({
+      verified: z.boolean(),
+      linksBlocked: z.number().int().nonnegative(),
+      piiRedacted: z.boolean(),
+      ageFiltered: z.boolean(),
+    })
+    .optional(),
+  error: z.string().nullable().optional(),
 });
 export type GrokbotTestPromptResult = z.infer<typeof GrokbotTestPromptResultSchema>;
 

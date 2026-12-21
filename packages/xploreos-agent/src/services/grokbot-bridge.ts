@@ -1793,6 +1793,8 @@ export class GrokbotBridgeService {
     const reply =
       sanitizeInboundBotText(rawReply, guardrails, botName) ||
       `${botName} is ready to explore!`;
+    const durationMs = Math.max(0, Date.now() - startedAt);
+    const linksBlocked = (reply.match(/\[link hidden by Parent\]/g) ?? []).length;
 
     return {
       ok: true,
@@ -1801,7 +1803,14 @@ export class GrokbotBridgeService {
       botName,
       prompt,
       reply,
-      durationMs: Math.max(0, Date.now() - startedAt),
+      durationMs,
+      latencyMs: durationMs,
+      guardrailCheck: {
+        verified: true,
+        linksBlocked,
+        piiRedacted: guardrails.redactPii,
+        ageFiltered: guardrails.ageFilterEnabled,
+      },
     };
   }
 

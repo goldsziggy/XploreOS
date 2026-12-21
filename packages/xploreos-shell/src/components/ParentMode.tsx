@@ -99,10 +99,15 @@ import {
   updateParentGrokbotBot,
   updateParentGrokbotConfig,
 } from '../utils/api';
+import {
+  GrokbotOnboardingWizard,
+  loadGrokbotOnboardingSkipped,
+} from './GrokbotOnboardingWizard';
 import { HomeschoolParent } from './HomeschoolParent';
 import { LearningDesk } from './LearningDesk';
 import { ParentCurriculumSection } from './ParentCurriculumSection';
 import { ParentEmuBrowserPanel } from './ParentEmuBrowserPanel';
+import { ParentTerminalWindow } from './ParentTerminalWindow';
 
 type StatusTone = 'neutral' | 'ok' | 'warn' | 'alert';
 type TileAccent = 'sky' | 'amber' | 'emerald' | 'purple' | 'blue' | 'rose' | 'teal';
@@ -751,6 +756,9 @@ export const ParentMode: React.FC<{
   const [grokbotConfigOverride, setGrokbotConfigOverride] = useState<GrokbotConfig | null>(null);
   const [grokbotBusy, setGrokbotBusy] = useState<string | null>(null);
   const [confirmResetGrokbot, setConfirmResetGrokbot] = useState(false);
+  const [grokbotWizardSkipped, setGrokbotWizardSkipped] = useState<boolean>(() =>
+    loadGrokbotOnboardingSkipped()
+  );
   const prevGrokbotConnectedRef = useRef<boolean>(false);
 
   // gbot agents, skills, transcript & quick test state
@@ -1540,16 +1548,20 @@ export const ParentMode: React.FC<{
   })();
 
   const sparkyStatus: { text: string; tone: StatusTone } = (() => {
+    const isConnected = Boolean(
+      (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') ||
+        grokbotConfig?.connectionStatus === 'connected'
+    );
+    if (grokbotWizardSkipped && (!grokbotConfig?.enabled || !isConnected)) {
+      return { text: 'Finish Setup', tone: 'warn' };
+    }
     if (grokbotConfig && !grokbotConfig.enabled) {
       return { text: `${activeChildCompanionName} · Paused`, tone: 'alert' };
     }
     if (effectiveGrokbotSession?.activeAuthMode === 'local_display') {
       return { text: 'Signing In…', tone: 'warn' };
     }
-    if (
-      (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') ||
-      grokbotConfig?.connectionStatus === 'connected'
-    ) {
+    if (isConnected) {
       return { text: `${activeChildCompanionName} · Active`, tone: 'ok' };
     }
     if (grokbotConfig?.mode === 'mock') {
@@ -2662,11 +2674,54 @@ export const ParentMode: React.FC<{
             {activeTile === 'ask-sparky' ? (
               <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                 {renderPivotBar('Ask Sparky views', [
+                  { id: 'setup', label: 'Setup Wizard' },
                   { id: 'default', label: 'Bots & gbot' },
                   { id: 'login', label: 'Grokbot Login & CLI' },
+                  { id: 'terminal', label: 'Parent CLI' },
                   { id: 'guardrails', label: 'Guardrails & Skills' },
                   { id: 'activity', label: `Transcript (${effectiveTranscriptCount})` },
                 ])}
+
+                {pivotTab === 'setup' ? (
+                  <GrokbotOnboardingWizard
+                    parentToken={token}
+                    session={effectiveGrokbotSession}
+                    grokbotConfig={grokbotConfig}
+                    childId={child?.id}
+                    childName={child?.displayName}
+                    onSessionUpdated={(next) => setGrokbotSession(next)}
+                    onStatusNote={(msg) => setStatusNote(msg)}
+                    onSkipOffline={() => {
+                      setGrokbotWizardSkipped(true);
+                      setStatusNote('Ask Sparky paused offline — tap Finish Setup anytime.');
+                      setActiveTile(null);
+                      setPivotTab('default');
+                    }}
+                    onComplete={() => {
+                      setGrokbotWizardSkipped(false);
+                      setStatusNote('Ask Sparky setup complete — tucked into quiet background mode.');
+                      void reload();
+                      void loadGrokbotCatalog(child?.id);
+                      onChanged();
+                      setActiveTile(null);
+                      setPivotTab('default');
+                    }}
+                    onReload={async () => {
+                      await reload();
+                      await loadGrokbotCatalog(child?.id);
+                      onChanged();
+                    }}
+                  />
+                ) : null}
+
+                {pivotTab === 'terminal' ? (
+                  <ParentTerminalWindow
+                    parentToken={token}
+                    initialMode="gbot"
+                    onBackToWizard={() => setPivotTab('setup')}
+                    onStatusNote={(msg) => setStatusNote(msg)}
+                  />
+                ) : null}
 
                 {/* ======================================================
                     TAB 1 (DEFAULT): BOTS & GBOT COMPANION MANAGER
@@ -2785,6 +2840,26 @@ export const ParentMode: React.FC<{
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            data-testid="pm-open-setup-wizard-btn"
+                            className="xploreos-pill-btn"
+                            onClick={() => setPivotTab('setup')}
+                          >
+                            <Sparkles size={13} />
+                            Setup Wizard
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid="pm-open-parent-cli-btn"
+                            className="xploreos-pill-btn xploreos-pill-blue"
+                            onClick={() => setPivotTab('terminal')}
+                          >
+                            <Terminal size={13} />
+                            Open Parent CLI
+                          </button>
+
                           {activeChildIsCustomCompanion && child ? (
                             <button
                               type="button"
@@ -3697,6 +3772,26 @@ export const ParentMode: React.FC<{
                           borderTop: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
                         }}
                       >
+                        <button
+                          type="button"
+                          data-testid="pm-login-open-parent-cli-btn"
+                          className="xploreos-pill-btn xploreos-pill-blue"
+                          onClick={() => setPivotTab('terminal')}
+                        >
+                          <Terminal size={14} />
+                          Open Parent CLI
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="pm-login-open-wizard-btn"
+                          className="xploreos-pill-btn"
+                          onClick={() => setPivotTab('setup')}
+                        >
+                          <Sparkles size={14} />
+                          Run Setup Wizard
+                        </button>
+
                         <button
                           type="button"
                           disabled={grokbotBusy !== null}

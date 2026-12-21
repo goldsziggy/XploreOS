@@ -75,6 +75,7 @@ export interface GrokBotCliProbeResult {
   gatewayAuthPresent: boolean;
   appSessionPresent?: boolean;
   appSessionUsable: boolean;
+  appSessionCode?: string | null;
   appSessionError?: string | null;
   resolvedStore: string | null;
   doctorOk: boolean;
@@ -133,6 +134,12 @@ export function resolveGbotBinPath(customPath?: string): string | null {
   const envBin = process.env.XPLOREOS_GBOT_BIN?.trim();
   if (envBin && existsSync(envBin)) {
     return path.resolve(envBin);
+  }
+
+  if (process.platform === 'linux') {
+    for (const globalWrapper of ['/usr/local/bin/gbot', '/usr/bin/gbot']) {
+      if (existsSync(globalWrapper)) return globalWrapper;
+    }
   }
 
   try {
@@ -735,6 +742,7 @@ export class GrokBotCliAdapter {
       creds.xdgConfigHome?.trim() || resolveDefaultGrokbotXdgConfigHome();
     if (resolvedXdgConfigHome) {
       env.XDG_CONFIG_HOME = resolvedXdgConfigHome;
+      env.XPLOREOS_GROKBOT_PROFILE_DIR = resolvedXdgConfigHome;
     }
 
     return env;
@@ -890,6 +898,8 @@ export class GrokBotCliAdapter {
         const session = (parsed.grokBotAppSession ?? {}) as Record<string, unknown>;
         const appSessionPresent = Boolean(session.present);
         const appSessionUsable = Boolean(session.usable);
+        const appSessionCode =
+          typeof session.code === 'string' && session.code.trim() ? session.code.trim() : null;
         const appSessionError =
           typeof session.error === 'string' && session.error.trim() ? session.error.trim() : null;
         return {
@@ -899,6 +909,7 @@ export class GrokBotCliAdapter {
           gatewayAuthPresent: Boolean(parsed.gatewayAuthPresent),
           appSessionPresent,
           appSessionUsable,
+          appSessionCode,
           appSessionError,
           resolvedStore: typeof parsed.resolved === 'string' ? parsed.resolved : null,
           doctorOk: docRes.exitCode === 0,
@@ -910,7 +921,10 @@ export class GrokBotCliAdapter {
         binPath,
         version,
         gatewayAuthPresent: false,
+        appSessionPresent: false,
         appSessionUsable: false,
+        appSessionCode: null,
+        appSessionError: null,
         resolvedStore: null,
         doctorOk: docRes.exitCode === 0,
         error: docRes.stderr.trim() || null,
@@ -921,12 +935,84 @@ export class GrokBotCliAdapter {
         binPath,
         version,
         gatewayAuthPresent: false,
+        appSessionPresent: false,
         appSessionUsable: false,
+        appSessionCode: null,
+        appSessionError: null,
         resolvedStore: null,
         doctorOk: false,
         error: err instanceof Error ? err.message : 'gbot doctor failed',
       };
     }
+  }
+
+  private static readonly STALE_ROUTE_ERROR_RE =
+    /could not be routed|pod_hibernated|\b(?:404|410|417|502|503)\b/i;
+
+  private async refreshGatewayDescriptorOnStaleRoute(
+    creds: GrokBotCliCredentials,
+    signal?: AbortSignal
+  ): Promise<boolean> {
+    if (process.platform !== 'linux' || signal?.aborted) return false;
+    const runnersDir = process.env.XPLOREOS_RUNNERS_DIR?.trim() || '/usr/local/libexec/xploreos';
+    const scriptCandidates = [
+      path.join(runnersDir, 'grokbot-sync-session.mjs'),
+      '/usr/local/libexec/xploreos/grokbot-sync-session.mjs',
+      '/usr/libexec/xploreos/grokbot-sync-session.mjs',
+    ];
+    const syncScript = scriptCandidates.find((p) => existsSync(p));
+    if (!syncScript) return false;
+    const profileDir = creds.xdgConfigHome?.trim() || resolveDefaultGrokbotXdgConfigHome();
+    const args = [syncScript, '--force', ...(profileDir ? ['--profile-dir', profileDir] : [])];
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const child = spawn(this.nodePath, args, {
+        env: this.buildChildEnv(creds),
+        stdio: ['ignore', 'ignore', 'ignore'],
+        windowsHide: true,
+      });
+      const timer = setTimeout(() => {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          // ignore
+        }
+        finish(false);
+      }, 15_000);
+      timer.unref?.();
+      child.on('error', () => finish(false));
+      child.on('close', (code) => finish(code === 0));
+    });
+  }
+
+  private async runCommandWithRouteRecovery(
+    args: string[],
+    options: {
+      signal?: AbortSignal;
+      timeoutMs?: number;
+      creds?: GrokBotCliCredentials;
+    } = {}
+  ): Promise<CommandResult> {
+    const first = await this.runCommand(args, options);
+    if (first.exitCode === 0 || options.signal?.aborted) {
+      return first;
+    }
+    const combined = `${first.stdout}\n${first.stderr}`;
+    if (!GrokBotCliAdapter.STALE_ROUTE_ERROR_RE.test(combined)) {
+      return first;
+    }
+    const resolvedCreds = this.resolveCredentials(options.creds);
+    const refreshed = await this.refreshGatewayDescriptorOnStaleRoute(resolvedCreds, options.signal);
+    if (!refreshed || options.signal?.aborted) {
+      return first;
+    }
+    return this.runCommand(args, options);
   }
 
   async listBots(
@@ -942,7 +1028,7 @@ export class GrokBotCliAdapter {
     }
     args.push('--json');
 
-    const res = await this.runCommand(args, {
+    const res = await this.runCommandWithRouteRecovery(args, {
       signal,
       timeoutMs: opts?.timeoutMs ?? 15_000,
       creds: resolvedCreds,
@@ -1038,7 +1124,7 @@ export class GrokBotCliAdapter {
     }
     args.push('--json');
 
-    const res = await this.runCommand(args, {
+    const res = await this.runCommandWithRouteRecovery(args, {
       signal,
       timeoutMs: opts?.timeoutMs ?? 15_000,
       creds: resolvedCreds,
@@ -1288,7 +1374,7 @@ export class GrokBotCliAdapter {
     }
 
     // Send prompt using `--` before positional args so flag-like prompts never confuse arg parsing
-    const sendRes = await this.runCommand(
+    const sendRes = await this.runCommandWithRouteRecovery(
       ['send', '--no-history', '--json', '--', input.target, input.prompt],
       {
         signal,
