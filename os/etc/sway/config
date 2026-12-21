@@ -2,6 +2,7 @@
 # Matte Obsidian substrate (#0E1117) + centered hero splash for zero-blink Plymouth -> Sway handoff
 output * scale 2 bg /usr/local/share/xploreos/branding/boot-splash-2560x1600.png center #0E1117
 seat * xcursor_theme Adwaita 32
+xwayland enable
 
 input type:touchpad {
     tap enabled
@@ -67,13 +68,13 @@ for_window [app_id="xploreos-shell"] fullscreen enable
 for_window [app_id="^chrome-127\.0\.0\.1.*__-Default$"] fullscreen enable
 
 # Workspace 2: Native Wayland / Flatpak / Retro / Webapp surfaces (kept non-fullscreen so xploreos-native-bar stays visible)
-assign [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|gamescope|chromium|chromium-browser)$"] workspace number 2
+assign [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|org\.duckstation\.DuckStation|gamescope|chromium|chromium-browser)$"] workspace number 2
 assign [app_id="^xploreos-webapp-"] workspace number 2
-assign [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] workspace number 2
+assign [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|duckstation-qt|gamescope|Chromium|chromium-browser)$"] workspace number 2
 
-for_window [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|gamescope|chromium|chromium-browser)$"] fullscreen disable
+for_window [app_id="^(tuxpaint|org\.tuxpaint\.Tuxpaint|gcompris|gcompris-qt|org\.kde\.gcompris|org\.duckstation\.DuckStation|gamescope|chromium|chromium-browser)$"] fullscreen disable
 for_window [app_id="^xploreos-webapp-"] fullscreen disable
-for_window [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|gamescope|Chromium|chromium-browser)$"] fullscreen disable
+for_window [class="^(TuxPaint|tuxpaint|GCompris|gcompris-qt|duckstation-qt|gamescope|Chromium|chromium-browser)$"] fullscreen disable
 
 # Workspace 9: PIN-gated Parent Local Grokbot Sign-In window (Option B)
 # Keep non-fullscreen so xploreos-native-bar stays visible with a clickable "Close Login & Return (F12)" button!

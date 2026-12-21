@@ -161,6 +161,7 @@ export interface KidSwaySessionEnv {
   runtimeDir: string;
   swaySock: string | null;
   waylandDisplay: string | null;
+  x11Display?: string | null;
 }
 
 export interface SwayIpcOptions {
@@ -307,7 +308,11 @@ export class SwayIpcService {
 
   constructor(options: SwayIpcOptions = {}) {
     this.kidPort = options.kidPort ?? Number(process.env.XPLOREOS_KID_PORT ?? 4000);
-    this.runnerDir = options.runnerDir ?? DEFAULT_RUNNER_DIR;
+    this.runnerDir =
+      options.runnerDir ??
+      (process.platform === 'linux' && existsSync('/usr/local/libexec/xploreos/retro-runner.sh')
+        ? '/usr/local/libexec/xploreos'
+        : DEFAULT_RUNNER_DIR);
     this.barId = options.barId ?? DEFAULT_BAR_ID;
     this.forceMock = process.env.XPLOREOS_SWAY_MOCK === '1' || process.platform !== 'linux';
   }
@@ -422,12 +427,34 @@ export class SwayIpcService {
       (name) => name.startsWith('wayland-') && !name.endsWith('.lock')
     );
 
+    let x11Display: string | null = null;
+    try {
+      const x11Dir = '/tmp/.X11-unix';
+      if (existsSync(x11Dir)) {
+        const names = readdirSync(x11Dir).filter((name) => /^X\d+$/.test(name)).sort();
+        for (const name of names) {
+          try {
+            const st = statSync(path.join(x11Dir, name));
+            if (st.uid === kidIds.uid) {
+              x11Display = `:${name.slice(1)}`;
+              break;
+            }
+          } catch {
+            // Ignore racing socket removal
+          }
+        }
+      }
+    } catch {
+      // Ignore missing X11 socket dir
+    }
+
     return {
       uid: kidIds.uid,
       gid: kidIds.gid,
       runtimeDir,
       swaySock,
       waylandDisplay: waylandPath ? path.basename(waylandPath) : null,
+      x11Display,
     };
   }
 
@@ -507,7 +534,7 @@ export class SwayIpcService {
       };
     }
 
-    if (/gamescope/i.test(rawAppId)) {
+    if (/gamescope|duckstation/i.test(rawAppId)) {
       return {
         slug: `retro-ws${workspace}`,
         title: rawTitle || 'Retro Game',
@@ -758,6 +785,8 @@ export class SwayIpcService {
       if (!manifest.retro) {
         throw new Error(`Retro app '${manifest.slug}' is missing retro manifest configuration`);
       }
+      const expectedAppIdPattern =
+        manifest.retro.engine === 'psx' ? /duckstation/i : /^gamescope$/i;
       return {
         runnerPath: path.join(this.runnerDir, 'retro-runner.sh'),
         args: [
@@ -767,7 +796,7 @@ export class SwayIpcService {
           manifest.retro.launchExe ?? '',
           profileId,
         ],
-        expectedAppIdPattern: /^gamescope$/i,
+        expectedAppIdPattern,
       };
     }
 
@@ -862,6 +891,7 @@ export class SwayIpcService {
       XPLOREOS_PROFILE_ID: safeProfile,
       ...(session.swaySock ? { SWAYSOCK: session.swaySock } : {}),
       ...(session.waylandDisplay ? { WAYLAND_DISPLAY: session.waylandDisplay } : {}),
+      ...(session.x11Display ? { DISPLAY: session.x11Display } : {}),
     };
 
     const child = spawn(runnerPath, args, {

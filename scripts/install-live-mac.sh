@@ -528,6 +528,15 @@ mkdir -p \
   "${STT_DIR}"
 chown -R "${KID_UID}:${KID_GID}" /var/home/kid/profiles /var/home/kid/.cache/xploreos-shell-chromium
 
+# Provision native DuckStation Flatpak for full-speed 60fps hardware-accelerated PS1 & PlayStation Mouse games (best-effort)
+if command -v flatpak >/dev/null 2>&1 && flatpak remotes --columns=name 2>/dev/null | grep -qx 'flathub'; then
+  if ! flatpak info org.duckstation.DuckStation >/dev/null 2>&1; then
+    echo "[deploy] Installing DuckStation Flatpak for native hardware-accelerated PS1 & mouse support..."
+    flatpak install -y --noninteractive flathub org.duckstation.DuckStation || \
+      echo "[deploy] WARNING: Could not install org.duckstation.DuckStation (offline?); browser fallback will be used."
+  fi
+fi
+
 # Provision offline local STT engine (sherpa-onnx-offline static Linux x64 + Moonshine tiny-en int8) if missing
 if [[ ! -x /usr/local/bin/sherpa-onnx-offline || ! -f "${STT_DIR}/tokens.txt" ]]; then
   echo "[deploy] Installing local offline STT (sherpa-onnx-offline + Moonshine tiny-en int8)..."

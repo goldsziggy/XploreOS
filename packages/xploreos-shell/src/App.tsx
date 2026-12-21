@@ -4070,7 +4070,7 @@ export const App: React.FC = () => {
               ref={gameFrameRef}
               src={activeGameEntryUrl}
               title={activeGame.title}
-              allow="gamepad; autoplay; fullscreen"
+              allow="gamepad; autoplay; fullscreen; pointer-lock"
               allowFullScreen
               onLoad={(ev) => {
                 const frameEl = ev.currentTarget;

@@ -477,7 +477,11 @@ recordSystemLog('agent', 'info', 'XploreOS v0.3 control daemon initializing');
 const economy = new EarnedPlayEngine();
 economy.startSwayIpcWatcher();
 
-const swayIpc = new SwayIpcService();
+const swayIpc = new SwayIpcService({
+  ...(process.env.XPLOREOS_RUNNERS_DIR?.trim()
+    ? { runnerDir: process.env.XPLOREOS_RUNNERS_DIR.trim() }
+    : {}),
+});
 const telemetryService = new SystemTelemetryService();
 
 const deskFs = new ChrootedDeskFs(DESK_ROOT, BACKUP_ROOT, PROFILES_ROOT);
@@ -1641,6 +1645,7 @@ const emuBrowserService = new EmuBrowserService({
   kidPort: KID_PORT,
   listApps: () => bridge.listApps(),
   upsertWebApp: (input) => bridge.upsertWebApp(input),
+  registerRetroGame: (input) => bridge.registerRetroGame(input),
   deleteAppRow: (slug) => {
     const res = db.delete(schema.apps).where(eq(schema.apps.slug, slug)).run();
     try {
@@ -6869,6 +6874,15 @@ adminServer.setNotFoundHandler(async (req, reply) => {
   } catch {
     return reply.code(404).send({ ok: false, error: 'Dashboard bundle not found' });
   }
+});
+
+// Auto-upgrade installed PS1 EmuBrowser bundles to native DuckStation & refresh legacy wrappers
+await emuBrowserService.syncInstalledBundles().catch((err) => {
+  recordSystemLog(
+    'emubrowser',
+    'warn',
+    `syncInstalledBundles failed: ${err instanceof Error ? err.message : String(err)}`
+  );
 });
 
 // ===========================================================================

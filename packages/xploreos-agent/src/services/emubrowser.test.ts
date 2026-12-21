@@ -17,6 +17,7 @@ import {
   buildJsDosIndexHtml,
   decodeHtmlEntities,
   encodeUpstreamAssetUrl,
+  isPsxMouseGame,
   parseConsoleCatalogHtml,
   parseEmuBrowserGamePage,
   validatePagePath,
@@ -581,5 +582,195 @@ test('game-packaging maps all extended EmuBrowser consoles and preserves frontCo
       `/apps/${platform}-test-game/shot-0.webp`,
       `/apps/${platform}-test-game/shot-1.webp`,
     ]);
+  }
+});
+
+test('isPsxMouseGame identifies native PlayStation Mouse titles and buildEmulatorJsIndexHtml applies 3D DPR cap + PSX options', () => {
+  assert.equal(isPsxMouseGame('psx-myst', 'Myst'), true);
+  assert.equal(isPsxMouseGame('psx-riven', 'Riven: The Sequel to Myst'), true);
+  assert.equal(isPsxMouseGame('psx-broken-sword', 'Broken Sword'), true);
+  assert.equal(isPsxMouseGame('psx-spyro-dragon', 'Spyro the Dragon'), false);
+  assert.equal(isPsxMouseGame('psx-oddworld-abes-oddysee', "Oddworld: Abe's Oddysee"), false);
+
+  const psxHtml = buildEmulatorJsIndexHtml({
+    slug: 'psx-myst',
+    title: 'Myst',
+    ejsCore: 'psx',
+    romFilename: 'game.chd',
+    biosFilename: 'bios.zip',
+    coverFilename: 'cover.webp',
+  });
+  assert.ok(psxHtml.includes('xploreos-emu-v2'));
+  assert.ok(psxHtml.includes("Object.defineProperty(window, 'devicePixelRatio'"));
+  assert.ok(psxHtml.includes("pcsx_rearmed_frameskip_type: 'auto'"));
+  assert.ok(psxHtml.includes("pcsx_rearmed_spu_reverb: 'disabled'"));
+
+  const snesHtml = buildEmulatorJsIndexHtml({
+    slug: 'snes-smw',
+    title: 'Super Mario World',
+    ejsCore: 'snes',
+    romFilename: 'game.zip',
+  });
+  assert.ok(!snesHtml.includes('pcsx_rearmed_frameskip_type'));
+  assert.ok(!snesHtml.includes("Object.defineProperty(window, 'devicePixelRatio'"));
+});
+
+test('EmuBrowserService upgrades installed PS1 bundles to native DuckStation (mouse for Myst, gamepad for Spyro) and supports safe uninstall', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xploreos-psx-native-'));
+  const dataDir = path.join(tmpDir, 'data');
+  const appsRoot = path.join(tmpDir, 'apps');
+
+  try {
+    const installedApps = new Map<string, AppManifest>();
+    const broadcasts: Array<string | undefined> = [];
+
+    // Seed two previously-installed webapp PS1 games on disk (simulating existing MacBook Pro state)
+    for (const [slug, title, pagePath] of [
+      ['psx-myst', 'Myst', '/games/psx/myst'],
+      ['psx-spyro-dragon', 'Spyro the Dragon', '/games/psx/spyro-dragon'],
+    ] as const) {
+      const appDir = path.join(appsRoot, slug);
+      await fs.mkdir(appDir, { recursive: true });
+      await fs.writeFile(path.join(appDir, 'game.chd'), Buffer.from('FAKE_CHD'));
+      await fs.writeFile(path.join(appDir, 'bios.zip'), Buffer.from('FAKE_BIOS'));
+      await fs.writeFile(path.join(appDir, 'cover.webp'), TINY_WEBP);
+      await fs.writeFile(path.join(appDir, 'index.html'), '<!doctype html><html><body>legacy</body></html>');
+      await fs.writeFile(
+        path.join(appDir, 'emubrowser.json'),
+        JSON.stringify({
+          source: 'emubrowser',
+          pagePath,
+          consoleId: 'psx',
+          slug,
+          title,
+          engine: 'emulatorjs',
+          romFile: 'game.chd',
+          romBytes: 8,
+          installedAt: '2026-12-21T00:00:00.000Z',
+        })
+      );
+      installedApps.set(slug, {
+        slug,
+        title,
+        subtitle: 'PS1 · Classic',
+        runner: 'webapp',
+        economyTier: 'play',
+        iconUrl: `/apps/${slug}/cover.webp`,
+        visible: true,
+        earnCoinsPer15Min: 0,
+        dailyEarnCap: 0,
+        maxMilestoneCoinsPerHour: 0,
+        unlockCostCoins: 20,
+        sessionBlockMinutes: 15,
+        webapp: {
+          mode: 'local-bundle',
+          entryUrl: `http://127.0.0.1:4000/apps/${slug}/index.html`,
+          allowedDomains: [],
+        },
+      });
+    }
+
+    const service = new EmuBrowserService({
+      dataDir,
+      appsRoot,
+      kidPort: 4000,
+      isNativePsxAvailable: () => true,
+      listApps: () => [...installedApps.values()],
+      upsertWebApp: async (input) => {
+        const app: AppManifest = {
+          slug: input.slug,
+          title: input.title,
+          subtitle: input.subtitle ?? '',
+          runner: 'webapp',
+          economyTier: input.economyTier,
+          iconUrl: input.iconUrl ?? '/assets/icon-launchpad.jpg',
+          visible: true,
+          earnCoinsPer15Min: input.earnCoinsPer15Min ?? 0,
+          dailyEarnCap: input.dailyEarnCap ?? 0,
+          maxMilestoneCoinsPerHour: 0,
+          unlockCostCoins: input.unlockCostCoins ?? 20,
+          sessionBlockMinutes: input.sessionBlockMinutes ?? 15,
+          webapp: { mode: 'local-bundle', entryUrl: input.entryUrl, allowedDomains: [] },
+        };
+        installedApps.set(app.slug, app);
+        return { app };
+      },
+      registerRetroGame: (input) => {
+        const app: AppManifest = {
+          slug: input.slug,
+          title: input.title,
+          subtitle: input.subtitle ?? '',
+          runner: 'retro',
+          economyTier: input.economyTier,
+          iconUrl: input.iconUrl ?? '/assets/icon-launchpad.jpg',
+          visible: true,
+          earnCoinsPer15Min: input.earnCoinsPer15Min ?? 0,
+          dailyEarnCap: input.dailyEarnCap ?? 0,
+          maxMilestoneCoinsPerHour: 0,
+          unlockCostCoins: input.unlockCostCoins ?? 20,
+          sessionBlockMinutes: input.sessionBlockMinutes ?? 15,
+          retro: {
+            engine: input.engine,
+            mediaPath: input.mediaPath,
+            launchExe: input.launchExe,
+          },
+          packageSpec: synthesizeGamePackage(
+            {
+              slug: input.slug,
+              title: input.title,
+              subtitle: input.subtitle ?? '',
+              runner: 'retro',
+              economyTier: input.economyTier,
+              iconUrl: input.iconUrl ?? '/assets/icon-launchpad.jpg',
+              visible: true,
+              earnCoinsPer15Min: 0,
+              dailyEarnCap: 0,
+              maxMilestoneCoinsPerHour: 0,
+              unlockCostCoins: 20,
+              sessionBlockMinutes: 15,
+            },
+            input.packageSpec
+          ),
+        };
+        installedApps.set(app.slug, app);
+        return app;
+      },
+      deleteAppRow: (slug) => installedApps.delete(slug),
+      broadcastCatalogUpdated: (slug) => broadcasts.push(slug),
+    });
+
+    const synced = await service.syncInstalledBundles();
+    assert.deepEqual(synced.upgradedNativePsx.sort(), ['psx-myst', 'psx-spyro-dragon']);
+    assert.deepEqual(synced.refreshedHtml.sort(), ['psx-myst', 'psx-spyro-dragon']);
+
+    const myst = installedApps.get('psx-myst')!;
+    assert.equal(myst.runner, 'retro');
+    assert.equal(myst.retro?.engine, 'psx');
+    assert.equal(myst.retro?.launchExe, 'mouse');
+    assert.equal(myst.retro?.mediaPath, path.join(appsRoot, 'psx-myst', 'game.chd'));
+    assert.ok(myst.packageSpec?.controlsMap.some((c) => /mouse|trackpad/i.test(c.keys)));
+
+    const spyro = installedApps.get('psx-spyro-dragon')!;
+    assert.equal(spyro.runner, 'retro');
+    assert.equal(spyro.retro?.engine, 'psx');
+    assert.equal(spyro.retro?.launchExe, 'gamepad');
+
+    // Legacy index.html was refreshed to v2 too
+    const mystHtml = await fs.readFile(path.join(appsRoot, 'psx-myst', 'index.html'), 'utf8');
+    assert.ok(mystHtml.includes('xploreos-emu-v2'));
+
+    // Second sync is idempotent
+    const syncedAgain = await service.syncInstalledBundles();
+    assert.deepEqual(syncedAgain.upgradedNativePsx, []);
+    assert.deepEqual(syncedAgain.refreshedHtml, []);
+
+    // Upgraded native PS1 EmuBrowser bundle can still be safely uninstalled
+    const removed = await service.uninstallEmuBrowserGame('psx-myst');
+    assert.equal(removed.ok, true);
+    assert.equal(existsSync(path.join(appsRoot, 'psx-myst')), false);
+    assert.equal(installedApps.has('psx-myst'), false);
+    assert.ok(broadcasts.includes('psx-myst'));
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });

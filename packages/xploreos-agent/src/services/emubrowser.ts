@@ -43,6 +43,56 @@ const EJS_CORE_TO_LIBRETRO: Record<string, string> = {
   vb: 'beetle_vb',
 };
 
+/**
+ * PlayStation 1 titles with native PlayStation Mouse (SCPH-1030) point-and-click support.
+ * Matched against sanitized slug or normalized title so native DuckStation binds Port 1
+ * directly to the host trackpad/mouse instead of requiring D-pad cursor movement.
+ */
+const PSX_MOUSE_PATTERNS: readonly RegExp[] = [
+  /\bmyst\b/i,
+  /\briven\b/i,
+  /\bbroken[\s-]*sword\b/i,
+  /\bdiscworld\b/i,
+  /\bsim[\s-]*city[\s-]*2000\b/i,
+  /\bcommand[\s-]*(?:and|&)[\s-]*conquer\b/i,
+  /\bred[\s-]*alert\b/i,
+  /\bclock[\s-]*tower\b/i,
+  /\blemmings\b/i,
+  /\btheme[\s-]*(?:park|hospital)\b/i,
+  /\bcivilization\b/i,
+  /\bx[\s-]*com\b/i,
+  /\bpolicenauts\b/i,
+  /\bdune[\s-]*2000\b/i,
+  /\bwarcraft[\s-]*(?:ii|2)\b/i,
+  /\bpopulous\b/i,
+  /\bwarhammer\b/i,
+  /\bsyndicate[\s-]*wars\b/i,
+  /\bconstructor\b/i,
+  /\btransport[\s-]*tycoon\b/i,
+  /\bdiablo\b/i,
+  /\barea[\s-]*51\b/i,
+  /\bmusic[\s-]*2000\b/i,
+  /\brpg[\s-]*maker\b/i,
+];
+
+export function isPsxMouseGame(slug: string, title = ''): boolean {
+  const haystack = `${slug} ${title}`.trim();
+  if (!haystack) return false;
+  return PSX_MOUSE_PATTERNS.some((re) => re.test(haystack));
+}
+
+/**
+ * Fast zero-fork check for whether the native hardware-accelerated DuckStation Flatpak
+ * is installed on the Linux appliance (used to run PS1 games at locked 60fps + PS1 Mouse).
+ */
+export function isNativePsxRunnerAvailable(): boolean {
+  if (process.platform !== 'linux') return false;
+  return (
+    existsSync('/var/lib/flatpak/app/org.duckstation.DuckStation/current') ||
+    existsSync('/var/home/kid/.local/share/flatpak/app/org.duckstation.DuckStation/current')
+  );
+}
+
 function trimTagline(text: string, maxLen = 220): string {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (clean.length <= maxLen) return clean;
@@ -891,8 +941,22 @@ export function buildEmulatorJsIndexHtml(opts: {
   const bgLine = opts.coverFilename
     ? `        window.EJS_backgroundImage = ${safeJsonInline(`./${opts.coverFilename}`)};\n`
     : '';
+  const isHeavy3dCore = ['psx', 'n64', 'nds', 'segaSaturn'].includes(opts.ejsCore);
+  const psxDefaultOptionsLine =
+    opts.ejsCore === 'psx'
+      ? `        window.EJS_defaultOptions = {\n          pcsx_rearmed_frameskip_type: 'auto',\n          pcsx_rearmed_frameskip_threshold: '33',\n          pcsx_rearmed_spu_interpolation: 'off',\n          pcsx_rearmed_spu_reverb: 'disabled',\n          pcsx_rearmed_dithering: 'disabled',\n          pcsx_rearmed_cd_readahead: '16',\n        };\n`
+      : '';
+  const dprCapSnippet = isHeavy3dCore
+    ? `      // Cap 3D WebGL emulator canvas DPR to 1x so 2x Retina displays don't 4x fillrate overhead
+      try {
+        if ((window.devicePixelRatio || 1) > 1) {
+          Object.defineProperty(window, 'devicePixelRatio', { get: () => 1, configurable: true });
+        }
+      } catch {}\n`
+    : '';
 
   return `<!doctype html>
+<!-- xploreos-emu-v2 -->
 <html lang="en" data-visual-theme="obsidian">
 <head>
   <meta charset="UTF-8" />
@@ -929,6 +993,7 @@ export function buildEmulatorJsIndexHtml(opts: {
       const APP_TITLE = ${safeJsonInline(opts.title)};
       const EJS_CORE = ${safeJsonInline(opts.ejsCore)};
       const ROM_FILE = ${safeJsonInline(`./${opts.romFilename}`)};
+${dprCapSnippet}
 
       function hashProfileGameId(profileId, slug) {
         const key = String(profileId || 'default') + ':' + String(slug || 'game');
@@ -1035,7 +1100,7 @@ ${biosLine}${bgLine}        window.EJS_pathtodata = '/emubrowser-runtime/data/';
         window.EJS_gameID = hashProfileGameId(profileId, APP_SLUG);
         window.EJS_threads = false;
         window.EJS_noAutoFocus = false;
-        window.EJS_Buttons = {
+${psxDefaultOptionsLine}        window.EJS_Buttons = {
           playPause: true,
           restart: true,
           mute: true,
@@ -1344,6 +1409,23 @@ export interface EmuBrowserServiceDeps {
     packageSpec?: Partial<GamePackageSpec>;
     platform?: string;
   }) => Promise<{ app: AppManifest; policyPath?: string }>;
+  registerRetroGame?: (input: {
+    slug: string;
+    title: string;
+    subtitle?: string;
+    economyTier: 'learn' | 'create' | 'play';
+    engine: 'dosbox-x-win95' | 'wine98' | 'scummvm' | 'snes' | 'nes' | 'gba' | 'n64' | 'genesis' | 'psx';
+    mediaPath: string;
+    launchExe?: string;
+    iconUrl?: string;
+    earnCoinsPer15Min?: number;
+    dailyEarnCap?: number;
+    unlockCostCoins?: number;
+    sessionBlockMinutes?: number;
+    packageSpec?: Partial<GamePackageSpec>;
+    platform?: string;
+  }) => AppManifest;
+  isNativePsxAvailable?: () => boolean;
   deleteAppRow: (slug: string) => boolean;
   broadcastCatalogUpdated: (slug?: string) => void;
   recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
@@ -1523,6 +1605,50 @@ export class EmuBrowserService {
     return await this.refreshInFlight;
   }
 
+  private isNativePsxAvailable(): boolean {
+    return this.deps.isNativePsxAvailable ? this.deps.isNativePsxAvailable() : isNativePsxRunnerAvailable();
+  }
+
+  private buildNativePsxPackageExtras(slug: string, title: string, platformLabel: string): {
+    launchExe: 'mouse' | 'gamepad';
+    featureBullets: string[];
+    controlsMap: Array<{ keys: string; gamepad?: string; action: string }>;
+  } {
+    const mouseGame = isPsxMouseGame(slug, title);
+    if (mouseGame) {
+      return {
+        launchExe: 'mouse',
+        featureBullets: [
+          `${platformLabel} classic accelerated natively at 60 FPS HD (DuckStation)`,
+          'Full PlayStation Mouse support — point and click with trackpad or USB mouse',
+          'Private per-explorer Memory Cards & Save States stored locally on device',
+        ],
+        controlsMap: [
+          { keys: 'Trackpad / Mouse', action: 'Move hand cursor smoothly' },
+          { keys: 'Left Click / Tap', action: 'Explore scenes & interact with objects' },
+          { keys: 'Right Click / Two-Finger Tap', action: 'Game options / zip mode' },
+          { keys: 'Esc', action: 'Pause menu & release mouse cursor' },
+          { keys: 'F12', action: 'Return to XploreOS Desktop' },
+        ],
+      };
+    }
+    return {
+      launchExe: 'gamepad',
+      featureBullets: [
+        `${platformLabel} classic accelerated natively at 60 FPS HD (DuckStation)`,
+        'Full keyboard & USB/8BitDo gamepad support with hardware OpenGL scaling',
+        'Private per-explorer Memory Cards & Save States stored locally on device',
+      ],
+      controlsMap: [
+        { keys: 'Arrow Keys / WASD', gamepad: 'D-Pad / Left Stick', action: 'Move' },
+        { keys: 'K or Z', gamepad: 'A / Cross', action: 'Confirm / Jump / Action' },
+        { keys: 'L or X', gamepad: 'B / Circle', action: 'Cancel / Back' },
+        { keys: 'J / I', gamepad: 'X / Y', action: 'Square / Triangle' },
+        { keys: 'Enter / Esc / F12', gamepad: 'Start', action: 'Start / Pause / Home' },
+      ],
+    };
+  }
+
   private async mapInstalledByPagePathAndSlug(): Promise<{
     byPagePath: Map<string, string>;
     bySlug: Set<string>;
@@ -1533,7 +1659,7 @@ export class EmuBrowserService {
 
     await Promise.all(
       apps
-        .filter((a) => a.runner === 'webapp' && a.webapp?.mode === 'local-bundle')
+        .filter((a) => (a.runner === 'webapp' && a.webapp?.mode === 'local-bundle') || a.runner === 'retro')
         .map(async (app) => {
           const metaPath = path.join(this.appsRoot, app.slug, 'emubrowser.json');
           if (!existsSync(metaPath)) return;
@@ -1550,6 +1676,140 @@ export class EmuBrowserService {
     );
 
     return { byPagePath, bySlug };
+  }
+
+  /**
+   * Synchronizes already-installed EmuBrowser bundles on agent startup:
+   * - Upgrades installed PS1 bundles (e.g. Myst, Spyro, Oddworld) to the native hardware-accelerated
+   *   DuckStation retro runner (with PlayStationMouse enabled for mouse titles like Myst) whenever
+   *   DuckStation Flatpak is installed, and falls back to the browser runner if DuckStation is absent.
+   * - Refreshes legacy EmulatorJS index.html wrappers with v2 DPR/core optimizations.
+   */
+  async syncInstalledBundles(): Promise<{ upgradedNativePsx: string[]; refreshedHtml: string[] }> {
+    const upgradedNativePsx: string[] = [];
+    const refreshedHtml: string[] = [];
+    if (!existsSync(this.appsRoot)) return { upgradedNativePsx, refreshedHtml };
+
+    const nativePsxReady = this.isNativePsxAvailable() && typeof this.deps.registerRetroGame === 'function';
+    const appBySlug = new Map(this.deps.listApps().map((a) => [a.slug, a]));
+
+    let entries: string[];
+    try {
+      entries = await fs.readdir(this.appsRoot);
+    } catch {
+      return { upgradedNativePsx, refreshedHtml };
+    }
+
+    for (const dirName of entries) {
+      if (dirName.startsWith('.') || dirName === '_sdk') continue;
+      const appDir = path.join(this.appsRoot, dirName);
+      const metaPath = path.join(appDir, 'emubrowser.json');
+      if (!existsSync(metaPath)) continue;
+
+      let meta: Partial<InstalledAppMetaFile>;
+      try {
+        meta = JSON.parse(await fs.readFile(metaPath, 'utf8')) as Partial<InstalledAppMetaFile>;
+      } catch {
+        continue;
+      }
+      if (meta.source !== 'emubrowser' || !meta.slug || !meta.romFile || !meta.consoleId) continue;
+
+      const consoleMeta = CONSOLE_BY_ID.get(meta.consoleId);
+      if (!consoleMeta) continue;
+      const slug = meta.slug;
+      const title = meta.title || humanizeSlug(slug);
+      const existing = appBySlug.get(slug);
+      if (!existing) continue;
+
+      // Refresh legacy EmulatorJS index.html wrapper in-place with v2 optimizations
+      if (meta.engine === 'emulatorjs') {
+        const indexPath = path.join(appDir, 'index.html');
+        try {
+          const curHtml = existsSync(indexPath) ? await fs.readFile(indexPath, 'utf8') : '';
+          if (!curHtml.includes('xploreos-emu-v2')) {
+            const files = await fs.readdir(appDir);
+            const biosFilename = files.find((f) => /^bios\.[a-z0-9]+$/i.test(f)) ?? null;
+            const coverFilename = files.find((f) => /^cover\.[a-z0-9]+$/i.test(f)) ?? null;
+            const nextHtml = buildEmulatorJsIndexHtml({
+              slug,
+              title,
+              ejsCore: consoleMeta.defaultCore,
+              romFilename: meta.romFile,
+              biosFilename,
+              coverFilename,
+            });
+            await fs.writeFile(indexPath, nextHtml, 'utf8');
+            refreshedHtml.push(slug);
+          }
+        } catch {
+          // Best-effort wrapper refresh
+        }
+      }
+
+      // Upgrade/sync PlayStation 1 titles to native DuckStation runner when available
+      if (meta.consoleId === 'psx') {
+        const mediaPath = path.join(appDir, meta.romFile);
+        if (!existsSync(mediaPath)) continue;
+
+        if (nativePsxReady && this.deps.registerRetroGame) {
+          const extras = this.buildNativePsxPackageExtras(slug, title, consoleMeta.platformLabel);
+          const alreadyUpgraded =
+            existing.runner === 'retro' &&
+            existing.retro?.engine === 'psx' &&
+            existing.retro.mediaPath === mediaPath &&
+            existing.retro.launchExe === extras.launchExe;
+          if (!alreadyUpgraded) {
+            this.deps.registerRetroGame({
+              slug,
+              title: existing.title || title,
+              subtitle: existing.subtitle,
+              economyTier: existing.economyTier,
+              engine: 'psx',
+              mediaPath,
+              launchExe: extras.launchExe,
+              iconUrl: existing.iconUrl,
+              platform: 'psx',
+              earnCoinsPer15Min: existing.earnCoinsPer15Min,
+              dailyEarnCap: existing.dailyEarnCap,
+              unlockCostCoins: existing.unlockCostCoins,
+              sessionBlockMinutes: existing.sessionBlockMinutes,
+              packageSpec: {
+                ...(existing.packageSpec ?? {}),
+                featureBullets: extras.featureBullets,
+                controlsMap: extras.controlsMap,
+              },
+            });
+            upgradedNativePsx.push(slug);
+            this.log(
+              'info',
+              `Upgraded PS1 game "${title}" (${slug}) to native hardware-accelerated DuckStation (input=${extras.launchExe})`
+            );
+          }
+        } else if (!nativePsxReady && existing.runner === 'retro' && existing.retro?.engine === 'psx') {
+          await this.deps.upsertWebApp({
+            slug,
+            title: existing.title || title,
+            subtitle: existing.subtitle,
+            economyTier: existing.economyTier,
+            mode: 'local-bundle',
+            entryUrl: `http://127.0.0.1:${this.kidPort}/apps/${slug}/index.html`,
+            allowedDomains: [],
+            iconUrl: existing.iconUrl,
+            platform: 'psx',
+            earnCoinsPer15Min: existing.earnCoinsPer15Min,
+            dailyEarnCap: existing.dailyEarnCap,
+            unlockCostCoins: existing.unlockCostCoins,
+            sessionBlockMinutes: existing.sessionBlockMinutes,
+            packageSpec: existing.packageSpec,
+          });
+        }
+      }
+    }
+
+    if (upgradedNativePsx.length > 0) {
+      this.deps.broadcastCatalogUpdated();
+    }
+    return { upgradedNativePsx, refreshedHtml };
   }
 
   async getCatalog(opts?: {
@@ -2002,7 +2262,7 @@ export class EmuBrowserService {
         jsDosBackend: parsed.jsDosBackend,
       }).catch(() => false);
 
-      // 8. Register app via bridge.upsertWebApp
+      // 8. Register app: use native DuckStation retro runner for PS1 when available, else local-bundle webapp
       const economyTier = input.economyTier ?? 'play';
       const coverUrl = coverFilename ? `/apps/${slug}/${coverFilename}` : '/assets/icon-launchpad.jpg';
       const backScreenshots =
@@ -2010,35 +2270,67 @@ export class EmuBrowserService {
       const genre = parsed.genres.length > 0 ? parsed.genres.slice(0, 2).join(' · ') : consoleMeta.defaultGenre;
       const tagline = trimTagline(parsed.description, 220);
 
-      const { app } = await this.deps.upsertWebApp({
-        slug,
-        title,
-        subtitle: `${consoleMeta.label} · ${genre}`,
-        economyTier,
-        mode: 'local-bundle',
-        entryUrl: `http://127.0.0.1:${this.kidPort}/apps/${slug}/index.html`,
-        allowedDomains: [],
-        iconUrl: coverUrl,
-        platform: parsed.consoleId,
-        earnCoinsPer15Min: input.earnCoinsPer15Min ?? (economyTier === 'learn' ? 15 : 0),
-        unlockCostCoins: input.unlockCostCoins ?? (economyTier === 'play' ? 20 : 0),
-        packageSpec: {
-          mediaType: consoleMeta.mediaType,
-          frontCoverUrl: coverUrl,
-          backScreenshots,
-          releaseYear: parsed.releaseYear,
-          genre,
-          platformLabel: consoleMeta.platformLabel,
-          tagline,
-          accentColor: consoleMeta.accentColor,
-          featureBullets: [
-            `${consoleMeta.platformLabel} classic cached 100% offline`,
-            'Ad-free fullscreen play with keyboard & USB/8BitDo gamepad support',
-            'Private per-explorer save states stored locally on device',
-          ],
-          cachedOffline: true,
-        },
-      });
+      let app: AppManifest;
+      if (parsed.consoleId === 'psx' && this.isNativePsxAvailable() && this.deps.registerRetroGame) {
+        const nativeExtras = this.buildNativePsxPackageExtras(slug, title, consoleMeta.platformLabel);
+        app = this.deps.registerRetroGame({
+          slug,
+          title,
+          subtitle: `${consoleMeta.label} · ${genre}`,
+          economyTier,
+          engine: 'psx',
+          mediaPath: path.join(targetDir, romFilename),
+          launchExe: nativeExtras.launchExe,
+          iconUrl: coverUrl,
+          platform: parsed.consoleId,
+          earnCoinsPer15Min: input.earnCoinsPer15Min ?? (economyTier === 'learn' ? 15 : 0),
+          unlockCostCoins: input.unlockCostCoins ?? (economyTier === 'play' ? 20 : 0),
+          packageSpec: {
+            mediaType: consoleMeta.mediaType,
+            frontCoverUrl: coverUrl,
+            backScreenshots,
+            releaseYear: parsed.releaseYear,
+            genre,
+            platformLabel: consoleMeta.platformLabel,
+            tagline,
+            accentColor: consoleMeta.accentColor,
+            featureBullets: nativeExtras.featureBullets,
+            controlsMap: nativeExtras.controlsMap,
+            cachedOffline: true,
+          },
+        });
+      } else {
+        const res = await this.deps.upsertWebApp({
+          slug,
+          title,
+          subtitle: `${consoleMeta.label} · ${genre}`,
+          economyTier,
+          mode: 'local-bundle',
+          entryUrl: `http://127.0.0.1:${this.kidPort}/apps/${slug}/index.html`,
+          allowedDomains: [],
+          iconUrl: coverUrl,
+          platform: parsed.consoleId,
+          earnCoinsPer15Min: input.earnCoinsPer15Min ?? (economyTier === 'learn' ? 15 : 0),
+          unlockCostCoins: input.unlockCostCoins ?? (economyTier === 'play' ? 20 : 0),
+          packageSpec: {
+            mediaType: consoleMeta.mediaType,
+            frontCoverUrl: coverUrl,
+            backScreenshots,
+            releaseYear: parsed.releaseYear,
+            genre,
+            platformLabel: consoleMeta.platformLabel,
+            tagline,
+            accentColor: consoleMeta.accentColor,
+            featureBullets: [
+              `${consoleMeta.platformLabel} classic cached 100% offline`,
+              'Ad-free fullscreen play with keyboard & USB/8BitDo gamepad support',
+              'Private per-explorer save states stored locally on device',
+            ],
+            cachedOffline: true,
+          },
+        });
+        app = res.app;
+      }
 
       this.deps.broadcastCatalogUpdated(app.slug);
       this.log(
@@ -2080,7 +2372,11 @@ export class EmuBrowserService {
       return { ok: false, status: 403, error: `Built-in app "${cleanSlug}" cannot be removed` };
     }
 
-    const isLocalBundle = existing.runner === 'webapp' && existing.webapp?.mode === 'local-bundle';
+    const appDir = path.resolve(this.appsRoot, cleanSlug);
+    const hasEmuBrowserBundle =
+      appDir.startsWith(this.appsRoot + path.sep) && existsSync(path.join(appDir, 'emubrowser.json'));
+    const isLocalBundle =
+      (existing.runner === 'webapp' && existing.webapp?.mode === 'local-bundle') || hasEmuBrowserBundle;
     if (!isLocalBundle && !opts?.allowAnySideloaded) {
       return {
         ok: false,
@@ -2090,7 +2386,6 @@ export class EmuBrowserService {
     }
 
     if (isLocalBundle) {
-      const appDir = path.resolve(this.appsRoot, cleanSlug);
       if (!appDir.startsWith(this.appsRoot + path.sep)) {
         return { ok: false, status: 403, error: 'App directory path escapes APPS_ROOT' };
       }
