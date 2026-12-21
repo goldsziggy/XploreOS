@@ -434,6 +434,7 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('GROKBOT_UPDATED'),
     isThinking: z.boolean().optional(),
     latestMessageId: z.string().optional(),
+    threadId: z.string().optional(),
     coinsAwarded: z.number().int().optional(),
   }),
   z.object({
@@ -451,6 +452,7 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('GROKBOT_STREAM_CHUNK'),
     messageId: z.string(),
+    threadId: z.string().optional(),
     chunk: z.string(),
     fullText: z.string(),
     done: z.boolean(),
@@ -683,8 +685,19 @@ export const GrokbotTestPromptResultSchema = z.object({
 });
 export type GrokbotTestPromptResult = z.infer<typeof GrokbotTestPromptResultSchema>;
 
+export const GrokbotThreadSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  preview: z.string().default(''),
+  messageCount: z.number().int().nonnegative().default(0),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type GrokbotThread = z.infer<typeof GrokbotThreadSchema>;
+
 export const GrokbotMessageSchema = z.object({
   id: z.string(),
+  threadId: z.string().optional(),
   role: z.enum(['kid', 'bot']),
   textSanitized: z.string(),
   attachments: z.array(GrokbotAttachmentSchema).default([]),
@@ -716,6 +729,8 @@ export const GrokbotKidStateSchema = z.object({
   bedtimeLocked: z.boolean(),
   offlineFallbackActive: z.boolean().optional(),
   syncWarning: z.string().nullable().optional(),
+  activeThreadId: z.string().optional(),
+  threads: z.array(GrokbotThreadSchema).optional(),
   messages: z.array(GrokbotMessageSchema),
   suggestedReplies: z.array(z.string()),
   starterPrompts: z.array(GrokbotStarterPromptSchema),

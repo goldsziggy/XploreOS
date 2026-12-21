@@ -28,6 +28,7 @@ import type {
   GrokbotSkill,
   GrokbotStarterPrompt,
   GrokbotTestPromptResult,
+  GrokbotThread,
   KidBootstrapResponse,
   MailContact,
   PickerProfile,
@@ -1170,6 +1171,10 @@ function normalizeGrokbotState(raw: Partial<GrokbotKidState> | null | undefined)
     maxMessagesPerHour: typeof raw.maxMessagesPerHour === 'number' && raw.maxMessagesPerHour > 0 ? raw.maxMessagesPerHour : base.maxMessagesPerHour,
     isThinking: Boolean(raw.isThinking),
     bedtimeLocked: Boolean(raw.bedtimeLocked),
+    offlineFallbackActive: Boolean(raw.offlineFallbackActive),
+    syncWarning: typeof raw.syncWarning === 'string' ? raw.syncWarning : null,
+    activeThreadId: typeof raw.activeThreadId === 'string' && raw.activeThreadId.trim() ? raw.activeThreadId : undefined,
+    threads: Array.isArray(raw.threads) ? (raw.threads as GrokbotThread[]) : undefined,
     messages: Array.isArray(raw.messages) ? raw.messages : base.messages,
     suggestedReplies: Array.isArray(raw.suggestedReplies) ? raw.suggestedReplies : base.suggestedReplies,
     starterPrompts:
@@ -1177,14 +1182,84 @@ function normalizeGrokbotState(raw: Partial<GrokbotKidState> | null | undefined)
   };
 }
 
-export async function fetchGrokbotState(): Promise<{ state: GrokbotKidState; offline: boolean }> {
+export async function fetchGrokbotState(
+  threadId?: string
+): Promise<{ state: GrokbotKidState; offline: boolean }> {
   try {
-    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/state`);
+    const qs = threadId ? `?threadId=${encodeURIComponent(threadId)}` : '';
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/state${qs}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as Partial<GrokbotKidState>;
     return { state: normalizeGrokbotState(data), offline: false };
   } catch {
     return { state: FALLBACK_GROKBOT_STATE, offline: true };
+  }
+}
+
+export async function createGrokbotThread(
+  title?: string
+): Promise<{ ok: boolean; thread?: GrokbotThread; state?: GrokbotKidState; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/threads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(title ? { title } : {}),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not create chat' };
+    }
+    return {
+      ok: true,
+      thread: json.thread as GrokbotThread | undefined,
+      state: json.state ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>) : undefined,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function renameGrokbotThread(
+  threadId: string,
+  title: string
+): Promise<{ ok: boolean; thread?: GrokbotThread; state?: GrokbotKidState; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/threads/${encodeURIComponent(threadId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title }),
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not rename chat' };
+    }
+    return {
+      ok: true,
+      thread: json.thread as GrokbotThread | undefined,
+      state: json.state ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>) : undefined,
+    };
+  } catch {
+    return { ok: false, offline: true };
+  }
+}
+
+export async function deleteGrokbotThread(
+  threadId: string
+): Promise<{ ok: boolean; state?: GrokbotKidState; error?: string; offline?: boolean }> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/threads/${encodeURIComponent(threadId)}`, {
+      method: 'DELETE',
+    });
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok || json.ok === false) {
+      return { ok: false, error: typeof json.error === 'string' ? json.error : 'Could not delete chat' };
+    }
+    return {
+      ok: true,
+      state: json.state ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>) : undefined,
+    };
+  } catch {
+    return { ok: false, offline: true };
   }
 }
 
@@ -1201,6 +1276,7 @@ export async function sendGrokbotMessage(payload: {
   text: string;
   artUrl?: string;
   artName?: string;
+  threadId?: string;
 }): Promise<GrokbotSendResult> {
   try {
     const res = await agentFetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {

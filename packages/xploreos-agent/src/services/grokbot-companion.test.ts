@@ -908,3 +908,119 @@ test('readSandSecretsAuth decrypts Linux v10 Safe Storage credentials and routes
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+// ============================================================================
+// 11. Multi-thread Compass UI backed by a single underlying GrokBot thread
+// ============================================================================
+
+test('Compass multi-thread UI isolates threads locally while sending all turns to the single pinned GrokBot thread', async () => {
+  const { sqlite, db } = createFullTestDb();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xploreos-threads-'));
+  const sentToUpstream: Array<{ target: string; prompt: string }> = [];
+  let balance = 20;
+
+  try {
+    const fakeAdapter = {
+      isAvailable: () => true,
+      probeCli: async () => ({
+        available: true,
+        binPath: '/usr/local/bin/gbot',
+        version: '0.12.5',
+        gatewayAuthPresent: true,
+        appSessionUsable: true,
+        resolvedStore: 'live',
+        doctorOk: true,
+        error: null,
+      }),
+      sendAndPoll: async (opts: { target: string; prompt: string }) => {
+        sentToUpstream.push({ target: opts.target, prompt: opts.prompt });
+        return {
+          text: `Upstream reply #${sentToUpstream.length}`,
+          attachmentPaths: [],
+          interrupted: false,
+          cursor: `cur-${sentToUpstream.length}`,
+        };
+      },
+      killActiveProcess: () => false,
+    } as unknown as GrokBotCliAdapter;
+
+    const envFile = path.join(tmpDir, 'grokbot.env');
+    fs.writeFileSync(
+      envFile,
+      `GROKBOT_MODE=live\nGROKBOT_ALLOWED_AGENT_ID=587cb99b-17d1-4440-a3f3-289b6c2b5619\n`,
+      'utf8'
+    );
+
+    const bridge = new GrokbotBridgeService({
+      db,
+      mediaDir: path.join(tmpDir, 'media'),
+      envFilePath: envFile,
+      getPolicies: createTestPolicies,
+      getPiggyBankBalance: () => balance,
+      addLedgerEntry: (delta) => {
+        balance += delta;
+        return balance;
+      },
+      broadcastShellEvent: () => {},
+      cliAdapter: fakeAdapter,
+    });
+    await bridge.init();
+
+    // Main thread starts with the welcome greeting
+    const initial = bridge.getKidState();
+    assert.ok(initial.activeThreadId);
+    assert.equal(initial.threads?.length, 1);
+    const mainThreadId = initial.activeThreadId!;
+
+    // Send a turn in the main thread
+    const turn1 = await bridge.sendKidMessage({ text: 'Tell me about Saturn rings', threadId: mainThreadId });
+    assert.equal(turn1.kidMessage.threadId, mainThreadId);
+    assert.equal(turn1.botMessage.threadId, mainThreadId);
+
+    // Create a brand-new second chat thread — starts cleanly empty
+    const created = bridge.createThread();
+    const thread2Id = created.thread.id;
+    assert.notEqual(thread2Id, mainThreadId);
+    assert.equal(created.state.activeThreadId, thread2Id);
+    assert.equal(created.state.messages.length, 0);
+    assert.equal(created.state.threads?.length, 2);
+
+    // Send a turn in thread 2 — auto-titles the thread and stays isolated from thread 1
+    const turn2 = await bridge.sendKidMessage({ text: 'Why do volcanoes erupt?', threadId: thread2Id });
+    assert.equal(turn2.state.activeThreadId, thread2Id);
+    assert.equal(turn2.state.messages.length, 2);
+    assert.equal(turn2.state.messages[0].textSanitized, 'Why do volcanoes erupt?');
+    const thread2Summary = turn2.state.threads?.find((t) => t.id === thread2Id);
+    assert.equal(thread2Summary?.title, 'Why do volcanoes erupt?');
+
+    // Switching back to main thread shows ONLY main thread messages
+    const backToMain = bridge.getKidState(mainThreadId);
+    assert.equal(backToMain.activeThreadId, mainThreadId);
+    assert.ok(backToMain.messages.every((m) => m.threadId === mainThreadId));
+    assert.ok(!backToMain.messages.some((m) => m.textSanitized.includes('volcanoes')));
+
+    // Sending another turn in main thread includes thread-switch framing cue
+    await bridge.sendKidMessage({ text: 'How wide are the rings?', threadId: mainThreadId });
+
+    // Under the hood, ALL 3 messages went to the exact same single pinned GrokBot agent!
+    assert.equal(sentToUpstream.length, 3);
+    assert.ok(sentToUpstream.every((u) => u.target === '587cb99b-17d1-4440-a3f3-289b6c2b5619'));
+    assert.match(sentToUpstream[1].prompt, /Compass Thread: "Why do volcanoes erupt\?"/);
+    assert.match(sentToUpstream[2].prompt, /Compass Thread: "General Chat"/);
+
+    // Parent overview still sees all messages across all threads
+    assert.ok(bridge.getMessages(50).length >= 6);
+
+    // Rename and delete thread 2 cleanly
+    const renamed = bridge.renameThread(thread2Id, 'Volcano Science');
+    assert.equal(renamed.thread.title, 'Volcano Science');
+
+    const deleted = bridge.deleteThread(thread2Id);
+    assert.equal(deleted.deletedId, thread2Id);
+    assert.equal(deleted.state.activeThreadId, mainThreadId);
+    assert.equal(deleted.state.threads?.length, 1);
+  } finally {
+    sqlite.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

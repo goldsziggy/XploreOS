@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
-import { FIRST_CHILD_ID, PARENT_PROFILE_ID } from '@xploreos/shared';
+import { FIRST_CHILD_ID, PARENT_PROFILE_ID, resolveAvatarGuideId } from '@xploreos/shared';
 import { createChild, ensureProfileWorld, getChild, listChildren, listPickerProfiles, updateChild } from './profiles.js';
 import { ScreenTimeStore } from './screen-time.js';
 
@@ -192,6 +192,34 @@ test('visual_theme migrates idempotently on older DBs, persists per child, and s
   assert.equal(byId.get(fieldcraftChild.child.id)?.visualTheme, 'fieldcraft');
   assert.equal(byId.get(makerChild.child.id)?.visualTheme, 'maker');
   assert.equal(byId.get(PARENT_PROFILE_ID)?.visualTheme, undefined);
+
+  sqlite.close();
+});
+
+test('animated sprite avatar URLs persist cleanly and legacy avatars resolve to animated guides', () => {
+  const sqlite = memoryDb();
+  ensureProfileWorld(sqlite);
+
+  const created = createChild(
+    sqlite,
+    { displayName: 'Nova', avatarUrl: '/games/guides/bramble/sheet.png', theme: 'explorers' },
+    []
+  );
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(created.child.avatarUrl, '/games/guides/bramble/sheet.png');
+
+  const updated = updateChild(sqlite, created.child.id, { avatarUrl: '/games/guides/wren/sheet.png' });
+  assert.equal(updated.ok, true);
+  if (updated.ok) assert.equal(updated.child.avatarUrl, '/games/guides/wren/sheet.png');
+
+  const rejected = updateChild(sqlite, created.child.id, { avatarUrl: 'https://evil.example/a.png' });
+  assert.equal(rejected.ok, false);
+
+  assert.equal(resolveAvatarGuideId('/games/guides/juniper/sheet.png'), 'juniper');
+  assert.equal(resolveAvatarGuideId('/assets/avatar-fox.png'), 'tumble');
+  assert.equal(resolveAvatarGuideId('/assets/avatar-fox.png', 'wren'), 'wren');
+  assert.equal(resolveAvatarGuideId('/assets/avatar-parent.png', 'wren'), 'pebble');
 
   sqlite.close();
 });

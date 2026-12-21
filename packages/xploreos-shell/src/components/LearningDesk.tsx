@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { parentJson } from '../utils/api';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 const GUIDES = ['tumble', 'wren', 'juniper', 'bramble', 'pebble'] as const;
 
@@ -65,7 +66,14 @@ export const LearningDesk: React.FC<{ token: string; childId: string }> = ({ tok
               cursor: 'pointer',
             }}
           >
-            <img src={`/games/guides/${id}/portrait.jpg`} alt="" width={64} height={64} style={{ objectFit: 'cover', display: 'block' }} />
+            <GuideSpriteAvatar
+              guideId={id}
+              size={64}
+              radius={10}
+              animation={id === guideId ? 'cheer' : 'idle'}
+              waveOnHover
+              style={{ display: 'block', margin: '0 auto 4px' }}
+            />
             {id[0].toUpperCase() + id.slice(1)}
           </button>
         ))}

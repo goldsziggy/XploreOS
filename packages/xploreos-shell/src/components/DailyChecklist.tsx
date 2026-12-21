@@ -17,6 +17,7 @@ import {
 import { claimChecklistItem, fetchKidChecklist, speakText } from '../utils/api';
 import { fetchKidCurriculumToday, type KidCurriculumToday } from '../utils/curriculum-api';
 import { uiSfx } from '../utils/sound-fx';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 type SubjectAccent = 'blue' | 'purple' | 'amber' | 'teal' | 'sky' | 'emerald' | 'rose';
 
@@ -77,12 +78,15 @@ const STATUS_LABEL: Record<string, string> = {
   sent_back: 'Try again',
 };
 
-interface CheckItem {
+export interface CheckItem {
   id: string;
   kind: string;
   title: string;
   subject: string;
   coins: number;
+  appSlug?: string | null;
+  skillId?: string | null;
+  tool?: string | null;
   status: string;
   progressMinutes: number;
   progressCount: number;
@@ -122,10 +126,10 @@ const FALLBACK_LINES = [
 ];
 
 const FALLBACK_ITEMS: CheckItem[] = [
-  { id: 'sample-1', kind: 'app_goal', title: 'Math Lab', subject: 'math', coins: 15, status: 'done', progressMinutes: 10, progressCount: 1, targetMinutes: 10, targetCount: null, parentNote: null, stickerId: null },
-  { id: 'sample-2', kind: 'turn_in', title: 'Story Time', subject: 'writing', coins: 10, status: 'done', progressMinutes: 0, progressCount: 1, targetMinutes: null, targetCount: 1, parentNote: null, stickerId: null },
-  { id: 'sample-3', kind: 'offline', title: 'Memory Verse', subject: 'bible', coins: 10, status: 'open', progressMinutes: 0, progressCount: 0, targetMinutes: null, targetCount: 1, parentNote: null, stickerId: null },
-  { id: 'sample-4', kind: 'app_goal', title: 'Typing', subject: 'typing', coins: 10, status: 'open', progressMinutes: 0, progressCount: 0, targetMinutes: 10, targetCount: null, parentNote: null, stickerId: null },
+  { id: 'sample-1', kind: 'app_goal', title: 'Math Lab', subject: 'math', coins: 15, appSlug: 'lunchbox-lab', skillId: null, tool: null, status: 'done', progressMinutes: 10, progressCount: 1, targetMinutes: 10, targetCount: null, parentNote: null, stickerId: null },
+  { id: 'sample-2', kind: 'turn_in', title: 'Story Time', subject: 'writing', coins: 10, appSlug: null, skillId: null, tool: 'story-writer', status: 'done', progressMinutes: 0, progressCount: 1, targetMinutes: null, targetCount: 1, parentNote: null, stickerId: null },
+  { id: 'sample-3', kind: 'offline', title: 'Memory Verse', subject: 'bible', coins: 10, appSlug: null, skillId: null, tool: null, status: 'open', progressMinutes: 0, progressCount: 0, targetMinutes: null, targetCount: 1, parentNote: null, stickerId: null },
+  { id: 'sample-4', kind: 'app_goal', title: 'Typing', subject: 'typing', coins: 10, appSlug: 'keyboard-meadow', skillId: null, tool: null, status: 'open', progressMinutes: 0, progressCount: 0, targetMinutes: 10, targetCount: null, parentNote: null, stickerId: null },
 ];
 
 function lineIndex(id: HomeschoolLineId | string): number {
@@ -145,6 +149,8 @@ export const DailyChecklist: React.FC<{
   onSummaryChange?: (done: number, total: number) => void;
   /** Click-to-launch straight into `assignment.launchTarget`. */
   onLaunchAssignment?: (assignment: DailyBatchedAssignment) => void;
+  /** Click-to-launch a daily checklist task straight into its matching XploreOS app. */
+  onLaunchItem?: (item: CheckItem) => void;
   /** Reports the latest `/api/kid/curriculum/today` payload (week number, MCP live state). */
   onCurriculumChange?: (today: KidCurriculumToday) => void;
 }> = React.memo(({
@@ -157,6 +163,7 @@ export const DailyChecklist: React.FC<{
   onToggleCollapse,
   onSummaryChange,
   onLaunchAssignment,
+  onLaunchItem,
   onCurriculumChange,
 }) => {
   const [list, setList] = useState<ChecklistPayload | null>(null);
@@ -261,19 +268,17 @@ export const DailyChecklist: React.FC<{
       aria-label="Today's list"
       onClick={(e) => e.stopPropagation()}
     >
-      {/* Clean Flat-Vector Guide Portrait Badge (Mock 14) */}
+      {/* Animated Guide Sprite Companion (Pure-CSS GPU-composited steps) */}
       <div className="check-portrait-zone">
         <div className="check-portrait-frame">
-          <img
-            src={`/games/guides/${guideId}/portrait.jpg`}
-            alt={guideId}
-            width={68}
-            height={68}
-            decoding="async"
-            draggable={false}
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = '/assets/avatar-fox.png';
-            }}
+          <GuideSpriteAvatar
+            guideId={guideId}
+            size={90}
+            radius={20}
+            animation={totalCount > 0 && totalDone >= totalCount ? 'cheer' : speech ? 'talk' : 'idle'}
+            waveOnHover
+            alt={`${guideId} guide`}
+            data-testid="checklist-guide-sprite"
           />
         </div>
       </div>
@@ -388,12 +393,32 @@ export const DailyChecklist: React.FC<{
               const canClaim = Boolean(list) && item.kind === 'offline' && (item.status === 'open' || item.status === 'sent_back');
               const visual = subjectVisual(item.subject);
               const iconAccent: SubjectAccent = isDone ? 'emerald' : isWaiting ? 'amber' : visual.accent;
+              const launchItem = () => {
+                if (!onLaunchItem) return;
+                uiSfx.clickThunk();
+                onLaunchItem(item);
+              };
 
               return (
                 <li
                   key={item.id}
                   className={`check-item status-${item.status} ${isDone ? 'is-done' : isWaiting ? 'is-waiting' : ''}`}
                   data-kind={item.kind}
+                  data-testid={`checklist-item-${item.id}`}
+                  data-app-slug={item.appSlug ?? item.tool ?? ''}
+                  role={onLaunchItem ? 'button' : undefined}
+                  tabIndex={onLaunchItem ? 0 : undefined}
+                  title={onLaunchItem ? `Open ${item.title}` : undefined}
+                  aria-label={onLaunchItem ? `Open ${item.title}` : item.title}
+                  onMouseEnter={onLaunchItem ? () => uiSfx.hoverPop() : undefined}
+                  onClick={launchItem}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      launchItem();
+                    }
+                  }}
+                  style={{ cursor: onLaunchItem ? 'pointer' : 'default' }}
                 >
                   <div className="check-box-top">
                     <span className={`check-title ${isDone ? 'is-done' : ''}`}>{item.title}</span>
@@ -420,11 +445,17 @@ export const DailyChecklist: React.FC<{
                       <button
                         type="button"
                         className="check-claim-btn"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           uiSfx.clickThunk();
                           void claimChecklistItem(item.id).then(() =>
                             fetchKidChecklist().then((payload) => apply(payload as ChecklistPayload | null))
                           );
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation();
+                          }
                         }}
                       >
                         <Check size={12} strokeWidth={3} />
@@ -437,7 +468,7 @@ export const DailyChecklist: React.FC<{
                     ) : item.coins > 0 ? (
                       <span className="check-status-pill tone-ok">+{item.coins} Coins</span>
                     ) : (
-                      <span className="check-status-pill">To do</span>
+                      <span className="check-status-pill">Open</span>
                     )}
                   </div>
                 </li>

@@ -51,7 +51,6 @@ import {
   Play,
   Search,
   Trash2,
-  UserRound,
   Wifi,
   WifiOff,
   Zap,
@@ -62,7 +61,9 @@ import { MacWindow } from './components/MacWindow';
 import { TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
 import { XploreLogo } from './components/XploreLogo';
 import { BootSplashOverlay, shouldShowColdBootSplash } from './components/BootSplashOverlay';
-import { DailyChecklist } from './components/DailyChecklist';
+import { DailyChecklist, type CheckItem } from './components/DailyChecklist';
+import { GuideSpriteAvatar } from './components/GuideSpriteAvatar';
+import { resolveChecklistLaunchTarget } from './utils/checklist-launch';
 import { ProfilePicker } from './components/ProfilePicker';
 import { TimeUpOverlay } from './components/TimeUpOverlay';
 import { CmdTabSwitcher, type SwitcherEntry } from './components/CmdTabSwitcher';
@@ -1766,6 +1767,7 @@ export const App: React.FC = () => {
           case 'GROKBOT_STREAM_CHUNK': {
             setGrokbotStreamUpdate({
               messageId: msg.messageId,
+              threadId: msg.threadId,
               chunk: msg.chunk,
               fullText: msg.fullText,
               done: msg.done,
@@ -2092,9 +2094,23 @@ export const App: React.FC = () => {
         openShellApp(SHELL_APP_SLUGS.mail, 'mail');
         return true;
       }
+      if (target === SHELL_APP_SLUGS.finder) {
+        openFinderAt('My Stories');
+        return true;
+      }
       const app = apps.find((x) => x.slug === target) ?? FALLBACK_APPS.find((x) => x.slug === target);
       if (app) {
         void launchApp(app);
+        return true;
+      }
+      if (target === 'tuxpaint') {
+        const artFallback = apps.find((x) => x.slug === 'tuxpaint' || x.slug === 'maker-quest-snap');
+        if (artFallback) {
+          void launchApp(artFallback);
+          return true;
+        }
+        CURRICULUM_WINDOWS['maker-quest-snap'].preload();
+        openShellApp('maker-quest-snap', 'maker-quest-snap');
         return true;
       }
       if (target === 'luk-logic-deck' || target === 'wrap-ups-drill') {
@@ -2118,7 +2134,7 @@ export const App: React.FC = () => {
       showToast(`${fallbackTitle ?? 'That activity'} happens away from the screen today. Tell a grown-up when it is done!`, 3800);
       return false;
     },
-    [apps, launchApp, openOrFocus, openShellApp, showToast]
+    [apps, launchApp, openFinderAt, openOrFocus, openShellApp, showToast]
   );
 
   const handleLaunchAssignment = useCallback(
@@ -2130,6 +2146,32 @@ export const App: React.FC = () => {
       openCurriculumTarget(target, assignment.title);
     },
     [openCurriculumTarget]
+  );
+
+  const handleLaunchChecklistItem = useCallback(
+    (item: CheckItem) => {
+      const resolution = resolveChecklistLaunchTarget(item, apps);
+      if (resolution.type === 'launcher') {
+        openOrFocus('games');
+        showToast(`Opened Apps for ${resolution.label}`, 2400);
+        return;
+      }
+      if (resolution.target === SHELL_APP_SLUGS.storyWriter && resolution.prefillStoryTitle) {
+        const cleanTitle = resolution.prefillStoryTitle.trim();
+        setExternalStoryDoc({
+          filename: `${cleanTitle.replace(/[^A-Z0-9]+/gi, '_').slice(0, 28) || 'STORY_TIME'}.DOC`,
+          folder: 'My Stories',
+          title: cleanTitle,
+          body: '',
+          nonce: Date.now(),
+        });
+      }
+      const launched = openCurriculumTarget(resolution.target, resolution.label);
+      if (!launched) {
+        openOrFocus('games');
+      }
+    },
+    [apps, openCurriculumTarget, openOrFocus, showToast]
   );
 
   const handleCurriculumOpenApp = useCallback(
@@ -3405,7 +3447,15 @@ export const App: React.FC = () => {
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <UserRound size={14} /> Switch Explorer
+                  <GuideSpriteAvatar
+                    avatarUrl={activeChild.avatarUrl}
+                    guideId={guideOverride}
+                    size={18}
+                    radius="50%"
+                    animation="idle"
+                    waveOnHover
+                  />
+                  Switch Explorer ({activeChild.displayName})
                 </span>
               </button>
               <button
@@ -3739,6 +3789,7 @@ export const App: React.FC = () => {
         onToggleCollapse={handleToggleTodayCollapse}
         onSummaryChange={handleTodaySummaryChange}
         onLaunchAssignment={handleLaunchAssignment}
+        onLaunchItem={handleLaunchChecklistItem}
         onCurriculumChange={handleCurriculumChange}
       />
 

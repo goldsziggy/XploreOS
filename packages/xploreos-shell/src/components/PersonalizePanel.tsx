@@ -12,6 +12,7 @@ import {
 import { Check, Command } from 'lucide-react';
 import { updateProfilePreferences } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 export type WallpaperId = string;
 
@@ -333,13 +334,13 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
                   gap: 6,
                 }}
               >
-                <img
-                  src={`/games/guides/${id}/portrait.jpg`}
+                <GuideSpriteAvatar
+                  guideId={id}
+                  size={52}
+                  radius={12}
+                  animation={active ? 'cheer' : 'idle'}
+                  waveOnHover
                   alt={name}
-                  style={{ width: 48, height: 48, borderRadius: 12, objectFit: 'cover' }}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = '/assets/avatar-fox.png';
-                  }}
                 />
                 <span style={{ fontSize: 12, fontWeight: 600 }}>{name}</span>
               </button>

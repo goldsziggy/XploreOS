@@ -14,6 +14,7 @@ import {
   turnInWork,
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
+import { GuideSpriteAvatar } from '../components/GuideSpriteAvatar';
 
 const EMOJI_STICKERS = ['🌲', '🏠', '🪵', '🎨', '✏️', '🐶', '🥪'];
 const WAVEFORM_BARS = [6, 12, 18, 10, 16, 13, 8, 15, 10, 7];
@@ -432,17 +433,14 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
                 }}
               >
                 <div style={{ position: 'relative' }}>
-                  <img
-                    src={resolveLoopbackUrl(contact.avatarUrl)}
+                  <GuideSpriteAvatar
+                    avatarUrl={contact.avatarUrl}
+                    size={60}
+                    radius="50%"
+                    animation={isSelected ? 'wave' : 'idle'}
+                    waveOnHover
                     alt={contact.displayName}
-                    width={60}
-                    height={60}
-                    decoding="async"
                     style={{
-                      width: 60,
-                      height: 60,
-                      borderRadius: '50%',
-                      objectFit: 'cover',
                       border: `2px solid ${isSelected ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-strong)'}`,
                       display: 'block',
                     }}

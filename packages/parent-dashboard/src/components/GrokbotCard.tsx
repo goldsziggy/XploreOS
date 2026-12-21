@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 import type {
   GrokbotCloudHardening,
   GrokbotConfig,
@@ -711,17 +712,15 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
               <article key={msg.id} className={`sparky-turn ${isKid ? 'kid' : 'bot'}`}>
                 <div className="sparky-turn-avatar">
                   {isKid ? (
-                    activeChild?.avatarUrl ? (
-                      <img
-                        src={activeChild.avatarUrl}
-                        alt={activeChild.displayName}
-                        className="turn-avatar-img"
-                      />
-                    ) : (
-                      <div className="turn-avatar-fallback">
-                        {(activeChild?.displayName || 'E').slice(0, 1).toUpperCase()}
-                      </div>
-                    )
+                    <GuideSpriteAvatar
+                      avatarUrl={activeChild?.avatarUrl}
+                      size={28}
+                      radius="50%"
+                      animation="idle"
+                      waveOnHover
+                      className="turn-avatar-img"
+                      alt={activeChild?.displayName || 'Explorer'}
+                    />
                   ) : (
                     <CompassEmblem size={28} active={config.enabled} />
                   )}

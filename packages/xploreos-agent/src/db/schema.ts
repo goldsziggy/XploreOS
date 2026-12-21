@@ -119,9 +119,18 @@ export const compassAiConfig = sqliteTable('compass_ai_config', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
 
+export const grokbotThreads = sqliteTable('grokbot_threads', {
+  id: text('id').primaryKey(),
+  profileId: text('profile_id').notNull().default('child-explorer'),
+  title: text('title').notNull().default('General Chat'),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+});
+
 export const grokbotMessages = sqliteTable('grokbot_messages', {
   id: text('id').primaryKey(),
   remoteEntryId: text('remote_entry_id'),
+  threadId: text('thread_id').default('default').notNull(),
   role: text('role', { enum: ['kid', 'bot'] }).notNull(),
   textSanitized: text('text_sanitized').notNull(),
   attachmentsJson: text('attachments_json').default('[]').notNull(),

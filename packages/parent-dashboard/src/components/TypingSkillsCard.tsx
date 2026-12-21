@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Keyboard } from 'lucide-react';
 import { apiRequest } from '../api';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 const GUIDES = ['tumble', 'wren', 'juniper', 'bramble', 'pebble'] as const;
 const STAGES = ['K0', 'K1', 'K2', 'K3', 'K4', 'W1', 'W2', 'W3', 'W4', 'W5', 'S1', 'S2', 'S3', 'S4', 'S5'];
@@ -205,7 +206,14 @@ export const TypingSkillsCard: React.FC<{
                   className={`guide-choice ${report?.guideId === id ? 'selected' : ''}`}
                   onClick={() => void saveLearning({ guideId: id })}
                 >
-                  <img src={`/games/guides/${id}/portrait.jpg`} alt={id} width={56} height={56} />
+                  <GuideSpriteAvatar
+                    guideId={id}
+                    size={56}
+                    radius={12}
+                    animation={report?.guideId === id ? 'cheer' : 'idle'}
+                    waveOnHover
+                    alt={id}
+                  />
                   <span>{id}</span>
                 </button>
               ))}

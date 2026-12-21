@@ -5,6 +5,7 @@ import {
   THEME_TOKENS,
   VISUAL_THEMES,
   VISUAL_THEME_META,
+  resolveAvatarGuideId,
   resolveVisualTheme,
   themeCssVars,
   type AgeTheme,
@@ -14,6 +15,7 @@ import {
 import { Clock, Users } from 'lucide-react';
 import type { DashboardChild } from '../api';
 import { extendDashboardChild, setDashboardChildApps, updateDashboardChild } from '../api';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 export const ChildThemeCard: React.FC<{
   apps: AppManifest[];
@@ -90,7 +92,9 @@ export const ChildThemeCard: React.FC<{
             </div>
             <div className="avatar-choice-grid" role="group" aria-label="Choose a picture">
               {PROFILE_AVATARS.map((avatar) => {
-                const selected = child.avatarUrl === avatar.url;
+                const selected =
+                  child.avatarUrl === avatar.url ||
+                  resolveAvatarGuideId(child.avatarUrl) === avatar.guideId;
                 return (
                   <button
                     key={avatar.id}
@@ -110,7 +114,13 @@ export const ChildThemeCard: React.FC<{
                         );
                     }}
                   >
-                    <img src={avatar.url} alt="" width={44} height={44} />
+                    <GuideSpriteAvatar
+                      guideId={avatar.guideId}
+                      size={44}
+                      radius={10}
+                      animation={selected ? 'cheer' : 'idle'}
+                      waveOnHover
+                    />
                   </button>
                 );
               })}

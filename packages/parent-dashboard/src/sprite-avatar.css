@@ -1,0 +1,94 @@
+/* Pure GPU-composited sprite-sheet animation for XploreOS Guide Avatars (6x6 grid of 256x256 frames). */
+
+.xplore-sprite-avatar {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  flex-shrink: 0;
+  user-select: none;
+  contain: strict;
+}
+
+.xplore-sprite-avatar .xplore-sprite-avatar-sheet {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 600% !important;
+  height: 600% !important;
+  min-width: 600% !important;
+  min-height: 600% !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: fill !important;
+  border-radius: 0 !important;
+  pointer-events: none;
+  display: block;
+  will-change: transform;
+  transform: translate3d(0%, 0%, 0);
+}
+
+.xplore-sprite-avatar--idle .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-0 800ms steps(4, end) infinite;
+}
+
+.xplore-sprite-avatar--talk .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-1 500ms steps(4, end) infinite;
+}
+
+.xplore-sprite-avatar--wave .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-2 667ms steps(4, end) infinite;
+}
+
+.xplore-sprite-avatar--cheer .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-3 500ms steps(4, end) infinite;
+}
+
+.xplore-sprite-avatar--think .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-4 1333ms steps(4, end) infinite;
+}
+
+.xplore-sprite-avatar--walk .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-5 600ms steps(6, end) infinite;
+}
+
+.xplore-sprite-avatar--wave-hover:hover .xplore-sprite-avatar-sheet,
+button:hover > .xplore-sprite-avatar--wave-hover .xplore-sprite-avatar-sheet,
+button:hover .xplore-sprite-avatar--wave-hover .xplore-sprite-avatar-sheet {
+  animation: xplore-sprite-row-2 667ms steps(4, end) infinite;
+}
+
+@keyframes xplore-sprite-row-0 {
+  from { transform: translate3d(0%, 0%, 0); }
+  to { transform: translate3d(-66.666667%, 0%, 0); }
+}
+
+@keyframes xplore-sprite-row-1 {
+  from { transform: translate3d(0%, -16.666667%, 0); }
+  to { transform: translate3d(-66.666667%, -16.666667%, 0); }
+}
+
+@keyframes xplore-sprite-row-2 {
+  from { transform: translate3d(0%, -33.333333%, 0); }
+  to { transform: translate3d(-66.666667%, -33.333333%, 0); }
+}
+
+@keyframes xplore-sprite-row-3 {
+  from { transform: translate3d(0%, -50%, 0); }
+  to { transform: translate3d(-66.666667%, -50%, 0); }
+}
+
+@keyframes xplore-sprite-row-4 {
+  from { transform: translate3d(0%, -66.666667%, 0); }
+  to { transform: translate3d(-66.666667%, -66.666667%, 0); }
+}
+
+@keyframes xplore-sprite-row-5 {
+  from { transform: translate3d(0%, -83.333333%, 0); }
+  to { transform: translate3d(-100%, -83.333333%, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xplore-sprite-avatar-sheet {
+    animation: none !important;
+  }
+}

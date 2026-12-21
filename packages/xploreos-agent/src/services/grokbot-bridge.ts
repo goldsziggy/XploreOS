@@ -24,6 +24,7 @@ import {
   type GrokbotSkill,
   type GrokbotStarterPrompt,
   type GrokbotTestPromptResult,
+  type GrokbotThread,
   type ShellWsEvent,
   type SystemPolicies,
 } from '@xploreos/shared';
@@ -424,6 +425,7 @@ export interface GrokbotSendInput {
   text?: string;
   artUrl?: string;
   artName?: string;
+  threadId?: string;
   hintAttemptCount?: number;
 }
 
@@ -850,6 +852,9 @@ export class GrokbotBridgeService {
   private activeAgeTheme: AgeTheme = 'explorers';
   private readonly profileAgeThemes = new Map<string, AgeTheme>();
   private readonly profileThreadCursors = new Map<string, string>();
+  private readonly activeThreadByProfile = new Map<string, string>();
+  private readonly lastDispatchedThreadByProfile = new Map<string, string>();
+  private threadSchemaReady = false;
   private readonly temporalAgentIds = new Set<string>();
   private cliProbe: GrokBotCliProbeResult | null = null;
   private envXdgConfigHome: string | undefined;
@@ -932,6 +937,273 @@ export class GrokbotBridgeService {
       new GrokBotCliAdapter({
         getCredentials: () => this.buildCliCredentials(),
       });
+    this.ensureThreadSchema();
+  }
+
+  private ensureThreadSchema(): void {
+    if (this.threadSchemaReady) return;
+    try {
+      this.db.run(sql`
+        CREATE TABLE IF NOT EXISTS grokbot_threads (
+          id TEXT PRIMARY KEY,
+          profile_id TEXT NOT NULL DEFAULT 'child-explorer',
+          title TEXT NOT NULL DEFAULT 'General Chat',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+      const cols = this.db.all<{ name: string }>(sql`PRAGMA table_info(grokbot_messages)`);
+      if (cols.length > 0 && !cols.some((c) => c.name === 'thread_id')) {
+        this.db.run(sql`ALTER TABLE grokbot_messages ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'default'`);
+      }
+      this.threadSchemaReady = true;
+    } catch {
+      // Allow callers that initialize schema lazily before init()
+    }
+  }
+
+  private defaultThreadIdFor(profileId: string): string {
+    return `main-${profileId}`;
+  }
+
+  private deriveThreadTitle(text: string): string {
+    const cleaned = sanitizeGrokbotText(text, 80)
+      .replace(/[\r\n]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return 'New Chat';
+    if (cleaned.length <= 36) return cleaned;
+    const sliced = cleaned.slice(0, 36);
+    const lastSpace = sliced.lastIndexOf(' ');
+    return `${(lastSpace > 16 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+  }
+
+  private ensureDefaultThread(profileId = this.activeProfileId): string {
+    this.ensureThreadSchema();
+    const mainId = this.defaultThreadIdFor(profileId);
+    // Migrate any pre-multi-thread rows ('default' or '') onto this profile's main thread
+    try {
+      this.db
+        .update(schema.grokbotMessages)
+        .set({ threadId: mainId })
+        .where(
+          and(
+            eq(schema.grokbotMessages.profileId, profileId),
+            sql`(${schema.grokbotMessages.threadId} = 'default' OR ${schema.grokbotMessages.threadId} = '')`
+          )
+        )
+        .run();
+    } catch {
+      // Ignore if table not ready
+    }
+
+    const existing = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(eq(schema.grokbotThreads.profileId, profileId))
+      .orderBy(desc(schema.grokbotThreads.updatedAt), desc(schema.grokbotThreads.createdAt))
+      .all();
+
+    if (existing.length === 0) {
+      const now = new Date();
+      this.db
+        .insert(schema.grokbotThreads)
+        .values({
+          id: mainId,
+          profileId,
+          title: 'General Chat',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+      return mainId;
+    }
+    return existing[0].id;
+  }
+
+  getActiveThreadId(profileId = this.activeProfileId): string {
+    return this.resolveActiveThreadId(undefined, profileId);
+  }
+
+  private resolveActiveThreadId(requestedThreadId?: string, profileId = this.activeProfileId): string {
+    const latestId = this.ensureDefaultThread(profileId);
+    const candidate = requestedThreadId?.trim();
+    if (candidate) {
+      const hit = this.db
+        .select({ id: schema.grokbotThreads.id })
+        .from(schema.grokbotThreads)
+        .where(and(eq(schema.grokbotThreads.id, candidate), eq(schema.grokbotThreads.profileId, profileId)))
+        .get();
+      if (hit) {
+        this.activeThreadByProfile.set(profileId, hit.id);
+        return hit.id;
+      }
+    }
+    const remembered = this.activeThreadByProfile.get(profileId);
+    if (remembered) {
+      const hit = this.db
+        .select({ id: schema.grokbotThreads.id })
+        .from(schema.grokbotThreads)
+        .where(and(eq(schema.grokbotThreads.id, remembered), eq(schema.grokbotThreads.profileId, profileId)))
+        .get();
+      if (hit) return hit.id;
+    }
+    this.activeThreadByProfile.set(profileId, latestId);
+    return latestId;
+  }
+
+  listThreads(profileId = this.activeProfileId): GrokbotThread[] {
+    this.ensureDefaultThread(profileId);
+    const rows = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(eq(schema.grokbotThreads.profileId, profileId))
+      .orderBy(desc(schema.grokbotThreads.updatedAt), desc(schema.grokbotThreads.createdAt))
+      .all();
+
+    const msgs = this.db
+      .select({
+        threadId: schema.grokbotMessages.threadId,
+        textSanitized: schema.grokbotMessages.textSanitized,
+        createdAt: schema.grokbotMessages.createdAt,
+      })
+      .from(schema.grokbotMessages)
+      .where(eq(schema.grokbotMessages.profileId, profileId))
+      .orderBy(desc(schema.grokbotMessages.createdAt), desc(schema.grokbotMessages.id))
+      .all();
+
+    const stats = new Map<string, { count: number; preview: string }>();
+    for (const msg of msgs) {
+      const tid = msg.threadId || this.defaultThreadIdFor(profileId);
+      const entry = stats.get(tid);
+      if (!entry) {
+        stats.set(tid, {
+          count: 1,
+          preview: msg.textSanitized.replace(/\s+/g, ' ').trim().slice(0, 72),
+        });
+      } else {
+        entry.count += 1;
+      }
+    }
+
+    return rows.map((row) => {
+      const s = stats.get(row.id);
+      return {
+        id: row.id,
+        title: row.title,
+        preview: s?.preview ?? '',
+        messageCount: s?.count ?? 0,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    });
+  }
+
+  createThread(
+    title?: string,
+    profileId = this.activeProfileId
+  ): { thread: GrokbotThread; state: GrokbotKidState } {
+    this.ensureDefaultThread(profileId);
+    const cleanTitle = title?.trim() ? sanitizeGrokbotText(title, 42) || 'New Chat' : 'New Chat';
+    const id = `thread-${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date();
+    this.db
+      .insert(schema.grokbotThreads)
+      .values({
+        id,
+        profileId,
+        title: cleanTitle,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    this.activeThreadByProfile.set(profileId, id);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking, threadId: id });
+    const thread: GrokbotThread = {
+      id,
+      title: cleanTitle,
+      preview: '',
+      messageCount: 0,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    return { thread, state: this.getKidState(id) };
+  }
+
+  renameThread(
+    threadId: string,
+    title: string,
+    profileId = this.activeProfileId
+  ): { thread: GrokbotThread; state: GrokbotKidState } {
+    this.ensureDefaultThread(profileId);
+    const cleanId = String(threadId ?? '').trim();
+    const cleanTitle = sanitizeGrokbotText(title, 42).replace(/\s+/g, ' ').trim();
+    if (!cleanId || !cleanTitle) {
+      throw new Error('Thread id and title are required');
+    }
+    const existing = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(and(eq(schema.grokbotThreads.id, cleanId), eq(schema.grokbotThreads.profileId, profileId)))
+      .get();
+    if (!existing) {
+      throw new Error('Chat thread not found');
+    }
+    const now = new Date();
+    this.db
+      .update(schema.grokbotThreads)
+      .set({ title: cleanTitle, updatedAt: now })
+      .where(and(eq(schema.grokbotThreads.id, cleanId), eq(schema.grokbotThreads.profileId, profileId)))
+      .run();
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking, threadId: cleanId });
+    const updated = this.listThreads(profileId).find((t) => t.id === cleanId)!;
+    return { thread: updated, state: this.getKidState(cleanId) };
+  }
+
+  deleteThread(
+    threadId: string,
+    profileId = this.activeProfileId
+  ): { deletedId: string; state: GrokbotKidState } {
+    this.ensureDefaultThread(profileId);
+    const cleanId = String(threadId ?? '').trim();
+    const existing = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(and(eq(schema.grokbotThreads.id, cleanId), eq(schema.grokbotThreads.profileId, profileId)))
+      .get();
+    if (!existing) {
+      throw new Error('Chat thread not found');
+    }
+
+    this.db
+      .delete(schema.grokbotMessages)
+      .where(and(eq(schema.grokbotMessages.profileId, profileId), eq(schema.grokbotMessages.threadId, cleanId)))
+      .run();
+    this.db
+      .delete(schema.grokbotThreads)
+      .where(and(eq(schema.grokbotThreads.id, cleanId), eq(schema.grokbotThreads.profileId, profileId)))
+      .run();
+
+    const remaining = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(eq(schema.grokbotThreads.profileId, profileId))
+      .orderBy(desc(schema.grokbotThreads.updatedAt), desc(schema.grokbotThreads.createdAt))
+      .all();
+
+    let nextActiveId: string;
+    if (remaining.length > 0) {
+      nextActiveId = remaining[0].id;
+    } else {
+      nextActiveId = this.ensureDefaultThread(profileId);
+    }
+    this.activeThreadByProfile.set(profileId, nextActiveId);
+    if (this.lastDispatchedThreadByProfile.get(profileId) === cleanId) {
+      this.lastDispatchedThreadByProfile.delete(profileId);
+    }
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: this.isThinking, threadId: nextActiveId });
+    return { deletedId: cleanId, state: this.getKidState(nextActiveId) };
   }
 
   setRuntimeEnvelopeBuilder(fn: (input: RuntimeEnvelopeHookInput) => string): void {
@@ -1003,6 +1275,7 @@ export class GrokbotBridgeService {
   }
 
   async init(): Promise<void> {
+    this.ensureThreadSchema();
     await fs.mkdir(this.mediaDir, { recursive: true });
     const envCreds = await this.loadEnvCredentials();
     this.envXdgConfigHome = envCreds.xdgConfigHome;
@@ -1178,6 +1451,7 @@ export class GrokbotBridgeService {
   }
 
   private ensureWelcomeGreeting(): void {
+    const mainThreadId = this.ensureDefaultThread(this.activeProfileId);
     const countRow = this.db
       .select({ count: sql<number>`COUNT(*)` })
       .from(schema.grokbotMessages)
@@ -1192,6 +1466,7 @@ export class GrokbotBridgeService {
       .values({
         id: `welcome-${this.activeProfileId}-${crypto.randomUUID().slice(0, 8)}`,
         remoteEntryId: null,
+        threadId: mainThreadId,
         role: 'bot',
         textSanitized: `Hi Explorer! I'm ${buddyName}, your safe adventure helper! Ask me about space rockets, dinosaurs, silly math puzzles, or let's dream up a brand-new story together!`,
         attachmentsJson: '[]',
@@ -1406,6 +1681,7 @@ export class GrokbotBridgeService {
   private toMessage(row: typeof schema.grokbotMessages.$inferSelect): GrokbotMessage {
     return {
       id: row.id,
+      threadId: row.threadId || this.defaultThreadIdFor(row.profileId),
       role: row.role,
       textSanitized: row.textSanitized,
       attachments: parseJsonArray<GrokbotAttachment>(row.attachmentsJson),
@@ -1416,13 +1692,17 @@ export class GrokbotBridgeService {
     };
   }
 
-  getMessages(limit = 60, profileId = this.activeProfileId): GrokbotMessage[] {
+  getMessages(limit = 60, profileId = this.activeProfileId, threadId?: string): GrokbotMessage[] {
+    this.ensureThreadSchema();
     const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const whereClause = threadId
+      ? and(eq(schema.grokbotMessages.profileId, profileId), eq(schema.grokbotMessages.threadId, threadId))
+      : eq(schema.grokbotMessages.profileId, profileId);
     const rows = this.db
       .select()
       .from(schema.grokbotMessages)
-      .where(eq(schema.grokbotMessages.profileId, profileId))
-      .orderBy(desc(schema.grokbotMessages.createdAt), desc(schema.grokbotMessages.id))
+      .where(whereClause)
+      .orderBy(desc(schema.grokbotMessages.createdAt), asc(schema.grokbotMessages.role), desc(schema.grokbotMessages.id))
       .limit(safeLimit)
       .all();
     rows.reverse();
@@ -1456,10 +1736,12 @@ export class GrokbotBridgeService {
     return Math.max(0, cfg.maxMessagesPerHour - used);
   }
 
-  getKidState(): GrokbotKidState {
+  getKidState(requestedThreadId?: string): GrokbotKidState {
     const cfg = this.getPublicConfig();
     const companion = this.resolveEffectiveCompanion(this.activeProfileId);
-    const messages = this.getMessages(60);
+    const activeThreadId = this.resolveActiveThreadId(requestedThreadId, this.activeProfileId);
+    const threads = this.listThreads(this.activeProfileId);
+    const messages = this.getMessages(60, this.activeProfileId, activeThreadId);
     const latestBot = [...messages].reverse().find((m) => m.role === 'bot');
     const suggestedReplies =
       latestBot && latestBot.suggestedReplies.length > 0
@@ -1481,6 +1763,8 @@ export class GrokbotBridgeService {
       bedtimeLocked: isBedtimeLockedNow(this.getPolicies()),
       offlineFallbackActive,
       syncWarning: cfg.mode === 'live' ? (cfg.lastError ?? null) : null,
+      activeThreadId,
+      threads,
       messages,
       suggestedReplies,
       starterPrompts: GROKBOT_STARTER_PROMPTS,
@@ -1497,11 +1781,16 @@ export class GrokbotBridgeService {
   }
 
   clearTranscript(): { deletedCount: number; messages: GrokbotMessage[] } {
+    this.ensureThreadSchema();
     const before = this.getMessageCount();
     this.db.delete(schema.grokbotMessages).where(eq(schema.grokbotMessages.profileId, this.activeProfileId)).run();
+    this.db.delete(schema.grokbotThreads).where(eq(schema.grokbotThreads.profileId, this.activeProfileId)).run();
+    this.activeThreadByProfile.delete(this.activeProfileId);
+    this.lastDispatchedThreadByProfile.delete(this.activeProfileId);
     this.ensureWelcomeGreeting();
-    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false });
-    return { deletedCount: before, messages: this.getMessages(60) };
+    const activeThreadId = this.resolveActiveThreadId(undefined, this.activeProfileId);
+    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false, threadId: activeThreadId });
+    return { deletedCount: before, messages: this.getMessages(60, this.activeProfileId, activeThreadId) };
   }
 
   // =========================================================================
@@ -2273,6 +2562,39 @@ export class GrokbotBridgeService {
       sanitizeGrokbotText(rawText, 600) ||
       (attachedArtLabel ? `Look at my drawing ${attachedArtLabel}!` : 'Hi!');
 
+    const targetThreadId = this.resolveActiveThreadId(input.threadId, this.activeProfileId);
+    const existingThreadRow = this.db
+      .select()
+      .from(schema.grokbotThreads)
+      .where(and(eq(schema.grokbotThreads.id, targetThreadId), eq(schema.grokbotThreads.profileId, this.activeProfileId)))
+      .get();
+    const priorThreadMsgs = this.getMessages(6, this.activeProfileId, targetThreadId);
+    const priorKidCount = priorThreadMsgs.filter((m) => m.role === 'kid').length;
+    const prevDispatchedThreadId = this.lastDispatchedThreadByProfile.get(this.activeProfileId);
+
+    let effectiveThreadTitle = existingThreadRow?.title || 'General Chat';
+    if (priorKidCount === 0 && (effectiveThreadTitle === 'New Chat' || effectiveThreadTitle === 'General Chat')) {
+      const derived = this.deriveThreadTitle(kidTextSanitized);
+      if (effectiveThreadTitle === 'New Chat' || targetThreadId !== this.defaultThreadIdFor(this.activeProfileId)) {
+        effectiveThreadTitle = derived;
+      }
+    }
+
+    // Build lightweight thread framing cue so the single underlying GrokBot conversation
+    // separates topics cleanly across multiple Compass UI chat windows.
+    let threadContextNote: string | undefined;
+    if (priorKidCount === 0 && targetThreadId !== this.defaultThreadIdFor(this.activeProfileId)) {
+      threadContextNote = `[Compass Thread: "${effectiveThreadTitle}" — Fresh chat topic separate from previous messages.]`;
+    } else if (prevDispatchedThreadId && prevDispatchedThreadId !== targetThreadId) {
+      const lastKid = [...priorThreadMsgs].reverse().find((m) => m.role === 'kid');
+      const lastBot = [...priorThreadMsgs].reverse().find((m) => m.role === 'bot');
+      const recap =
+        lastKid || lastBot
+          ? ` Recent context: ${lastKid ? `Kid: "${lastKid.textSanitized.slice(0, 80)}"` : ''}${lastKid && lastBot ? ' | ' : ''}${lastBot ? `Compass: "${lastBot.textSanitized.slice(0, 80)}"` : ''}`
+          : '';
+      threadContextNote = `[Compass Thread: "${effectiveThreadTitle}" — Continuing this chat thread.${recap}]`;
+    }
+
     const kidMsgId = crypto.randomUUID();
     const kidCreatedAt = new Date();
     this.db
@@ -2280,6 +2602,7 @@ export class GrokbotBridgeService {
       .values({
         id: kidMsgId,
         remoteEntryId: null,
+        threadId: targetThreadId,
         role: 'kid',
         textSanitized: kidTextSanitized,
         attachmentsJson: JSON.stringify(kidAttachments),
@@ -2289,6 +2612,12 @@ export class GrokbotBridgeService {
         createdAt: kidCreatedAt,
         profileId: this.activeProfileId,
       })
+      .run();
+
+    this.db
+      .update(schema.grokbotThreads)
+      .set({ title: effectiveThreadTitle, updatedAt: kidCreatedAt })
+      .where(and(eq(schema.grokbotThreads.id, targetThreadId), eq(schema.grokbotThreads.profileId, this.activeProfileId)))
       .run();
 
     const kidMessage = this.toMessage(
@@ -2305,7 +2634,12 @@ export class GrokbotBridgeService {
     this.isThinking = true;
     const botMsgId = crypto.randomUUID();
     const guardrails = parseHardeningBundle(cfg.cloudHardeningJson);
-    this.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: true, latestMessageId: kidMsgId });
+    this.broadcastShellEvent({
+      type: 'GROKBOT_UPDATED',
+      isThinking: true,
+      latestMessageId: kidMsgId,
+      threadId: targetThreadId,
+    });
 
     let rawBotText = '';
     let rawSuggestions: string[] = [];
@@ -2321,6 +2655,7 @@ export class GrokbotBridgeService {
       this.broadcastShellEvent({
         type: 'GROKBOT_STREAM_CHUNK',
         messageId: botMsgId,
+        threadId: targetThreadId,
         chunk: safeDelta,
         fullText: safeFull,
         done: false,
@@ -2338,7 +2673,8 @@ export class GrokbotBridgeService {
           botMsgId,
           emitStreamDelta,
           controller.signal,
-          input.hintAttemptCount
+          input.hintAttemptCount,
+          threadContextNote
         );
         rawBotText = liveResult.text;
         rawSuggestions = liveResult.suggestedReplies;
@@ -2389,6 +2725,7 @@ export class GrokbotBridgeService {
     this.broadcastShellEvent({
       type: 'GROKBOT_STREAM_CHUNK',
       messageId: botMsgId,
+      threadId: targetThreadId,
       chunk: emittedAnyStreamChunk ? '' : textSanitized,
       fullText: textSanitized,
       done: true,
@@ -2433,12 +2770,15 @@ export class GrokbotBridgeService {
       }
     }
 
-    const botCreatedAt = new Date(Math.max(Date.now(), kidCreatedAt.getTime() + 1));
+    const botCreatedAt = new Date(
+      Math.max(Date.now(), Math.floor(kidCreatedAt.getTime() / 1000) * 1000 + 1000)
+    );
     this.db
       .insert(schema.grokbotMessages)
       .values({
         id: botMsgId,
         remoteEntryId: botRemoteEntryId,
+        threadId: targetThreadId,
         role: 'bot',
         textSanitized,
         attachmentsJson: JSON.stringify(botAttachments),
@@ -2450,6 +2790,14 @@ export class GrokbotBridgeService {
       })
       .run();
 
+    this.db
+      .update(schema.grokbotThreads)
+      .set({ updatedAt: botCreatedAt })
+      .where(and(eq(schema.grokbotThreads.id, targetThreadId), eq(schema.grokbotThreads.profileId, this.activeProfileId)))
+      .run();
+
+    this.lastDispatchedThreadByProfile.set(this.activeProfileId, targetThreadId);
+
     const botMessage = this.toMessage(
       this.db.select().from(schema.grokbotMessages).where(eq(schema.grokbotMessages.id, botMsgId)).get()!
     );
@@ -2458,6 +2806,7 @@ export class GrokbotBridgeService {
       type: 'GROKBOT_UPDATED',
       isThinking: false,
       latestMessageId: botMsgId,
+      threadId: targetThreadId,
       ...(coinsAwarded > 0 ? { coinsAwarded } : {}),
     });
 
@@ -2467,7 +2816,7 @@ export class GrokbotBridgeService {
       botMessage,
       coinsAwarded,
       balance,
-      state: this.getKidState(),
+      state: this.getKidState(targetThreadId),
     };
   }
 
@@ -2637,17 +2986,19 @@ export class GrokbotBridgeService {
     guardrails: PersistedHardeningBundle,
     attachedArtLabel: string,
     profileId = this.activeProfileId,
-    hintAttemptCount?: number
+    hintAttemptCount?: number,
+    threadContextNote?: string
   ): string {
     let scrubbed = guardrails.redactPii ? redactOutboundPii(userText).redacted : userText;
     if (guardrails.blockExternalLinks) {
       scrubbed = scrubUrlsAndDomains(scrubbed);
     }
+    const framedText = threadContextNote ? `${threadContextNote}\n${scrubbed}` : scrubbed;
     if (this.runtimeEnvelopeBuilder && (guardrails.ageFilterEnabled || guardrails.kidSafePrompt)) {
       const firstName = this.getChildFirstName?.(profileId);
       return this.runtimeEnvelopeBuilder({
         profileId,
-        userText: scrubbed,
+        userText: framedText,
         ageTheme: this.getActiveAgeTheme(profileId),
         childFirstName: firstName,
         attachedArtLabel: attachedArtLabel || undefined,
@@ -2657,7 +3008,7 @@ export class GrokbotBridgeService {
     if (guardrails.ageFilterEnabled || guardrails.kidSafePrompt) {
       const firstName = this.getChildFirstName?.(profileId);
       return buildKidSafePromptEnvelope(
-        scrubbed,
+        framedText,
         this.getActiveAgeTheme(profileId),
         firstName,
         attachedArtLabel || undefined,
@@ -2667,7 +3018,7 @@ export class GrokbotBridgeService {
         }
       );
     }
-    return attachedArtLabel ? `${scrubbed}\n[Child attached drawing: ${attachedArtLabel}]` : scrubbed;
+    return attachedArtLabel ? `${framedText}\n[Child attached drawing: ${attachedArtLabel}]` : framedText;
   }
 
   private async runLiveTurn(
@@ -2679,7 +3030,8 @@ export class GrokbotBridgeService {
     _botMsgId: string,
     onChunk: (delta: string, fullText: string) => void,
     signal: AbortSignal,
-    hintAttemptCount?: number
+    hintAttemptCount?: number,
+    threadContextNote?: string
   ): Promise<{
     text: string;
     suggestedReplies: string[];
@@ -2698,7 +3050,8 @@ export class GrokbotBridgeService {
       guardrails,
       attachedArtLabel,
       companion.profileId,
-      hintAttemptCount
+      hintAttemptCount,
+      threadContextNote
     );
     const preferredEngine = guardrails.engine === 'connect-rpc' ? 'connect-rpc' : 'grok-bot-cli';
     const canUseConnectRpc = this.hasEffectiveConnectRpcAuth(cfg);

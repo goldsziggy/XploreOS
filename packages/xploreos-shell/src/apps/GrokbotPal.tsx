@@ -5,12 +5,27 @@ import {
   type DictationState,
   type GrokbotKidState,
   type GrokbotMessage,
+  type GrokbotThread,
   type VisualTheme,
 } from '@xploreos/shared';
-import { BookOpen, ImagePlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
+import {
+  BookOpen,
+  ImagePlus,
+  MessageSquare,
+  Mic,
+  PanelLeft,
+  Plus,
+  Send,
+  Square,
+  Trash2,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { XploreLogo } from '../components/XploreLogo';
 import {
   FALLBACK_GROKBOT_STATE,
+  createGrokbotThread,
+  deleteGrokbotThread,
   fetchDeskFiles,
   fetchGrokbotState,
   interruptGrokbotRun,
@@ -155,11 +170,25 @@ function renderSanitizedSentence(sentence: string): React.ReactNode {
   });
 }
 
+const DEFAULT_FALLBACK_THREAD_ID = 'main-offline';
+
 const DEFAULT_FALLBACK_STATE: GrokbotKidState = {
   ...FALLBACK_GROKBOT_STATE,
+  activeThreadId: DEFAULT_FALLBACK_THREAD_ID,
+  threads: [
+    {
+      id: DEFAULT_FALLBACK_THREAD_ID,
+      title: 'Autumn Leaves',
+      preview: 'Why do leaves change color in autumn?',
+      messageCount: 2,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ],
   messages: [
     {
       id: 'welcome-q-1',
+      threadId: DEFAULT_FALLBACK_THREAD_ID,
       role: 'kid',
       textSanitized: 'Why do leaves change color in autumn?',
       attachments: [],
@@ -170,6 +199,7 @@ const DEFAULT_FALLBACK_STATE: GrokbotKidState = {
     },
     {
       id: 'welcome-a-1',
+      threadId: DEFAULT_FALLBACK_THREAD_ID,
       role: 'bot',
       textSanitized:
         'In autumn, trees stop making green chlorophyll because the days get shorter and cooler. As the green fades, beautiful yellow, orange, and red colors that were hidden inside the leaves finally show through!',
@@ -185,6 +215,7 @@ const DEFAULT_FALLBACK_STATE: GrokbotKidState = {
 
 export interface GrokbotStreamUpdate {
   messageId: string;
+  threadId?: string;
   chunk: string;
   fullText: string;
   done: boolean;
@@ -225,6 +256,14 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   const [state, setState] = useState<GrokbotKidState>(DEFAULT_FALLBACK_STATE);
   const [loading, setLoading] = useState(true);
   const [isOffline, setIsOffline] = useState(false);
+  const [showThreadsSidebar, setShowThreadsSidebar] = useState(true);
+  const [threadBusy, setThreadBusy] = useState(false);
+  const threadBusyRef = useRef(false);
+  const stateSeqRef = useRef(0);
+  const activeThreadIdRef = useRef<string | undefined>(DEFAULT_FALLBACK_STATE.activeThreadId);
+  const offlineMessagesByThreadRef = useRef<Record<string, GrokbotMessage[]>>({
+    [DEFAULT_FALLBACK_THREAD_ID]: DEFAULT_FALLBACK_STATE.messages,
+  });
 
   const [draftText, setDraftText] = useState('');
   const [sending, setSending] = useState(false);
@@ -244,14 +283,28 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadState = useCallback(async () => {
-    const res = await fetchGrokbotState();
-    setState(res.offline ? DEFAULT_FALLBACK_STATE : res.state);
-    setIsOffline(res.offline);
-    setLoading(false);
+  const applyServerState = useCallback((next: GrokbotKidState) => {
+    activeThreadIdRef.current = next.activeThreadId;
+    setState(next);
   }, []);
 
+  const loadState = useCallback(async (requestedThreadId?: string) => {
+    const seq = ++stateSeqRef.current;
+    const targetTid = requestedThreadId ?? activeThreadIdRef.current;
+    const res = await fetchGrokbotState(targetTid === DEFAULT_FALLBACK_THREAD_ID ? undefined : targetTid);
+    if (seq !== stateSeqRef.current) return;
+    if (res.offline) {
+      setIsOffline(true);
+      setLoading(false);
+      return;
+    }
+    applyServerState(res.state);
+    setIsOffline(false);
+    setLoading(false);
+  }, [applyServerState]);
+
   useEffect(() => {
+    if (threadBusyRef.current) return;
     void loadState();
   }, [loadState, refreshNonce]);
 
@@ -259,6 +312,9 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   useEffect(() => {
     if (!streamUpdate) return;
     setState((prev) => {
+      if (streamUpdate.threadId && prev.activeThreadId && streamUpdate.threadId !== prev.activeThreadId) {
+        return prev;
+      }
       const idx = prev.messages.findIndex((m) => m.id === streamUpdate.messageId);
       const nextMessages = [...prev.messages];
       if (idx >= 0) {
@@ -270,6 +326,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       } else {
         nextMessages.push({
           id: streamUpdate.messageId,
+          threadId: streamUpdate.threadId ?? prev.activeThreadId,
           role: 'bot',
           textSanitized: streamUpdate.fullText,
           attachments: [],
@@ -340,6 +397,155 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
     return [];
   }, [state.suggestedReplies, state.messages]);
 
+  const threads: GrokbotThread[] = useMemo(() => {
+    if (Array.isArray(state.threads) && state.threads.length > 0) {
+      return state.threads;
+    }
+    const fallbackId = state.activeThreadId || DEFAULT_FALLBACK_THREAD_ID;
+    return [
+      {
+        id: fallbackId,
+        title: 'General Chat',
+        preview: state.messages[state.messages.length - 1]?.textSanitized?.slice(0, 64) ?? '',
+        messageCount: state.messages.length,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    ];
+  }, [state.activeThreadId, state.messages, state.threads]);
+
+  const activeThreadId = state.activeThreadId || threads[0]?.id || DEFAULT_FALLBACK_THREAD_ID;
+  const activeThread = useMemo(
+    () => threads.find((t) => t.id === activeThreadId) ?? threads[0],
+    [activeThreadId, threads]
+  );
+
+  const handleCreateThread = useCallback(async () => {
+    if (threadBusy || isThinkingNow) return;
+    uiSfx.clickThunk();
+    setComposerHint(null);
+    if (isOffline) {
+      const newId = `offline-${Date.now()}`;
+      const nowIso = new Date().toISOString();
+      const created: GrokbotThread = {
+        id: newId,
+        title: 'New Chat',
+        preview: '',
+        messageCount: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      offlineMessagesByThreadRef.current[newId] = [];
+      activeThreadIdRef.current = newId;
+      setState((prev) => ({
+        ...prev,
+        activeThreadId: newId,
+        threads: [created, ...(prev.threads ?? threads)],
+        messages: [],
+        suggestedReplies: [],
+      }));
+      inputRef.current?.focus();
+      return;
+    }
+
+    threadBusyRef.current = true;
+    setThreadBusy(true);
+    const seq = ++stateSeqRef.current;
+    const res = await createGrokbotThread();
+    threadBusyRef.current = false;
+    setThreadBusy(false);
+    if (seq !== stateSeqRef.current) return;
+    if (res.ok && res.state) {
+      applyServerState(res.state);
+      inputRef.current?.focus();
+    } else if (res.error) {
+      setComposerHint(res.error);
+    }
+  }, [applyServerState, isOffline, isThinkingNow, threadBusy, threads]);
+
+  const handleSelectThread = useCallback(
+    async (threadId: string) => {
+      if (threadBusy || threadId === activeThreadId) return;
+      uiSfx.clickThunk();
+      stopReading();
+      setComposerHint(null);
+      if (isOffline) {
+        const msgs = offlineMessagesByThreadRef.current[threadId] ?? [];
+        activeThreadIdRef.current = threadId;
+        setState((prev) => ({
+          ...prev,
+          activeThreadId: threadId,
+          messages: msgs,
+          suggestedReplies: msgs.length > 0 ? prev.suggestedReplies : [],
+        }));
+        return;
+      }
+      threadBusyRef.current = true;
+      setThreadBusy(true);
+      await loadState(threadId);
+      threadBusyRef.current = false;
+      setThreadBusy(false);
+    },
+    [activeThreadId, isOffline, loadState, stopReading, threadBusy]
+  );
+
+  const handleDeleteThread = useCallback(
+    async (threadId: string) => {
+      if (threadBusy || isThinkingNow) return;
+      uiSfx.clickThunk();
+      stopReading();
+      if (isOffline) {
+        delete offlineMessagesByThreadRef.current[threadId];
+        const remaining = threads.filter((t) => t.id !== threadId);
+        if (remaining.length === 0) {
+          const freshId = `offline-${Date.now()}`;
+          const nowIso = new Date().toISOString();
+          const fresh: GrokbotThread = {
+            id: freshId,
+            title: 'General Chat',
+            preview: '',
+            messageCount: 0,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+          offlineMessagesByThreadRef.current[freshId] = [];
+          activeThreadIdRef.current = freshId;
+          setState((prev) => ({
+            ...prev,
+            activeThreadId: freshId,
+            threads: [fresh],
+            messages: [],
+            suggestedReplies: [],
+          }));
+        } else {
+          const nextId = remaining[0].id;
+          activeThreadIdRef.current = nextId;
+          setState((prev) => ({
+            ...prev,
+            activeThreadId: nextId,
+            threads: remaining,
+            messages: offlineMessagesByThreadRef.current[nextId] ?? [],
+          }));
+        }
+        return;
+      }
+
+      threadBusyRef.current = true;
+      setThreadBusy(true);
+      const seq = ++stateSeqRef.current;
+      const res = await deleteGrokbotThread(threadId);
+      threadBusyRef.current = false;
+      setThreadBusy(false);
+      if (seq !== stateSeqRef.current) return;
+      if (res.ok && res.state) {
+        applyServerState(res.state);
+      } else if (res.error) {
+        setComposerHint(res.error);
+      }
+    },
+    [applyServerState, isOffline, isThinkingNow, stopReading, threadBusy, threads]
+  );
+
   const handleSend = useCallback(
     async (overrideText?: string, overrideArt?: DeskFileEntry | null) => {
       if (isNapping || isHourlyLimitReached || isThinkingNow) return;
@@ -348,6 +554,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       const textToSend = rawText || (artToSend ? `Look at my drawing ${artToSend.name}!` : '');
       if (!textToSend) return;
 
+      const targetThreadId = activeThreadId;
       setComposerHint(null);
       setShowArtPicker(false);
       setSending(true);
@@ -356,6 +563,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
 
       const optimisticKid: GrokbotMessage = {
         id: `local-kid-${Date.now()}`,
+        threadId: targetThreadId,
         role: 'kid',
         textSanitized: textToSend,
         attachments: artToSend?.previewImageUrl
@@ -377,6 +585,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         text: textToSend,
         artUrl: artToSend?.previewImageUrl,
         artName: artToSend?.name,
+        threadId: targetThreadId === DEFAULT_FALLBACK_THREAD_ID ? undefined : targetThreadId,
       });
 
       if (res.offline) {
@@ -384,6 +593,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           const mock = generateOfflineReply(textToSend, artToSend?.name);
           const botMsg: GrokbotMessage = {
             id: `local-bot-${Date.now()}`,
+            threadId: targetThreadId,
             role: 'bot',
             textSanitized: mock.reply,
             attachments: [],
@@ -392,13 +602,29 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             coinsAwarded: 0,
             createdAt: new Date().toISOString(),
           };
-          setState((prev) => ({
-            ...prev,
-            isThinking: false,
-            remainingThisHour: Math.max(0, prev.remainingThisHour - 1),
-            messages: [...prev.messages, botMsg],
-            suggestedReplies: mock.suggestedReplies,
-          }));
+          setState((prev) => {
+            const nextMsgs = [...prev.messages, botMsg];
+            offlineMessagesByThreadRef.current[targetThreadId] = nextMsgs;
+            const nextThreads = (prev.threads ?? threads).map((t) =>
+              t.id === targetThreadId
+                ? {
+                    ...t,
+                    title: t.title === 'New Chat' ? textToSend.slice(0, 32) : t.title,
+                    preview: mock.reply.slice(0, 64),
+                    messageCount: nextMsgs.length,
+                    updatedAt: new Date().toISOString(),
+                  }
+                : t
+            );
+            return {
+              ...prev,
+              isThinking: false,
+              remainingThisHour: Math.max(0, prev.remainingThisHour - 1),
+              threads: nextThreads,
+              messages: nextMsgs,
+              suggestedReplies: mock.suggestedReplies,
+            };
+          });
           setSending(false);
         }, 320);
         return;
@@ -407,8 +633,8 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       if (!res.ok) {
         uiSfx.lockedRattle();
         setComposerHint(res.error ?? `${displayName} needs a quick moment — try again soon.`);
-        if (res.state) setState(res.state);
-        else await loadState();
+        if (res.state) applyServerState(res.state);
+        else await loadState(targetThreadId);
         setSending(false);
         return;
       }
@@ -421,11 +647,24 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         onNotify(`+${res.coinsAwarded} Coins · Curiosity Bonus`);
       }
 
-      if (res.state) setState(res.state);
-      else await loadState();
+      if (res.state) applyServerState(res.state);
+      else await loadState(targetThreadId);
       setSending(false);
     },
-    [displayName, draftText, isHourlyLimitReached, isNapping, isThinkingNow, loadState, onCoinsUpdated, onNotify, selectedArt]
+    [
+      activeThreadId,
+      applyServerState,
+      displayName,
+      draftText,
+      isHourlyLimitReached,
+      isNapping,
+      isThinkingNow,
+      loadState,
+      onCoinsUpdated,
+      onNotify,
+      selectedArt,
+      threads,
+    ]
   );
 
   const handleInterrupt = useCallback(async () => {
@@ -763,6 +1002,16 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             wordBreak: 'break-word',
           };
 
+  const sidebarBg = isToybox
+    ? '#FEF9C3'
+    : isFieldcraft
+      ? '#EFE9DC'
+      : isMaker
+        ? '#F1F3F6'
+        : '#0B1018';
+
+  const sidebarBorder = isToybox ? '2px solid #1E293B' : '1px solid var(--xplore-border-hairline)';
+
   return (
     <div
       data-testid="grokbot-pal"
@@ -770,15 +1019,219 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
       style={{
         height: '100%',
         display: 'flex',
-        flexDirection: 'column',
-        padding: '14px 20px 16px',
-        gap: 12,
+        flexDirection: 'row',
         background: 'var(--xplore-surface-window)',
         color: 'var(--xplore-text-primary)',
         position: 'relative',
         overflow: 'hidden',
       }}
     >
+      {/* Multi-Thread Chats Sidebar */}
+      {showThreadsSidebar && (
+        <aside
+          data-testid="grokbot-threads-sidebar"
+          aria-label="Compass chats"
+          style={{
+            width: 212,
+            flexShrink: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            padding: '12px 10px',
+            background: sidebarBg,
+            borderRight: sidebarBorder,
+            overflow: 'hidden',
+          }}
+        >
+          <button
+            type="button"
+            data-testid="grokbot-new-thread-btn"
+            disabled={threadBusy || isThinkingNow || isNapping}
+            onClick={() => void handleCreateThread()}
+            style={{
+              width: '100%',
+              minHeight: 38,
+              borderRadius: 11,
+              border: isToybox
+                ? '2px solid #1E293B'
+                : isMaker
+                  ? '1px solid #C4C9D2'
+                  : '1px solid var(--xplore-border-strong)',
+              background: isToybox
+                ? '#7DD3FC'
+                : isFieldcraft
+                  ? '#2D7A53'
+                  : isMaker
+                    ? '#FFFFFF'
+                    : 'rgba(56, 189, 248, 0.14)',
+              color: isToybox
+                ? '#0F172A'
+                : isFieldcraft
+                  ? '#FBF9F3'
+                  : isMaker
+                    ? '#181B20'
+                    : '#E0F2FE',
+              boxShadow: isToybox ? '2px 2px 0 #1E293B' : undefined,
+              fontSize: 13,
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              cursor: threadBusy || isThinkingNow || isNapping ? 'default' : 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <Plus size={15} />
+            New Chat
+          </button>
+
+          <div
+            data-testid="grokbot-thread-list"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 5,
+            }}
+          >
+            {threads.map((t) => {
+              const active = t.id === activeThreadId;
+              return (
+                <div
+                  key={t.id}
+                  data-testid={`grokbot-thread-item-${t.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-current={active ? 'true' : undefined}
+                  onClick={() => void handleSelectThread(t.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      void handleSelectThread(t.id);
+                    }
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 9px',
+                    borderRadius: 10,
+                    cursor: 'pointer',
+                    border: active
+                      ? isToybox
+                        ? '2px solid #1E293B'
+                        : isMaker
+                          ? '1px solid #2563EB'
+                          : isFieldcraft
+                            ? '1px solid #2D7A53'
+                            : '1px solid rgba(56, 189, 248, 0.45)'
+                      : '1px solid transparent',
+                    background: active
+                      ? isToybox
+                        ? '#FFFFFF'
+                        : isMaker
+                          ? '#FFFFFF'
+                          : isFieldcraft
+                            ? '#E3DAC6'
+                            : 'rgba(56, 189, 248, 0.12)'
+                      : 'transparent',
+                    color: 'var(--xplore-text-primary)',
+                    minWidth: 0,
+                  }}
+                >
+                  <MessageSquare
+                    size={14}
+                    style={{
+                      flexShrink: 0,
+                      color: active ? 'var(--xplore-accent-cyan, #38BDF8)' : 'var(--xplore-text-muted)',
+                    }}
+                  />
+                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <span
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: active ? 700 : 500,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {t.title}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        color: 'var(--xplore-text-muted)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {t.messageCount > 0 ? t.preview || `${t.messageCount} messages` : 'Empty chat'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid={`grokbot-delete-thread-${t.id}`}
+                    aria-label={`Delete ${t.title}`}
+                    title="Delete chat"
+                    disabled={threadBusy || isThinkingNow}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteThread(t.id);
+                    }}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 6,
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--xplore-text-muted)',
+                      display: 'grid',
+                      placeItems: 'center',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      opacity: active ? 0.85 : 0.45,
+                    }}
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              fontSize: 10.5,
+              color: 'var(--xplore-text-muted)',
+              paddingTop: 6,
+              borderTop: '1px solid var(--xplore-border-hairline)',
+              textAlign: 'center',
+            }}
+          >
+            {threads.length} {threads.length === 1 ? 'chat' : 'chats'} · Unified GrokBot thread
+          </div>
+        </aside>
+      )}
+
+      {/* Main Active Chat Pane */}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          padding: '14px 20px 16px',
+          gap: 12,
+          position: 'relative',
+          overflow: 'hidden',
+        }}
+      >
       {/* Compact Chat App Header */}
       <div
         data-testid="grokbot-mood-halo"
@@ -794,9 +1247,57 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           transition: 'opacity 180ms ease',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <XploreLogo variant="compass" visualTheme={visualTheme} size={30} alt={displayName} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <button
+            type="button"
+            data-testid="grokbot-toggle-sidebar-btn"
+            aria-label={showThreadsSidebar ? 'Hide chat list' : 'Show chat list'}
+            title={showThreadsSidebar ? 'Hide chat list' : 'Show chat list'}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowThreadsSidebar((s) => !s);
+            }}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 9,
+              border: '1px solid var(--xplore-border-hairline)',
+              background: 'var(--xplore-surface-tile)',
+              color: 'var(--xplore-text-secondary)',
+              display: 'grid',
+              placeItems: 'center',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <PanelLeft size={16} />
+          </button>
+          {!showThreadsSidebar && (
+            <button
+              type="button"
+              data-testid="grokbot-header-new-thread-btn"
+              aria-label="New chat"
+              title="New chat"
+              disabled={threadBusy || isThinkingNow || isNapping}
+              onClick={() => void handleCreateThread()}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 9,
+                border: '1px solid var(--xplore-border-hairline)',
+                background: 'var(--xplore-surface-tile)',
+                color: 'var(--xplore-text-primary)',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+                flexShrink: 0,
+              }}
+            >
+              <Plus size={16} />
+            </button>
+          )}
+          <XploreLogo variant="compass" visualTheme={visualTheme} size={28} alt={displayName} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
             <span
               data-testid="grokbot-companion-name"
               style={{
@@ -808,6 +1309,21 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             >
               {displayName}
             </span>
+            {activeThread && (
+              <span
+                data-testid="grokbot-active-thread-title"
+                style={{
+                  fontSize: 12,
+                  color: 'var(--xplore-text-muted)',
+                  maxWidth: 180,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                · {activeThread.title}
+              </span>
+            )}
             {!loading && !isOffline && !state.offlineFallbackActive && (
               <span
                 style={{
@@ -874,18 +1390,55 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             style={{
               margin: 'auto',
               textAlign: 'center',
-              maxWidth: 420,
+              maxWidth: 480,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: 8,
+              gap: 10,
             }}
           >
-            <XploreLogo variant="compass" visualTheme={visualTheme} size={56} alt={displayName} />
-            <strong style={{ fontSize: 18, color: 'var(--xplore-text-primary)' }}>Hi! I&apos;m {displayName}.</strong>
-            <span style={{ fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
-              Type a message below or hold the mic button to talk!
+            <XploreLogo variant="compass" visualTheme={visualTheme} size={52} alt={displayName} />
+            <strong style={{ fontSize: 18, color: 'var(--xplore-text-primary)' }}>
+              Start a new chat with {displayName}
+            </strong>
+            <span style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
+              Pick a topic below, type a question, or hold the mic button to talk!
             </span>
+            {state.starterPrompts.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: 8,
+                  marginTop: 4,
+                }}
+              >
+                {state.starterPrompts.slice(0, 4).map((sp) => (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    data-testid={`grokbot-starter-${sp.id}`}
+                    className="xploreos-reply-chip"
+                    disabled={isThinkingNow || isHourlyLimitReached || isNapping}
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      void handleSend(sp.prompt);
+                    }}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 12.5,
+                      padding: '6px 12px',
+                    }}
+                  >
+                    <span>{sp.emoji}</span>
+                    <span>{sp.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         ) : (
           qaBlocks.map((block, blockIdx) => {
@@ -1447,6 +2000,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 });

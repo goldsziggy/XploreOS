@@ -18,6 +18,7 @@ import {
 import { updateParentPin, type AdminOverview, type DashboardChild } from '../api';
 import type { AppearancePreference, ResolvedTheme } from '../hooks/useColorScheme';
 import { CertTrustHelp } from './CertTrustHelp';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 import type { ToastSender } from './PiggyBankCard';
 
 interface TopGatewayBarProps {
@@ -186,17 +187,15 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
                           setChildMenuOpen(false);
                         }}
                       >
-                        {child.avatarUrl ? (
-                          <img
-                            src={child.avatarUrl}
-                            alt={child.displayName}
-                            className="gw-child-option-avatar"
-                          />
-                        ) : (
-                          <span className="gw-child-option-avatar">
-                            {child.displayName.slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
+                        <GuideSpriteAvatar
+                          avatarUrl={child.avatarUrl}
+                          size={30}
+                          radius="50%"
+                          animation={isActive ? 'wave' : 'idle'}
+                          waveOnHover
+                          className="gw-child-option-avatar"
+                          alt={child.displayName}
+                        />
                         <div className="gw-child-option-meta">
                           <div className="gw-child-option-name">{child.displayName}</div>
                           <div className="gw-child-option-sub">

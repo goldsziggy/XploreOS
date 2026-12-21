@@ -9,6 +9,7 @@ import {
   PARENT_PROFILE_ID,
   PROFILE_AVATARS,
   canonicalAvatarUrl,
+  isAllowedProfileAvatarUrl,
   type AgeTheme,
   type ChildProfile,
   type PickerProfile,
@@ -303,10 +304,9 @@ export function createChild(
   if (!Number.isInteger(daily) || daily < 10 || daily > 480) {
     return { ok: false, error: 'Daily limit must be between 10 and 480 minutes' };
   }
-  const avatar =
-    typeof input.avatarUrl === 'string' && input.avatarUrl.startsWith('/assets/avatar-')
-      ? canonicalAvatarUrl(input.avatarUrl)
-      : PROFILE_AVATARS[0].url;
+  const avatar = isAllowedProfileAvatarUrl(input.avatarUrl)
+    ? canonicalAvatarUrl(input.avatarUrl)
+    : PROFILE_AVATARS[0].url;
   const id = `child-${crypto.randomBytes(4).toString('hex')}`;
   const sortRow = sqlite.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS n FROM profiles WHERE kind = 'child'`).get() as {
     n: number;
@@ -367,7 +367,7 @@ export function updateChild(
   const avatar =
     patch.avatarUrl === undefined
       ? existing.avatarUrl
-      : typeof patch.avatarUrl === 'string' && patch.avatarUrl.startsWith('/assets/avatar-')
+      : isAllowedProfileAvatarUrl(patch.avatarUrl)
         ? canonicalAvatarUrl(patch.avatarUrl)
         : null;
   if (!avatar) return { ok: false, error: 'Pick a picture from the XploreOS set' };

@@ -8,6 +8,7 @@ import {
   VISUAL_THEMES,
   VISUAL_THEME_META,
   adminUrlFor,
+  resolveAvatarGuideId,
   resolveVisualTheme,
   themeCssVars,
   type AgeTheme,
@@ -105,6 +106,7 @@ import {
 } from './GrokbotOnboardingWizard';
 import { HomeschoolParent } from './HomeschoolParent';
 import { LearningDesk } from './LearningDesk';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 import { ParentCurriculumSection } from './ParentCurriculumSection';
 import { ParentEmuBrowserPanel } from './ParentEmuBrowserPanel';
 import { ParentTerminalWindow } from './ParentTerminalWindow';
@@ -2538,7 +2540,7 @@ export const ParentMode: React.FC<{
                         className={`pm-box-btn ${item.id === child.id ? 'active' : ''}`}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <img src={item.avatarUrl} alt="" width={36} height={36} style={{ borderRadius: '50%', objectFit: 'cover' }} />
+                          <GuideSpriteAvatar avatarUrl={item.avatarUrl} size={38} radius="50%" animation="idle" waveOnHover />
                           <div>
                             <div style={{ fontWeight: 700, fontSize: 14 }}>{item.displayName}</div>
                             <div className="pm-tabular" style={{ fontSize: 13, color: 'var(--xplore-semantic-warn, #F59E0B)', fontWeight: 700 }}>
@@ -4621,7 +4623,9 @@ export const ParentMode: React.FC<{
                             style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, 52px)', gap: 10 }}
                           >
                             {PROFILE_AVATARS.map((avatar) => {
-                              const selected = child.avatarUrl === avatar.url;
+                              const selected =
+                                child.avatarUrl === avatar.url ||
+                                resolveAvatarGuideId(child.avatarUrl) === avatar.guideId;
                               return (
                                 <button
                                   key={avatar.id}
@@ -4644,12 +4648,12 @@ export const ParentMode: React.FC<{
                                       : '2px solid transparent',
                                   }}
                                 >
-                                  <img
-                                    src={avatar.url}
-                                    alt=""
-                                    width={52}
-                                    height={52}
-                                    style={{ width: 52, height: 52, objectFit: 'cover', display: 'block' }}
+                                  <GuideSpriteAvatar
+                                    guideId={avatar.guideId}
+                                    size={52}
+                                    radius={10}
+                                    animation={selected ? 'cheer' : 'idle'}
+                                    waveOnHover
                                   />
                                 </button>
                               );

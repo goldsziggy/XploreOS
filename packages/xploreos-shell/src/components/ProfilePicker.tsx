@@ -1,7 +1,16 @@
-import React, { useState } from 'react';
-import { AGE_THEMES, DEFAULT_VISUAL_THEME, THEME_TOKENS, type AgeTheme, type PickerProfile, type VisualTheme } from '@xploreos/shared';
+import React from 'react';
+import {
+  AGE_THEMES,
+  DEFAULT_VISUAL_THEME,
+  THEME_TOKENS,
+  resolveAvatarGuideId,
+  type AgeTheme,
+  type PickerProfile,
+  type VisualTheme,
+} from '@xploreos/shared';
 import { Coins, Compass, Lock, Mail, Rocket, ShieldCheck, Sparkles } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 import { NewPinForm, PinPad } from './PinPad';
 import { XploreLogo } from './XploreLogo';
 import '../styles/gates-grid.css';
@@ -24,19 +33,16 @@ function accentForTheme(theme: AgeTheme): 'amber' | 'emerald' | 'sky' {
 }
 
 const GuidePortraitBadge: React.FC<{ guideId: string }> = ({ guideId }) => {
-  const [failed, setFailed] = useState(false);
   return (
     <span className="xg-profile-guide-badge" title={`Guide: ${guideId}`} aria-hidden="true">
-      {failed ? (
-        <Sparkles size={14} />
-      ) : (
-        <img
-          src={`/games/guides/${guideId}/portrait.jpg`}
-          alt=""
-          className="xg-profile-guide-img"
-          onError={() => setFailed(true)}
-        />
-      )}
+      <GuideSpriteAvatar
+        guideId={guideId}
+        size={24}
+        radius={7}
+        animation="idle"
+        waveOnHover={false}
+        className="xg-profile-guide-img"
+      />
     </span>
   );
 };
@@ -125,8 +131,22 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
               >
                 <div className="xg-profile-top">
                   <div className="xg-profile-avatar-cluster">
-                    <img src={profile.avatarUrl} alt="" className="xg-profile-avatar" />
-                    {!isParent && profile.guideId ? <GuidePortraitBadge guideId={profile.guideId} /> : null}
+                    <GuideSpriteAvatar
+                      avatarUrl={profile.avatarUrl}
+                      guideId={!isParent ? profile.guideId : undefined}
+                      size={62}
+                      radius={18}
+                      animation="idle"
+                      waveOnHover
+                      className="xg-profile-avatar"
+                      alt={`${profile.displayName} avatar`}
+                      data-testid={`profile-avatar-${profile.id}`}
+                    />
+                    {!isParent &&
+                    profile.guideId &&
+                    resolveAvatarGuideId(profile.avatarUrl, profile.guideId) !== profile.guideId ? (
+                      <GuidePortraitBadge guideId={profile.guideId} />
+                    ) : null}
                   </div>
                   {unread > 0 ? (
                     <span

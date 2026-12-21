@@ -300,9 +300,17 @@ sqlite.exec(`
     last_error TEXT,
     updated_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS grokbot_threads (
+    id TEXT PRIMARY KEY,
+    profile_id TEXT NOT NULL DEFAULT 'child-explorer',
+    title TEXT NOT NULL DEFAULT 'General Chat',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS grokbot_messages (
     id TEXT PRIMARY KEY,
     remote_entry_id TEXT,
+    thread_id TEXT NOT NULL DEFAULT 'default',
     role TEXT NOT NULL,
     text_sanitized TEXT NOT NULL,
     attachments_json TEXT NOT NULL DEFAULT '[]',
@@ -315,6 +323,10 @@ sqlite.exec(`
 `);
 
 // Safe column migration for pre-existing dev SQLite databases
+const grokbotMsgCols = sqlite.prepare('PRAGMA table_info(grokbot_messages)').all() as Array<{ name: string }>;
+if (!grokbotMsgCols.some((c) => c.name === 'thread_id')) {
+  sqlite.exec("ALTER TABLE grokbot_messages ADD COLUMN thread_id TEXT NOT NULL DEFAULT 'default';");
+}
 const mailCols = sqlite.prepare('PRAGMA table_info(mail_messages)').all() as Array<{ name: string }>;
 const mailColNames = new Set(mailCols.map((c) => c.name));
 if (!mailColNames.has('reward_claimed')) {
@@ -1784,6 +1796,7 @@ const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
       .values({
         id: `mcp-audit-${crypto.randomUUID()}`,
         remoteEntryId: null,
+        threadId: grokbotBridge.getActiveThreadId(profileId),
         role: 'bot',
         textSanitized: text.slice(0, 600),
         attachmentsJson: '[]',
@@ -2841,11 +2854,52 @@ kidServer.post<{ Body?: { pin?: string; enabled?: boolean } }>(
   }
 );
 
-kidServer.get('/api/kid/grokbot/state', async () => {
-  return grokbotBridge.getKidState();
+kidServer.get<{ Querystring: { threadId?: string } }>('/api/kid/grokbot/state', async (req) => {
+  const threadId = typeof req.query?.threadId === 'string' && req.query.threadId.trim() ? req.query.threadId.trim() : undefined;
+  return grokbotBridge.getKidState(threadId);
 });
 
-kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; hintAttemptCount?: number } }>(
+kidServer.post<{ Body: { title?: string } }>('/api/kid/grokbot/threads', async (req, reply) => {
+  try {
+    economy.recordHidActivity();
+    const res = grokbotBridge.createThread(typeof req.body?.title === 'string' ? req.body.title : undefined);
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to start a new chat right now',
+    });
+  }
+});
+
+kidServer.patch<{ Params: { id: string }; Body: { title?: string } }>(
+  '/api/kid/grokbot/threads/:id',
+  async (req, reply) => {
+    try {
+      const res = grokbotBridge.renameThread(req.params.id, String(req.body?.title ?? ''));
+      return { ok: true, ...res };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to rename chat thread',
+      });
+    }
+  }
+);
+
+kidServer.delete<{ Params: { id: string } }>('/api/kid/grokbot/threads/:id', async (req, reply) => {
+  try {
+    const res = grokbotBridge.deleteThread(req.params.id);
+    return { ok: true, ...res };
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unable to delete chat thread',
+    });
+  }
+});
+
+kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; threadId?: string; hintAttemptCount?: number } }>(
   '/api/kid/grokbot/send',
   async (req, reply) => {
     try {
@@ -2855,6 +2909,7 @@ kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; hintA
         text: typeof req.body?.text === 'string' ? req.body.text : '',
         artUrl: typeof req.body?.artUrl === 'string' ? req.body.artUrl : undefined,
         artName: typeof req.body?.artName === 'string' ? req.body.artName : undefined,
+        threadId: typeof req.body?.threadId === 'string' ? req.body.threadId : undefined,
         hintAttemptCount:
           typeof req.body?.hintAttemptCount === 'number' && Number.isFinite(req.body.hintAttemptCount)
             ? req.body.hintAttemptCount
@@ -2865,7 +2920,7 @@ kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; hintA
       return reply.code(400).send({
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to send message right now',
-        state: grokbotBridge.getKidState(),
+        state: grokbotBridge.getKidState(typeof req.body?.threadId === 'string' ? req.body.threadId : undefined),
       });
     }
   }
@@ -6812,6 +6867,15 @@ adminServer.get<{ Params: { slug: string; '*': string } }>('/apps/:slug/*', asyn
   return sendAppBundleReply(req.params.slug, req.params['*'] || 'index.html', reply);
 });
 
+// Serve starter-games assets (including animated guide sprites) on :8443 Parent Gateway
+adminServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) => {
+  const asset = await serveStarterFile(req.params['*'] || 'index.html');
+  if (!asset) return reply.code(404).send({ ok: false, error: 'Game asset not found' });
+  reply.header('Content-Type', asset.contentType);
+  reply.header('Cache-Control', 'public, max-age=3600');
+  return reply.send(asset.buffer);
+});
+
 // Serve shared XploreOS artwork/avatar assets on :8443 if not in parent-dashboard/dist/assets
 adminServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
   const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -6843,6 +6907,7 @@ adminServer.setNotFoundHandler(async (req, reply) => {
     urlPath.startsWith('/ws') ||
     urlPath.startsWith('/mcp') ||
     urlPath.startsWith('/apps/') ||
+    urlPath.startsWith('/games/') ||
     urlPath.startsWith('/media/')
   ) {
     return reply.code(404).send({ ok: false, error: `Not found: ${req.method} ${urlPath}` });

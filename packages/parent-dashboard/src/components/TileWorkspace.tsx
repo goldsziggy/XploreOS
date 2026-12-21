@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 import {
   AGE_THEMES,
   PROFILE_AVATARS,
@@ -25,9 +26,7 @@ import {
   Terminal,
   UserPlus,
 } from 'lucide-react';
-import {
-  createDashboardChild,
-  disconnectGamepad,
+import { createDashboardChild, disconnectGamepad,
   fetchGamepads,
   forgetGamepad,
   pairGamepad,
@@ -359,7 +358,13 @@ const AddExplorerMiniCard: React.FC<{
             onClick={() => setAvatarUrl(av.url)}
             title={av.label}
           >
-            <img src={av.url} alt="" width={36} height={36} />
+            <GuideSpriteAvatar
+              guideId={av.guideId}
+              size={38}
+              radius={10}
+              animation={avatarUrl === av.url ? 'cheer' : 'idle'}
+              waveOnHover
+            />
           </button>
         ))}
       </div>

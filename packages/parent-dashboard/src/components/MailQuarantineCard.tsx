@@ -24,6 +24,7 @@ import {
   updateContact,
 } from '../api';
 import type { ToastSender } from './PiggyBankCard';
+import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
 interface MailQuarantineCardProps {
   quarantine: QuarantinedMailItem[];
@@ -70,23 +71,16 @@ function shortSenderName(raw: string): string {
 }
 
 const AvatarBadge: React.FC<{ name: string; src: string }> = ({ name, src }) => {
-  const [broken, setBroken] = useState(false);
-  const initials = name
-    .split(/\s+/)
-    .map((s) => s[0])
-    .join('')
-    .toUpperCase()
-    .slice(0, 2);
-
-  if (!src || broken) {
-    return (
-      <div className="contact-avatar" aria-hidden="true">
-        {initials || '?'}
-      </div>
-    );
-  }
   return (
-    <img src={src} alt={name} className="contact-avatar" onError={() => setBroken(true)} />
+    <GuideSpriteAvatar
+      avatarUrl={src}
+      size={36}
+      radius="50%"
+      animation="idle"
+      waveOnHover
+      className="contact-avatar"
+      alt={name}
+    />
   );
 };
 
