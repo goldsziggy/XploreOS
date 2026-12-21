@@ -5,12 +5,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   applyPinKeyAction,
+  COMPASS_COPILOT_CONTRACT,
   GRID_BOX_TOKENS,
   mapKeyboardEventToPinAction,
   PIN_KEYPAD_CELLS,
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
-  SPARKY_COPILOT_CONTRACT,
 } from '@xploreos/shared';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -28,7 +28,8 @@ describe('shared 3x4 PIN keypad contract', () => {
     assert.ok(GRID_BOX_TOKENS.keypadCellModalMinHeightPx >= 60);
     assert.ok(GRID_BOX_TOKENS.lockActionMinHeightPx >= 82);
     assert.ok(GRID_BOX_TOKENS.copilotButtonMinHeightPx >= 44);
-    assert.equal(SPARKY_COPILOT_CONTRACT.minButtonHeightPx, 44);
+    assert.equal(COMPASS_COPILOT_CONTRACT.minButtonHeightPx, 44);
+    assert.equal(COMPASS_COPILOT_CONTRACT.liveBadge, 'Compass MCP · Live');
   });
 
   it('handles digits, max length, backspace, clear, and min-length submit guards', () => {
@@ -124,7 +125,20 @@ describe('grid-box UI alignment & non-regression CSS/HTML invariants', () => {
     assert.equal(/button:not\(\[class\]\)/.test(tactileCss), false);
   });
 
-  it('curriculum apps expose interactive button controls for Sparky Co-Pilot talk & nudge', () => {
+  it('parent-dashboard index.html wires PWA manifest, favicons, apple-touch-icon & #0E1117 theme-color', () => {
+    const html = fs.readFileSync(
+      path.join(REPO_ROOT, 'packages/parent-dashboard/index.html'),
+      'utf8'
+    );
+    assert.match(html, /href="\/favicon\.svg"/);
+    assert.match(html, /href="\/favicon-32x32\.png"/);
+    assert.match(html, /href="\/apple-touch-icon\.png"/);
+    assert.match(html, /href="\/manifest\.webmanifest"/);
+    assert.match(html, /content="#0E1117"/);
+    assert.match(html, /<title>XploreOS Parent Gateway<\/title>/);
+  });
+
+  it('curriculum apps expose interactive button controls for Compass Co-Pilot talk & nudge', () => {
     const wuHtml = fs.readFileSync(
       path.join(REPO_ROOT, 'packages/starter-games/wrap-ups-drill/index.html'),
       'utf8'

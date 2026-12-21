@@ -2036,7 +2036,7 @@ export class HandyDictationService {
     }
 
     if (this.platform !== 'linux') {
-      return 'Hello Sparky, tell me a space story!';
+      return 'Hello Compass, tell me a space story!';
     }
 
     throw new Error(

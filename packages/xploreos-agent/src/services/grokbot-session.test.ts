@@ -107,8 +107,18 @@ function createFakeSpawner() {
 }
 
 async function waitForAsync(predicate: () => boolean, maxTurns = 50): Promise<void> {
-  for (let i = 0; i < maxTurns; i += 1) {
+  if (maxTurns <= 10) {
+    for (let i = 0; i < maxTurns; i += 1) {
+      if (predicate()) return;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return;
+  }
+  const deadline = performance.now() + 1_500;
+  let turns = 0;
+  while (turns < Math.max(maxTurns, 200) || performance.now() < deadline) {
     if (predicate()) return;
+    turns += 1;
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 }

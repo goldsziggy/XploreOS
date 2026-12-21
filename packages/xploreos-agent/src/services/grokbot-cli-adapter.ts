@@ -199,6 +199,20 @@ export function redactOutboundPii(text: string): PiiRedactionResult {
       return `${lead} [redacted]`;
     }
   );
+  out = out.replace(
+    /\b(my\s+school(?:\s+name)?\s+is|i\s+go\s+to\s+school\s+at)\s+[^.!?\n,;]{2,70}/gi,
+    (_m, lead: string) => {
+      found.add('school');
+      return `${lead} [redacted]`;
+    }
+  );
+  out = out.replace(
+    /\b(my\s+(?:password|passcode|pin)\s+is)\s+[^.!?\n,;]{2,40}/gi,
+    (_m, lead: string) => {
+      found.add('password');
+      return `${lead} [redacted]`;
+    }
+  );
 
   // 3. US Social Security Numbers (123-45-6789 or 123 45 6789)
   out = out.replace(/\b\d{3}[-\s]\d{2}[-\s]\d{4}\b/g, () => {
@@ -247,21 +261,29 @@ export function redactOutboundPii(text: string): PiiRedactionResult {
 
 const AGE_TIER_GUIDANCE: Record<AgeTheme, string> = {
   little:
-    'Child age tier: 4-6 years old. Use warm, gentle, playful, very simple words in 1-3 short sentences.',
+    'Child age tier: 4-6 years old. Use warm, gentle, playful, very simple words in 1-2 short sentences (12-20 words).',
   explorers:
-    'Child age tier: 6-8 years old. Use warm, curious, clear plain language in 2-4 short sentences and spark wonder.',
+    'Child age tier: 6-8 years old. Use calm, curious, clear plain language in 2-3 short sentences and spark wonder.',
   adventurers:
-    'Child age tier: 9-12 years old. Be warm, respectful, and curious; give clear plain-language explanations with real facts in 3-5 sentences.',
+    'Child age tier: 9-12 years old. Be calm, respectful, and analytical; give clear plain-language guidance in 3-4 sentences.',
 };
 
+export interface KidSafePromptEnvelopeOptions {
+  hintAttemptCount?: number;
+  activeWindow?: string | null;
+  visualTheme?: string;
+  displayAlias?: string;
+}
+
 /**
- * Wraps an outbound child prompt with concise age-tier calibrated safety instructions.
+ * Wraps an outbound child prompt with concise age-tier calibrated safety and Socratic instructions.
  */
 export function buildKidSafePromptEnvelope(
   userText: string,
   ageTheme: AgeTheme,
   childFirstName?: string,
-  attachedArtLabel?: string
+  attachedArtLabel?: string,
+  options?: KidSafePromptEnvelopeOptions
 ): string {
   const safeTheme: AgeTheme =
     ageTheme === 'little' || ageTheme === 'adventurers' ? ageTheme : 'explorers';
@@ -277,12 +299,35 @@ export function buildKidSafePromptEnvelope(
     .trim()
     .slice(0, 80);
 
+  const alias = (options?.displayAlias ?? 'Compass').trim() || 'Compass';
+  const rung =
+    options?.hintAttemptCount !== undefined
+      ? options.hintAttemptCount <= 1
+        ? 1
+        : options.hintAttemptCount === 2
+          ? 2
+          : 3
+      : null;
+
   const directives = [
-    `[XploreOS Kid-Safe Guide] ${AGE_TIER_GUIDANCE[safeTheme]}`,
-    'Rules: Reply in plain text only. Never include external links, URLs, or domains. Never ask for personal information (full name, address, phone, school, email). Keep everything kind, encouraging, and age-appropriate.',
+    `[XploreOS ${alias} Kid-Safe Guide] ${AGE_TIER_GUIDANCE[safeTheme]}`,
+    'Rules: Reply in plain text only. Never include external links, URLs, or domains (no YouTube or Google). Never ask for personal information (full name, address, phone, school, email). Never blurt final homework answers or promise coins/unlocks. Ask at most 1 guiding question per turn. Keep everything kind, encouraging, and age-appropriate.',
   ];
+  if (rung === 1) {
+    directives.push('Socratic Rung 1: Highlight the mismatch and ask 1 concrete observation question.');
+  } else if (rung === 2) {
+    directives.push('Socratic Rung 2: Show a parallel example or ghost comparison without solving the real item.');
+  } else if (rung === 3) {
+    directives.push('Socratic Rung 3: Give 1 binary micro-step choice (A vs. B) or offer a calm Medium/Core warm-up.');
+  }
   if (cleanFirstName) {
     directives.push(`Child first name: ${cleanFirstName}.`);
+  }
+  if (options?.activeWindow?.trim()) {
+    directives.push(`Active window: ${options.activeWindow.trim().slice(0, 64)}.`);
+  }
+  if (options?.visualTheme?.trim()) {
+    directives.push(`Visual theme: ${options.visualTheme.trim().slice(0, 32)}.`);
   }
   if (cleanArtLabel) {
     directives.push(`Child shared artwork: "${cleanArtLabel}".`);

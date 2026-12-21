@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-label="XploreOS emblem">
+  <defs>
+    <!-- Sky-blue to cobalt gradient for left X chevron -->
+    <linearGradient id="x-blue-outer" x1="40" y1="26" x2="128" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="x-blue-inner" x1="56" y1="30" x2="112" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="50%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#60A5FA"/>
+    </linearGradient>
+    <!-- Amber to tangerine gradient for right X chevron -->
+    <linearGradient id="x-orange-outer" x1="216" y1="26" x2="128" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="48%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="x-orange-inner" x1="202" y1="32" x2="144" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="50%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#F97316"/>
+    </linearGradient>
+    <!-- Orbital energy ring gradient -->
+    <linearGradient id="x-orbit-front" x1="46" y1="184" x2="212" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="42%" stop-color="#BAE6FD"/>
+      <stop offset="68%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#F97316"/>
+    </linearGradient>
+    <linearGradient id="x-orbit-back" x1="176" y1="78" x2="218" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F97316" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#FB923C" stop-opacity="0.95"/>
+    </linearGradient>
+    <!-- Central 8-point starburst radiance -->
+    <radialGradient id="x-star-aura" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFBEB" stop-opacity="0.95"/>
+      <stop offset="35%" stop-color="#FBBF24" stop-opacity="0.55"/>
+      <stop offset="72%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="x-star-fill" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="28%" stop-color="#FEF3C7"/>
+      <stop offset="66%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F97316"/>
+    </radialGradient>
+    <!-- Emerald cardinal diamonds -->
+    <linearGradient id="x-emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <filter id="x-soft-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Back arc of tilted orbital energy ring (passes behind upper-right orange arm) -->
+  <path
+    d="M 168 88 C 196 76 218 82 214 102 C 211 114 198 128 178 142"
+    stroke="url(#x-orbit-back)"
+    stroke-width="6.5"
+    stroke-linecap="round"
+    fill="none"
+  />
+
+  <!-- Left sky-blue chevron arm of X -->
+  <path
+    d="M 38 26 L 68 26 C 84 26 96 34 106 50 L 146 112 C 151 120 151 136 146 144 L 106 206 C 96 222 84 230 68 230 L 38 230 L 98 134 C 102 128 102 128 98 122 L 38 26 Z"
+    fill="url(#x-blue-outer)"
+  />
+  <!-- Left faceted spine highlight -->
+  <path
+    d="M 52 34 L 70 34 C 82 34 91 40 99 53 L 136 114 C 140 120 140 136 136 142 L 99 203 C 91 216 82 222 70 222 L 52 222 L 108 133 C 111 128 111 128 108 123 L 52 34 Z"
+    fill="url(#x-blue-inner)"
+    opacity="0.72"
+  />
+
+  <!-- Right warm-orange chevron arm of X -->
+  <path
+    d="M 218 26 L 188 26 C 172 26 160 34 150 50 L 110 112 C 105 120 105 136 110 144 L 150 206 C 160 222 172 230 188 230 L 218 230 L 158 134 C 154 128 154 128 158 122 L 218 26 Z"
+    fill="url(#x-orange-outer)"
+  />
+  <!-- Right faceted spine highlight -->
+  <path
+    d="M 204 34 L 186 34 C 174 34 165 40 157 53 L 120 114 C 116 120 116 136 120 142 L 157 203 C 165 216 174 222 186 222 L 204 222 L 148 133 C 145 128 145 128 148 123 L 204 34 Z"
+    fill="url(#x-orange-inner)"
+    opacity="0.72"
+  />
+
+  <!-- Soft radial energy halo behind central starburst -->
+  <circle cx="128" cy="128" r="56" fill="url(#x-star-aura)"/>
+
+  <!-- 4 Emerald cardinal compass diamonds (N, S, W, E) -->
+  <polygon points="128,32 134.5,52 128,63 121.5,52" fill="url(#x-emerald)"/>
+  <polygon points="128,224 134.5,204 128,193 121.5,204" fill="url(#x-emerald)"/>
+  <polygon points="28,128 48,121.5 59,128 48,134.5" fill="url(#x-emerald)"/>
+  <polygon points="228,128 208,121.5 197,128 208,134.5" fill="url(#x-emerald)"/>
+
+  <!-- Front luminous sweep of diagonal orbital ring -->
+  <path
+    d="M 80 134 C 50 154 38 176 50 189 C 65 204 118 190 166 158 C 198 137 219 112 214 96"
+    stroke="url(#x-orbit-front)"
+    stroke-width="7.5"
+    stroke-linecap="round"
+    fill="none"
+    filter="url(#x-soft-glow)"
+  />
+  <path
+    d="M 62 178 C 80 190 124 179 166 152 C 188 138 205 120 211 106"
+    stroke="#F0F9FF"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    fill="none"
+    opacity="0.88"
+  />
+
+  <!-- Central 8-point radiant starburst -->
+  <g filter="url(#x-soft-glow)">
+    <path
+      d="M 128 74 L 136 112 L 154 98 L 143 120 L 182 128 L 143 136 L 154 158 L 136 144 L 128 182 L 120 144 L 102 158 L 113 136 L 74 128 L 113 120 L 102 98 L 120 112 Z"
+      fill="url(#x-star-fill)"
+    />
+    <path
+      d="M 128 95 L 133 120 L 160 128 L 133 136 L 128 161 L 123 136 L 96 128 L 123 120 Z"
+      fill="#FFFBEB"
+      opacity="0.92"
+    />
+    <circle cx="128" cy="128" r="7.5" fill="#FFFFFF"/>
+  </g>
+</svg>

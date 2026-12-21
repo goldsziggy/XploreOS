@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { ActivePlaySession, ScreenTimeGrantKind, ScreenTimeStatus } from '@xploreos/shared';
+import { DEFAULT_VISUAL_THEME, type ActivePlaySession, type ScreenTimeGrantKind, type ScreenTimeStatus, type VisualTheme } from '@xploreos/shared';
 import {
   ArrowLeft,
   Clock,
@@ -16,6 +16,7 @@ import {
 import { speakText } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 import { NewPinForm, PinPad } from './PinPad';
+import { XploreLogo } from './XploreLogo';
 import '../styles/gates-grid.css';
 
 interface GrantChoice {
@@ -34,6 +35,7 @@ const GRANT_CHOICES: ReadonlyArray<GrantChoice> = [
 
 export interface TimeUpOverlayProps {
   screenTime: ScreenTimeStatus;
+  visualTheme?: VisualTheme;
   mustChangePin: boolean;
   coins?: number;
   unlockCost?: number;
@@ -53,6 +55,7 @@ export interface TimeUpOverlayProps {
 
 export const TimeUpOverlay: React.FC<TimeUpOverlayProps> = ({
   screenTime,
+  visualTheme = DEFAULT_VISUAL_THEME,
   mustChangePin,
   coins = 0,
   unlockCost,
@@ -299,6 +302,7 @@ export const TimeUpOverlay: React.FC<TimeUpOverlayProps> = ({
     <div data-testid={overlayTestId} className="xploreos-modal-backdrop xg-lock-backdrop">
       <div className="xploreos-modal-card xg-lock-card">
         <div className="xg-lock-header">
+          <XploreLogo variant="lockup" visualTheme={visualTheme} width={144} />
           <div className="xg-lock-badge-row">
             {isBedtime ? (
               <span className="xg-status-pill tone-neutral">

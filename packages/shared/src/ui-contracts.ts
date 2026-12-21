@@ -107,10 +107,13 @@ export const GRID_BOX_TOKENS = {
   keypadPressScale: 0.96,
 } as const;
 
-export const SPARKY_COPILOT_CONTRACT = {
+export const COMPASS_COPILOT_CONTRACT = {
   nudgeLabel: '✦ Nudge Me',
   talkLabel: 'Hold Right Cmd to Talk',
   minButtonHeightPx: 44,
   offlineBadge: 'Local Coach',
-  liveBadge: 'Sparky MCP · Live',
+  liveBadge: 'Compass MCP · Live',
 } as const;
+
+/** @deprecated Use COMPASS_COPILOT_CONTRACT. */
+export const SPARKY_COPILOT_CONTRACT = COMPASS_COPILOT_CONTRACT;

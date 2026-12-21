@@ -29,7 +29,7 @@ const BASE_CONTEXT: CommandContext = {
   balance: 45,
   freeExploreMode: false,
   thermalProfile: 'balanced',
-  sparkyEnabled: true,
+  compassEnabled: true,
   volumePercent: 65,
   muted: false,
   dailyExtensionMinutes: 0,
@@ -94,23 +94,30 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.equal(coolRes.diff.after, 'Max Cool');
   });
 
-  it('parses Pause / Resume Ask Sparky commands', () => {
-    const pauseRes = parseGatewayCommand('Pause Sparky', BASE_CONTEXT);
+  it('parses Pause / Resume Ask Compass commands (and legacy Sparky phrasing)', () => {
+    const pauseRes = parseGatewayCommand('Pause Compass', BASE_CONTEXT);
     assert.ok(pauseRes && pauseRes.kind === 'mutation');
-    assert.equal(pauseRes.action.type, 'set_sparky_enabled');
+    assert.equal(pauseRes.action.type, 'set_compass_enabled');
     assert.equal(pauseRes.action.enabled, false);
+    assert.equal(pauseRes.diff.field, 'Ask Compass');
     assert.equal(pauseRes.diff.before, 'Active');
     assert.equal(pauseRes.diff.after, 'Paused');
 
-    const resumeRes = parseGatewayCommand('Resume Sparky', {
+    const resumeRes = parseGatewayCommand('Resume Compass', {
       ...BASE_CONTEXT,
-      sparkyEnabled: false,
+      compassEnabled: false,
     });
     assert.ok(resumeRes && resumeRes.kind === 'mutation');
-    assert.equal(resumeRes.action.type, 'set_sparky_enabled');
+    assert.equal(resumeRes.action.type, 'set_compass_enabled');
     assert.equal(resumeRes.action.enabled, true);
     assert.equal(resumeRes.diff.before, 'Paused');
     assert.equal(resumeRes.diff.after, 'Active');
+
+    // Legacy phrasing still maps cleanly to Ask Compass
+    const legacyPause = parseGatewayCommand('Pause Sparky', BASE_CONTEXT);
+    assert.ok(legacyPause && legacyPause.kind === 'mutation');
+    assert.equal(legacyPause.action.type, 'set_compass_enabled');
+    assert.equal(legacyPause.diff.field, 'Ask Compass');
   });
 
   it('parses screen time extensions and volume commands', () => {
@@ -141,18 +148,21 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.equal(mute.diff.after, 'Muted');
   });
 
-  it('routes Open Grokbot login to guided auth modal and finds jump suggestions', () => {
+  it('routes Open GrokBot login to Ask Compass setup modal and finds jump suggestions', () => {
     const login = parseGatewayCommand('Open Grokbot login', BASE_CONTEXT);
     assert.ok(login && login.kind === 'navigate');
-    assert.equal(login.tileId, 'ask-sparky');
-    assert.equal(login.tab, 'grokbot-auth');
+    assert.equal(login.tileId, 'ask-compass');
+    assert.equal(login.tab, 'setup');
     assert.equal(login.openGrokbotAuth, true);
 
     const suggestions = getJumpSuggestions('tailscale');
     assert.ok(suggestions.some((s) => s.tileId === 'mac-tailscale'));
 
-    const gbotSuggestions = getJumpSuggestions('gbot');
-    assert.ok(gbotSuggestions.some((s) => s.tileId === 'ask-sparky' && s.tab === 'bots'));
+    const compassSuggestions = getJumpSuggestions('compass');
+    assert.ok(compassSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'skill-packs'));
+
+    const skillPackSuggestions = getJumpSuggestions('skill pack');
+    assert.ok(skillPackSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'skill-packs'));
   });
 
   it('stages curriculum & schedule MCP commands (Plane B parent_store)', () => {

@@ -427,7 +427,7 @@ export const GrokbotBotsPanel: React.FC<GrokbotBotsPanelProps> = ({
       displayName:
         (isCustom ? activeChild?.grokbotDisplayName?.trim() : '') ||
         config.displayName ||
-        'Sparky',
+        'Compass',
       isCustom,
     };
   }, [loadedCompanion, grokbot.activeCompanion, activeChild, profileId, config.allowedAgentId, config.displayName]);
@@ -440,7 +440,7 @@ export const GrokbotBotsPanel: React.FC<GrokbotBotsPanelProps> = ({
   const activeColor = resolveAvatarColor(activeAgent?.avatarColor);
   const activeShape = resolveAvatarShape(activeAgent?.avatarShape);
   const activeDisplayName =
-    resolvedCompanion.displayName?.trim() || activeAgent?.name || config.displayName || 'Sparky';
+    resolvedCompanion.displayName?.trim() || activeAgent?.name || config.displayName || 'Compass';
 
   const visibleToChildCount = agents.length > 0 ? 1 : 0;
   const hiddenFromChildCount = Math.max(0, agents.length - visibleToChildCount);
@@ -895,9 +895,9 @@ export const GrokbotBotsPanel: React.FC<GrokbotBotsPanelProps> = ({
                     <button
                       type="button"
                       className="btn btn-amber btn-xs"
-                      onClick={() => onOpenTab('grokbot-auth')}
+                      onClick={() => onOpenTab('setup')}
                     >
-                      Open Grokbot Login
+                      Open GrokBot Setup
                     </button>
                     <button
                       type="button"

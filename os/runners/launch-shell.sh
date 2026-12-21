@@ -12,15 +12,8 @@ if [[ -r /etc/xploreos/shell.env ]]; then
   # shellcheck disable=SC1091
   source /etc/xploreos/shell.env || true
 fi
-AGENT_HEALTH_URL="${XPLOREOS_AGENT_URL:-http://127.0.0.1:4000}/api/kid/controls"
-
-# Fast readiness polling against xploreos-agent (every 0.1s, up to 5.0s total)
-for _ in $(seq 1 50); do
-  if curl -fsS --connect-timeout 1 -m 1 "${AGENT_HEALTH_URL}" >/dev/null 2>&1; then
-    break
-  fi
-  sleep 0.1
-done
+# Launch immediately on #0E1117 so BootSplashOverlay mounts with zero blink while
+# xploreos-agent /api/kid/bootstrap warms up concurrently behind the splash.
 
 # Safe default for 2015 Intel Haswell/Broadwell i915 Wayland; allow opt-in DMABUF testing
 if [[ "${XPLOREOS_DMABUF:-0}" == "1" ]]; then
@@ -55,6 +48,9 @@ cleanup() {
   exit 0
 }
 trap cleanup TERM INT HUP
+
+# Clean any stray orphaned shell Chromium processes from prior sessions so SingletonLock never contends
+pkill -u "$(id -un)" -f 'xploreos-shell-chromium' 2>/dev/null || true
 
 USE_FALLBACK="${XPLOREOS_PREFER_WEB_SHELL:-0}"
 RAPID_CRASHES=0

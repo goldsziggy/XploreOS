@@ -6,19 +6,27 @@ const BAR_WEIGHTS = [0.42, 0.72, 1.0, 0.84, 0.58, 0.92, 0.66, 0.45];
 
 export interface DictationHudProps {
   dictation: DictationState;
+  /** Dynamic companion display name (defaults to "Compass"). */
+  aiDisplayName?: string;
   /** Non-null when speech was recognized with no open/focused editable input (empty desktop fallback). */
   uninsertedTranscript?: string | null;
+  onInsertUninsertedToCompass?: (text: string) => void;
+  /** @deprecated Use onInsertUninsertedToCompass. */
   onInsertUninsertedToSparky?: (text: string) => void;
   onDismissUninserted?: () => void;
 }
 
 export const DictationHud: React.FC<DictationHudProps> = React.memo(({
   dictation,
+  aiDisplayName = 'Compass',
   uninsertedTranscript = null,
+  onInsertUninsertedToCompass,
   onInsertUninsertedToSparky,
   onDismissUninserted,
 }) => {
   const [copied, setCopied] = useState(false);
+  const handleInsertToCompass = onInsertUninsertedToCompass ?? onInsertUninsertedToSparky;
+  const companionName = aiDisplayName.trim() || 'Compass';
 
   const hasFallbackTranscript = Boolean(uninsertedTranscript?.trim()) && dictation.status === 'idle';
   if (dictation.status === 'idle' && !hasFallbackTranscript) return null;
@@ -169,15 +177,15 @@ export const DictationHud: React.FC<DictationHudProps> = React.memo(({
             <Copy size={11} />
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
-          {onInsertUninsertedToSparky && (
+          {handleInsertToCompass && (
             <button
               type="button"
               data-testid="dictation-hud-insert-btn"
               onPointerDown={(e) => e.preventDefault()}
-              onClick={() => onInsertUninsertedToSparky(uninsertedTranscript!)}
+              onClick={() => handleInsertToCompass(uninsertedTranscript!)}
               className="xploreos-pill-btn xploreos-pill-green"
               style={{ padding: '3px 8px', fontSize: 11.5 }}
-              title="Open in Ask Sparky"
+              title={`Open in Ask ${companionName}`}
             >
               <Sparkles size={11} />
               <span>Insert</span>

@@ -1,0 +1,84 @@
+# XploreOS Stage 1 Console Cold-Boot Plymouth Theme
+# Matte Obsidian (#0E1117) canvas with 48 preloaded 640x640 ignition frames.
+
+Window.SetBackgroundTopColor(0.055, 0.067, 0.090);
+Window.SetBackgroundBottomColor(0.055, 0.067, 0.090);
+
+fun pad3(n) {
+    if (n < 10) return "00" + n;
+    if (n < 100) return "0" + n;
+    return "" + n;
+}
+
+FRAME_COUNT = 48;
+HOLD_START_IDX = 39;
+
+for (i = 0; i < FRAME_COUNT; i++) {
+    frames[i] = Image("frames/frame-" + pad3(i + 1) + ".png");
+}
+
+sprite = Sprite();
+sprite.SetZ(10);
+
+fun show_frame(idx, opacity) {
+    img = frames[idx];
+    if (!img) return;
+    sprite.SetImage(img);
+    sprite.SetX(Window.GetX() + (Window.GetWidth() - img.GetWidth()) / 2);
+    sprite.SetY(Window.GetY() + (Window.GetHeight() - img.GetHeight()) / 2);
+    sprite.SetOpacity(opacity);
+}
+
+mode = Plymouth.GetMode();
+if (mode == "shutdown" || mode == "reboot") {
+    global.tick = (FRAME_COUNT - 1) * 2;
+    global.ignition_done = 1;
+    show_frame(FRAME_COUNT - 1, 1.0);
+} else {
+    global.tick = 0;
+    global.ignition_done = 0;
+    show_frame(0, 1.0);
+}
+
+global.pulse_tick = 0;
+global.pulse_idx = FRAME_COUNT - 1;
+global.pulse_dir = -1;
+
+fun refresh_callback() {
+    if (global.ignition_done == 0) {
+        # Plymouth refresh runs at ~50Hz; advancing every 2 ticks yields ~25fps ignition.
+        idx = Math.Int(global.tick / 2);
+        if (idx >= FRAME_COUNT - 1) {
+            idx = FRAME_COUNT - 1;
+            global.ignition_done = 1;
+            global.pulse_idx = FRAME_COUNT - 1;
+            global.pulse_dir = -1;
+        }
+        show_frame(idx, 1.0);
+        global.tick++;
+    } else {
+        # Smoothly pulse/hold on the final orbital frames until greetd/Sway handoff.
+        global.pulse_tick++;
+        if (global.pulse_tick % 3 == 0) {
+            global.pulse_idx = global.pulse_idx + global.pulse_dir;
+            if (global.pulse_idx <= HOLD_START_IDX) {
+                global.pulse_idx = HOLD_START_IDX;
+                global.pulse_dir = 1;
+            } else if (global.pulse_idx >= FRAME_COUNT - 1) {
+                global.pulse_idx = FRAME_COUNT - 1;
+                global.pulse_dir = -1;
+            }
+        }
+        pulse_alpha = 0.95 + 0.05 * Math.Sin(global.pulse_tick * 0.08);
+        show_frame(global.pulse_idx, pulse_alpha);
+    }
+}
+
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun quit_callback() {
+    # Lock cleanly on final hero frame at full opacity for zero-blink Sway handoff.
+    show_frame(FRAME_COUNT - 1, 1.0);
+}
+
+Plymouth.SetQuitFunction(quit_callback);

@@ -27,6 +27,7 @@ try {
     "$stageDir\parent-dashboard", `
     "$stageDir\shell-dist", `
     "$stageDir\assets", `
+    "$stageDir\plymouth\xploreos", `
     "$stageDir\starter-games-overlay", `
     "$stageDir\runners", `
     "$stageDir\etc\sway", `
@@ -44,6 +45,9 @@ try {
 
   Copy-Item -Recurse -Force "packages\xploreos-agent\dist" "$stageDir\agent\dist"
   Copy-Item -Force "packages\xploreos-agent\package.json" "$stageDir\agent\package.json"
+  if (Test-Path "packages\xploreos-agent\skill-packs") {
+    Copy-Item -Recurse -Force "packages\xploreos-agent\skill-packs" "$stageDir\agent\skill-packs"
+  }
   Copy-Item -Recurse -Force "packages\shared\dist" "$stageDir\shared\dist"
   Copy-Item -Force "packages\shared\package.json" "$stageDir\shared\package.json"
   Copy-Item -Recurse -Force "packages\xploreos-agent\node_modules\grok-bot-cli\dist" "$stageDir\grok-bot-cli\dist"
@@ -51,6 +55,9 @@ try {
   Copy-Item -Recurse -Force "packages\parent-dashboard\dist" "$stageDir\parent-dashboard\dist"
   Copy-Item -Recurse -Force "packages\xploreos-shell\dist\*" "$stageDir\shell-dist\"
   Copy-Item -Recurse -Force "packages\xploreos-shell\public\assets\*" "$stageDir\assets\"
+  if (Test-Path "os\usr\share\plymouth\themes\xploreos") {
+    Copy-Item -Recurse -Force "os\usr\share\plymouth\themes\xploreos\*" "$stageDir\plymouth\xploreos\"
+  }
   # Stage _sdk and ALL 12 starter games (skip huge 'guides' voice packs already in /usr/share/xploreos/starter-games/guides/)
   Get-ChildItem -Path "packages\starter-games" -Force | Where-Object { $_.Name -ne "guides" } | ForEach-Object {
     Copy-Item -Recurse -Force $_.FullName "$stageDir\starter-games-overlay\"
@@ -78,6 +85,11 @@ try {
   # Normalize LF line endings strictly as UTF-8 without BOM on all staged scripts & config files
   $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
   Get-ChildItem "$stageDir\runners", "$stageDir\etc" -Recurse -File | ForEach-Object {
+    $raw = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom)
+    $lf = $raw.Replace("`r`n", "`n")
+    [System.IO.File]::WriteAllText($_.FullName, $lf, $Utf8NoBom)
+  }
+  Get-ChildItem "$stageDir\plymouth" -Recurse -File -Include "*.plymouth", "*.script" | ForEach-Object {
     $raw = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom)
     $lf = $raw.Replace("`r`n", "`n")
     [System.IO.File]::WriteAllText($_.FullName, $lf, $Utf8NoBom)

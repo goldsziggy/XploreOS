@@ -86,7 +86,7 @@ function createGrokbotTestDb() {
       enabled INTEGER NOT NULL DEFAULT 1,
       mode TEXT NOT NULL DEFAULT 'mock',
       allowed_agent_id TEXT NOT NULL DEFAULT 'bot-sparky-tutor',
-      display_name TEXT NOT NULL DEFAULT 'Sparky',
+      display_name TEXT NOT NULL DEFAULT 'Compass',
       avatar_url TEXT NOT NULL DEFAULT '/assets/avatar-grokbot-pal.jpg',
       economy_tier TEXT NOT NULL DEFAULT 'learn',
       max_messages_per_hour INTEGER NOT NULL DEFAULT 20,

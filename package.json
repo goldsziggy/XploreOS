@@ -8,6 +8,6 @@
     "dev:agent": "pnpm --filter @xploreos/agent dev",
     "dev:shell": "pnpm --filter @xploreos/shell dev",
     "dev:parent": "pnpm --filter @xploreos/parent-dashboard dev",
-    "test": "pnpm --filter @xploreos/agent test && pnpm --filter @xploreos/parent-dashboard test"
+    "test": "pnpm --filter @xploreos/agent test && pnpm --filter @xploreos/shell test && pnpm --filter @xploreos/parent-dashboard test"
   }
 }

@@ -7,22 +7,32 @@ export const GATEWAY_TILE_IDS: readonly GatewayTileId[] = [
   'screen-time',
   'piggy-bank',
   'today-school',
-  'ask-sparky',
+  'ask-compass',
   'games',
   'clubhouse-mail',
   'theme-keys',
   'mac-tailscale',
 ];
 
-export const DEFAULT_PINNED_TILES: readonly GatewayTileId[] = ['screen-time', 'ask-sparky'];
+export const DEFAULT_PINNED_TILES: readonly GatewayTileId[] = ['screen-time', 'ask-compass'];
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
 
+/** Normalizes legacy `'ask-sparky'` tile IDs to canonical `'ask-compass'`. */
+export function normalizeGatewayTileId(value: unknown): GatewayTileId | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'ask-sparky') return 'ask-compass';
+  if ((GATEWAY_TILE_IDS as readonly string[]).includes(value)) {
+    return value as GatewayTileId;
+  }
+  return null;
+}
+
 export function isGatewayTileId(value: unknown): value is GatewayTileId {
-  return typeof value === 'string' && (GATEWAY_TILE_IDS as readonly string[]).includes(value);
+  return normalizeGatewayTileId(value) !== null;
 }
 
 export function sanitizePinnedTiles(raw: unknown): GatewayTileId[] {
@@ -30,9 +40,10 @@ export function sanitizePinnedTiles(raw: unknown): GatewayTileId[] {
   const seen = new Set<GatewayTileId>();
   const out: GatewayTileId[] = [];
   for (const item of raw) {
-    if (isGatewayTileId(item) && !seen.has(item)) {
-      seen.add(item);
-      out.push(item);
+    const normalized = normalizeGatewayTileId(item);
+    if (normalized && !seen.has(normalized)) {
+      seen.add(normalized);
+      out.push(normalized);
       if (out.length >= MAX_PINNED_TILES) break;
     }
   }
@@ -84,37 +95,40 @@ export function pinTile(
   current: readonly GatewayTileId[],
   tileId: GatewayTileId
 ): { next: GatewayTileId[]; changed: boolean; reason?: 'already_pinned' | 'limit_reached' } {
+  const canonical = normalizeGatewayTileId(tileId) ?? tileId;
   const clean = sanitizePinnedTiles(current);
-  if (clean.includes(tileId)) {
+  if (clean.includes(canonical)) {
     return { next: clean, changed: false, reason: 'already_pinned' };
   }
   if (clean.length >= MAX_PINNED_TILES) {
     return { next: clean, changed: false, reason: 'limit_reached' };
   }
-  return { next: [...clean, tileId], changed: true };
+  return { next: [...clean, canonical], changed: true };
 }
 
 export function unpinTile(
   current: readonly GatewayTileId[],
   tileId: GatewayTileId
 ): { next: GatewayTileId[]; changed: boolean } {
+  const canonical = normalizeGatewayTileId(tileId) ?? tileId;
   const clean = sanitizePinnedTiles(current);
-  if (!clean.includes(tileId)) {
+  if (!clean.includes(canonical)) {
     return { next: clean, changed: false };
   }
-  return { next: clean.filter((id) => id !== tileId), changed: true };
+  return { next: clean.filter((id) => id !== canonical), changed: true };
 }
 
 export function togglePinnedTile(
   current: readonly GatewayTileId[],
   tileId: GatewayTileId
 ): { next: GatewayTileId[]; action: 'pinned' | 'unpinned' | 'limit_reached' } {
+  const canonical = normalizeGatewayTileId(tileId) ?? tileId;
   const clean = sanitizePinnedTiles(current);
-  if (clean.includes(tileId)) {
-    return { next: clean.filter((id) => id !== tileId), action: 'unpinned' };
+  if (clean.includes(canonical)) {
+    return { next: clean.filter((id) => id !== canonical), action: 'unpinned' };
   }
   if (clean.length >= MAX_PINNED_TILES) {
     return { next: clean, action: 'limit_reached' };
   }
-  return { next: [...clean, tileId], action: 'pinned' };
+  return { next: [...clean, canonical], action: 'pinned' };
 }

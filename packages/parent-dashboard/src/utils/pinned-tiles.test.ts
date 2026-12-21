@@ -1,9 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GatewayTileId } from '@xploreos/shared';
+import { buildGatewayHash, parseGatewayHash } from './hash-route';
 import {
+  DEFAULT_PINNED_TILES,
+  GATEWAY_TILE_IDS,
   loadPinnedTiles,
   MAX_PINNED_TILES,
+  normalizeGatewayTileId,
   PINNED_TILES_STORAGE_KEY,
   pinTile,
   sanitizePinnedTiles,
@@ -23,7 +27,13 @@ function createMemoryStorage(initial: Record<string, string> = {}): StorageLike 
   };
 }
 
-describe('pinned-tiles utilities', () => {
+describe('pinned-tiles & ask-compass route utilities', () => {
+  it('uses ask-compass as canonical Hub Tile #4 and default pin', () => {
+    assert.equal(GATEWAY_TILE_IDS[3], 'ask-compass');
+    assert.equal(GATEWAY_TILE_IDS.includes('ask-sparky'), false);
+    assert.deepEqual([...DEFAULT_PINNED_TILES], ['screen-time', 'ask-compass']);
+  });
+
   it('pins and unpins tiles up to the 3-tile cap', () => {
     let pinned: GatewayTileId[] = [];
 
@@ -35,7 +45,7 @@ describe('pinned-tiles utilities', () => {
     assert.equal(r2.action, 'pinned');
     pinned = r2.next;
 
-    const r3 = togglePinnedTile(pinned, 'ask-sparky');
+    const r3 = togglePinnedTile(pinned, 'ask-compass');
     assert.equal(r3.action, 'pinned');
     pinned = r3.next;
     assert.equal(pinned.length, MAX_PINNED_TILES);
@@ -43,20 +53,63 @@ describe('pinned-tiles utilities', () => {
     // 4th tile is blocked by max-3 cap
     const r4 = togglePinnedTile(pinned, 'games');
     assert.equal(r4.action, 'limit_reached');
-    assert.deepEqual(r4.next, ['screen-time', 'piggy-bank', 'ask-sparky']);
+    assert.deepEqual(r4.next, ['screen-time', 'piggy-bank', 'ask-compass']);
 
     // Unpinning one frees a slot
     const r5 = togglePinnedTile(pinned, 'piggy-bank');
     assert.equal(r5.action, 'unpinned');
-    assert.deepEqual(r5.next, ['screen-time', 'ask-sparky']);
+    assert.deepEqual(r5.next, ['screen-time', 'ask-compass']);
 
     const r6 = pinTile(r5.next, 'mac-tailscale');
     assert.equal(r6.changed, true);
-    assert.deepEqual(r6.next, ['screen-time', 'ask-sparky', 'mac-tailscale']);
+    assert.deepEqual(r6.next, ['screen-time', 'ask-compass', 'mac-tailscale']);
 
     const r7 = unpinTile(r6.next, 'screen-time');
     assert.equal(r7.changed, true);
-    assert.deepEqual(r7.next, ['ask-sparky', 'mac-tailscale']);
+    assert.deepEqual(r7.next, ['ask-compass', 'mac-tailscale']);
+  });
+
+  it('normalizes legacy ask-sparky pinned IDs & deduplicates cleanly', () => {
+    assert.equal(normalizeGatewayTileId('ask-sparky'), 'ask-compass');
+    assert.equal(normalizeGatewayTileId('ask-compass'), 'ask-compass');
+    assert.equal(normalizeGatewayTileId('unknown-tile'), null);
+
+    const upgraded = sanitizePinnedTiles(['screen-time', 'ask-sparky', 'ask-compass', 'games']);
+    assert.deepEqual(upgraded, ['screen-time', 'ask-compass', 'games']);
+
+    const storage = createMemoryStorage({
+      [PINNED_TILES_STORAGE_KEY]: JSON.stringify(['screen-time', 'ask-sparky']),
+    });
+    assert.deepEqual(loadPinnedTiles(storage), ['screen-time', 'ask-compass']);
+  });
+
+  it('parses & redirects legacy #/tile/ask-sparky and #tile=ask-sparky hashes to ask-compass', () => {
+    assert.deepEqual(parseGatewayHash('#/tile/ask-sparky'), {
+      tileId: 'ask-compass',
+      tab: 'skill-packs',
+    });
+    assert.deepEqual(parseGatewayHash('#/tile/ask-sparky/setup'), {
+      tileId: 'ask-compass',
+      tab: 'setup',
+    });
+    assert.deepEqual(parseGatewayHash('#/tile/ask-sparky?tab=transcript'), {
+      tileId: 'ask-compass',
+      tab: 'transcript',
+    });
+    assert.deepEqual(parseGatewayHash('#tile=ask-sparky&tab=bots'), {
+      tileId: 'ask-compass',
+      tab: 'skill-packs',
+    });
+    assert.deepEqual(parseGatewayHash('#tile=ask-sparky&tab=grokbot-auth'), {
+      tileId: 'ask-compass',
+      tab: 'setup',
+    });
+    assert.deepEqual(parseGatewayHash('#tile=ask-compass&tab=skill-packs'), {
+      tileId: 'ask-compass',
+      tab: 'skill-packs',
+    });
+    assert.equal(buildGatewayHash('ask-sparky', 'bots'), '#tile=ask-compass&tab=skill-packs');
+    assert.equal(buildGatewayHash('ask-compass', 'guardrails'), '#tile=ask-compass&tab=guardrails');
   });
 
   it('sanitizes duplicates, invalid IDs, and arrays exceeding max 3', () => {

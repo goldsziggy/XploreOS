@@ -273,7 +273,7 @@ export const SystemAccessPanel: React.FC<SystemAccessPanelProps> = ({
               <div>
                 <h2 className="panel-title">System-Wide Dictation · Handy STT</h2>
                 <p className="panel-subtitle">
-                  Global speech-to-text across Story Writer, Ask Sparky &amp; Wayland apps
+                  Global speech-to-text across Story Writer, Ask Compass &amp; Wayland apps
                 </p>
               </div>
             </div>

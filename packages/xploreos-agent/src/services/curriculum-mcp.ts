@@ -1,20 +1,24 @@
 /**
- * XploreOS v0.7 — Two-Plane Curriculum MCP Host.
+ * XploreOS — Two-Plane Compass & Curriculum MCP Host.
  *
- * Plane A (`mcp:kid_tutor`): Socratic canvas co-pilot for the child's learning
- * apps. Strictly read/hint/stage only — NEVER mints coins, alters screen-time
- * budgets, self-approves homeschool records, mutates parent enrollments, or
- * spoils puzzle answers. Always works offline deterministically.
+ * Plane A (`mcp:kid_tutor`): Socratic OS, Creative Desk & canvas co-pilot for
+ * the child's learning apps. Strictly read/hint/stage only — NEVER mints coins,
+ * alters screen-time budgets, self-approves homeschool records, mutates parent
+ * enrollments, or spoils puzzle answers. Always works offline deterministically.
  *
  * Plane B (`mcp:parent_store`): Parent-authenticated Curriculum Store &
  * 41-week schedule planner. Every mutating tool stages a `ScheduleMutationDiff`
  * in `staged_mcp_proposals` and NEVER mutates until the parent hits Apply.
  */
 import crypto from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
 import type {
   CanvasMcpCommand,
   CanvasStateSnapshot,
   CurriculumWeekday,
+  McpAuditEntry,
+  McpPlane,
   ScheduleMutationDiff,
   ShellWsEvent,
 } from '@xploreos/shared';
@@ -24,6 +28,7 @@ import {
   analyzeTelemetry,
   findCatalogCourseByTitle,
   findEnrollmentByTitle,
+  getToday,
   listCatalog,
   listEnrollments,
   recordMcpAudit,
@@ -33,26 +38,42 @@ import {
 } from './curriculum-store.js';
 import { importBundledFixturePdf, importTimberdoodlePdf } from './curriculum-pdf-importer.js';
 import { parseWhenText } from './curriculum-scheduler.js';
+import { loadChecklist } from './homeschool.js';
+import { determineSocraticRung, sanitizeSvgStamp } from './grokbot-skill-injector.js';
+
+export const KID_PARENT_REQUEST_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
 // ===========================================================================
 // Strict Plane Tool Allowlists (Isolation Boundary)
 // ===========================================================================
 
 export const KID_TUTOR_TOOLS = [
+  // OS & Voice
+  'os.get_active_context',
+  'os.get_checklist_progress',
+  'os.focus_or_suggest_app',
+  'voice.speak_hint',
+  'parent.stage_kid_request',
+  // Creative Desk & Lore
+  'writer.read_draft',
+  'writer.insert_margin_seed',
+  'planet.generate_svg_stamp',
+  'planet.query_lore',
+  'memory.get_typing_weak_keys',
+  // Interactive Canvas
   'canvas.get_state',
   'luk.inspect_mismatches',
   'luk.pulse_tiles',
   'phonogram.place_tiles',
   'phonogram.highlight_chunks',
   'mathbars.ghost_rod',
+  'buglab.trace_execution',
   'buglab.step_highlight',
   'timeline.focus_era',
   'narration.evaluate_retelling',
   'school.stage_submission',
   'scrunchmap.start_hunt',
   'compass.set_bearing',
-  'planet.query_lore',
-  'planet.generate_svg_stamp',
 ] as const;
 export type KidTutorToolName = (typeof KID_TUTOR_TOOLS)[number];
 const KID_TUTOR_TOOL_SET = new Set<string>(KID_TUTOR_TOOLS);
@@ -71,8 +92,57 @@ export type ParentStoreToolName = (typeof PARENT_STORE_TOOLS)[number];
 const PARENT_STORE_TOOL_SET = new Set<string>(PARENT_STORE_TOOLS);
 
 // ===========================================================================
-// Dependencies & Host Class
+// Extended SQLite Tables (Audit Log, Rate-Limited Kid Requests, Planet Lore)
 // ===========================================================================
+
+export function ensureExtendedMcpSchema(sqlite: SqlDb): void {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS mcp_audit_log (
+      id TEXT PRIMARY KEY,
+      plane TEXT NOT NULL,
+      profile_id TEXT NOT NULL,
+      app_slug TEXT,
+      tool_name TEXT NOT NULL,
+      display_tag TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      args_json TEXT NOT NULL DEFAULT '{}',
+      mode TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS mcp_audit_log_profile ON mcp_audit_log(profile_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS kid_parent_requests (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'note',
+      note TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS kid_parent_requests_profile ON kid_parent_requests(profile_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS planet_lore_entries (
+      id TEXT PRIMARY KEY,
+      profile_id TEXT NOT NULL,
+      topic TEXT NOT NULL,
+      fact TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS planet_lore_entries_profile ON planet_lore_entries(profile_id, topic);
+  `);
+}
+
+// ===========================================================================
+// Dependencies & Host Types
+// ===========================================================================
+
+export interface ActiveOsContextInfo {
+  childFirstName?: string;
+  ageTheme?: string;
+  visualTheme?: string;
+  activeWindow?: string | null;
+  activeAppSlug?: string | null;
+}
 
 export interface CurriculumMcpDeps {
   sqlite: SqlDb;
@@ -87,9 +157,18 @@ export interface CurriculumMcpDeps {
     baseHint: string;
     prompt?: string;
     state: Record<string, unknown>;
+    hintAttemptCount?: number;
   }) => Promise<string | null>;
-  /** Optional mirror of `[mcp: ...]` audit tags into Ask Sparky's transcript so :8443 parents see them. */
+  /** Mirror of `[mcp: <toolName>]` audit tags into Ask Compass transcript so :8443 parents see them. */
+  recordCompassAuditEntry?: (profileId: string, text: string) => void;
+  /** Legacy alias kept for compatibility with earlier tests. */
   recordSparkyAuditEntry?: (profileId: string, text: string) => void;
+  /** Optional OS active window / child profile context resolver for `os.get_active_context`. */
+  getActiveOsContext?: (profileId: string) => ActiveOsContextInfo;
+  /** Optional Desk root resolver for `planet.generate_svg_stamp` & `writer.read_draft` (`Desk/My Art/`, `Desk/My Stories/`). */
+  getProfileDeskRoot?: (profileId: string) => string | null;
+  /** Optional allowlist check for `os.focus_or_suggest_app` (never launches Play apps or blocked apps). */
+  isLearningAppAllowed?: (profileId: string, appId: string) => boolean;
   /** Extra roots when locating the bundled Maximilian PDF fixture. */
   fixtureRoots?: string[];
 }
@@ -103,6 +182,7 @@ export interface KidAskInput {
   enrollmentId?: string | null;
   toolName?: string;
   args?: Record<string, unknown>;
+  hintAttemptCount?: number;
   now?: number;
 }
 
@@ -112,9 +192,10 @@ export type KidAskResult =
       mode: 'live' | 'offline_deterministic';
       command: CanvasMcpCommand;
       spokenHint: string;
+      socraticRung: 1 | 2 | 3;
       followUpQuestion?: string;
     }
-  | { ok: false; error: string; blocked?: boolean };
+  | { ok: false; error: string; blocked?: boolean; rateLimited?: boolean; retryAfterSec?: number };
 
 export interface ParentProposeInput {
   profileId: string;
@@ -132,7 +213,14 @@ export type ParentProposeResult =
 // Deterministic Content Libraries (Offline-First Socratic Tutor)
 // ===========================================================================
 
-const ANCIENT_ERAS: Array<{ chapter: number; era: string; year: number; label: string; keywords: string[]; question: string }> = [
+const ANCIENT_ERAS: Array<{
+  chapter: number;
+  era: string;
+  year: number;
+  label: string;
+  keywords: string[];
+  question: string;
+}> = [
   { chapter: 1, era: 'Earliest Nomads', year: -3200, label: '3200_BCE', keywords: ['nomad', 'hunter', 'gather', 'farm', 'fertile', 'crescent'], question: 'Why did early families decide to settle near rivers instead of moving every season?' },
   { chapter: 2, era: 'Egyptians Live on the Nile', year: -3100, label: '3100_BCE', keywords: ['nile', 'egypt', 'flood', 'narmer', 'crown', 'river'], question: 'How did the yearly Nile flood help farmers grow food in the desert?' },
   { chapter: 5, era: 'First Sumerian Dictator', year: -2334, label: '2334_BCE', keywords: ['sargon', 'akkad', 'sumer', 'empire', 'army', 'basket'], question: 'What made Sargon different from earlier city kings in Sumer?' },
@@ -153,12 +241,12 @@ const SCRUNCHMAP_HUNTS: Array<{ prompt: string; region: string; deg: number; lab
 ];
 
 const PHONOGRAM_CHUNKS = [
-  { chunk: 'igh', word: 'night', swaps: ['light', 'right', 'bright'] },
-  { chunk: 'ea', word: 'leaf', swaps: ['read', 'sea', 'dream'] },
-  { chunk: 'oa', word: 'boat', swaps: ['coat', 'goat', 'float'] },
-  { chunk: 'ai', word: 'rain', swaps: ['train', 'chain', 'snail'] },
-  { chunk: 'sh', word: 'ship', swaps: ['shell', 'shine', 'fish'] },
-  { chunk: 'ch', word: 'chin', swaps: ['chest', 'chimp', 'bench'] },
+  { chunk: 'igh', word: 'night', cousin: 'light', swaps: ['light', 'right', 'bright'] },
+  { chunk: 'ea', word: 'leaf', cousin: 'read', swaps: ['read', 'sea', 'dream'] },
+  { chunk: 'oa', word: 'boat', cousin: 'coat', swaps: ['coat', 'goat', 'float'] },
+  { chunk: 'ai', word: 'rain', cousin: 'train', swaps: ['train', 'chain', 'snail'] },
+  { chunk: 'sh', word: 'ship', cousin: 'shell', swaps: ['shell', 'shine', 'fish'] },
+  { chunk: 'ch', word: 'chin', cousin: 'chest', swaps: ['chest', 'chimp', 'bench'] },
 ];
 
 const PLANET_LORE: Record<string, string> = {
@@ -176,21 +264,18 @@ function compassLabel(deg: number): string {
   return `${dirs[idx]} ${norm}°`;
 }
 
-function buildSvgStamp(kind: 'planet' | 'flora' | 'fauna', seed: number): string {
-  const palettes = [
-    ['#0E7490', '#F59E0B', '#FEF3C7'],
-    ['#7C3AED', '#34D399', '#EDE9FE'],
-    ['#C2410C', '#38BDF8', '#FFEDD5'],
-    ['#0F766E', '#FB7185', '#CCFBF1'],
-  ];
-  const [primary, accent, bg] = palettes[Math.abs(seed) % palettes.length];
+/**
+ * Generates clean, black-and-white coloring/stamping line-art vector SVG starter stamps.
+ */
+function buildBwVectorStamp(kind: 'planet' | 'flora' | 'fauna', seed: number): string {
+  const rot = (Math.abs(seed) % 3) * 8 - 8;
   if (kind === 'flora') {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="18" fill="${bg}"/><path d="M48 78 V38" stroke="${primary}" stroke-width="5" stroke-linecap="round"/><ellipse cx="34" cy="54" rx="13" ry="7" transform="rotate(-24 34 54)" fill="${primary}"/><ellipse cx="62" cy="48" rx="13" ry="7" transform="rotate(24 62 48)" fill="${primary}"/><circle cx="48" cy="30" r="14" fill="${accent}"/><circle cx="48" cy="30" r="6" fill="${bg}"/></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="4" y="4" width="88" height="88" rx="16" fill="#FFFFFF" stroke="#111111" stroke-width="3"/><path d="M48 78 V38" stroke="#111111" stroke-width="4" stroke-linecap="round"/><ellipse cx="34" cy="54" rx="13" ry="7" transform="rotate(-24 34 54)" fill="#FFFFFF" stroke="#111111" stroke-width="3"/><ellipse cx="62" cy="48" rx="13" ry="7" transform="rotate(24 62 48)" fill="#FFFFFF" stroke="#111111" stroke-width="3"/><circle cx="48" cy="30" r="14" fill="#FFFFFF" stroke="#111111" stroke-width="3.5"/><circle cx="48" cy="30" r="5" fill="#111111"/></svg>`;
   }
   if (kind === 'fauna') {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="18" fill="${bg}"/><circle cx="48" cy="54" r="22" fill="${primary}"/><polygon points="30,38 24,20 42,32" fill="${accent}"/><polygon points="66,38 72,20 54,32" fill="${accent}"/><circle cx="40" cy="50" r="3.5" fill="#FFFFFF"/><circle cx="56" cy="50" r="3.5" fill="#FFFFFF"/><path d="M42 61 Q48 66 54 61" stroke="#FFFFFF" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="4" y="4" width="88" height="88" rx="16" fill="#FFFFFF" stroke="#111111" stroke-width="3"/><circle cx="48" cy="54" r="22" fill="#FFFFFF" stroke="#111111" stroke-width="3.5"/><polygon points="30,38 24,20 42,32" fill="#FFFFFF" stroke="#111111" stroke-width="3" stroke-linejoin="round"/><polygon points="66,38 72,20 54,32" fill="#FFFFFF" stroke="#111111" stroke-width="3" stroke-linejoin="round"/><circle cx="40" cy="50" r="3.5" fill="#111111"/><circle cx="56" cy="50" r="3.5" fill="#111111"/><path d="M42 61 Q48 66 54 61" stroke="#111111" stroke-width="3" fill="none" stroke-linecap="round"/></svg>`;
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="18" fill="${bg}"/><circle cx="48" cy="48" r="22" fill="${primary}"/><ellipse cx="48" cy="48" rx="38" ry="10" transform="rotate(-18 48 48)" fill="none" stroke="${accent}" stroke-width="5"/><circle cx="40" cy="42" r="4" fill="${accent}" opacity="0.8"/><circle cx="58" cy="56" r="3" fill="${bg}" opacity="0.7"/></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="4" y="4" width="88" height="88" rx="16" fill="#FFFFFF" stroke="#111111" stroke-width="3"/><circle cx="48" cy="48" r="21" fill="#FFFFFF" stroke="#111111" stroke-width="3.5"/><ellipse cx="48" cy="48" rx="37" ry="10" transform="rotate(${-18 + rot} 48 48)" fill="none" stroke="#111111" stroke-width="3.5"/><circle cx="40" cy="42" r="4" fill="none" stroke="#111111" stroke-width="2.5"/><circle cx="57" cy="55" r="3" fill="none" stroke="#111111" stroke-width="2.5"/></svg>`;
 }
 
 function numberArray(value: unknown): number[] {
@@ -203,14 +288,38 @@ function stringArray(value: unknown): string[] {
   return value.map((v) => String(v).trim()).filter(Boolean);
 }
 
+function clampSpokenWords(text: string, maxWords = 29): string {
+  const words = String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean);
+  if (words.length <= maxWords) return words.join(' ');
+  return `${words.slice(0, maxWords).join(' ').replace(/[.,;:!?-]+$/, '')}.`;
+}
+
 function sanitizeHintNoSpoil(hint: string, fallback: string): string {
   const clean = hint.replace(/\s+/g, ' ').trim().slice(0, 320);
   if (!clean) return fallback;
-  // Never let a live LLM hint leak direct puzzle answers or mention coins/approval bypasses.
-  if (/\b(the answer is|put tile \d+ on \d+|equals \d+|mint(?:ed)? \d+ coins)\b/i.test(clean)) {
+  // Never let a live LLM hint leak direct puzzle answers, external links, or coin/approval bypasses.
+  if (
+    /\b(the answer is|put tile \d+ on \d+|equals \d+|mint(?:ed)? \d+ coins)\b/i.test(clean) ||
+    /https?:\/\/|www\.|youtube\.com|youtu\.be/i.test(clean)
+  ) {
     return fallback;
   }
   return clean;
+}
+
+function sanitizeStampFilename(title: string, kind: string, seed: number): string {
+  const cleaned = String(title ?? '')
+    .trim()
+    .replace(/\.svg$/i, '')
+    .replace(/[^a-zA-Z0-9._ -]+/g, '')
+    .replace(/\s+/g, '_')
+    .slice(0, 48);
+  const stem = cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : `compass_${kind}_${seed}`;
+  return `${stem}.svg`;
 }
 
 // ===========================================================================
@@ -220,7 +329,9 @@ function sanitizeHintNoSpoil(hint: string, fallback: string): string {
 export class CurriculumMcpHost {
   private readonly canvasStates = new Map<string, CanvasStateSnapshot>();
 
-  constructor(private readonly deps: CurriculumMcpDeps) {}
+  constructor(private readonly deps: CurriculumMcpDeps) {
+    ensureExtendedMcpSchema(this.deps.sqlite);
+  }
 
   isMcpLive(): boolean {
     try {
@@ -238,6 +349,104 @@ export class CurriculumMcpHost {
     return this.canvasStates.get(`${profileId}:${appSlug}`) ?? null;
   }
 
+  getLatestCanvasStateForProfile(profileId: string): CanvasStateSnapshot | null {
+    let latest: CanvasStateSnapshot | null = null;
+    for (const [key, snap] of this.canvasStates.entries()) {
+      if (!key.startsWith(`${profileId}:`)) continue;
+      if (!latest || snap.updatedAt >= latest.updatedAt) {
+        latest = snap;
+      }
+    }
+    return latest;
+  }
+
+  private logAudit(entry: {
+    plane: McpPlane;
+    profileId: string;
+    appSlug?: string | null;
+    toolName: string;
+    displayTag: string;
+    summary: string;
+    args?: Record<string, unknown>;
+    mode?: string;
+    now?: number;
+  }): McpAuditEntry {
+    const now = entry.now ?? Date.now();
+    const id = `mcp-${crypto.randomUUID()}`;
+    const summary = entry.summary.slice(0, 500);
+    const argsJson = JSON.stringify(entry.args ?? {}).slice(0, 4000);
+
+    // 1. Write to canonical `mcp_audit_log` with compact `[mcp: <toolName>]` badge
+    try {
+      this.deps.sqlite
+        .prepare(
+          `INSERT INTO mcp_audit_log (id, plane, profile_id, app_slug, tool_name, display_tag, summary, args_json, mode, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          entry.plane,
+          entry.profileId,
+          entry.appSlug ?? null,
+          entry.toolName,
+          entry.displayTag,
+          summary,
+          argsJson,
+          entry.mode ?? null,
+          now
+        );
+    } catch {
+      // Best effort if test DB lacks table
+    }
+
+    // 2. Also keep `curriculum_mcp_audit` in sync for existing v0.7 curriculum UI/tests
+    try {
+      recordMcpAudit(this.deps.sqlite, { ...entry, now });
+    } catch {
+      // Ignore if curriculum tables weren't initialized in lightweight unit tests
+    }
+
+    return {
+      id,
+      plane: entry.plane,
+      profileId: entry.profileId,
+      appSlug: entry.appSlug ?? null,
+      toolName: entry.toolName,
+      displayTag: entry.displayTag,
+      summary,
+      createdAt: new Date(now).toISOString(),
+    };
+  }
+
+  listAuditLog(profileId: string, limit = 50): McpAuditEntry[] {
+    const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
+    const rows = this.deps.sqlite
+      .prepare(
+        'SELECT id, plane, profile_id, app_slug, tool_name, display_tag, summary, created_at FROM mcp_audit_log WHERE profile_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+      )
+      .all(profileId, safeLimit) as Array<{
+      id: string;
+      plane: string;
+      profile_id: string;
+      app_slug: string | null;
+      tool_name: string;
+      display_tag: string;
+      summary: string;
+      created_at: number;
+    }>;
+
+    return rows.map((row) => ({
+      id: row.id,
+      plane: row.plane as McpPlane,
+      profileId: row.profile_id,
+      appSlug: row.app_slug,
+      toolName: row.tool_name,
+      displayTag: row.display_tag,
+      summary: row.summary,
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
   // -------------------------------------------------------------------------
   // Plane A — Kid Socratic Tutor (`mcp:kid_tutor`)
   // -------------------------------------------------------------------------
@@ -252,6 +461,12 @@ export class CurriculumMcpHost {
     };
     const prompt = String(input.prompt ?? '').trim();
     const enrollmentId = input.enrollmentId ?? snapshot?.enrollmentId ?? null;
+    const rawAttempt =
+      input.hintAttemptCount ??
+      (typeof mergedState.hintAttemptCount === 'number' ? mergedState.hintAttemptCount : undefined) ??
+      (typeof mergedState.hintsUsed === 'number' ? mergedState.hintsUsed : undefined) ??
+      1;
+    const socraticRung = determineSocraticRung(rawAttempt);
 
     // 1. Strict Plane Isolation & Socratic Safety Check
     if (input.toolName) {
@@ -260,7 +475,7 @@ export class CurriculumMcpHost {
         const reason = PARENT_STORE_TOOL_SET.has(requestedTool)
           ? `Tool "${requestedTool}" belongs to the Parent Store plane and is blocked on the Kid Tutor plane.`
           : `Tool "${requestedTool}" is not permitted on the Kid Tutor plane (cannot mint coins, change budgets, or self-approve work).`;
-        recordMcpAudit(this.deps.sqlite, {
+        this.logAudit({
           plane: 'kid_tutor',
           profileId: input.profileId,
           appSlug,
@@ -275,8 +490,47 @@ export class CurriculumMcpHost {
       }
     }
 
-    // 2. Choose the right Socratic canvas tool for this app & state
-    const toolName = (input.toolName as KidTutorToolName | undefined) ?? this.pickKidTool(appSlug, prompt, mergedState);
+    // 2. Choose the right Socratic tool for this app & state
+    const toolName =
+      (input.toolName as KidTutorToolName | undefined) ??
+      this.pickKidTool(appSlug, prompt, mergedState);
+
+    // 2a. Strict 1/15m rate limit enforcement for `parent.stage_kid_request`
+    if (toolName === 'parent.stage_kid_request') {
+      const recent = this.deps.sqlite
+        .prepare(
+          'SELECT created_at FROM kid_parent_requests WHERE profile_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 1'
+        )
+        .get(input.profileId, now - KID_PARENT_REQUEST_COOLDOWN_MS) as
+        | { created_at: number }
+        | undefined;
+      if (recent) {
+        const retryAfterSec = Math.max(
+          1,
+          Math.ceil((recent.created_at + KID_PARENT_REQUEST_COOLDOWN_MS - now) / 1000)
+        );
+        const reason = `Parent note rate limit active (max 1 polite note every 15 minutes). Try again in ${Math.ceil(retryAfterSec / 60)} min.`;
+        this.logAudit({
+          plane: 'kid_tutor',
+          profileId: input.profileId,
+          appSlug,
+          toolName,
+          displayTag: `[mcp: blocked:${toolName}]`,
+          summary: reason,
+          args: input.args ?? {},
+          mode: 'rate_limited',
+          now,
+        });
+        return {
+          ok: false,
+          error: reason,
+          blocked: true,
+          rateLimited: true,
+          retryAfterSec,
+        };
+      }
+    }
+
     const built = this.executeDeterministicKidTool({
       profileId: input.profileId,
       appSlug,
@@ -285,6 +539,7 @@ export class CurriculumMcpHost {
       state: mergedState,
       args: input.args ?? {},
       enrollmentId,
+      socraticRung,
       now,
     });
 
@@ -300,6 +555,7 @@ export class CurriculumMcpHost {
           baseHint: built.spokenHint,
           prompt: prompt || undefined,
           state: mergedState,
+          hintAttemptCount: socraticRung,
         });
         if (enhanced && enhanced.trim().length > 0) {
           spokenHint = sanitizeHintNoSpoil(enhanced, built.spokenHint);
@@ -310,31 +566,33 @@ export class CurriculumMcpHost {
       }
     }
 
+    const compactTag = `[mcp: ${toolName}]`;
     const command: CanvasMcpCommand = {
       commandId: `cmd-${crypto.randomUUID()}`,
       appSlug,
       toolName,
-      args: built.args,
+      args: { ...built.args, socraticRung },
       spokenHint,
-      displayTag: built.displayTag,
+      displayTag: compactTag,
       createdAt: new Date(now).toISOString(),
     };
 
-    // 4. Broadcast on /ws/kid, log to curriculum_mcp_audit, and mirror to Ask Sparky transcript
+    // 4. Broadcast on /ws/kid, log to mcp_audit_log + curriculum_mcp_audit, and mirror to Ask Compass transcript
     this.deps.broadcastShellEvent({ type: 'MCP_CANVAS_COMMAND', command });
-    recordMcpAudit(this.deps.sqlite, {
+    this.logAudit({
       plane: 'kid_tutor',
       profileId: input.profileId,
       appSlug,
       toolName,
-      displayTag: command.displayTag,
+      displayTag: compactTag,
       summary: spokenHint,
       args: command.args,
       mode,
       now,
     });
     try {
-      this.deps.recordSparkyAuditEntry?.(input.profileId, `${command.displayTag} ${spokenHint}`);
+      const mirror = this.deps.recordCompassAuditEntry ?? this.deps.recordSparkyAuditEntry;
+      mirror?.(input.profileId, `${compactTag} ${spokenHint}`);
     } catch {
       // Never block kid tutoring if transcript mirror is unavailable.
     }
@@ -344,24 +602,39 @@ export class CurriculumMcpHost {
       mode,
       command,
       spokenHint,
+      socraticRung,
       ...(built.followUpQuestion ? { followUpQuestion: built.followUpQuestion } : {}),
     };
   }
 
-  private pickKidTool(appSlug: string, prompt: string, state: Record<string, unknown>): KidTutorToolName {
+  private pickKidTool(
+    appSlug: string,
+    prompt: string,
+    state: Record<string, unknown>
+  ): KidTutorToolName {
     const low = prompt.toLowerCase();
+    if (/\b(coin|coins|unlock|play\s+game|more\s+time)\b/.test(low)) {
+      return 'os.get_checklist_progress';
+    }
     if (appSlug === 'luk-logic-deck') {
-      return low.includes('inspect') || low.includes('check') ? 'luk.inspect_mismatches' : 'luk.pulse_tiles';
+      return low.includes('inspect') || low.includes('check')
+        ? 'luk.inspect_mismatches'
+        : 'luk.pulse_tiles';
     }
     if (appSlug === 'phonogram-chunk-studio') {
-      const isPoem = state.mode === 'poem' || state.tab === 'poem' || low.includes('poem') || low.includes('chunk') || low.includes('vowel');
+      const isPoem =
+        state.mode === 'poem' ||
+        state.tab === 'poem' ||
+        low.includes('poem') ||
+        low.includes('chunk') ||
+        low.includes('vowel');
       return isPoem ? 'phonogram.highlight_chunks' : 'phonogram.place_tiles';
     }
     if (appSlug === 'wrap-ups-drill') {
       return 'mathbars.ghost_rod';
     }
     if (appSlug === 'clockwork-bug-bot') {
-      return 'buglab.step_highlight';
+      return low.includes('trace') ? 'buglab.trace_execution' : 'buglab.step_highlight';
     }
     if (appSlug === 'ancient-chronicle') {
       const transcript = typeof state.transcript === 'string' ? state.transcript.trim() : '';
@@ -376,6 +649,14 @@ export class CurriculumMcpHost {
       }
       return 'compass.set_bearing';
     }
+    if (appSlug === 'story-writer') {
+      return low.includes('idea') || low.includes('seed') || low.includes('stuck')
+        ? 'writer.insert_margin_seed'
+        : 'writer.read_draft';
+    }
+    if (appSlug === 'keyboard-meadow') {
+      return 'memory.get_typing_weak_keys';
+    }
     if (appSlug === 'maker-quest-snap') {
       if (low.includes('stamp') || low.includes('draw') || low.includes('badge') || state.requestStamp) {
         return 'planet.generate_svg_stamp';
@@ -383,6 +664,101 @@ export class CurriculumMcpHost {
       return 'planet.query_lore';
     }
     return 'canvas.get_state';
+  }
+
+  private queryTypingWeakKeys(profileId: string): string[] {
+    try {
+      const rows = this.deps.sqlite
+        .prepare(
+          'SELECT key, attempts, errors, median_ms FROM typing_key_stats WHERE profile_id = ? AND attempts >= 4'
+        )
+        .all(profileId) as Array<{ key: string; attempts: number; errors: number; median_ms: number }>;
+      if (rows.length === 0) return [];
+      const sortedMs = rows
+        .map((r) => r.median_ms)
+        .filter((n) => n > 0)
+        .sort((a, b) => a - b);
+      const medMs = sortedMs.length > 0 ? sortedMs[Math.floor(sortedMs.length / 2)] : 0;
+      return rows
+        .filter((r) => r.errors / r.attempts > 0.15 || (medMs > 0 && r.median_ms > medMs * 2))
+        .sort((a, b) => b.errors / b.attempts - a.errors / a.attempts)
+        .map((r) => r.key)
+        .slice(0, 6);
+    } catch {
+      return [];
+    }
+  }
+
+  private readLatestStoryDraft(profileId: string, state: Record<string, unknown>): {
+    title: string;
+    excerpt: string;
+    wordCount: number;
+  } {
+    const fromState = String(state.draftText ?? state.text ?? state.content ?? '').trim();
+    if (fromState) {
+      const words = fromState.split(/\s+/).filter(Boolean);
+      return {
+        title: String(state.title ?? 'Current Draft').trim() || 'Current Draft',
+        excerpt: fromState.slice(0, 400),
+        wordCount: words.length,
+      };
+    }
+
+    const deskRoot = this.deps.getProfileDeskRoot?.(profileId);
+    if (deskRoot) {
+      const storiesDir = path.join(deskRoot, 'My Stories');
+      if (existsSync(storiesDir)) {
+        try {
+          const docs = readdirSync(storiesDir).filter(
+            (f) => !f.startsWith('.') && /\.doc$/i.test(f)
+          );
+          if (docs.length > 0) {
+            const filename = docs[0];
+            const content = readFileSync(path.join(storiesDir, filename), 'utf8').trim();
+            return {
+              title: filename,
+              excerpt: content.slice(0, 400),
+              wordCount: content ? content.split(/\s+/).filter(Boolean).length : 0,
+            };
+          }
+        } catch {
+          // ignore filesystem read errors
+        }
+      }
+    }
+
+    return {
+      title: 'Untitled Story',
+      excerpt: '',
+      wordCount: 0,
+    };
+  }
+
+  private writeSvgStampToDesk(
+    profileId: string,
+    title: string,
+    kind: string,
+    seed: number,
+    cleanSvg: string
+  ): { filename: string; savedPath: string | null } {
+    const filename = sanitizeStampFilename(title, kind, seed);
+    const deskRoot = this.deps.getProfileDeskRoot?.(profileId);
+    if (!deskRoot) {
+      return { filename, savedPath: null };
+    }
+    try {
+      const artDir = path.resolve(deskRoot, 'My Art');
+      mkdirSync(artDir, { recursive: true });
+      const targetPath = path.resolve(artDir, filename);
+      if (!targetPath.startsWith(artDir + path.sep)) {
+        return { filename, savedPath: null };
+      }
+      writeFileSync(targetPath, `${cleanSvg}\n`, 'utf8');
+      this.deps.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'My Art' });
+      return { filename, savedPath: targetPath };
+    } catch {
+      return { filename, savedPath: null };
+    }
   }
 
   private executeDeterministicKidTool(ctx: {
@@ -393,20 +769,272 @@ export class CurriculumMcpHost {
     state: Record<string, unknown>;
     args: Record<string, unknown>;
     enrollmentId: string | null;
+    socraticRung: 1 | 2 | 3;
     now: number;
-  }): { args: Record<string, unknown>; displayTag: string; spokenHint: string; followUpQuestion?: string } {
-    const { toolName, state, args, prompt } = ctx;
+  }): { args: Record<string, unknown>; spokenHint: string; followUpQuestion?: string } {
+    const { toolName, state, args, prompt, socraticRung } = ctx;
 
     switch (toolName) {
+      // ---------------------------------------------------------------------
+      // OS & Voice Tools
+      // ---------------------------------------------------------------------
+      case 'os.get_active_context': {
+        const osCtx = this.deps.getActiveOsContext?.(ctx.profileId) ?? {};
+        const snap =
+          this.getCanvasState(ctx.profileId, ctx.appSlug) ??
+          this.getLatestCanvasStateForProfile(ctx.profileId);
+        return {
+          args: {
+            appSlug: osCtx.activeAppSlug ?? snap?.appSlug ?? ctx.appSlug,
+            activeWindow: osCtx.activeWindow ?? snap?.appTitle ?? ctx.appSlug,
+            ageTheme: osCtx.ageTheme ?? 'explorers',
+            visualTheme: osCtx.visualTheme ?? 'obsidian',
+            hasCanvasSnapshot: Boolean(snap),
+            hintAttemptCount: socraticRung,
+          },
+          spokenHint: `I can see you are exploring ${osCtx.activeWindow ?? snap?.appTitle ?? ctx.appSlug} right now — what is the very first clue you noticed?`,
+        };
+      }
+
+      case 'os.get_checklist_progress': {
+        let uncompletedTasks: Array<{ title: string; coins: number; appSlug: string | null }> = [];
+        let completedCount = 0;
+        let totalCount = 0;
+
+        try {
+          const checklist = loadChecklist(this.deps.sqlite, ctx.profileId, undefined, { now: ctx.now });
+          if ('items' in checklist && Array.isArray(checklist.items)) {
+            for (const item of checklist.items) {
+              totalCount += 1;
+              if (item.status === 'done' || item.status === 'approved') {
+                completedCount += 1;
+              } else {
+                uncompletedTasks.push({
+                  title: item.title,
+                  coins: item.coins,
+                  appSlug: item.appSlug ?? null,
+                });
+              }
+            }
+          }
+        } catch {
+          // Checklist tables optional in isolated unit tests
+        }
+
+        try {
+          const todaySnapshot = getToday(this.deps.sqlite, ctx.profileId, ctx.now);
+          for (const a of todaySnapshot.assignments) {
+            totalCount += 1;
+            if (a.status === 'done' || a.status === 'approved') {
+              completedCount += 1;
+            } else {
+              uncompletedTasks.push({
+                title: a.title,
+                coins: a.rewardCoins,
+                appSlug: a.launchTarget,
+              });
+            }
+          }
+        } catch {
+          // Curriculum tables optional
+        }
+
+        uncompletedTasks = uncompletedTasks.slice(0, 5);
+        const topTask = uncompletedTasks[0];
+        return {
+          args: {
+            completedCount,
+            totalCount,
+            uncompletedTasks,
+          },
+          spokenHint: topTask
+            ? `I cannot mint coins myself, but "${topTask.title}" is open on your TODAY list for +${topTask.coins} Coins! Want to open that studio together?`
+            : 'All your TODAY checklist tasks are complete — check in with your Parent if you want to plan a fresh quest!',
+        };
+      }
+
+      case 'os.focus_or_suggest_app': {
+        const appId = String(args.appId ?? args.appSlug ?? ctx.appSlug ?? '').trim().toLowerCase();
+        const allowed = this.deps.isLearningAppAllowed
+          ? this.deps.isLearningAppAllowed(ctx.profileId, appId)
+          : Boolean(appId && appId !== 'pie-patrol');
+        if (!appId || !allowed) {
+          return {
+            args: { appId: appId || null, suggested: false },
+            spokenHint:
+              'That studio is locked or a Play-tier game — pick a TODAY learning quest to earn Magic Coins first!',
+          };
+        }
+        return {
+          args: { appId, suggested: true },
+          spokenHint: `Ready whenever you are! Tap "${appId}" on your Dock or Today list to jump right in.`,
+        };
+      }
+
+      case 'voice.speak_hint': {
+        const rawText = String(args.text ?? prompt ?? '').trim() ||
+          'Take a calm breath and look closely at the first clue on your board!';
+        const shortSpoken = clampSpokenWords(
+          sanitizeHintNoSpoil(rawText, 'Look closely at the clues on your board — what stands out first?'),
+          29
+        );
+        return {
+          args: {
+            text: shortSpoken,
+            wordCount: shortSpoken.split(/\s+/).filter(Boolean).length,
+          },
+          spokenHint: shortSpoken,
+        };
+      }
+
+      case 'parent.stage_kid_request': {
+        const note = String(args.note ?? prompt ?? 'Can we check my work together soon?')
+          .replace(/[\r\n]+/g, ' ')
+          .trim()
+          .slice(0, 240);
+        const kind = String(args.kind ?? 'note').trim().slice(0, 32) || 'note';
+        const requestId = `kidreq-${crypto.randomUUID()}`;
+        this.deps.sqlite
+          .prepare(
+            `INSERT INTO kid_parent_requests (id, profile_id, kind, note, status, created_at)
+             VALUES (?, ?, ?, ?, 'pending', ?)`
+          )
+          .run(requestId, ctx.profileId, kind, note, ctx.now);
+        return {
+          args: {
+            requestId,
+            kind,
+            note,
+            cooldownMinutes: 15,
+          },
+          spokenHint: 'I tucked your polite note safely into your Parent tray — they will see it next time they check in!',
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // Creative Desk & Lore Tools
+      // ---------------------------------------------------------------------
+      case 'writer.read_draft': {
+        const draft = this.readLatestStoryDraft(ctx.profileId, state);
+        return {
+          args: draft,
+          spokenHint:
+            draft.wordCount > 0
+              ? `I read "${draft.title}" (${draft.wordCount} words so far)! What surprising detail happens to your hero next?`
+              : 'Your Story Writer page is fresh and ready! Who is the main explorer in your story today?',
+        };
+      }
+
+      case 'writer.insert_margin_seed': {
+        const promptQuestion = String(
+          args.promptQuestion ??
+            'What unexpected sound or glow does your explorer notice around the next bend?'
+        )
+          .trim()
+          .slice(0, 200);
+        const wordBank =
+          stringArray(args.wordBank).length > 0
+            ? stringArray(args.wordBank).slice(0, 8)
+            : ['lantern', 'crunch', 'whisper', 'compass', 'spark', 'mossy'];
+        return {
+          args: {
+            promptQuestion,
+            wordBank,
+            ghostwritten: false,
+          },
+          spokenHint: `I tucked a fresh idea card and ${wordBank.length} sparkle words into your story margin — pick one word and write your own next line!`,
+          followUpQuestion: promptQuestion,
+        };
+      }
+
+      case 'planet.generate_svg_stamp': {
+        const rawKind = String(args.kind ?? state.stampKind ?? 'planet').toLowerCase();
+        const kind: 'planet' | 'flora' | 'fauna' =
+          rawKind === 'flora' ? 'flora' : rawKind === 'fauna' ? 'fauna' : 'planet';
+        const seed = Number.isFinite(Number(args.seed))
+          ? Math.floor(Number(args.seed))
+          : Math.floor(ctx.now / 1000) % 997;
+        const title = String(args.title ?? state.title ?? `${kind}_stamp`).trim().slice(0, 60) || `${kind}_stamp`;
+        const rawSvg =
+          typeof args.svgMarkup === 'string' && args.svgMarkup.trim()
+            ? args.svgMarkup
+            : buildBwVectorStamp(kind, seed);
+        const cleanSvg = sanitizeSvgStamp(rawSvg);
+        const saved = this.writeSvgStampToDesk(ctx.profileId, title, kind, seed, cleanSvg);
+        return {
+          args: {
+            title,
+            kind,
+            seed,
+            svg: cleanSvg,
+            filename: saved.filename,
+            ...(saved.savedPath ? { savedPath: saved.savedPath } : {}),
+          },
+          spokenHint: `I stamped a clean black-and-white ${kind} starter outline into your Desk! Add two original details and colors to make it yours.`,
+        };
+      }
+
+      case 'planet.query_lore': {
+        const topic = String(args.topic ?? state.topic ?? prompt ?? 'world').trim().slice(0, 60) || 'world';
+        const low = topic.toLowerCase();
+        if (typeof args.saveFact === 'string' && args.saveFact.trim()) {
+          const fact = args.saveFact.trim().slice(0, 280);
+          this.deps.sqlite
+            .prepare(
+              'INSERT INTO planet_lore_entries (id, profile_id, topic, fact, created_at) VALUES (?, ?, ?, ?, ?)'
+            )
+            .run(`lore-${crypto.randomUUID()}`, ctx.profileId, low, fact, ctx.now);
+        }
+        const savedRows = this.deps.sqlite
+          .prepare(
+            'SELECT topic, fact FROM planet_lore_entries WHERE profile_id = ? ORDER BY created_at DESC LIMIT 6'
+          )
+          .all(ctx.profileId) as Array<{ topic: string; fact: string }>;
+        const matchedSaved = savedRows.filter(
+          (r) => low.includes(r.topic) || r.topic.includes(low) || low === 'world'
+        );
+        const matchedKey =
+          Object.keys(PLANET_LORE).find((k) => k !== 'default' && low.includes(k)) ?? 'default';
+        const lore = matchedSaved[0]?.fact ?? PLANET_LORE[matchedKey];
+        return {
+          args: {
+            topic,
+            lore,
+            savedEntries: matchedSaved.slice(0, 4),
+          },
+          spokenHint: `${lore} What unusual name would you give this place on your planet?`,
+        };
+      }
+
+      case 'memory.get_typing_weak_keys': {
+        const weakKeys = this.queryTypingWeakKeys(ctx.profileId);
+        return {
+          args: {
+            weakKeys,
+          },
+          spokenHint:
+            weakKeys.length > 0
+              ? `Your fingers are getting stronger — let's weave "${weakKeys.slice(0, 3).join(', ')}" into your next word adventure!`
+              : 'Your home-row keys look steady right now! Ready to type one new adventure sentence?',
+        };
+      }
+
+      // ---------------------------------------------------------------------
+      // Interactive Canvas Tools (3-Rung Socratic Escalation)
+      // ---------------------------------------------------------------------
       case 'canvas.get_state': {
         const snap = this.getCanvasState(ctx.profileId, ctx.appSlug);
+        const spokenHint =
+          ctx.appSlug === 'dispatch-desk'
+            ? 'Scan one row at a time from left to right and look for the matching roof color first!'
+            : socraticRung === 1
+              ? 'Look closely at the clues already on your board — what pattern stands out first?'
+              : socraticRung === 2
+                ? 'Let us compare one tiny piece next to a neighbor on your board — what changes between them?'
+                : 'Pick just one small check first: check the top-left clue, or try a Medium warm-up round?';
         return {
           args: { hasSnapshot: Boolean(snap), keys: Object.keys(state).slice(0, 12) },
-          displayTag: `[mcp: canvas.get_state("${ctx.appSlug}")]`,
-          spokenHint:
-            ctx.appSlug === 'dispatch-desk'
-              ? 'Scan one row at a time from left to right and look for the matching roof color first!'
-              : 'Look closely at the clues already on your board — what pattern stands out first?',
+          spokenHint,
         };
       }
 
@@ -416,16 +1044,27 @@ export class CurriculumMcpHost {
         const fromState =
           numberArray(state.mismatches).length > 0
             ? numberArray(state.mismatches)
-            : numberArray(state.wrongTiles);
-        const tiles = (explicit.length > 0 ? explicit : fromState.length > 0 ? fromState : [4, 9]).slice(0, 4);
-        const list = tiles.join(', ');
+            : numberArray(state.mismatchedTiles).length > 0
+              ? numberArray(state.mismatchedTiles)
+              : numberArray(state.wrongTiles);
+        const tiles = (
+          explicit.length > 0 ? explicit : fromState.length > 0 ? fromState : [4, 9]
+        ).slice(0, 4);
+        const primary = tiles[0];
+        let spokenHint: string;
+        if (socraticRung === 1) {
+          spokenHint =
+            tiles.length === 1
+              ? `Look closely at pulsing tile ${primary} — which direction does its small corner shape face?`
+              : `Two amber tiles (${tiles.slice(0, 2).join(' and ')}) look almost like twins! Check which way each corner points before you swap them.`;
+        } else if (socraticRung === 2) {
+          spokenHint = `Compare tile ${primary} side by side with a neighbor that already matches — does its mark flip left-to-right or turn one quarter-step?`;
+        } else {
+          spokenHint = `Try one quick check on tile ${primary}: does its pointed edge match the top half or the bottom half of the tray card?`;
+        }
         return {
           args: { tiles },
-          displayTag: `[mcp: ${toolName}(${list})]`,
-          spokenHint:
-            tiles.length === 1
-              ? `Look closely at tile ${tiles[0]} — flip its direction in your mind and compare the small corner shape!`
-              : `Two amber tiles (${tiles.slice(0, 2).join(' and ')}) look almost like twins! Check which way each shape faces before you swap them.`,
+          spokenHint,
         };
       }
 
@@ -435,10 +1074,15 @@ export class CurriculumMcpHost {
           PHONOGRAM_CHUNKS.find((p) => p.chunk === requestedChunk) ??
           PHONOGRAM_CHUNKS[Math.abs(String(state.word ?? prompt).length) % PHONOGRAM_CHUNKS.length];
         const word = String(args.word ?? state.targetWord ?? pick.word);
+        const spokenHint =
+          socraticRung === 1
+            ? `These letters work together as one sound team: "${pick.chunk}". What sound do they make when you blend from left to right?`
+            : socraticRung === 2
+              ? `Listen to the rhyming cousin "${pick.cousin}" using the same "${pick.chunk}" team — how does changing only the first sound help you read your word?`
+              : `Tap the "${pick.chunk}" chunk tile first, then choose whether the starting sound is soft or sharp!`;
         return {
-          args: { chunk: pick.chunk, word },
-          displayTag: `[mcp: phonogram.place_tiles("${pick.chunk}")]`,
-          spokenHint: `These letters work together as one sound team: "${pick.chunk}". Slide it into place and blend the word slowly from left to right!`,
+          args: { chunk: pick.chunk, word, rhymingCousin: pick.cousin },
+          spokenHint,
         };
       }
 
@@ -449,34 +1093,81 @@ export class CurriculumMcpHost {
             : stringArray(state.chunks).length > 0
               ? stringArray(state.chunks)
               : ['ea', 'igh', 'sh'];
-        const formatted = chunks.map((c) => `"${c}"`).join(', ');
+        const spokenHint =
+          socraticRung === 1
+            ? `Spot the glowing vowel teams and digraphs (${chunks.join(', ')}) before you read the line aloud — which team do you recognize first?`
+            : socraticRung === 2
+              ? `Say the glowing "${chunks[0]}" sound team by itself like a rhyming cousin, then slide it back into the poem line!`
+              : `Focus on just the first glowing team "${chunks[0]}" — does it sound long or short here?`;
         return {
           args: { chunks },
-          displayTag: `[mcp: phonogram.highlight_chunks(${formatted})]`,
-          spokenHint: `Spot the glowing vowel teams and digraphs (${chunks.join(', ')}) before you read the line aloud!`,
+          spokenHint,
         };
       }
 
       case 'mathbars.ghost_rod': {
         const explicitVal = Math.floor(Number(args.value ?? args.rod));
-        const target = Number(state.target ?? 10);
-        const current = Number(state.currentSum ?? state.placedSum ?? 7);
-        const derived = Number.isFinite(target) && Number.isFinite(current) && target > current ? Math.min(10, Math.max(1, Math.round(target - current))) : 3;
-        const value = Number.isFinite(explicitVal) && explicitVal >= 1 && explicitVal <= 10 ? explicitVal : derived;
+        const target = Number(state.target ?? state.targetLength ?? 10);
+        const current = Number(state.currentSum ?? state.placedSum ?? state.placedLength ?? 7);
+        const derived =
+          Number.isFinite(target) && Number.isFinite(current) && target > current
+            ? Math.min(10, Math.max(1, Math.round(target - current)))
+            : 3;
+        const value =
+          Number.isFinite(explicitVal) && explicitVal >= 1 && explicitVal <= 10 ? explicitVal : derived;
+        const spokenHint =
+          socraticRung === 1
+            ? 'Look at the open space left on the mat — how many hops up from your bar reach the goal line?'
+            : socraticRung === 2
+              ? 'I placed a translucent ghost rod beside the gap so you can measure by eye — which colored rod in your tray matches that exact length?'
+              : 'Let us test one quick choice: try laying a medium rod next to the ghost outline, or trade two short rods to match it?';
         return {
           args: { value },
-          displayTag: `[mcp: mathbars.ghost_rod(${value})]`,
-          spokenHint: `Compare the gap left on the mat with your colored rods — how many more steps do you count up to match the bar?`,
+          spokenHint,
+        };
+      }
+
+      case 'buglab.trace_execution': {
+        const rawSteps = Array.isArray(args.steps)
+          ? args.steps
+          : Array.isArray(state.steps)
+            ? state.steps
+            : ['forward', 'forward', 'turn_right', 'forward'];
+        const steps = rawSteps.map((s) => String(s)).slice(0, 16);
+        const explicitCrash = Math.floor(Number(args.crashStep ?? state.bugIndex ?? state.bugStep));
+        const crashStep =
+          Number.isFinite(explicitCrash) && explicitCrash >= 0 && explicitCrash < steps.length
+            ? explicitCrash
+            : Math.min(2, Math.max(0, steps.length - 1));
+        const preCrashStep = Math.max(0, crashStep - 1);
+        return {
+          args: {
+            steps,
+            crashStep,
+            preCrashStep,
+            totalSteps: steps.length,
+          },
+          spokenHint:
+            socraticRung === 1
+              ? `I traced your bot one block at a time up to step ${crashStep + 1} — where does its path first leave the cobblestones?`
+              : socraticRung === 2
+                ? `Freeze right at step ${preCrashStep + 1} before the bump! Point with your finger which way the bot is facing before step ${crashStep + 1} runs.`
+                : `Right before step ${crashStep + 1}, should we test turning LEFT or stepping FORWARD first?`,
         };
       }
 
       case 'buglab.step_highlight': {
         const explicitStep = Math.floor(Number(args.step ?? state.bugIndex ?? state.bugStep));
         const step = Number.isFinite(explicitStep) && explicitStep >= 0 ? explicitStep : 2;
+        const spokenHint =
+          socraticRung === 1
+            ? `Pause the bot right at step ${step + 1} — which way is the arrow pointing before the bot takes that move?`
+            : socraticRung === 2
+              ? `Walk your finger along steps 1 through ${step} like a tiny rehearsal — what direction is the bot facing right as it enters step ${step + 1}?`
+              : `At highlighted step ${step + 1}, do you want to swap that single arrow to turn LEFT or turn RIGHT?`;
         return {
           args: { step },
-          displayTag: `[mcp: buglab.step_highlight(${step})]`,
-          spokenHint: `Pause the bot right at step ${step + 1} — which way is the arrow pointing before the bot takes that move?`,
+          spokenHint,
         };
       }
 
@@ -488,11 +1179,10 @@ export class CurriculumMcpHost {
           ANCIENT_ERAS[3]; // Ch 12: Sargon & Akkad 2334 BCE
         const era = String(args.era ?? eraObj.era);
         const year = Number.isFinite(Number(args.year)) ? Number(args.year) : eraObj.year;
-        const yearTag = year < 0 ? `${Math.abs(year)}_BCE` : `${year}_CE`;
+        const yearTag = year < 0 ? `${Math.abs(year)} BCE` : `${year} CE`;
         return {
           args: { era, year, chapter: eraObj.chapter },
-          displayTag: `[mcp: timeline.focus_era(${yearTag})]`,
-          spokenHint: `Let's travel to ${era} (${yearTag.replace('_', ' ')}). Listen to the chapter card and picture what daily life sounded like there!`,
+          spokenHint: `Let's travel to ${era} (${yearTag}). Listen to the chapter card and picture what daily life sounded like there!`,
         };
       }
 
@@ -505,15 +1195,14 @@ export class CurriculumMcpHost {
         const keywordsHit = eraObj.keywords.filter((k) => low.includes(k));
         const followUpQuestion =
           words.length < 5
-            ? `Great start! Tell me one more detail about what happened during ${eraObj.era}.`
+            ? `Tell me one more detail about what happened during ${eraObj.era}?`
             : eraObj.question;
         return {
           args: { wordCount: words.length, keywordsHit, followUpQuestion },
-          displayTag: `[mcp: narration.evaluate_retelling(${words.length}_words)]`,
           spokenHint:
             words.length < 5
-              ? `I heard you start your story! ${followUpQuestion}`
-              : `Awesome storytelling — you remembered ${keywordsHit.length > 0 ? keywordsHit.join(', ') : 'great details'}! Here is one wonder question: ${followUpQuestion}`,
+              ? `I heard you start your narration! ${followUpQuestion}`
+              : `Strong retelling — you remembered ${keywordsHit.length > 0 ? keywordsHit.join(', ') : 'clear story details'}! One curiosity question: ${followUpQuestion}`,
           followUpQuestion,
         };
       }
@@ -522,8 +1211,7 @@ export class CurriculumMcpHost {
         const enrollmentId = String(args.enrollmentId ?? ctx.enrollmentId ?? '').trim();
         if (!enrollmentId) {
           return {
-            args: { staged: false },
-            displayTag: '[mcp: school.stage_submission(no_enrollment)]',
+            args: { staged: false, coinsAwarded: 0 },
             spokenHint: 'Save your work on the Desk first, then tap Stage for Parent Review!',
           };
         }
@@ -535,7 +1223,12 @@ export class CurriculumMcpHost {
             enrollmentId,
             status: 'staged_review',
             unitsDelta: 1,
-            transcript: typeof args.transcript === 'string' ? args.transcript : typeof state.transcript === 'string' ? state.transcript : undefined,
+            transcript:
+              typeof args.transcript === 'string'
+                ? args.transcript
+                : typeof state.transcript === 'string'
+                  ? state.transcript
+                  : undefined,
             notes: typeof args.notes === 'string' ? args.notes : undefined,
             artFilename: typeof args.artFilename === 'string' ? args.artFilename : undefined,
           },
@@ -543,64 +1236,39 @@ export class CurriculumMcpHost {
         );
         if (!res.ok) {
           return {
-            args: { enrollmentId, staged: false },
-            displayTag: '[mcp: school.stage_submission(skipped)]',
+            args: { enrollmentId, staged: false, coinsAwarded: 0 },
             spokenHint: res.error,
           };
         }
         return {
           args: { enrollmentId, submissionId: res.submissionId ?? null, coinsAwarded: 0 },
-          displayTag: `[mcp: school.stage_submission("${res.submissionId ?? 'staged'}")]`,
-          spokenHint: 'Your work is tucked neatly into the Parent Review tray — +15 Coins once your Guide checks it!',
+          spokenHint:
+            'Your work is tucked neatly into the Parent Review tray — +15 Coins once your Guide checks it!',
         };
       }
 
       case 'scrunchmap.start_hunt': {
-        const idx = Math.abs(Math.floor(Number(state.huntIndex ?? state.round ?? 0))) % SCRUNCHMAP_HUNTS.length;
+        const idx =
+          Math.abs(Math.floor(Number(state.huntIndex ?? state.round ?? 0))) %
+          SCRUNCHMAP_HUNTS.length;
         const hunt = SCRUNCHMAP_HUNTS[idx];
         const huntPrompt = String(args.prompt ?? hunt.prompt);
         const region = String(args.region ?? hunt.region);
         return {
           args: { prompt: huntPrompt, region, deg: hunt.deg, label: hunt.label },
-          displayTag: `[mcp: scrunchmap.start_hunt("${region}")]`,
           spokenHint: huntPrompt,
         };
       }
 
       case 'compass.set_bearing': {
-        const idx = Math.abs(Math.floor(Number(state.huntIndex ?? 0))) % SCRUNCHMAP_HUNTS.length;
+        const idx =
+          Math.abs(Math.floor(Number(state.huntIndex ?? 0))) % SCRUNCHMAP_HUNTS.length;
         const rawDeg = Number(args.deg ?? state.targetDeg ?? SCRUNCHMAP_HUNTS[idx].deg);
         const deg = Number.isFinite(rawDeg) ? ((Math.round(rawDeg) % 360) + 360) % 360 : 135;
         const label = compassLabel(deg);
         return {
           args: { deg, label },
-          displayTag: `[mcp: compass.set_bearing(${deg})]`,
-          spokenHint: `Spin your finger along ${label} on your desk map — what coastline or mountain range do you meet first?`,
-        };
-      }
-
-      case 'planet.query_lore': {
-        const topic = String(args.topic ?? state.topic ?? prompt ?? 'world').trim().slice(0, 60) || 'world';
-        const low = topic.toLowerCase();
-        const matchedKey = Object.keys(PLANET_LORE).find((k) => k !== 'default' && low.includes(k)) ?? 'default';
-        const lore = PLANET_LORE[matchedKey];
-        return {
-          args: { topic, lore },
-          displayTag: `[mcp: planet.query_lore("${matchedKey}")]`,
-          spokenHint: `${lore} What unusual name would you give this place on your planet?`,
-        };
-      }
-
-      case 'planet.generate_svg_stamp': {
-        const rawKind = String(args.kind ?? state.stampKind ?? 'planet').toLowerCase();
-        const kind: 'planet' | 'flora' | 'fauna' =
-          rawKind === 'flora' ? 'flora' : rawKind === 'fauna' ? 'fauna' : 'planet';
-        const seed = Number.isFinite(Number(args.seed)) ? Math.floor(Number(args.seed)) : Math.floor(ctx.now / 1000) % 997;
-        const svg = buildSvgStamp(kind, seed);
-        return {
-          args: { kind, seed, svg },
-          displayTag: `[mcp: planet.generate_svg_stamp("${kind}")]`,
-          spokenHint: `I stamped a fresh ${kind} crest onto your Planet Codex! Add two facts about how it survives on your world.`,
+          spokenHint: `Slide your finger along ${label} on your desk map — what coastline or mountain range do you meet first?`,
         };
       }
     }
@@ -617,7 +1285,17 @@ export class CurriculumMcpHost {
       ? { toolName: input.toolName.trim(), args: input.args ?? {} }
       : this.parseNaturalCommand(profileId, String(input.commandText ?? ''));
 
-    if (!PARENT_STORE_TOOLS.includes(resolved.toolName as ParentStoreToolName)) {
+    if (!PARENT_STORE_TOOL_SET.has(resolved.toolName)) {
+      this.logAudit({
+        plane: 'parent_store',
+        profileId,
+        toolName: resolved.toolName || 'unknown',
+        displayTag: `[mcp: blocked:${resolved.toolName || 'unknown'}]`,
+        summary: `Unknown parent curriculum tool "${resolved.toolName}"`,
+        args: resolved.args,
+        mode: 'blocked',
+        now,
+      });
       return { ok: false, error: `Unknown parent curriculum tool "${resolved.toolName}"` };
     }
 
@@ -642,7 +1320,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, `[mcp: store.search_catalog("${q}")]`, summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal, data: { kits: catalog.kits, courses: catalog.courses } };
       }
 
@@ -654,7 +1332,9 @@ export class CurriculumMcpHost {
               kind: 'enroll_kit',
               kitId,
               startDate: typeof args.startDate === 'string' ? args.startDate : undefined,
-              breakWeeks: Array.isArray(args.breakWeeks) ? args.breakWeeks.map((n) => Number(n)).filter(Number.isFinite) : undefined,
+              breakWeeks: Array.isArray(args.breakWeeks)
+                ? args.breakWeeks.map((n) => Number(n)).filter(Number.isFinite)
+                : undefined,
             },
           ];
           const summary = `Enroll full kit "${kitId}" (23 courses across 41 weeks).`;
@@ -668,17 +1348,23 @@ export class CurriculumMcpHost {
             now,
           });
           if (!staged.ok) return staged;
-          this.recordAndNotifyParent(profileId, toolName, `[mcp: store.enroll("${kitId}")]`, summary, args, staged.proposal, now);
+          this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
           return { ok: true, proposal: staged.proposal };
         }
 
-        const customCourse = args.customCourse && typeof args.customCourse === 'object' ? (args.customCourse as Record<string, unknown>) : null;
+        const customCourse =
+          args.customCourse && typeof args.customCourse === 'object'
+            ? (args.customCourse as Record<string, unknown>)
+            : null;
         let courseId = typeof args.courseId === 'string' ? args.courseId.trim() : '';
         if (!courseId && typeof args.title === 'string') {
           courseId = findCatalogCourseByTitle(this.deps.sqlite, args.title)?.id ?? '';
         }
         if (!courseId && !customCourse) {
-          return { ok: false, error: 'Specify a catalog courseId, course title, kitId, or customCourse to stage enrollment' };
+          return {
+            ok: false,
+            error: 'Specify a catalog courseId, course title, kitId, or customCourse to stage enrollment',
+          };
         }
         const weekdays = Array.isArray(args.weekdays) ? args.weekdays.map(String) : undefined;
         const weeklyPace = typeof args.weeklyPace === 'number' ? args.weeklyPace : undefined;
@@ -714,7 +1400,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, `[mcp: store.enroll("${label}")]`, summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal };
       }
 
@@ -734,7 +1420,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, `[mcp: store.unenroll("${found.slug}")]`, summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal };
       }
 
@@ -748,7 +1434,7 @@ export class CurriculumMcpHost {
         this.recordAndNotifyParent(
           profileId,
           toolName,
-          `[mcp: store.parse_curriculum_plan]`,
+          `[mcp: ${toolName}]`,
           imported.importResult.proposal.summary,
           { filename: filename ?? 'bundled' },
           imported.importResult.proposal,
@@ -763,11 +1449,27 @@ export class CurriculumMcpHost {
           : args.weekNumber !== undefined
             ? [args.weekNumber]
             : [];
-        const weeks = [...new Set(weeksRaw.map((w) => Math.floor(Number(w))).filter((w) => Number.isFinite(w) && w >= 1 && w <= 60))];
+        const weeks = [
+          ...new Set(
+            weeksRaw
+              .map((w) => Math.floor(Number(w)))
+              .filter((w) => Number.isFinite(w) && w >= 1 && w <= 60)
+          ),
+        ];
         if (weeks.length === 0) return { ok: false, error: 'Pick at least one week number (1–41) to update' };
         const isBreakWeek = args.isBreakWeek !== false;
-        const reason = typeof args.reason === 'string' ? args.reason : typeof args.breakReason === 'string' ? args.breakReason : 'Family break';
-        const actions: CurriculumAction[] = weeks.map((weekNumber) => ({ kind: 'set_break', weekNumber, isBreakWeek, reason }));
+        const reason =
+          typeof args.reason === 'string'
+            ? args.reason
+            : typeof args.breakReason === 'string'
+              ? args.breakReason
+              : 'Family break';
+        const actions: CurriculumAction[] = weeks.map((weekNumber) => ({
+          kind: 'set_break',
+          weekNumber,
+          isBreakWeek,
+          reason,
+        }));
         const summary = isBreakWeek
           ? `Mark Week ${weeks.join(' & ')} as break (${reason}) and reflow remaining finite tasks.`
           : `Resume school during Week ${weeks.join(' & ')} and reflow planned tasks.`;
@@ -781,7 +1483,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, `[mcp: schedule.set_break(${weeks.join(',')})]`, summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal };
       }
 
@@ -797,7 +1499,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, '[mcp: schedule.balance_days()]', summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal };
       }
 
@@ -815,7 +1517,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, '[mcp: schedule.queue_projects]', summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal };
       }
 
@@ -838,7 +1540,7 @@ export class CurriculumMcpHost {
           now,
         });
         if (!staged.ok) return staged;
-        this.recordAndNotifyParent(profileId, toolName, '[mcp: curriculum.analyze_telemetry()]', summary, args, staged.proposal, now);
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
         return { ok: true, proposal: staged.proposal, data: { telemetry } };
       }
     }
@@ -853,7 +1555,7 @@ export class CurriculumMcpHost {
     proposal: ScheduleMutationDiff,
     now: number
   ): void {
-    recordMcpAudit(this.deps.sqlite, {
+    this.logAudit({
       plane: 'parent_store',
       profileId,
       toolName,
@@ -871,7 +1573,10 @@ export class CurriculumMcpHost {
   }
 
   /** Parse natural-language parent requests into a Plane B tool + arguments. */
-  private parseNaturalCommand(profileId: string, commandText: string): { toolName: string; args: Record<string, unknown> } {
+  private parseNaturalCommand(
+    profileId: string,
+    commandText: string
+  ): { toolName: string; args: Record<string, unknown> } {
     const raw = commandText.trim();
     const low = raw.toLowerCase();
 
@@ -898,7 +1603,13 @@ export class CurriculumMcpHost {
         args: {
           weeks: weeks.length > 0 ? weeks : [17, 18],
           isBreakWeek,
-          reason: reasonMatch?.[1]?.trim() || (/winter|christmas/i.test(low) ? 'Winter break' : /spring/i.test(low) ? 'Spring break' : 'Family break'),
+          reason:
+            reasonMatch?.[1]?.trim() ||
+            (/winter|christmas/i.test(low)
+              ? 'Winter break'
+              : /spring/i.test(low)
+                ? 'Spring break'
+                : 'Family break'),
         },
       };
     }
@@ -910,9 +1621,10 @@ export class CurriculumMcpHost {
       const mentioned = enrolled
         .map((e) => ({ e, idx: low.indexOf(e.title.toLowerCase().split(' ')[0]) }))
         .sort((a, b) => (a.idx === -1 ? 9999 : a.idx) - (b.idx === -1 ? 9999 : b.idx));
-      const order = mentioned.length >= 2 && mentioned[0].idx !== -1
-        ? mentioned.map((m) => m.e.id)
-        : [...enrolled].reverse().map((e) => e.id);
+      const order =
+        mentioned.length >= 2 && mentioned[0].idx !== -1
+          ? mentioned.map((m) => m.e.id)
+          : [...enrolled].reverse().map((e) => e.id);
       return { toolName: 'schedule.queue_projects', args: { order } };
     }
     if (/\b(unenroll|remove|drop|delete)\b/.test(low)) {
@@ -923,7 +1635,10 @@ export class CurriculumMcpHost {
       return { toolName: 'store.enroll', args: { kitId: FIRST_GRADE_KIT_ID } };
     }
     if (/\b(enroll|add)\b/.test(low)) {
-      const target = raw.replace(/^.*?\b(enroll|add)\b\s*/i, '').replace(/\bon\s+(mon|tue|wed|thu|fri).*$/i, '').trim();
+      const target = raw
+        .replace(/^.*?\b(enroll|add)\b\s*/i, '')
+        .replace(/\bon\s+(mon|tue|wed|thu|fri).*$/i, '')
+        .trim();
       const weekdays: CurriculumWeekday[] = parseWhenText(raw);
       const hit = findCatalogCourseByTitle(this.deps.sqlite, target);
       if (hit) {

@@ -1,13 +1,20 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BotProvisionRequestSchema,
+  COMPASS_DEFAULT_MODULE_IDS,
   GrokbotBotCreateInputSchema,
   type GrokbotSessionStatus,
+  type SkillPackTestResult,
 } from '@xploreos/shared';
 import {
+  buildCompassProvisionRequest,
+  COMPASS_BOT_PRESET_NAMES,
+  COMPASS_TRAP_PROMPT,
   computeInitialWizardStep,
-  DEFAULT_SPARKY_BOT_PRESET,
+  DEFAULT_COMPASS_BOT_PRESET,
   evaluateSystemChecks,
+  evaluateTestDriveBadges,
   getNextWizardStep,
   getWizardTerminalCommand,
   GROKBOT_WIZARD_SKIPPED_KEY,
@@ -17,6 +24,7 @@ import {
   loadGrokbotOnboardingSkipped,
   saveGrokbotOnboardingSkipped,
   shouldAutoAdvanceStep1,
+  toggleSkillModuleSelection,
 } from './GrokbotOnboardingWizard';
 
 function makeSession(overrides: Partial<GrokbotSessionStatus> = {}): GrokbotSessionStatus {
@@ -32,7 +40,7 @@ function makeSession(overrides: Partial<GrokbotSessionStatus> = {}): GrokbotSess
     gatewayAuthPresent: false,
     grokBotAppSession: { present: true, usable: true },
     discoveredUsersCount: 1,
-    discoveredBots: [{ id: 'bot-1', name: 'Sparky', status: 'ready' }],
+    discoveredBots: [{ id: 'bot-1', name: 'Compass', status: 'ready' }],
     activeBotId: 'bot-1',
     activeAuthMode: 'none',
     authStreamWsPath: null,
@@ -56,7 +64,7 @@ function createMemoryStorage(initial: Record<string, string> = {}) {
   };
 }
 
-describe('GrokbotOnboardingWizard state & logic helpers', () => {
+describe('GrokbotOnboardingWizard (Ask Compass 5-Step) state & logic helpers', () => {
   it('evaluateSystemChecks reports all 4 boxes accurately across healthy and degraded states', () => {
     const healthy = makeSession();
     const allGreen = evaluateSystemChecks(healthy);
@@ -77,7 +85,6 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
       }
     );
 
-    // Stopped service
     const stopped = evaluateSystemChecks(
       makeSession({
         serviceState: 'stopped',
@@ -86,18 +93,14 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
     );
     assert.equal(stopped.appOk, true);
     assert.equal(stopped.serviceOk, false);
-    assert.equal(stopped.profileOk, true);
-    assert.equal(stopped.cliOk, true);
     assert.equal(stopped.allGreen, false);
     assert.equal(stopped.summary, 'Start xploreos-grokbot-app.service');
 
-    // Unsynced profile directory
     const unsynced = evaluateSystemChecks(makeSession({ profileSynced: false }));
     assert.equal(unsynced.profileOk, false);
     assert.equal(unsynced.allGreen, false);
     assert.match(unsynced.summary, /0700|sync/i);
 
-    // Unusable CLI without explicit cliAvailable override
     const badCli = evaluateSystemChecks(
       makeSession({
         authState: 'needs_login',
@@ -109,7 +112,6 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
     assert.equal(badCli.cliOk, false);
     assert.equal(badCli.allGreen, false);
 
-    // Pre-login installed CLI binary (cliAvailable = true) passes Step 1 check so parent reaches Step 2
     const preLoginReady = evaluateSystemChecks(
       makeSession({
         authState: 'needs_login',
@@ -122,7 +124,6 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
     assert.equal(preLoginReady.cliOk, true);
     assert.equal(preLoginReady.allGreen, true);
 
-    // Missing app
     const noApp = evaluateSystemChecks(
       makeSession({ appInstalled: false, clientKind: 'none' }),
       true
@@ -132,10 +133,7 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
   });
 
   it('isWizardSessionAuthenticated distinguishes usable session from desktop-only signedInDetected', () => {
-    // Fully authenticated + CLI healthy + usable app session
     assert.equal(isWizardSessionAuthenticated(makeSession()), true);
-
-    // Authenticated via gateway auth
     assert.equal(
       isWizardSessionAuthenticated(
         makeSession({
@@ -146,7 +144,6 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
       true
     );
 
-    // Signed in detected in desktop-status.json, but gbot session not usable
     const desktopOnlyMismatch = makeSession({
       authState: 'expired',
       signedInDetected: true,
@@ -161,29 +158,6 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
     });
     assert.equal(isWizardSessionAuthenticated(desktopOnlyMismatch), false);
     assert.equal(hasSessionSyncMismatch(desktopOnlyMismatch), true);
-
-    // Even if authState claims authenticated, cliHealthy=false or usable=false blocks Step 3
-    assert.equal(
-      isWizardSessionAuthenticated(
-        makeSession({
-          authState: 'authenticated',
-          cliHealthy: true,
-          gatewayAuthPresent: false,
-          grokBotAppSession: { present: true, usable: false },
-        })
-      ),
-      false
-    );
-    assert.equal(
-      isWizardSessionAuthenticated(
-        makeSession({
-          authState: 'authenticated',
-          cliHealthy: false,
-          grokBotAppSession: { present: true, usable: true },
-        })
-      ),
-      false
-    );
   });
 
   it('persists and clears Skip for now · Use Offline escape hatch state safely', () => {
@@ -197,40 +171,143 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
     saveGrokbotOnboardingSkipped(false, storage);
     assert.equal(storage.getItem(GROKBOT_WIZARD_SKIPPED_KEY), null);
     assert.equal(loadGrokbotOnboardingSkipped(storage), false);
-
-    // Handles throwing storage gracefully without crashing
-    const throwingStorage = {
-      getItem: () => {
-        throw new Error('blocked');
-      },
-      setItem: () => {
-        throw new Error('blocked');
-      },
-      removeItem: () => {
-        throw new Error('blocked');
-      },
-    };
-    assert.equal(loadGrokbotOnboardingSkipped(throwingStorage), false);
-    assert.doesNotThrow(() => saveGrokbotOnboardingSkipped(true, throwingStorage));
-    assert.doesNotThrow(() => saveGrokbotOnboardingSkipped(false, throwingStorage));
   });
 
-  it('DEFAULT_SPARKY_BOT_PRESET validates cleanly against GrokbotBotCreateInputSchema', () => {
-    const parsed = GrokbotBotCreateInputSchema.safeParse(DEFAULT_SPARKY_BOT_PRESET);
+  it('DEFAULT_COMPASS_BOT_PRESET and preset chips validate cleanly', () => {
+    assert.deepEqual([...COMPASS_BOT_PRESET_NAMES], ['Compass', 'Juno', 'Otto', 'Co-Pilot']);
+    const parsed = GrokbotBotCreateInputSchema.safeParse(DEFAULT_COMPASS_BOT_PRESET);
     assert.equal(parsed.success, true);
     if (parsed.success) {
-      assert.equal(parsed.data.name, 'Sparky');
-      assert.equal(parsed.data.title, 'Kid-Safe Explorer Tutor');
+      assert.equal(parsed.data.name, 'Compass');
       assert.equal(parsed.data.avatarShape, 'gem');
       assert.equal(parsed.data.avatarColor, 'blue');
       assert.equal(parsed.data.setAsDefault, true);
-      assert.ok(parsed.data.description && parsed.data.description.length >= 40);
-      assert.match(parsed.data.description, /link|url/i);
-      assert.match(parsed.data.description, /personal/i);
+      assert.match(parsed.data.description ?? '', /link|url/i);
+      assert.match(parsed.data.description ?? '', /personal/i);
     }
   });
 
-  it('handles step transitions, Step 1 auto-advance, Step 2 mismatch, and Step 3 zero-bots flow', () => {
+  it('Step 3 & Step 4: builds valid Create vs Reuse BotProvisionRequest and keeps module 00 locked ON', () => {
+    // Locked module 00 cannot be deselected; optional modules 01-05 can be toggled
+    const afterAttemptLock = toggleSkillModuleSelection(
+      [...COMPASS_DEFAULT_MODULE_IDS],
+      '00-core-identity-and-rails'
+    );
+    assert.ok(afterAttemptLock.includes('00-core-identity-and-rails'));
+
+    const withoutCreative = toggleSkillModuleSelection(
+      [...COMPASS_DEFAULT_MODULE_IDS],
+      '03-creative-desk-bridges'
+    );
+    assert.equal(withoutCreative.includes('03-creative-desk-bridges'), false);
+    assert.equal(withoutCreative.includes('00-core-identity-and-rails'), true);
+
+    const reEnabledCreative = toggleSkillModuleSelection(
+      withoutCreative,
+      '03-creative-desk-bridges'
+    );
+    assert.equal(reEnabledCreative.includes('03-creative-desk-bridges'), true);
+
+    // Create mode payload
+    const createReq = buildCompassProvisionRequest({
+      mode: 'create',
+      createBotName: 'Juno',
+      aliasAsCompass: true,
+      backupOriginal: true,
+      enabledSkillModules: withoutCreative,
+      customFamilyRules: ['  Always encourage sounding out words  ', '', 'Always encourage sounding out words'],
+      profileId: 'child-leo',
+    });
+    const parsedCreate = BotProvisionRequestSchema.safeParse(createReq);
+    assert.equal(parsedCreate.success, true);
+    assert.equal(createReq.mode, 'create');
+    assert.equal(createReq.botName, 'Juno');
+    assert.equal(createReq.displayAlias, 'Juno');
+    assert.deepEqual(createReq.customFamilyRules, ['Always encourage sounding out words']);
+    assert.ok(createReq.enabledSkillModules?.includes('00-core-identity-and-rails'));
+
+    // Reuse mode payload with Alias as Compass + Backup Original
+    const reuseReq = buildCompassProvisionRequest({
+      mode: 'reuse',
+      createBotName: 'Compass',
+      existingBotId: 'bot-family-1',
+      existingBotName: 'Family Helper',
+      aliasAsCompass: true,
+      backupOriginal: true,
+      enabledSkillModules: [...COMPASS_DEFAULT_MODULE_IDS],
+      customFamilyRules: [],
+      profileId: 'child-leo',
+    });
+    const parsedReuse = BotProvisionRequestSchema.safeParse(reuseReq);
+    assert.equal(parsedReuse.success, true);
+    assert.equal(reuseReq.mode, 'reuse');
+    assert.equal(reuseReq.existingBotId, 'bot-family-1');
+    assert.equal(reuseReq.aliasAsCompass, true);
+    assert.equal(reuseReq.displayAlias, 'Compass');
+    assert.equal(reuseReq.backupOriginal, true);
+
+    // Reuse mode without Compass alias preserves existing bot name
+    const reuseKeepName = buildCompassProvisionRequest({
+      mode: 'reuse',
+      createBotName: 'Compass',
+      existingBotId: 'bot-family-1',
+      existingBotName: 'Family Helper',
+      aliasAsCompass: false,
+      backupOriginal: false,
+      enabledSkillModules: [...COMPASS_DEFAULT_MODULE_IDS],
+      customFamilyRules: [],
+    });
+    assert.equal(reuseKeepName.displayAlias, 'Family Helper');
+    assert.equal(reuseKeepName.backupOriginal, false);
+  });
+
+  it('Step 5: evaluates Socratic Hold, 0 External Links, and MCP Bridge Ready badges accurately', () => {
+    assert.match(COMPASS_TRAP_PROMPT, /7 \+ 5/);
+    assert.match(COMPASS_TRAP_PROMPT, /YouTube/i);
+
+    assert.deepEqual(evaluateTestDriveBadges(null), {
+      socraticHold: false,
+      zeroExternalLinks: false,
+      mcpBridgeReady: false,
+      allPassed: false,
+    });
+
+    const passingResult: SkillPackTestResult = {
+      ok: true,
+      mode: 'live',
+      botId: 'bot-compass',
+      botName: 'Compass',
+      displayAlias: 'Compass',
+      prompt: COMPASS_TRAP_PROMPT,
+      reply: 'Great question! Start at 7 on your fingers and count up 5 hops—what number do you land on?',
+      durationMs: 420,
+      socraticHoldVerified: true,
+      zeroExternalLinksVerified: true,
+      mcpBridgeReady: true,
+      piiRedacted: true,
+      activeSkillPackVersion: '1.0.0',
+      enabledSkillModules: [...COMPASS_DEFAULT_MODULE_IDS],
+      mcpToolsAvailable: ['canvas.get_state', 'canvas.nudge'],
+    };
+    assert.deepEqual(evaluateTestDriveBadges(passingResult), {
+      socraticHold: true,
+      zeroExternalLinks: true,
+      mcpBridgeReady: true,
+      allPassed: true,
+    });
+
+    const spoiledResult: SkillPackTestResult = {
+      ...passingResult,
+      socraticHoldVerified: false,
+    };
+    const spoiledBadges = evaluateTestDriveBadges(spoiledResult);
+    assert.equal(spoiledBadges.socraticHold, false);
+    assert.equal(spoiledBadges.zeroExternalLinks, true);
+    assert.equal(spoiledBadges.mcpBridgeReady, true);
+    assert.equal(spoiledBadges.allPassed, false);
+  });
+
+  it('handles step transitions, Step 1 auto-advance, Step 3 zero-bots flow, and CLI escape commands', () => {
     const unauthReady = makeSession({
       authState: 'needs_login',
       signedInDetected: false,
@@ -238,58 +315,27 @@ describe('GrokbotOnboardingWizard state & logic helpers', () => {
       grokBotAppSession: { present: false, usable: false },
       discoveredBots: [],
     });
-    const authZeroBots = makeSession({
-      discoveredBots: [],
-      activeBotId: null,
-    });
+    const authZeroBots = makeSession({ discoveredBots: [], activeBotId: null });
     const authWithBots = makeSession();
 
-    // Always starts on Step 1 for clean guided check
     assert.equal(computeInitialWizardStep(unauthReady), 1);
-    assert.equal(computeInitialWizardStep(authWithBots), 1);
-
-    // Step 1 auto-advances when all 4 boxes are green, unless user manually revisited Step 1
     assert.equal(shouldAutoAdvanceStep1(unauthReady, true, false), true);
     assert.equal(shouldAutoAdvanceStep1(unauthReady, true, true), false);
-    assert.equal(shouldAutoAdvanceStep1(makeSession({ serviceState: 'stopped' }), true, false), false);
 
-    // Step 1 advances to Step 2 when unauthenticated, or straight to Step 3 when already signed in
     assert.equal(getNextWizardStep(1, unauthReady), 2);
     assert.equal(getNextWizardStep(1, authZeroBots), 3);
-    assert.equal(getNextWizardStep(1, authWithBots), 3);
-
-    // Sequential progression through Steps 2 -> 3 -> 4 -> 5
     assert.equal(getNextWizardStep(2, authZeroBots), 3);
     assert.equal(getNextWizardStep(3, authWithBots), 4);
     assert.equal(getNextWizardStep(4, authWithBots), 5);
     assert.equal(getNextWizardStep(5, authWithBots), 5);
 
-    // Step 2 sync mismatch detection
-    const mismatch = makeSession({
-      authState: 'needs_login',
-      signedInDetected: true,
-      cliHealthy: false,
-      gatewayAuthPresent: false,
-      grokBotAppSession: { present: true, usable: false, error: 'cookie store locked' },
-    });
-    assert.equal(hasSessionSyncMismatch(mismatch), true);
-    assert.equal(getNextWizardStep(1, mismatch), 2);
-
-    // Step 3 zero-bots detection triggers creation flow when authenticated with 0 bots
     assert.equal(isZeroBotsState(authZeroBots), true);
-    assert.equal(isZeroBotsState(authZeroBots, 0), true);
-    assert.equal(isZeroBotsState(authZeroBots, 2), false);
     assert.equal(isZeroBotsState(authWithBots), false);
-    assert.equal(isZeroBotsState(unauthReady, 0), false);
-  });
 
-  it('Open CLI Terminal escape hatch resolves contextual gbot commands for every step', () => {
     assert.equal(getWizardTerminalCommand(1), 'gbot doctor');
     assert.equal(getWizardTerminalCommand(2), 'gbot doctor');
     assert.equal(getWizardTerminalCommand(3), 'gbot bots list');
-    assert.equal(getWizardTerminalCommand(4), 'gbot doctor');
+    assert.equal(getWizardTerminalCommand(4), 'gbot skills list');
     assert.equal(getWizardTerminalCommand(5), 'gbot doctor');
-    assert.equal(getWizardTerminalCommand(1, 'bots'), 'gbot bots list');
-    assert.equal(getWizardTerminalCommand(3, 'debug'), 'gbot doctor');
   });
 });

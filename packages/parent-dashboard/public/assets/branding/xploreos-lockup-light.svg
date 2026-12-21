@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 440" fill="none" role="img" aria-label="XploreOS — EXPLORE · EXPERIENCE · ENJOY">
+  <defs>
+    <linearGradient id="ll-blue-outer" x1="40" y1="26" x2="128" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="50%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#0284C7"/>
+    </linearGradient>
+    <linearGradient id="ll-blue-inner" x1="56" y1="30" x2="112" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="ll-orange-outer" x1="216" y1="26" x2="128" y2="230" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#EA580C"/>
+      <stop offset="100%" stop-color="#C2410C"/>
+    </linearGradient>
+    <linearGradient id="ll-orange-inner" x1="202" y1="32" x2="144" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="50%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="ll-orbit-front" x1="46" y1="184" x2="212" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="45%" stop-color="#0EA5E9"/>
+      <stop offset="72%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="ll-orbit-back" x1="176" y1="78" x2="218" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EA580C" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0.92"/>
+    </linearGradient>
+    <radialGradient id="ll-star-fill" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="32%" stop-color="#FDE68A"/>
+      <stop offset="70%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </radialGradient>
+    <linearGradient id="ll-emerald" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+    <filter id="ll-drop" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.2" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Centered Emblem -->
+  <g transform="translate(148, 12) scale(1.03125)" filter="url(#ll-drop)">
+    <path d="M 168 88 C 196 76 218 82 214 102 C 211 114 198 128 178 142" stroke="url(#ll-orbit-back)" stroke-width="6.5" stroke-linecap="round" fill="none"/>
+    <path d="M 38 26 L 68 26 C 84 26 96 34 106 50 L 146 112 C 151 120 151 136 146 144 L 106 206 C 96 222 84 230 68 230 L 38 230 L 98 134 C 102 128 102 128 98 122 L 38 26 Z" fill="url(#ll-blue-outer)"/>
+    <path d="M 52 34 L 70 34 C 82 34 91 40 99 53 L 136 114 C 140 120 140 136 136 142 L 99 203 C 91 216 82 222 70 222 L 52 222 L 108 133 C 111 128 111 128 108 123 L 52 34 Z" fill="url(#ll-blue-inner)" opacity="0.72"/>
+    <path d="M 218 26 L 188 26 C 172 26 160 34 150 50 L 110 112 C 105 120 105 136 110 144 L 150 206 C 160 222 172 230 188 230 L 218 230 L 158 134 C 154 128 154 128 158 122 L 218 26 Z" fill="url(#ll-orange-outer)"/>
+    <path d="M 204 34 L 186 34 C 174 34 165 40 157 53 L 120 114 C 116 120 116 136 120 142 L 157 203 C 165 216 174 222 186 222 L 204 222 L 148 133 C 145 128 145 128 148 123 L 204 34 Z" fill="url(#ll-orange-inner)" opacity="0.72"/>
+    <polygon points="128,32 134.5,52 128,63 121.5,52" fill="url(#ll-emerald)"/>
+    <polygon points="128,224 134.5,204 128,193 121.5,204" fill="url(#ll-emerald)"/>
+    <polygon points="28,128 48,121.5 59,128 48,134.5" fill="url(#ll-emerald)"/>
+    <polygon points="228,128 208,121.5 197,128 208,134.5" fill="url(#ll-emerald)"/>
+    <path d="M 80 134 C 50 154 38 176 50 189 C 65 204 118 190 166 158 C 198 137 219 112 214 96" stroke="url(#ll-orbit-front)" stroke-width="7.5" stroke-linecap="round" fill="none"/>
+    <path d="M 62 178 C 80 190 124 179 166 152 C 188 138 205 120 211 106" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" fill="none" opacity="0.82"/>
+    <path d="M 128 74 L 136 112 L 154 98 L 143 120 L 182 128 L 143 136 L 154 158 L 136 144 L 128 182 L 120 144 L 102 158 L 113 136 L 74 128 L 113 120 L 102 98 L 120 112 Z" fill="url(#ll-star-fill)" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="M 128 95 L 133 120 L 160 128 L 133 136 L 128 161 L 123 136 L 96 128 L 123 120 Z" fill="#FFFBEB" opacity="0.92"/>
+    <circle cx="128" cy="128" r="7" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Wordmark: Xplore (#0F172A) + OS (#0284C7) -->
+  <text
+    x="280"
+    y="356"
+    text-anchor="middle"
+    font-family="'SF Pro Rounded', 'Nunito', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif"
+    font-size="76"
+    font-weight="800"
+    letter-spacing="-1.5"
+  >
+    <tspan fill="#0F172A">Xplore</tspan><tspan fill="#0284C7">OS</tspan>
+  </text>
+
+  <!-- Tracked Uppercase Subtitle -->
+  <text
+    x="280"
+    y="404"
+    text-anchor="middle"
+    font-family="'Inter', 'SF Pro Display', 'Segoe UI', system-ui, -apple-system, sans-serif"
+    font-size="19"
+    font-weight="600"
+    letter-spacing="5.4"
+    fill="#475569"
+  >EXPLORE &#183; EXPERIENCE &#183; ENJOY</text>
+</svg>

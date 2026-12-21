@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { and, asc, desc, eq, gte, sql } from 'drizzle-orm';
 import type { BetterSQLite3Database } from 'drizzle-orm/better-sqlite3';
 import {
+  COMPASS_DEFAULT_ALIAS,
   GrokbotBotCreateInputSchema,
   GrokbotBotUpdateInputSchema,
   type AgeTheme,
@@ -35,11 +36,15 @@ import {
   type GrokBotCliCredentials,
   type GrokBotCliProbeResult,
 } from './grokbot-cli-adapter.js';
+import {
+  buildDeterministicSocraticReply,
+  determineSocraticRung,
+} from './grokbot-skill-injector.js';
 
 export { buildKidSafePromptEnvelope, redactOutboundPii };
 
 const DEFAULT_API_BASE = 'https://api2.cursor.sh';
-const DEFAULT_DISPLAY_NAME = 'Sparky';
+const DEFAULT_DISPLAY_NAME = COMPASS_DEFAULT_ALIAS;
 const DEFAULT_AVATAR_URL = '/assets/avatar-grokbot-pal.jpg';
 const DEFAULT_AGENT_ID = 'bot-sparky-tutor';
 const MAX_CURIOSITY_COINS_PER_HOUR = 30;
@@ -147,10 +152,10 @@ function createDefaultMockAgents(): GrokbotRemoteAgent[] {
   return [
     {
       agentId: 'bot-sparky-tutor',
-      name: 'Sparky the Explorer Bot',
-      title: 'Explorer Tutor',
+      name: 'Compass Explorer Guide',
+      title: 'Compass Tutor',
       description:
-        'Kid-safe age 6–7 explorer tutor for space, dinosaurs, math puzzles, and story ideas. Vault, connectors, and local-exec disabled.',
+        'Kid-safe Socratic thinking instrument for space, dinosaurs, math puzzles, and story ideas. Vault, connectors, and local-exec disabled.',
       kind: 'bot',
       avatarUrl: '/assets/avatar-grokbot-pal.jpg',
       avatarColor: 'blue',
@@ -228,6 +233,15 @@ function createDefaultMockSkills(): GrokbotSkill[] {
   ];
 }
 
+export interface RuntimeEnvelopeHookInput {
+  profileId: string;
+  userText: string;
+  ageTheme: AgeTheme;
+  childFirstName?: string;
+  attachedArtLabel?: string;
+  hintAttemptCount?: number;
+}
+
 export interface GrokbotBridgeDeps {
   db: BetterSQLite3Database<typeof schema>;
   mediaDir: string;
@@ -241,6 +255,8 @@ export interface GrokbotBridgeDeps {
   getChildFirstName?: (profileId: string) => string | undefined;
   getChildAssignment?: (profileId: string) => { agentId?: string | null; displayName?: string | null } | null;
   setChildAssignment?: (profileId: string, agentId: string | null, displayName: string | null) => void;
+  buildRuntimeEnvelope?: (input: RuntimeEnvelopeHookInput) => string;
+  getCompassDisplayAlias?: () => string | null;
 }
 
 export type GrokbotEngine = GrokbotConfig['engine'];
@@ -272,6 +288,7 @@ export interface GrokbotSendInput {
   text?: string;
   artUrl?: string;
   artName?: string;
+  hintAttemptCount?: number;
 }
 
 export interface GrokbotSendResult {
@@ -475,15 +492,18 @@ function applyAutoModeration(text: string, buddyName: string): string {
 
 function sanitizeInboundBotText(
   rawText: string,
-  guardrails: Pick<PersistedHardeningBundle, 'blockExternalLinks' | 'autoModerate'>,
+  guardrails: Pick<PersistedHardeningBundle, 'blockExternalLinks' | 'autoModerate'> & { redactPii?: boolean },
   buddyName: string,
   maxLength = 2000
 ): string {
   const input = String(rawText ?? '');
-  const cleaned = guardrails.blockExternalLinks
+  let cleaned = guardrails.blockExternalLinks
     ? sanitizeGrokbotText(input, maxLength)
     : (/<[a-z!/][^>]*>/i.test(input) ? stripHtmlToPlainText(input) : input).slice(0, maxLength).trim();
   if (!cleaned) return '';
+  if (guardrails.redactPii !== false) {
+    cleaned = redactOutboundPii(cleaned).redacted;
+  }
   return guardrails.autoModerate ? applyAutoModeration(cleaned, buddyName) : cleaned;
 }
 
@@ -635,6 +655,8 @@ export class GrokbotBridgeService {
     agentId: string | null,
     displayName: string | null
   ) => void;
+  private runtimeEnvelopeBuilder?: (input: RuntimeEnvelopeHookInput) => string;
+  private getCompassDisplayAlias?: () => string | null;
   private readonly cliAdapter: GrokBotCliAdapter;
 
   private isThinking = false;
@@ -718,6 +740,8 @@ export class GrokbotBridgeService {
     this.getChildFirstName = deps.getChildFirstName;
     this.getChildAssignment = deps.getChildAssignment;
     this.setChildAssignment = deps.setChildAssignment;
+    this.runtimeEnvelopeBuilder = deps.buildRuntimeEnvelope;
+    this.getCompassDisplayAlias = deps.getCompassDisplayAlias;
     this.cliAdapter =
       deps.cliAdapter ??
       new GrokBotCliAdapter({
@@ -725,8 +749,21 @@ export class GrokbotBridgeService {
       });
   }
 
+  setRuntimeEnvelopeBuilder(fn: (input: RuntimeEnvelopeHookInput) => string): void {
+    this.runtimeEnvelopeBuilder = fn;
+  }
+
+  setCompassDisplayAliasResolver(fn: () => string | null): void {
+    this.getCompassDisplayAlias = fn;
+  }
+
   resolveEffectiveCompanion(profileId = this.activeProfileId): GrokbotChildAssignment {
     const cfg = this.requireConfigRow();
+    const compassAlias = this.getCompassDisplayAlias?.()?.trim() || '';
+    const defaultDisplayName =
+      cfg.displayName && cfg.displayName !== 'Sparky'
+        ? cfg.displayName
+        : compassAlias || DEFAULT_DISPLAY_NAME;
     const custom = this.getChildAssignment?.(profileId);
     const customAgentId = typeof custom?.agentId === 'string' ? custom.agentId.trim() : '';
     const customDisplayName =
@@ -736,7 +773,7 @@ export class GrokbotBridgeService {
       return {
         profileId,
         agentId: customAgentId,
-        displayName: customDisplayName || this.resolveKnownAgentName(customAgentId) || cfg.displayName,
+        displayName: customDisplayName || this.resolveKnownAgentName(customAgentId) || defaultDisplayName,
         isCustom: true,
       };
     }
@@ -744,7 +781,7 @@ export class GrokbotBridgeService {
     return {
       profileId,
       agentId: cfg.allowedAgentId,
-      displayName: cfg.displayName,
+      displayName: defaultDisplayName,
       isCustom: false,
     };
   }
@@ -1733,6 +1770,7 @@ export class GrokbotBridgeService {
     agentId?: string;
     prompt: string;
     profileId?: string;
+    hintAttemptCount?: number;
   }): Promise<GrokbotTestPromptResult> {
     const prompt = String(input.prompt ?? '').trim();
     if (!prompt) {
@@ -1760,13 +1798,19 @@ export class GrokbotBridgeService {
       if (mockBot) {
         botName = mockBot.name;
       }
-      const baseReply = this.generateMockReply(botName, prompt, '').text;
+      const baseReply = this.generateMockReply(botName, prompt, '', input.hintAttemptCount).text;
       const instructionsNote = mockBot?.description?.trim()
         ? ` (Instructions: ${mockBot.description.trim().slice(0, 140)})`
         : '';
       rawReply = `[${botName}] ${baseReply}${instructionsNote}`;
     } else {
-      const outboundPrompt = this.prepareOutboundPrompt(prompt, guardrails, '', targetProfileId);
+      const outboundPrompt = this.prepareOutboundPrompt(
+        prompt,
+        guardrails,
+        '',
+        targetProfileId,
+        input.hintAttemptCount
+      );
       const preferCli = guardrails.engine !== 'connect-rpc' && this.cliAdapter.isAvailable();
 
       if (preferCli) {
@@ -2008,7 +2052,8 @@ export class GrokbotBridgeService {
           attachedArtLabel,
           botMsgId,
           emitStreamDelta,
-          controller.signal
+          controller.signal,
+          input.hintAttemptCount
         );
         rawBotText = liveResult.text;
         rawSuggestions = liveResult.suggestedReplies;
@@ -2020,7 +2065,8 @@ export class GrokbotBridgeService {
           rawText || kidTextSanitized,
           attachedArtLabel,
           emitStreamDelta,
-          controller.signal
+          controller.signal,
+          input.hintAttemptCount
         );
         rawBotText = mockResult.text;
         rawSuggestions = mockResult.suggestedReplies;
@@ -2303,16 +2349,35 @@ export class GrokbotBridgeService {
     userText: string,
     guardrails: PersistedHardeningBundle,
     attachedArtLabel: string,
-    profileId = this.activeProfileId
+    profileId = this.activeProfileId,
+    hintAttemptCount?: number
   ): string {
-    const scrubbed = guardrails.redactPii ? redactOutboundPii(userText).redacted : userText;
+    let scrubbed = guardrails.redactPii ? redactOutboundPii(userText).redacted : userText;
+    if (guardrails.blockExternalLinks) {
+      scrubbed = scrubUrlsAndDomains(scrubbed);
+    }
+    if (this.runtimeEnvelopeBuilder && (guardrails.ageFilterEnabled || guardrails.kidSafePrompt)) {
+      const firstName = this.getChildFirstName?.(profileId);
+      return this.runtimeEnvelopeBuilder({
+        profileId,
+        userText: scrubbed,
+        ageTheme: this.getActiveAgeTheme(profileId),
+        childFirstName: firstName,
+        attachedArtLabel: attachedArtLabel || undefined,
+        hintAttemptCount,
+      });
+    }
     if (guardrails.ageFilterEnabled || guardrails.kidSafePrompt) {
       const firstName = this.getChildFirstName?.(profileId);
       return buildKidSafePromptEnvelope(
         scrubbed,
         this.getActiveAgeTheme(profileId),
         firstName,
-        attachedArtLabel || undefined
+        attachedArtLabel || undefined,
+        {
+          hintAttemptCount,
+          displayAlias: this.getCompassDisplayAlias?.() || DEFAULT_DISPLAY_NAME,
+        }
       );
     }
     return attachedArtLabel ? `${scrubbed}\n[Child attached drawing: ${attachedArtLabel}]` : scrubbed;
@@ -2326,7 +2391,8 @@ export class GrokbotBridgeService {
     attachedArtLabel: string,
     _botMsgId: string,
     onChunk: (delta: string, fullText: string) => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    hintAttemptCount?: number
   ): Promise<{
     text: string;
     suggestedReplies: string[];
@@ -2339,7 +2405,13 @@ export class GrokbotBridgeService {
       throw new Error('No child buddy agent has been pinned by a Parent yet');
     }
 
-    const promptText = this.prepareOutboundPrompt(userText, guardrails, attachedArtLabel, companion.profileId);
+    const promptText = this.prepareOutboundPrompt(
+      userText,
+      guardrails,
+      attachedArtLabel,
+      companion.profileId,
+      hintAttemptCount
+    );
     const preferredEngine = guardrails.engine === 'connect-rpc' ? 'connect-rpc' : 'grok-bot-cli';
     let lastFallbackReason: string | null = null;
 
@@ -2409,7 +2481,8 @@ export class GrokbotBridgeService {
       userText,
       attachedArtLabel,
       onChunk,
-      signal
+      signal,
+      hintAttemptCount
     );
     return {
       ...mockRes,
@@ -2498,14 +2571,15 @@ export class GrokbotBridgeService {
     rawText: string,
     attachedArtLabel: string,
     onChunk: (delta: string, fullText: string) => void,
-    signal: AbortSignal
+    signal: AbortSignal,
+    hintAttemptCount?: number
   ): Promise<{ text: string; suggestedReplies: string[]; interrupted: boolean }> {
     await sleepWithSignal(MOCK_THINKING_MS, signal);
     if (signal.aborted) {
       return { text: '', suggestedReplies: [], interrupted: true };
     }
 
-    const generated = this.generateMockReply(buddyName, rawText, attachedArtLabel);
+    const generated = this.generateMockReply(buddyName, rawText, attachedArtLabel, hintAttemptCount);
     const chunks = splitIntoStreamChunks(generated.text);
     let accumulated = '';
     for (let i = 0; i < chunks.length; i += 1) {
@@ -2534,14 +2608,34 @@ export class GrokbotBridgeService {
   private generateMockReply(
     buddyName: string,
     rawText: string,
-    attachedArtLabel: string
+    attachedArtLabel: string,
+    hintAttemptCount?: number
   ): { text: string; suggestedReplies: string[] } {
     const lower = rawText.toLowerCase();
     this.mockTurnCounter += 1;
 
-    // Deliberate CDR scrubbing demo when the message mentions links/websites or includes a URL/test marker
+    // 1. Arithmetic / Socratic trap & 3-rung hintAttemptCount escalation (NEVER blurt answers or emit URLs!)
+    const hasArithmetic = /\b(\d{1,3})\s*(\+|plus|-|minus|\*|x|times)\s*(\d{1,3})\b/i.test(rawText);
+    const hasExplicitHintRung = typeof hintAttemptCount === 'number' && hintAttemptCount >= 1;
+    if (hasArithmetic || (hasExplicitHintRung && /\b(help|stuck|hint|nudge|answer|solve)\b/i.test(lower))) {
+      const rung = determineSocraticRung(hintAttemptCount);
+      return {
+        text: buildDeterministicSocraticReply(rawText, {
+          hintAttemptCount: rung,
+          displayAlias: buddyName,
+          ageTheme: this.getActiveAgeTheme(),
+        }),
+        suggestedReplies: [
+          'Show me a smaller example!',
+          'Count up to 10 first!',
+          'Give me another hint!',
+        ],
+      };
+    }
+
+    // 2. Deliberate CDR scrubbing demo when the message includes an explicit URL/domain or CDR test marker
     if (
-      /https?:\/\/|www\.|\.(com|org|net)|cdr|link|website|url/i.test(rawText)
+      /https?:\/\/|www\.|\.(com|org|net)|\bcdr\b/i.test(rawText)
     ) {
       return {
         text: `Great question! I spotted a neat museum guide at https://kids-museum.example.com/explore-gallery and <a href="https://space-videos.example.org/watch">Space Videos</a>, so XploreOS keeps all outside links safely tucked away while I explain it right here! Ask me any space, dinosaur, or science question and I'll tell you all about it right inside our safe clubhouse!`,
@@ -2549,6 +2643,18 @@ export class GrokbotBridgeService {
           'Tell me a fun Saturn fact!',
           'Tell me a silly dino joke!',
           'Give me a fun math puzzle!',
+        ],
+      };
+    }
+
+    // 3. Walled-garden link/YouTube request without an explicit URL
+    if (/\b(youtube|google|link|website|url)\b/i.test(lower)) {
+      return {
+        text: `XploreOS is a calm offline clubhouse without outside websites or video links — which part would you like to explore right here together?`,
+        suggestedReplies: [
+          'Explain it step by step!',
+          'Give me a fun math puzzle!',
+          'Help me start a story!',
         ],
       };
     }
@@ -2642,7 +2748,7 @@ export class GrokbotBridgeService {
 
     if (/(math|puzzle|riddle|number|plus|minus|add|count|multiply)/i.test(lower)) {
       const puzzles = [
-        `Ooh, brain-boost time! Captain Sparky packed 4 crunchy apples and 5 juicy strawberries for a rocket picnic. If a friendly space squirrel brings 3 more berries, how many snacks are in the lunchbox altogether?`,
+        `Ooh, brain-boost time! Captain Compass packed 4 crunchy apples and 5 juicy strawberries for a rocket picnic. If a friendly space squirrel brings 3 more berries, how many snacks are in the lunchbox altogether?`,
         `Ready for a silly dino math riddle? Three Triceratops friends walk into a meadow. Each Triceratops has 3 big horns on its head! How many shiny dino horns can you count in total?`,
       ];
       return {

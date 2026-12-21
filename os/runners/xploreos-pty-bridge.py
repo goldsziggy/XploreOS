@@ -104,7 +104,7 @@ def build_rcfile(mode: str, env_script: str) -> str:
 
     lines.extend(
         [
-            "test-sparky() {",
+            "test-compass() {",
             "  gbot doctor --json && gbot bots list --json",
             "}",
             "restart-grokbot() {",
@@ -120,14 +120,14 @@ def build_rcfile(mode: str, env_script: str) -> str:
         lines.extend(
             [
                 r'export PS1="\[\e[1;33m\]xploreos-admin\[\e[0m\]# "',
-                r"printf '\033[1;33mXploreOS Full Admin Shell\033[0m · root session · Auto-closes after 10m idle\n'",
+                "printf '\\033[1;33mXploreOS Full Admin Shell\\033[0m \u00b7 root session \u00b7 Auto-closes after 10m idle\\n'",
             ]
         )
     else:
         lines.extend(
             [
                 r'export PS1="\[\e[1;36m\]xploreos-gbot\[\e[0m\]\$ "',
-                r"printf '\033[1;36mXploreOS Parent CLI\033[0m · gbot env loaded · Type '\''\033[1;32mgbot doctor\033[0m'\'' or tap a Quick Run button above\n'",
+                "printf '\\033[1;36mXploreOS Parent CLI\\033[0m \u00b7 gbot env loaded \u00b7 Type '\\''\\033[1;32mgbot doctor\\033[0m'\\'' or tap a Quick Run button above\\n'",
             ]
         )
 

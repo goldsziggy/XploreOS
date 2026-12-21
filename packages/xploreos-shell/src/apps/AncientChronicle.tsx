@@ -38,7 +38,8 @@ import {
   postKidCurriculumProgress,
   type CurriculumAppWindowProps,
 } from '../utils/curriculum-api';
-import { SparkyCoPilotBar } from '../components/SparkyCoPilotBar';
+import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
+import { XploreLogo } from '../components/XploreLogo';
 import { speakText, startDictation, stopAllSpeech, stopDictation } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -46,7 +47,7 @@ import { uiSfx } from '../utils/sound-fx';
 // Ancient Chronicle · 44-Chapter Timeline & Voice Narration Studio
 // Wednesday ancient-world history companion (Story of the World 1 pacing).
 // Offline-first: every chapter, hint and follow-up question is deterministic
-// and local; Sparky MCP commands (timeline.focus_era, narration.evaluate_retelling)
+// and local; Compass MCP commands (timeline.focus_era, narration.evaluate_retelling)
 // only steer the canvas when live.
 // ============================================================
 
@@ -605,12 +606,12 @@ const CSS = `
 @keyframes xac-blink { 50% { opacity: 0.2; } }
 .xac-rec-hint { font-size: 11px; color: var(--xplore-text-muted, #71717A); }
 
-.xac-sparky {
+.xac-compass {
   margin-top: 10px; display: flex; gap: 8px; align-items: flex-start;
 }
-.xac-sparky-avatar {
+.xac-compass-avatar {
   flex: 0 0 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
-  background: var(--xac-orange); color: #fff;
+  background: var(--xplore-surface-tile, #1d2534); border: 1px solid var(--xplore-border-strong, rgba(255,255,255,0.18));
 }
 .xac-bubble {
   flex: 1 1 auto; font-size: 13px; line-height: 1.45; padding: 9px 11px; border-radius: 10px;
@@ -666,6 +667,7 @@ const CSS = `
 
 export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
   visualTheme,
+  aiDisplayName = 'Compass',
   enrollmentId,
   mcpCommand,
   mcpLive,
@@ -826,7 +828,7 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
     [chapter, isUnlocked, unlocked.length, transcript, wordCount, listening, pending.length]
   );
 
-  // Debounced canvas snapshot for Sparky MCP.
+  // Debounced canvas snapshot for Compass MCP.
   useEffect(() => {
     const id = window.setTimeout(() => {
       void postKidCanvasState({
@@ -972,13 +974,15 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
     });
   }, [chapter]);
 
-  const nudge = useCallback(async () => {
+  const nudge = useCallback(async (hintAttemptCount?: number, customPrompt?: string) => {
     setBusy(true);
     const localHint = followUp ? chapter.question : `Who was the leader in "${chapter.title}"? ${chapter.question}`;
     try {
       const res = await askKidMcpCoPilot({
         appSlug: APP_SLUG,
         nudge: true,
+        prompt: customPrompt,
+        hintAttemptCount,
         state: canvasState,
         enrollmentId: enrollmentId ?? undefined,
       });
@@ -1064,7 +1068,7 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
         <span
           className={`xac-tag${lastCommand ? '' : ' xac-tag-idle'}`}
           data-fresh={tagFresh ? 'true' : 'false'}
-          title={lastCommand?.displayTag ?? 'Sparky MCP idle'}
+          title={lastCommand?.displayTag ?? `${aiDisplayName} MCP idle`}
         >
           {lastCommand?.displayTag ?? `[mcp: timeline.focus_era(${formatChronicleYear(chapter.year).replace(' ', '_')})]`}
         </span>
@@ -1260,12 +1264,12 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
               </div>
             </div>
 
-            <div className="xac-sparky" aria-live="polite">
-              <span className="xac-sparky-avatar">
-                <Sparkles size={16} />
+            <div className="xac-compass" aria-live="polite">
+              <span className="xac-compass-avatar">
+                <XploreLogo variant="compass" size={20} alt="" />
               </span>
               <div className="xac-bubble">
-                <strong>✦ Sparky:</strong>
+                <strong>✦ {aiDisplayName}:</strong>
                 {busy && !followUp ? 'Listening to your story…' : followUpText ?? localRetellingFollowUp(chapter, transcript)}
               </div>
             </div>
@@ -1294,7 +1298,7 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
                   disabled={busy || wordCount === 0}
                   onClick={() => void evaluateRetelling(transcript)}
                 >
-                  <Sparkles size={14} /> Ask Sparky
+                  <Sparkles size={14} /> Ask {aiDisplayName}
                 </button>
                 <button
                   type="button"
@@ -1310,18 +1314,22 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
         </div>
       </section>
 
-      <SparkyCoPilotBar
+      <CompassCoPilotBar
         appSlug={APP_SLUG}
         appTitle={APP_TITLE}
         visualTheme={visualTheme}
+        displayName={aiDisplayName}
         mcpLive={mcpLive}
         lastCommand={lastCommand}
         hintText={hint ?? `Chapter ${chapter.n}: ${chapter.question}`}
+        problemKey={chapter.n}
+        promptChips={['Who was the leader?', 'What happened next?']}
         nudgeLabel="✦ Nudge Me"
         talkLabel="Hold Right Cmd to Talk"
         busy={busy}
         isListening={listening}
-        onNudge={() => void nudge()}
+        onNudge={(attempt) => void nudge(attempt)}
+        onSelectPromptChip={(prompt, attempt) => void nudge(attempt, prompt)}
         onStartTalk={() => void startHold()}
         onStopTalk={() => void stopHold()}
         onReadAloud={() => {

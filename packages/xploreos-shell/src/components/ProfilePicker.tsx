@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { AGE_THEMES, THEME_TOKENS, type AgeTheme, type PickerProfile } from '@xploreos/shared';
+import { AGE_THEMES, DEFAULT_VISUAL_THEME, THEME_TOKENS, type AgeTheme, type PickerProfile, type VisualTheme } from '@xploreos/shared';
 import { Coins, Compass, Lock, Mail, Rocket, ShieldCheck, Sparkles } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
 import { NewPinForm, PinPad } from './PinPad';
+import { XploreLogo } from './XploreLogo';
 import '../styles/gates-grid.css';
 
 function resolveAgeTheme(theme?: string): AgeTheme {
@@ -42,6 +43,7 @@ const GuidePortraitBadge: React.FC<{ guideId: string }> = ({ guideId }) => {
 
 export interface ProfilePickerProps {
   profiles: PickerProfile[];
+  visualTheme?: VisualTheme;
   unreadByChild?: Record<string, number>;
   mustChangePin: boolean;
   pinError: string | null;
@@ -56,6 +58,7 @@ export interface ProfilePickerProps {
 
 export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   profiles,
+  visualTheme = DEFAULT_VISUAL_THEME,
   unreadByChild = {},
   mustChangePin,
   pinError,
@@ -72,7 +75,12 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   return (
     <div data-testid="profile-picker" className="xploreos-profile-picker xg-profile-picker">
       <div className="xg-picker-header">
-        <div className="xg-picker-eyebrow">XploreOS</div>
+        <XploreLogo
+          variant="lockup"
+          visualTheme={visualTheme}
+          width={216}
+          style={{ marginBottom: 4 }}
+        />
         <h1 className="xg-picker-title">Who is exploring?</h1>
       </div>
 

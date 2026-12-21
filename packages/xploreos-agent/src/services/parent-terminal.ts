@@ -236,7 +236,8 @@ function createTempLinuxRcFile(mode: ParentTerminalMode, envScriptPath?: string)
     lines.push(`if [ -r '${escaped}' ]; then . '${escaped}'; fi`);
   }
   lines.push(
-    'test-sparky() { gbot doctor --json && gbot bots list --json; }',
+    'test-compass() { gbot doctor --json && gbot bots list --json; }',
+    'test-sparky() { test-compass; }',
     'restart-grokbot() { systemctl restart xploreos-grokbot-app && systemctl is-active xploreos-grokbot-app; }',
     'grokbot-logs() { journalctl -u xploreos-grokbot-app --no-pager -n "${1:-25}"; }'
   );

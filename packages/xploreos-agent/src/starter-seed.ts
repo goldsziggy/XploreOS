@@ -6,8 +6,8 @@ import { grantSlugsOnce } from './services/profiles.js';
 export const BUNDLED_STARTER_GAMES: AppManifest[] = [
   {
     slug: 'grokbot-pal',
-    title: 'SPARKY AI BUDDY',
-    subtitle: 'Your Safe Explorer Helper',
+    title: 'ASK COMPASS',
+    subtitle: 'Your Safe Explorer Thinking Instrument',
     runner: 'builtin',
     economyTier: 'learn',
     iconUrl: '/assets/card-grokbot-pal.jpg',
@@ -480,6 +480,11 @@ export function syncBundledManifests(sqlite: SqlDb): void {
     }
     if (game.gradePacks && JSON.stringify(manifest.gradePacks) !== JSON.stringify(game.gradePacks)) {
       manifest.gradePacks = game.gradePacks;
+      changed = true;
+    }
+    if (game.slug === 'grokbot-pal' && manifest.title === 'SPARKY AI BUDDY' && game.title !== manifest.title) {
+      manifest.title = game.title;
+      sqlite.prepare('UPDATE apps SET title = ? WHERE slug = ?').run(game.title, game.slug);
       changed = true;
     }
     if (game.subtitle && manifest.subtitle !== game.subtitle) {

@@ -1,0 +1,62 @@
+{
+  "id": "xploreos-compass",
+  "name": "XploreOS Compass Socratic Pack",
+  "version": "1.0.0",
+  "description": "Hand-curated Socratic pedagogy, hard kid-safeguard rails, visual MCP canvas choreography, offline Creative Desk bridges, eyes-off-screen hybrid desk tutoring, and parent curriculum operations for Compass on XploreOS.",
+  "modules": [
+    {
+      "id": "00-core-identity-and-rails",
+      "filename": "00-core-identity-and-rails.md",
+      "title": "Core Identity & Hard Kid Safeguard Rails",
+      "summary": "Calm thinking-instrument persona, age-tier voice calibration, Red Privacy Shield, air-gapped zero-URL boundary, trusted-adult handoff, zero economy authority, and Prompt Foundry injection immunity.",
+      "plane": "mcp:kid_tutor",
+      "locked": true,
+      "defaultEnabled": true
+    },
+    {
+      "id": "01-socratic-pedagogy",
+      "filename": "01-socratic-pedagogy.md",
+      "title": "3-Rung Socratic Escalation Ladder",
+      "summary": "Per-problem hintAttemptCount ladder (Rung 1 visual observation -> Rung 2 parallel example / ghost comparison -> Rung 3 binary micro-step or tier step-down), anti-lecture rule, and laboratory curiosity framing.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
+    },
+    {
+      "id": "02-mcp-canvas-choreography",
+      "filename": "02-mcp-canvas-choreography.md",
+      "title": "MCP Canvas Choreography & Voice Hints",
+      "summary": "Overcomes screen blindness (os.get_active_context + canvas.get_state first), reading fatigue (visual canvas actions + <30-word voice.speak_hint), and permission walls (checklist redirects + rate-limited parent notes).",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
+    },
+    {
+      "id": "03-creative-desk-bridges",
+      "filename": "03-creative-desk-bridges.md",
+      "title": "Creative Desk Bridges & Studio Quartermaster",
+      "summary": "Sanitized B&W vector .svg starter stamps into Desk/My Art/, margin co-writing seeds without ghostwriting, persistent Build-a-Planet lore queries, and typing weak-key weave-ins.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
+    },
+    {
+      "id": "04-hybrid-physical-tutor",
+      "filename": "04-hybrid-physical-tutor.md",
+      "title": "Hybrid Physical Tutor (Eyes-Off-Screen)",
+      "summary": "Eyes-70%-off-screen desk companion for ScrunchMapCaller compass expeditions, AncientChronicle oral narrations, and MakerQuestSnap physical build constraints.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
+    },
+    {
+      "id": "05-parent-ops-and-scheduling",
+      "filename": "05-parent-ops-and-scheduling.md",
+      "title": "Parent Operations & Curriculum Scheduling",
+      "summary": "Active ONLY on :8443 / PIN-locked ParentMode (mcp:parent_store): stages ScheduleMutationDiff preview cards for explicit Apply confirmation and synthesizes weekly telemetry.",
+      "plane": "mcp:parent_store",
+      "locked": false,
+      "defaultEnabled": true
+    }
+  ]
+}

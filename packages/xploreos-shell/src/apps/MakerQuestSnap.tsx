@@ -7,7 +7,7 @@ import {
   postKidCurriculumProgress,
   type CurriculumAppWindowProps,
 } from '../utils/curriculum-api';
-import { SparkyCoPilotBar } from '../components/SparkyCoPilotBar';
+import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
 import { fetchDeskFiles, resolveLoopbackUrl, speakText, startDictation, stopAllSpeech, stopDictation } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -595,6 +595,7 @@ function stringFromArgs(args: Record<string, unknown> | undefined, keys: string[
 
 export const MakerQuestSnap: React.FC<CurriculumAppWindowProps> = ({
   visualTheme,
+  aiDisplayName = 'Compass',
   profileId,
   enrollmentId,
   mcpCommand,
@@ -795,11 +796,18 @@ export const MakerQuestSnap: React.FC<CurriculumAppWindowProps> = ({
     return 'Nice! Tell your Guide one thing you would do differently next time.';
   }, [tab, notes, planetName, page, scienceSub, section, moleculeMatch, plusCard, craftQueueDone, attachedArt, craftReflection, craft]);
 
-  const handleNudge = useCallback(async () => {
+  const handleNudge = useCallback(async (hintAttemptCount?: number, customPrompt?: string) => {
     setBusy(true);
     uiSfx.clickThunk();
     try {
-      const res = await askKidMcpCoPilot({ appSlug: SLUG, nudge: true, state: canvasState, enrollmentId: enrollmentId ?? undefined });
+      const res = await askKidMcpCoPilot({
+        appSlug: SLUG,
+        nudge: true,
+        prompt: customPrompt,
+        hintAttemptCount,
+        state: canvasState,
+        enrollmentId: enrollmentId ?? undefined,
+      });
       if (res.ok && res.command) applyCommand(res.command, false);
       const spoken = (res.ok && (res.spokenHint || res.command?.spokenHint)) || localHint();
       setHint(spoken);
@@ -1151,7 +1159,7 @@ export const MakerQuestSnap: React.FC<CurriculumAppWindowProps> = ({
               </div>
               {lore ? (
                 <div className="mqs-lore">
-                  <strong>✦ Sparky’s Lore Note · {lore.topic}</strong>
+                  <strong>✦ {aiDisplayName}’s Lore Note · {lore.topic}</strong>
                   <p>{lore.text}</p>
                 </div>
               ) : null}
@@ -1412,18 +1420,22 @@ export const MakerQuestSnap: React.FC<CurriculumAppWindowProps> = ({
         ) : null}
       </div>
 
-      <SparkyCoPilotBar
+      <CompassCoPilotBar
         appSlug={SLUG}
         appTitle={tabTitle}
         visualTheme={visualTheme}
+        displayName={aiDisplayName}
         mcpLive={mcpLive}
         lastCommand={lastCommand}
         hintText={hint || localHint()}
+        problemKey={`${tab}-${tab === 'planet' ? page.page : tab === 'science' ? `${scienceSub}-${section.number}-${plusCard.number}` : craftIndex}`}
+        promptChips={['Add a cool detail', 'Science clue?']}
         nudgeLabel="✦ Nudge Me"
         talkLabel="Hold Right Cmd to Talk"
         busy={busy}
         isListening={listening}
-        onNudge={() => void handleNudge()}
+        onNudge={(attempt) => void handleNudge(attempt)}
+        onSelectPromptChip={(prompt, attempt) => void handleNudge(attempt, prompt)}
         onStartTalk={() => void startTalk()}
         onStopTalk={() => void stopTalk()}
         onReadAloud={() => void speakText(promptText)}

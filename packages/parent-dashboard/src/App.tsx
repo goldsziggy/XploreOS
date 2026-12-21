@@ -60,6 +60,7 @@ import {
   DEFAULT_PINNED_TILES,
   GATEWAY_TILE_IDS,
   loadPinnedTiles,
+  normalizeGatewayTileId,
   savePinnedTiles,
   togglePinnedTile,
 } from './utils/pinned-tiles';
@@ -176,9 +177,10 @@ export default function App() {
 
   const handleTogglePin = useCallback(
     (tileId: GatewayTileId) => {
-      const title = GATEWAY_TILE_META[tileId].title;
+      const canonical = normalizeGatewayTileId(tileId) ?? tileId;
+      const title = GATEWAY_TILE_META[canonical].title;
       setPinnedTiles((current) => {
-        const res = togglePinnedTile(current, tileId);
+        const res = togglePinnedTile(current, canonical);
         if (res.action === 'limit_reached') {
           pushToast('info', 'Up to 3 tiles can be pinned — unpin one first.');
           return current;
@@ -501,7 +503,7 @@ export default function App() {
       balance: activeChild?.balance ?? overview.balance,
       freeExploreMode,
       thermalProfile,
-      sparkyEnabled: overview.grokbot.config.enabled,
+      compassEnabled: overview.grokbot.config.enabled,
       volumePercent: controls.volumePercent,
       muted: controls.muted,
       dailyExtensionMinutes: activeChild?.screenTime?.extensionMinutes ?? 0,
@@ -554,12 +556,12 @@ export default function App() {
             break;
           }
 
-          case 'set_sparky_enabled':
+          case 'set_compass_enabled':
             await updateGrokbotConfig({ enabled: action.enabled });
             await refreshCurrent();
             pushToast(
               action.enabled ? 'success' : 'info',
-              action.enabled ? 'Ask Sparky resumed.' : 'Ask Sparky paused immediately.'
+              action.enabled ? 'Ask Compass resumed.' : 'Ask Compass paused immediately.'
             );
             break;
 
@@ -793,13 +795,23 @@ export default function App() {
           }}
         >
           <div className="gw-auth-head">
+            <img
+              src={
+                resolvedTheme === 'dark'
+                  ? '/assets/branding/xploreos-lockup-dark.svg'
+                  : '/assets/branding/xploreos-lockup-light.svg'
+              }
+              alt="XploreOS — EXPLORE · EXPERIENCE · ENJOY"
+              className="gw-auth-lockup"
+              data-testid="gw-auth-lockup"
+            />
             <div className="auth-badge-row">
               <span className="pill-badge pill-emerald">
                 <span className="status-dot dot-emerald" />
-                XploreOS Gateway · :8443
+                Parent Gateway · :8443
               </span>
             </div>
-            <h1 className="auth-title">Parent Gateway</h1>
+            <h1 className="auth-title gw-sr-only">XploreOS Parent Gateway</h1>
             <p className="panel-subtitle">
               {authMode === 'first-run'
                 ? firstRunStep === 'create'
@@ -982,6 +994,7 @@ export default function App() {
         resolvedTheme={resolvedTheme}
         onSelectAppearance={setAppearance}
         onSelectChild={handleSelectChild}
+        onGoHome={() => navigateTo(null)}
         onRefresh={() => refreshOverview(true)}
         onPrintRecords={handlePrintRecords}
         onSignOut={handleSignOut}

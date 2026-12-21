@@ -946,9 +946,9 @@ export const ParentMode: React.FC<{
   const primaryFanRpm = effectiveThermal.fanRpms[0] ?? effectiveTelemetry?.fanRpm ?? null;
   const liveCpuTempC = effectiveThermal.cpuTempC ?? effectiveTelemetry?.cpuTempC ?? null;
 
-  // Auto-load gbot agents, skills & child transcript whenever entering Ask Sparky or switching selected child
+  // Auto-load gbot agents, skills & child transcript whenever entering Ask Compass or switching selected child
   useEffect(() => {
-    if (activeTile !== 'ask-sparky') return;
+    if (activeTile !== 'ask-compass' && activeTile !== 'ask-sparky') return;
     setTestTargetAgentId('');
     setConfirmClearTranscript(false);
     setConfirmDeleteBotRef(null);
@@ -1010,7 +1010,7 @@ export const ParentMode: React.FC<{
     setConfirmClearTranscript(false);
     setConfirmDeleteBotRef(null);
     setBotFormMode('closed');
-    if (tile === 'ask-sparky') {
+    if (tile === 'ask-compass' || tile === 'ask-sparky') {
       void fetchParentGrokbotStatus(token).then((res) => {
         if (res.ok && res.session) setGrokbotSession(res.session);
       });
@@ -1480,7 +1480,7 @@ export const ParentMode: React.FC<{
   })();
 
   // Derive active child companion + transcript + filtered gbot roster
-  const defaultAgentId = grokbotAllowedAgentId ?? grokbotConfig?.allowedAgentId ?? 'sparky-kid-safe';
+  const defaultAgentId = grokbotAllowedAgentId ?? grokbotConfig?.allowedAgentId ?? 'compass-kid-safe';
 
   const activeChildCompanionId = (() => {
     if (
@@ -1517,7 +1517,8 @@ export const ParentMode: React.FC<{
     ) {
       return overview.grokbot.activeCompanion.displayName;
     }
-    return grokbotConfig?.displayName ?? 'Sparky';
+    const rawName = grokbotConfig?.displayName ?? 'Compass';
+    return /^sparky$/i.test(rawName) ? 'Compass' : rawName;
   })();
 
   const activeChildIsCustomCompanion = (() => {
@@ -1547,25 +1548,28 @@ export const ParentMode: React.FC<{
     );
   })();
 
-  const sparkyStatus: { text: string; tone: StatusTone } = (() => {
+  const compassStatus: { text: string; tone: StatusTone } = (() => {
     const isConnected = Boolean(
       (effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession.authState === 'authenticated') ||
         grokbotConfig?.connectionStatus === 'connected'
     );
+    const displayAlias = /^sparky$/i.test(activeChildCompanionName)
+      ? 'Compass'
+      : activeChildCompanionName;
     if (grokbotWizardSkipped && (!grokbotConfig?.enabled || !isConnected)) {
       return { text: 'Finish Setup', tone: 'warn' };
     }
     if (grokbotConfig && !grokbotConfig.enabled) {
-      return { text: `${activeChildCompanionName} · Paused`, tone: 'alert' };
+      return { text: `${displayAlias} · Paused`, tone: 'alert' };
     }
     if (effectiveGrokbotSession?.activeAuthMode === 'local_display') {
       return { text: 'Signing In…', tone: 'warn' };
     }
     if (isConnected) {
-      return { text: `${activeChildCompanionName} · Active`, tone: 'ok' };
+      return { text: `Active · ${displayAlias} v1.0`, tone: 'ok' };
     }
     if (grokbotConfig?.mode === 'mock') {
-      return { text: `${activeChildCompanionName} · Active`, tone: 'ok' };
+      return { text: `Active · ${displayAlias} v1.0`, tone: 'ok' };
     }
     if (effectiveGrokbotSession?.authState === 'checking') {
       return { text: 'Checking…', tone: 'neutral' };
@@ -1625,13 +1629,22 @@ export const ParentMode: React.FC<{
       icon: <BookOpenCheck size={18} />,
     },
     {
-      id: 'ask-sparky',
-      title: 'Ask Sparky',
-      subtitle: 'Grokbot tutors, Mac login & guardrails',
-      badgeText: sparkyStatus.text,
-      tone: sparkyStatus.tone,
+      id: 'ask-compass',
+      title: 'Ask Compass',
+      subtitle: 'Compass skill pack, bots, login & guardrails',
+      badgeText: compassStatus.text,
+      tone: compassStatus.tone,
       accent: 'purple',
-      icon: <Sparkles size={18} />,
+      icon: (
+        <img
+          src="/assets/branding/xploreos-compass-ring.svg"
+          alt=""
+          width={20}
+          height={20}
+          aria-hidden="true"
+          style={{ display: 'block' }}
+        />
+      ),
     },
     {
       id: 'curriculum-store',
@@ -1734,11 +1747,12 @@ export const ParentMode: React.FC<{
           {/* Left: XPLOREOS · PARENT MODE badge */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div
+              data-testid="pm-brand-badge"
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 7,
-                padding: '6px 12px',
+                gap: 8,
+                padding: '5px 12px 5px 8px',
                 borderRadius: 11,
                 background: 'var(--xplore-box-bg, var(--xplore-surface-tile, #1D2534))',
                 border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12))',
@@ -1748,7 +1762,13 @@ export const ParentMode: React.FC<{
                 color: 'var(--xplore-text-secondary, #D1D5DB)',
               }}
             >
-              <ShieldCheck size={14} color="var(--xplore-accent-cyan, #38BDF8)" />
+              <img
+                src="/assets/branding/xploreos-mark.svg"
+                alt="XploreOS"
+                width={20}
+                height={20}
+                style={{ display: 'block', flexShrink: 0 }}
+              />
               XPLOREOS · PARENT MODE
             </div>
           </div>
@@ -2669,14 +2689,14 @@ export const ParentMode: React.FC<{
             ) : null}
 
             {/* --------------------------------------------------------
-                WORKSPACE 4: ASK SPARKY & GROKBOT (gbot Companion Console)
+                WORKSPACE 4: ASK COMPASS & GROKBOT (gbot Companion Console)
                -------------------------------------------------------- */}
-            {activeTile === 'ask-sparky' ? (
+            {activeTile === 'ask-compass' || activeTile === 'ask-sparky' ? (
               <div data-testid="parent-grokbot-workspace" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {renderPivotBar('Ask Sparky views', [
+                {renderPivotBar('Ask Compass views', [
                   { id: 'setup', label: 'Setup Wizard' },
                   { id: 'default', label: 'Bots & gbot' },
-                  { id: 'login', label: 'Grokbot Login & CLI' },
+                  { id: 'login', label: 'GrokBot Login & CLI' },
                   { id: 'terminal', label: 'Parent CLI' },
                   { id: 'guardrails', label: 'Guardrails & Skills' },
                   { id: 'activity', label: `Transcript (${effectiveTranscriptCount})` },
@@ -2693,13 +2713,13 @@ export const ParentMode: React.FC<{
                     onStatusNote={(msg) => setStatusNote(msg)}
                     onSkipOffline={() => {
                       setGrokbotWizardSkipped(true);
-                      setStatusNote('Ask Sparky paused offline — tap Finish Setup anytime.');
+                      setStatusNote('Ask Compass paused offline — tap Finish Setup anytime.');
                       setActiveTile(null);
                       setPivotTab('default');
                     }}
                     onComplete={() => {
                       setGrokbotWizardSkipped(false);
-                      setStatusNote('Ask Sparky setup complete — tucked into quiet background mode.');
+                      setStatusNote('Ask Compass setup complete — tucked into quiet background mode.');
                       void reload();
                       void loadGrokbotCatalog(child?.id);
                       onChanged();
@@ -3616,7 +3636,7 @@ export const ParentMode: React.FC<{
                           </span>
                         </div>
                         <div style={{ fontSize: 14, fontWeight: 700 }}>
-                          {effectiveGrokbotSession?.cliHealthy ? 'Sparky Ready' : 'Waiting for Login'}
+                          {effectiveGrokbotSession?.cliHealthy ? 'Compass Ready' : 'Waiting for Login'}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                           Checked {formatShortTime(effectiveGrokbotSession?.lastCheckedAt)}
@@ -3879,7 +3899,7 @@ export const ParentMode: React.FC<{
                           <strong style={{ fontSize: 14.5 }}>Kid Safety Guardrails</strong>
                         </div>
 
-                        <div data-testid="pm-sparky-guardrails-grid" className="pm-box-grid-2">
+                        <div data-testid="pm-compass-guardrails-grid" className="pm-box-grid-2">
                           {(
                             [
                               {

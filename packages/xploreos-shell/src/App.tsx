@@ -5,6 +5,7 @@ import type {
   AppManifest,
   CanvasMcpCommand,
   CanvasStateSnapshot,
+  CompassAiConfig,
   DailyBatchedAssignment,
   DeskFileEntry,
   DeskFolder,
@@ -22,6 +23,7 @@ import type {
   VisualTheme,
 } from '@xploreos/shared';
 import {
+  COMPASS_DEFAULT_MODULE_IDS,
   DEFAULT_VISUAL_THEME,
   SHELL_APP_SLUGS,
   VISUAL_THEME_META,
@@ -46,6 +48,7 @@ import {
   Moon,
   Palette,
   PenLine,
+  Play,
   Search,
   Trash2,
   UserRound,
@@ -56,7 +59,9 @@ import {
 import './styles/tactile.css';
 import './styles/themes.css';
 import { MacWindow } from './components/MacWindow';
-import { SparkyEmblemSvg, TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
+import { TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
+import { XploreLogo } from './components/XploreLogo';
+import { BootSplashOverlay, shouldShowColdBootSplash } from './components/BootSplashOverlay';
 import { DailyChecklist } from './components/DailyChecklist';
 import { ProfilePicker } from './components/ProfilePicker';
 import { TimeUpOverlay } from './components/TimeUpOverlay';
@@ -457,7 +462,7 @@ export const App: React.FC = () => {
   const [todayCollapsed, setTodayCollapsed] = useState<boolean>(false);
   const [todaySummary, setTodaySummary] = useState<{ done: number; total: number }>({ done: 2, total: 4 });
   const [checklistRefreshNonce, setChecklistRefreshNonce] = useState<number>(0);
-  // v0.7 Curriculum + Sparky MCP (kid_tutor plane)
+  // v0.7 Curriculum + Compass MCP (kid_tutor plane)
   const [curriculumRefreshNonce, setCurriculumRefreshNonce] = useState<number>(0);
   const [curriculumToday, setCurriculumToday] = useState<KidCurriculumToday | null>(null);
   const [curriculumEnrollments, setCurriculumEnrollments] = useState<Record<string, string>>({});
@@ -495,10 +500,17 @@ export const App: React.FC = () => {
   const macKeyboardModeRef = useRef<boolean>(macKeyboardMode);
   macKeyboardModeRef.current = macKeyboardMode;
 
-  // Ask Sparky & Streaming State
-  const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Sparky');
+  // Cold-Boot Console Splash & Replay State
+  const [showBootSplash, setShowBootSplash] = useState<boolean>(() => shouldShowColdBootSplash());
+  const [bootReplay, setBootReplay] = useState<boolean>(false);
+  const [bootReady, setBootReady] = useState<boolean>(false);
+
+  // Ask Compass & Streaming State
+  const [aiConfig, setAiConfig] = useState<CompassAiConfig | null>(null);
+  const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Compass');
   const [grokbotRefreshNonce, setGrokbotRefreshNonce] = useState<number>(0);
   const [grokbotStreamUpdate, setGrokbotStreamUpdate] = useState<GrokbotStreamUpdate | null>(null);
+  const aiDisplayName = aiConfig?.displayAlias?.trim() || grokbotDisplayName?.trim() || 'Compass';
 
   // Apps Launcher, Games & Writer Title
   const [appsFilter, setAppsFilter] = useState<AppsFilter>('all');
@@ -589,14 +601,15 @@ export const App: React.FC = () => {
   const pendingMilestoneTimerRef = useRef<number | null>(null);
   const recentLocalCoinSyncRef = useRef<{ balance: number; at: number } | null>(null);
   const lastFanfareAtRef = useRef<number>(0);
-  const grokbotDisplayNameRef = useRef<string>('Sparky');
+  const grokbotDisplayNameRef = useRef<string>('Compass');
+  grokbotDisplayNameRef.current = aiDisplayName;
   const gameFrameRef = useRef<HTMLIFrameElement | null>(null);
   const activeGameRef = useRef<AppManifest | null>(activeGame);
   activeGameRef.current = activeGame;
 
   /**
-   * Routes a Sparky `CanvasMcpCommand` to its target: built-in curriculum windows read it from
-   * `mcpCommands[appSlug]`; matching starter-game iframes receive `XPLOREOS_MCP_COMMAND`.
+   * Routes a Compass `CanvasMcpCommand` to its target: built-in curriculum windows and Story Writer
+   * read it from `mcpCommands[appSlug]`; matching starter-game iframes receive `XPLOREOS_MCP_COMMAND`.
    * Deduped by `commandId` so the `/ws/kid` broadcast + ask reply never double-fire.
    */
   const routeMcpCommand = useCallback((command: CanvasMcpCommand, opts?: { skipIframe?: boolean }) => {
@@ -607,7 +620,11 @@ export const App: React.FC = () => {
       seen.push(command.commandId);
       if (seen.length > 60) seen.shift();
     }
-    setMcpCommands((prev) => ({ ...prev, [command.appSlug]: command }));
+    const targetSlug =
+      command.appSlug === 'writer' || command.toolName?.startsWith('writer.')
+        ? SHELL_APP_SLUGS.storyWriter
+        : command.appSlug;
+    setMcpCommands((prev) => ({ ...prev, [command.appSlug]: command, [targetSlug]: command }));
     if (opts?.skipIframe) return;
     const frame = gameFrameRef.current?.contentWindow;
     if (frame && activeGameRef.current?.slug === command.appSlug) {
@@ -874,7 +891,7 @@ export const App: React.FC = () => {
     setWindowOrder((prev) => [...prev.filter((w) => w !== id), id]);
   }, []);
 
-  const handleInsertUninsertedToSparky = useCallback(
+  const handleInsertUninsertedToCompass = useCallback(
     (text: string) => {
       dismissUninsertedTranscript();
       openOrFocus('grokbot');
@@ -1152,14 +1169,18 @@ export const App: React.FC = () => {
     if (data.frozenSession) setFrozenOverlayMinimized(false);
     setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
     if (typeof data.unreadMailCount === 'number') setUnreadMailCount(data.unreadMailCount);
-    if (data.grokbot?.displayName) {
-      setGrokbotDisplayName(data.grokbot.displayName);
-      grokbotDisplayNameRef.current = data.grokbot.displayName;
+    if (data.aiConfig) {
+      setAiConfig(data.aiConfig);
     }
+    const resolvedCompanionName =
+      data.aiConfig?.displayAlias?.trim() || data.grokbot?.displayName?.trim() || 'Compass';
+    setGrokbotDisplayName(resolvedCompanionName);
+    grokbotDisplayNameRef.current = resolvedCompanionName;
     if (data.deviceControls) setDeviceControls(normalizeDeviceControls(data.deviceControls));
     if (Array.isArray(data.externalWindows)) setExternalWindows(data.externalWindows);
     if (data.dictation) setDictation(data.dictation);
     if (data.telemetry) setTelemetrySnapshot(data.telemetry);
+    setBootReady(true);
   }, []);
 
   // Zero-overhead live GPU & rAF performance probe (0 idle work; invoked only on demand)
@@ -1427,13 +1448,16 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Picker profiles
+  // Picker profiles & initial cold-boot readiness signal
   useEffect(() => {
+    const fallbackTimer = window.setTimeout(() => setBootReady(true), 500);
     void fetchPickerProfiles().then((res) => {
       if (!res.offline && res.profiles.length > 0) setPickerProfiles(res.profiles);
       setMustChangePin(res.mustChangePin);
       if (!res.offline) setUnreadByChild(res.unreadByChild);
+      setBootReady(true);
     });
+    return () => window.clearTimeout(fallbackTimer);
   }, [phase]);
 
   // Age-tier + Visual-theme CSS variables & per-theme audio engine bank
@@ -2192,6 +2216,7 @@ export const App: React.FC = () => {
           appSlug?: string;
           prompt?: string;
           nudge?: boolean;
+          hintAttemptCount?: number;
           state?: Record<string, unknown>;
         };
         if (data.type === 'XPLOREOS_MCP_STATE') {
@@ -2216,6 +2241,7 @@ export const App: React.FC = () => {
           appSlug,
           prompt: typeof mcpData.prompt === 'string' ? mcpData.prompt : undefined,
           nudge: Boolean(mcpData.nudge),
+          hintAttemptCount: typeof mcpData.hintAttemptCount === 'number' ? mcpData.hintAttemptCount : undefined,
           state: mcpData.state && typeof mcpData.state === 'object' ? mcpData.state : undefined,
           enrollmentId: enrollmentForSlugRef.current(appSlug) ?? undefined,
         }).then((res) => {
@@ -2364,10 +2390,14 @@ export const App: React.FC = () => {
           .catch(() => reply(source, { type: 'XPLOREOS_TELEMETRY_RESULT', requestId, result: null }));
         return;
       }
-      if (data.type === 'XPLOREOS_ASK_SPARKY_JSON') {
+      if (data.type === 'XPLOREOS_ASK_SPARKY_JSON' || data.type === 'XPLOREOS_ASK_COMPASS_JSON') {
+        const replyType =
+          data.type === 'XPLOREOS_ASK_COMPASS_JSON'
+            ? 'XPLOREOS_COMPASS_JSON_RESULT'
+            : 'XPLOREOS_SPARKY_JSON_RESULT';
         const prompt = String(data.prompt ?? '').trim();
         if (!prompt) {
-          reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+          reply(source, { type: replyType, requestId, result: null });
           return;
         }
         void agentFetch(`${AGENT_HTTP}/api/kid/grokbot/send`, {
@@ -2377,7 +2407,7 @@ export const App: React.FC = () => {
         })
           .then(async (res) => {
             if (!res.ok) {
-              reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+              reply(source, { type: replyType, requestId, result: null });
               return;
             }
             const json = (await res.json().catch(() => null)) as {
@@ -2386,7 +2416,7 @@ export const App: React.FC = () => {
             } | null;
             const text = String(json?.botMessage?.textSanitized ?? '').trim();
             if (!text) {
-              reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null });
+              reply(source, { type: replyType, requestId, result: null });
               return;
             }
             let parsed: unknown = null;
@@ -2405,9 +2435,9 @@ export const App: React.FC = () => {
               parsed && typeof parsed === 'object' && !Array.isArray(parsed)
                 ? { ...(parsed as Record<string, unknown>), text, json: parsed, mode: json?.state?.mode ?? 'mock' }
                 : { text, json: parsed, mode: json?.state?.mode ?? 'mock' };
-            reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result });
+            reply(source, { type: replyType, requestId, result });
           })
-          .catch(() => reply(source, { type: 'XPLOREOS_SPARKY_JSON_RESULT', requestId, result: null }));
+          .catch(() => reply(source, { type: replyType, requestId, result: null }));
       }
     };
     window.addEventListener('message', onMessage);
@@ -2422,8 +2452,8 @@ export const App: React.FC = () => {
       if (id === 'games') return 'Games';
       if (id === 'writer') return 'Story Writer';
       if (id === 'mail') return 'Clubhouse Mail';
-      if (id === 'grokbot') return `Ask ${grokbotDisplayName}`;
-      if (id === 'telemetry') return 'About This Device';
+      if (id === 'grokbot') return `Ask ${aiDisplayName}`;
+      if (id === 'telemetry') return 'About XploreOS';
       if (id === 'personalize') return 'Personalize';
       if (isBuiltinCurriculumAppSlug(id)) return CURRICULUM_WINDOWS[id].title;
       return activeGame?.title ?? 'App';
@@ -2450,7 +2480,7 @@ export const App: React.FC = () => {
     }));
 
     return [...builtins, ...waylands];
-  }, [activeGame?.title, externalWindows, grokbotDisplayName, minimizedWindows, openWindows, windowOrder]);
+  }, [activeGame?.title, aiDisplayName, externalWindows, minimizedWindows, openWindows, windowOrder]);
 
   const confirmSwitcherEntry = useCallback(
     (entry: SwitcherEntry) => {
@@ -2692,7 +2722,7 @@ export const App: React.FC = () => {
         },
         {
           id: 'telemetry',
-          label: 'About This Device / Telemetry',
+          label: 'About XploreOS · Telemetry',
           icon: <Monitor size={14} />,
           onSelect: () => openOrFocus('telemetry'),
         },
@@ -2910,12 +2940,12 @@ export const App: React.FC = () => {
     },
     {
       id: 'grokbot',
-      label: `Ask ${grokbotDisplayName}`,
+      label: `Ask ${aiDisplayName}`,
       testId: 'dock-icon-ai-buddy',
-      icon: <SparkyEmblemSvg size={28} visualTheme={visualTheme} />,
+      icon: <XploreLogo variant="compass" visualTheme={visualTheme} size={28} alt="" />,
       running: openWindows.includes('grokbot'),
       minimized: minimizedWindows.includes('grokbot'),
-      extraClassName: 'sparky-tile',
+      extraClassName: 'compass-tile',
       onPreload: preloadGrokbot,
       onClick: () => handleDockToggle('grokbot'),
       allowed: true,
@@ -2952,13 +2982,13 @@ export const App: React.FC = () => {
         : focusedWindow === 'active-game' && activeGame
         ? activeGame.title
         : focusedWindow === 'grokbot'
-          ? `Ask ${grokbotDisplayName}`
+          ? `Ask ${aiDisplayName}`
           : focusedWindow === 'writer'
             ? 'Story Writer'
             : focusedWindow === 'mail'
               ? 'Clubhouse Mail'
               : focusedWindow === 'telemetry'
-                ? 'System'
+                ? 'About XploreOS'
                 : focusedWindow === 'personalize'
                   ? 'Personalize'
                   : focusedWindow && isBuiltinCurriculumAppSlug(focusedWindow)
@@ -3010,83 +3040,103 @@ export const App: React.FC = () => {
     })();
   };
 
+  const bootSplashNode = showBootSplash ? (
+    <BootSplashOverlay
+      ready={bootReady}
+      replay={bootReplay}
+      muted={deviceControls.muted}
+      volumePercent={deviceControls.volumePercent}
+      onFinished={() => {
+        setShowBootSplash(false);
+        setBootReplay(false);
+      }}
+    />
+  ) : null;
+
   if (phase === 'parent' && parentToken) {
     return (
-      <Suspense
-        fallback={
-          <div
-            style={{
-              height: '100vh',
-              display: 'grid',
-              placeItems: 'center',
-              background: 'var(--xplore-canvas-bg)',
-              color: 'var(--xplore-text-muted)',
-              fontSize: 14,
-              fontWeight: 500,
+      <>
+        <Suspense
+          fallback={
+            <div
+              style={{
+                height: '100vh',
+                display: 'grid',
+                placeItems: 'center',
+                background: 'var(--xplore-canvas-bg)',
+                color: 'var(--xplore-text-muted)',
+                fontSize: 14,
+                fontWeight: 500,
+              }}
+            >
+              Loading...
+            </div>
+          }
+        >
+          <ParentMode
+            token={parentToken}
+            onClose={() => {
+              setParentToken(null);
+              setPhase('picker');
+              rememberSession('picker', null);
             }}
-          >
-            Loading...
-          </div>
-        }
-      >
-        <ParentMode
-          token={parentToken}
-          onClose={() => {
-            setParentToken(null);
-            setPhase('picker');
-            rememberSession('picker', null);
-          }}
-          onChanged={() => {
-            void syncBootstrap();
-          }}
-        />
-      </Suspense>
+            onChanged={() => {
+              void syncBootstrap();
+            }}
+          />
+        </Suspense>
+        {bootSplashNode}
+      </>
     );
   }
 
   if (phase !== 'desk' || !activeChild) {
     return (
-      <ProfilePicker
-        profiles={pickerProfiles}
-        unreadByChild={unreadByChild}
-        mustChangePin={mustChangePin}
-        pinError={pinError}
-        showParentPin={phase === 'parent'}
-        onPickChild={enterChild}
-        onPickParent={() => {
-          preloadParentMode();
-          setPinError(null);
-          setPhase('parent');
-          rememberSession('parent', null);
-        }}
-        onCancelParent={() => {
-          setPinError(null);
-          setPhase('picker');
-          rememberSession('picker', null);
-        }}
-        onSubmitPin={(pin) => {
-          void unlockParent(pin).then((result) => {
-            if (!result.ok || !result.token) {
-              setMustChangePin(Boolean(result.mustChangePin));
-              setPinError(result.error ?? 'Incorrect Parent PIN');
-              return;
-            }
+      <>
+        <ProfilePicker
+          profiles={pickerProfiles}
+          visualTheme={visualTheme}
+          unreadByChild={unreadByChild}
+          mustChangePin={mustChangePin}
+          pinError={pinError}
+          showParentPin={phase === 'parent'}
+          onPickChild={enterChild}
+          onPickParent={() => {
+            preloadParentMode();
             setPinError(null);
-            setParentToken(result.token);
-          });
-        }}
-        onSubmitNewPin={(pin) => {
-          void setFirstParentPin(pin).then((result) => {
-            if (!result.ok || !result.token) {
-              setPinError(result.error ?? 'Choose a different PIN');
-              return;
-            }
-            setMustChangePin(false);
+            setPhase('parent');
+            rememberSession('parent', null);
+          }}
+          onCancelParent={() => {
             setPinError(null);
-            setParentToken(result.token);
-          });
-        }}
-      />
+            setPhase('picker');
+            rememberSession('picker', null);
+          }}
+          onSubmitPin={(pin) => {
+            void unlockParent(pin).then((result) => {
+              if (!result.ok || !result.token) {
+                setMustChangePin(Boolean(result.mustChangePin));
+                setPinError(result.error ?? 'Incorrect Parent PIN');
+                return;
+              }
+              setPinError(null);
+              setParentToken(result.token);
+            });
+          }}
+          onSubmitNewPin={(pin) => {
+            void setFirstParentPin(pin).then((result) => {
+              if (!result.ok || !result.token) {
+                setPinError(result.error ?? 'Choose a different PIN');
+                return;
+              }
+              setMustChangePin(false);
+              setPinError(null);
+              setParentToken(result.token);
+            });
+          }}
+        />
+        {bootSplashNode}
+      </>
     );
   }
 
@@ -3157,7 +3207,7 @@ export const App: React.FC = () => {
     height: mailH,
   };
   const gameSpawn = spawnCentered(920, 650, 8);
-  const telemetrySpawn = spawnCentered(620, 470, 22);
+  const telemetrySpawn = spawnCentered(660, 560, 14);
   const personalizeSpawn = spawnCentered(600, 560, 28);
 
   // Curriculum window spawns: Ancient Chronicle (left) + ScrunchMap Radio Caller (right companion) overlap cleanly (Mock 24).
@@ -3210,6 +3260,7 @@ export const App: React.FC = () => {
         <Suspense fallback={<WindowLazyFallback />}>
           <CurriculumComponent
             visualTheme={visualTheme}
+            aiDisplayName={aiDisplayName}
             profileId={activeChild.id}
             enrollmentId={enrollmentForSlug(id)}
             mcpCommand={mcpCommands[id] ?? null}
@@ -3227,6 +3278,7 @@ export const App: React.FC = () => {
   };
 
   return (
+    <>
     <div
       ref={desktopRootRef}
       data-testid="xploreos-desktop-root"
@@ -3273,14 +3325,15 @@ export const App: React.FC = () => {
               setShowSystemMenu((s) => !s);
             }}
           >
-            XploreOS
+            <XploreLogo variant="mark" size={20} alt="" />
+            <span>XploreOS</span>
           </button>
 
           {showSystemMenu && (
             <div
               data-testid="golden-star-dropdown"
               className="xploreos-context-menu xploreos-save-sheet"
-              style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 236 }}
+              style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 244 }}
             >
               <button
                 type="button"
@@ -3294,7 +3347,7 @@ export const App: React.FC = () => {
                 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-                  <Monitor size={14} color="var(--xplore-accent-cyan)" /> About This Device / Telemetry
+                  <XploreLogo variant="mark" size={14} alt="" /> About XploreOS · Telemetry
                 </span>
               </button>
               <button
@@ -3399,7 +3452,7 @@ export const App: React.FC = () => {
                   if (focusedWindow === 'writer') showToast('Use ⌘Z to undo or ⌘S to save your story.');
                   else openOrFocus('writer');
                 } else if (menuLabel === 'Read Aloud') {
-                  const msg = 'Tip: Click Read Aloud in Story Writer, Ask Sparky, or press Space in Finder.';
+                  const msg = `Tip: Click Read Aloud in Story Writer, Ask ${aiDisplayName}, or press Space in Finder.`;
                   showToast(msg, 3600);
                   void speakText(msg);
                 }
@@ -3439,13 +3492,17 @@ export const App: React.FC = () => {
             </span>
           </button>
 
-          {/* Sparky MCP live / Offline Tutor pill (Mock 22) */}
+          {/* Compass MCP live / Offline Tutor pill (Mock 22) */}
           <span
-            data-testid="topbar-sparky-mcp-pill"
+            data-testid="topbar-compass-mcp-pill"
             data-mcp-live={mcpLive ? 'true' : 'false'}
             className="xploreos-telemetry-pill"
             role="status"
-            title={mcpLive ? 'Sparky Co-Pilot is live and helping inside your school apps' : 'Sparky is using offline hints right now'}
+            title={
+              mcpLive
+                ? `${aiDisplayName} Co-Pilot is live and helping inside your school apps`
+                : `${aiDisplayName} is using offline hints right now`
+            }
             style={
               mcpLive
                 ? {
@@ -3460,8 +3517,8 @@ export const App: React.FC = () => {
                   }
             }
           >
-            <span aria-hidden="true">✦</span>
-            <span>{mcpLive ? 'Sparky MCP · Live' : 'Sparky · Offline Tutor'}</span>
+            <XploreLogo variant="compass" size={14} alt="" />
+            <span>{mcpLive ? `${aiDisplayName} MCP · Live` : `${aiDisplayName} · Offline Tutor`}</span>
           </span>
 
           {/* Coins Telemetry Pill */}
@@ -3638,8 +3695,9 @@ export const App: React.FC = () => {
       {/* Dictation Waveform HUD (Non-Focus-Stealing) */}
       <DictationHud
         dictation={dictation}
+        aiDisplayName={aiDisplayName}
         uninsertedTranscript={uninsertedTranscript}
-        onInsertUninsertedToSparky={handleInsertUninsertedToSparky}
+        onInsertUninsertedToCompass={handleInsertUninsertedToCompass}
         onDismissUninserted={dismissUninsertedTranscript}
       />
 
@@ -3738,7 +3796,7 @@ export const App: React.FC = () => {
                 items: [
                   { id: 'open', label: `Open ${item.label}`, icon: <Folder size={14} />, onSelect: item.action },
                   { id: 'personalize', label: 'Personalize...', icon: <Palette size={14} />, dividerBefore: true, onSelect: () => openOrFocus('personalize') },
-                  { id: 'telemetry', label: 'About This Device', icon: <Monitor size={14} />, onSelect: () => openOrFocus('telemetry') },
+                  { id: 'telemetry', label: 'About XploreOS', icon: <Monitor size={14} />, onSelect: () => openOrFocus('telemetry') },
                 ],
               });
             }}
@@ -3827,11 +3885,11 @@ export const App: React.FC = () => {
         </MacWindow>
       )}
 
-      {/* Ask Sparky Window (Mock 14) */}
+      {/* Ask Compass Window (Mock 14) */}
       {openWindows.includes('grokbot') && (
         <MacWindow
           windowId="grokbot"
-          title={`Ask ${grokbotDisplayName}`}
+          title={`Ask ${aiDisplayName}`}
           focused={focusedWindow === 'grokbot'}
           minimized={minimizedWindows.includes('grokbot')}
           zIndex={zIndexFor('grokbot')}
@@ -3850,6 +3908,7 @@ export const App: React.FC = () => {
           <Suspense fallback={<WindowLazyFallback />}>
             <GrokbotPal
               visualTheme={visualTheme}
+              displayNameOverride={aiDisplayName}
               refreshNonce={grokbotRefreshNonce}
               focused={focusedWindow === 'grokbot' && !showSpotlight}
               artRefreshNonce={filesRefreshNonce}
@@ -3889,6 +3948,9 @@ export const App: React.FC = () => {
             <StoryWriter
               theme={ageTheme}
               visualTheme={visualTheme}
+              aiDisplayName={aiDisplayName}
+              mcpCommand={mcpCommands[SHELL_APP_SLUGS.storyWriter] ?? null}
+              mcpLive={mcpLive}
               focused={focusedWindow === 'writer' && !showSpotlight}
               externalDocument={externalStoryDoc}
               activePrompt={activeWritingPrompt}
@@ -4064,11 +4126,11 @@ export const App: React.FC = () => {
       {/* v0.7 Built-in Curriculum Windows (Mocks 23 / 24) */}
       {BUILTIN_CURRICULUM_APP_SLUGS.map((slug) => renderCurriculumWindow(slug))}
 
-      {/* About This Mac / System Telemetry Window (No Locks!) */}
+      {/* About XploreOS & System Telemetry Window (No Locks!) */}
       {openWindows.includes('telemetry') && (
         <MacWindow
           windowId="telemetry"
-          title="About This Device · System Telemetry"
+          title="About XploreOS · System Telemetry"
           focused={focusedWindow === 'telemetry'}
           minimized={minimizedWindows.includes('telemetry')}
           zIndex={zIndexFor('telemetry')}
@@ -4083,9 +4145,70 @@ export const App: React.FC = () => {
           onMinimize={() => minimizeWindow('telemetry')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
         >
-          <Suspense fallback={<WindowLazyFallback />}>
-            <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
-          </Suspense>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <section className="xploreos-about-hero" data-testid="about-xploreos-card">
+              <XploreLogo variant="lockup" visualTheme={visualTheme} width={220} />
+
+              <div className="xploreos-about-meta-grid">
+                <div className="xploreos-about-meta-cell">
+                  <span className="xploreos-about-meta-label">OS Build</span>
+                  <span className="xploreos-about-meta-val">
+                    {telemetrySnapshot?.osVersion || 'XploreOS Atomic'}
+                  </span>
+                </div>
+                <div className="xploreos-about-meta-cell">
+                  <span className="xploreos-about-meta-label">Hardware</span>
+                  <span className="xploreos-about-meta-val">
+                    {telemetrySnapshot?.hardwareModel || 'XploreOS Workstation'}
+                  </span>
+                </div>
+                <div className="xploreos-about-meta-cell">
+                  <span className="xploreos-about-meta-label">Processor &amp; Display</span>
+                  <span className="xploreos-about-meta-val">
+                    {telemetrySnapshot
+                      ? `${telemetrySnapshot.displayWidth} × ${telemetrySnapshot.displayHeight} @ ${telemetrySnapshot.displayScale}x${telemetrySnapshot.cpuModel ? ` · ${telemetrySnapshot.cpuModel}` : ''}`
+                      : `${vpW} × ${vpH}`}
+                  </span>
+                </div>
+                <div className="xploreos-about-meta-cell">
+                  <span className="xploreos-about-meta-label">{aiDisplayName} Skill Pack</span>
+                  <span
+                    className="xploreos-about-meta-val"
+                    data-testid="about-compass-skillpack"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                  >
+                    <XploreLogo variant="compass" size={14} alt="" />
+                    <span>
+                      v{aiConfig?.activeSkillPackVersion || '1.0.0'} ·{' '}
+                      {aiConfig?.enabledSkillModules?.length ?? COMPASS_DEFAULT_MODULE_IDS.length} modules
+                    </span>
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                data-testid="replay-console-intro-btn"
+                className="xploreos-pill-btn xploreos-pill-green"
+                style={{ padding: '7px 16px', fontSize: 13 }}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowSystemMenu(false);
+                  closeWindow('telemetry');
+                  setBootReady(true);
+                  setBootReplay(true);
+                  setShowBootSplash(true);
+                }}
+              >
+                <Play size={13} fill="currentColor" />
+                <span>Replay Console Intro</span>
+              </button>
+            </section>
+
+            <Suspense fallback={<WindowLazyFallback />}>
+              <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
+            </Suspense>
+          </div>
         </MacWindow>
       )}
 
@@ -4311,6 +4434,7 @@ export const App: React.FC = () => {
       {/* Unified Screen Time / Bedtime / SIGSTOP-Frozen Play Curtain (honors freeExploreMode & bedtimeOverrideUntilMs) */}
       {(effectiveTimeUp || effectiveBedtime || (frozenSession?.frozen && !frozenOverlayMinimized && !freeExploreMode)) && (
         <TimeUpOverlay
+          visualTheme={visualTheme}
           screenTime={
             screenTime
               ? { ...screenTime, timeUp: effectiveTimeUp, bedtimeActive: effectiveBedtime }
@@ -4527,5 +4651,7 @@ export const App: React.FC = () => {
         />
       )}
     </div>
+    {bootSplashNode}
+    </>
   );
 };

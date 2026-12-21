@@ -1011,7 +1011,7 @@ code {
 }
 
 /* ============================================================================
- * Ask Sparky Card
+ * Ask Compass Card & Transcript MCP Badges
  * ============================================================================ */
 
 .sparky-hero-card {
@@ -1180,6 +1180,56 @@ code {
   padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
   font-size: 0.74rem;
+}
+
+.mcp-turn-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.mcp-tool-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--gw-blue-border);
+  background: var(--gw-blue-soft);
+  color: var(--gw-blue);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.mcp-audit-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.mcp-audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mcp-audit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.mcp-audit-summary {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
 
 /* ============================================================================

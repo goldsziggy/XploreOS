@@ -46,7 +46,7 @@ const COPILOT = {
   nudgeLabel: '✦ Nudge Me',
   talkLabel: 'Hold Right Cmd to Talk',
   offlineBadge: 'Local Coach',
-  liveBadge: 'Sparky MCP · Live',
+  liveBadge: 'Compass MCP · Live',
 };
 
 const TIER_NAMES = { core: 'Core', medium: 'Medium', hard: 'Hard' };
@@ -184,6 +184,7 @@ function buildMcpState() {
     emptyTiles: ev.empty,
     completedCount: state.completedDecks.size,
     deckSolved: state.deckSolved,
+    hintAttemptCount: state.hintsUsed,
   };
 }
 
@@ -449,6 +450,7 @@ function loadDeck(deckNumber, { restoreDraft = null, speakIntro = false } = {}) 
   state.deckAwarded = false;
   state.hadMistake = false;
   state.hintsUsed = 0;
+  getMcp()?.resetHintAttempts?.();
   state.deckStartMs = Date.now();
 
   els.mcpTag.textContent = '[mcp: ready]';
@@ -612,7 +614,7 @@ function pickTierDeck(tier) {
 }
 
 // ---------------------------------------------------------------------------
-// Sparky MCP Co-Pilot Handling
+// Compass MCP Co-Pilot Handling
 // ---------------------------------------------------------------------------
 
 function extractTileNumbers(command) {
@@ -791,7 +793,12 @@ async function askCoPilot({ nudge = true, prompt } = {}) {
     const mcp = getMcp();
     let res = null;
     if (mcp && typeof mcp.askCoPilot === 'function') {
-      res = await mcp.askCoPilot({ nudge, prompt, state: buildMcpState() });
+      res = await mcp.askCoPilot({
+        nudge,
+        prompt,
+        hintAttemptCount: state.hintsUsed,
+        state: buildMcpState(),
+      });
     }
     if (!res) {
       // Offline / no MCP bridge fallback: deterministic Local Coach Socratic hint + TTS

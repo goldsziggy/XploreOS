@@ -33,8 +33,16 @@
   gap: 4px;
 }
 
+.gw-auth-lockup {
+  width: 176px;
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto 4px;
+}
+
 .gw-auth-head .auth-badge-row {
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .gw-auth-head .panel-subtitle {

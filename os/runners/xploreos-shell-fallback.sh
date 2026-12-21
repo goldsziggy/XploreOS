@@ -43,7 +43,8 @@ fi
 CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
 exec "${CHROMIUM_BIN}" \
   --ozone-platform=wayland \
-  --enable-features=AllowQt,WaylandLinuxDrmSyncobj,WaylandPerSurfaceScale,WaylandUiScale,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,AcceleratedVideoEncoder,UseOzonePlatform,VaapiVideoDecoder,CanvasOopRasterization \
+  --force-dark-mode \
+  --enable-features=AllowQt,WaylandLinuxDrmSyncobj,WaylandPerSurfaceScale,WaylandUiScale,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,AcceleratedVideoEncoder,UseOzonePlatform,VaapiVideoDecoder,CanvasOopRasterization,WebUIDarkMode \
   --disable-features=LensOverlay,OptimizationGuideOnDeviceModel,PromptAPIForGeminiNano,Compose,TabOrganization,Vulkan \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \

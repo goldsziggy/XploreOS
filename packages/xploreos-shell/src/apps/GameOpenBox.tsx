@@ -33,6 +33,7 @@ import {
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 import { PhysicalMediaStage } from '../components/PhysicalMediaStage';
+import { XploreLogo } from '../components/XploreLogo';
 
 export type DifficultyTier = 'core' | 'medium' | 'hard';
 
@@ -246,6 +247,21 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
               Library
             </button>
             <div className="xgl-pill-row">
+              {spec.mediaType === 'xplore-module' && (
+                <span
+                  className="xgl-badge"
+                  data-testid="openbox-xploreos-seal"
+                  style={{
+                    borderColor: 'rgba(251, 191, 36, 0.55)',
+                    background: 'rgba(15, 23, 42, 0.85)',
+                    color: '#f8fafc',
+                    gap: 5,
+                  }}
+                >
+                  <XploreLogo variant="mark" size={14} alt="" />
+                  XPLORE HD
+                </span>
+              )}
               <span className="xgl-badge accent">{spec.platformLabel}</span>
               <span className="xgl-badge">{spec.releaseYear}</span>
               <span className="xgl-badge">{spec.genre}</span>

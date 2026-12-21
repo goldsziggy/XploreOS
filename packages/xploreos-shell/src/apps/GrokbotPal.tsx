@@ -8,7 +8,7 @@ import {
   type VisualTheme,
 } from '@xploreos/shared';
 import { BookOpen, ImagePlus, Mic, Send, Square, Volume2, X } from 'lucide-react';
-import { SparkyEmblemSvg } from '../components/TactileIcon';
+import { XploreLogo } from '../components/XploreLogo';
 import {
   FALLBACK_GROKBOT_STATE,
   fetchDeskFiles,
@@ -100,33 +100,59 @@ function generateOfflineReply(userText: string, artName?: string): { reply: stri
 }
 
 function renderSanitizedSentence(sentence: string): React.ReactNode {
-  const parts = sentence.split(/(\[link hidden by Parent\])/gi);
+  const parts = sentence.split(/(\[link hidden by Parent\]|\[mcp:\s*[^\]]+\])/gi);
   if (parts.length === 1) return sentence;
-  return parts.map((part, idx) =>
-    /^\[link hidden by Parent\]$/i.test(part) ? (
-      <span
-        key={idx}
-        data-testid="cdr-hidden-link-pill"
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-          background: 'rgba(245, 158, 11, 0.16)',
-          border: '1px solid var(--xplore-semantic-warn)',
-          color: 'var(--xplore-semantic-warn)',
-          borderRadius: 999,
-          padding: '1px 8px',
-          margin: '0 3px',
-          fontSize: 12,
-          fontWeight: 600,
-        }}
-      >
-        link hidden by Parent
-      </span>
-    ) : (
-      <React.Fragment key={idx}>{part}</React.Fragment>
-    )
-  );
+  return parts.map((part, idx) => {
+    if (/^\[link hidden by Parent\]$/i.test(part)) {
+      return (
+        <span
+          key={idx}
+          data-testid="cdr-hidden-link-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            background: 'rgba(245, 158, 11, 0.16)',
+            border: '1px solid var(--xplore-semantic-warn)',
+            color: 'var(--xplore-semantic-warn)',
+            borderRadius: 999,
+            padding: '1px 8px',
+            margin: '0 3px',
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          link hidden by Parent
+        </span>
+      );
+    }
+    if (/^\[mcp:\s*[^\]]+\]$/i.test(part)) {
+      return (
+        <code
+          key={idx}
+          data-testid="compass-mcp-tool-pill"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            background: 'rgba(56, 189, 248, 0.14)',
+            border: '1px solid var(--xplore-accent-cyan)',
+            color: 'var(--xplore-accent-cyan)',
+            fontFamily: "var(--xplore-font-mono, 'JetBrains Mono', ui-monospace, monospace)",
+            borderRadius: 6,
+            padding: '1px 7px',
+            margin: '0 3px',
+            fontSize: 11.5,
+            fontWeight: 700,
+            verticalAlign: 'baseline',
+          }}
+        >
+          {part}
+        </code>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 const DEFAULT_FALLBACK_STATE: GrokbotKidState = {
@@ -167,6 +193,7 @@ export interface GrokbotStreamUpdate {
 
 export interface GrokbotPalProps {
   visualTheme?: VisualTheme;
+  displayNameOverride?: string;
   refreshNonce: number;
   celebrationNonce?: number;
   focused?: boolean;
@@ -186,6 +213,7 @@ const TOYBOX_WAVE_COLORS = ['#0284C7', '#F43F5E', '#F59E0B', '#16A34A', '#8B5CF6
 
 export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   visualTheme = DEFAULT_VISUAL_THEME,
+  displayNameOverride,
   refreshNonce,
   artRefreshNonce = 0,
   streamUpdate = null,
@@ -300,7 +328,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
     };
   }, [stopReading]);
 
-  const displayName = state.displayName || 'Sparky';
+  const displayName = displayNameOverride?.trim() || state.displayName || 'Compass';
   const isThinkingNow = state.isThinking || sending;
   const isNapping = !state.enabled || state.bedtimeLocked;
   const isHourlyLimitReached = !isNapping && state.remainingThisHour <= 0;
@@ -691,7 +719,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           transition: 'opacity 180ms ease',
         }}
       >
-        <SparkyEmblemSvg size={64} visualTheme={visualTheme} />
+        <XploreLogo variant="compass" visualTheme={visualTheme} size={64} alt={displayName} />
         <span
           data-testid="grokbot-companion-name"
           style={{
@@ -701,7 +729,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             letterSpacing: '0.02em',
           }}
         >
-          {displayName}
+          Ask {displayName}
         </span>
         {!loading && isOffline && (
           <span style={{ fontSize: 11, color: 'var(--xplore-text-muted)' }}>Offline Preview</span>
@@ -848,6 +876,67 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
                           })
                         : renderSanitizedSentence(answer.textSanitized)}
                     </div>
+
+                    {answer.attachments && answer.attachments.length > 0 && (
+                      <div
+                        data-testid="grokbot-bot-attachments"
+                        style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}
+                      >
+                        {answer.attachments.map((att, i) => {
+                          if (att.type !== 'image') return null;
+                          const src = resolveLoopbackUrl(att.localUrl);
+                          const isSvg = /\.svg(\?|$)/i.test(att.filename) || src.startsWith('data:image/svg+xml') || /\.svg(\?|$)/i.test(src);
+                          return (
+                            <figure
+                              key={`${att.filename}-${i}`}
+                              data-testid="compass-stamp-card"
+                              style={{
+                                margin: 0,
+                                padding: 8,
+                                borderRadius: 12,
+                                background: 'var(--xplore-surface-tile)',
+                                border: isToybox ? '2px solid #1E293B' : '1px solid var(--xplore-border-strong)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                alignItems: 'center',
+                                gap: 5,
+                                maxWidth: 164,
+                              }}
+                            >
+                              <img
+                                src={src}
+                                alt={att.caption || att.filename}
+                                decoding="async"
+                                draggable={false}
+                                style={{
+                                  width: isSvg ? 96 : 136,
+                                  height: isSvg ? 96 : 96,
+                                  borderRadius: 8,
+                                  objectFit: isSvg ? 'contain' : 'cover',
+                                  display: 'block',
+                                }}
+                              />
+                              {(att.caption || att.filename) && (
+                                <figcaption
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 600,
+                                    color: 'var(--xplore-text-muted)',
+                                    textAlign: 'center',
+                                    maxWidth: 144,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {att.caption || att.filename}
+                                </figcaption>
+                              )}
+                            </figure>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {answer.status !== 'streaming' && (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -1280,8 +1369,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
           style={{
             position: 'absolute',
             inset: 0,
-            background: isObsidian ? 'rgba(14, 17, 23, 0.86)' : 'rgba(248, 250, 252, 0.84)',
-            backdropFilter: 'blur(8px)',
+            background: isObsidian ? 'rgba(14, 17, 23, 0.94)' : 'rgba(248, 250, 252, 0.94)',
             display: 'grid',
             placeItems: 'center',
             padding: 24,
@@ -1300,7 +1388,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
               color: 'var(--xplore-text-primary)',
             }}
           >
-            <SparkyEmblemSvg size={56} visualTheme={visualTheme} />
+            <XploreLogo variant="compass" visualTheme={visualTheme} size={56} alt={displayName} />
             <h3 style={{ margin: 0, fontSize: 18 }}>{displayName} is resting</h3>
             <p style={{ margin: 0, fontSize: 14, color: 'var(--xplore-text-muted)', lineHeight: 1.5 }}>
               {state.bedtimeLocked
@@ -1315,3 +1403,6 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
 });
 
 GrokbotPal.displayName = 'GrokbotPal';
+
+export const CompassPal = GrokbotPal;
+export type CompassPalProps = GrokbotPalProps;

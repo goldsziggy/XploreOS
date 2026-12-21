@@ -56,6 +56,7 @@ import { MasterOverrideBar } from './MasterOverrideBar';
 import { ParentTerminalWindow } from './ParentTerminalWindow';
 import { PiggyBankCard, QuestSenderCard, type ToastSender } from './PiggyBankCard';
 import { SideloadAppsCard } from './SideloadAppsCard';
+import { SkillPackManager } from './SkillPackManager';
 import { SystemAccessPanel } from './SystemAccessPanel';
 import { TailscaleCard } from './TailscaleCard';
 import { ThermalControlPanel } from './ThermalControlPanel';
@@ -639,8 +640,9 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
           />
         )}
 
-        {/* 4. ASK SPARKY */}
-        {tileId === 'ask-sparky' && (activeTab === 'setup' || activeTab === 'grokbot-auth') && (
+        {/* 4. ASK COMPASS */}
+        {(tileId === 'ask-compass' || tileId === 'ask-sparky') &&
+          (activeTab === 'setup' || activeTab === 'grokbot-auth') && (
           <div className="stack-col">
             <GrokbotOnboardingWizard
               key={`wizard-${wizardForceRun ? 'rerun' : 'active'}`}
@@ -659,7 +661,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
               onComplete={() => {
                 onOnboardingSkipChanged?.(false);
                 setWizardForceRun(false);
-                onToast('success', 'Ask Sparky is ready in quiet background mode.');
+                onToast('success', 'Ask Compass is ready in quiet background mode.');
                 onBack();
               }}
               onRefresh={onRefresh}
@@ -704,63 +706,60 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
           </div>
         )}
 
-        {tileId === 'ask-sparky' && activeTab === 'bots' && (
+        {(tileId === 'ask-compass' || tileId === 'ask-sparky') &&
+          (activeTab === 'skill-packs' || activeTab === 'bots') && (
           <div className="stack-col">
-            <div
-              className="panel-card"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                flexWrap: 'wrap',
-                padding: '12px 14px',
-              }}
-            >
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.88rem', color: 'var(--gw-ink)' }}>
-                  Guided Setup &amp; Parent CLI
-                </div>
-                <div style={{ fontSize: '0.76rem', color: 'var(--gw-ink-muted)' }}>
-                  Re-run the 5-step Sparky onboarding wizard or inspect <code className="mono-inline">gbot</code> directly.
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  data-testid="bots-rerun-wizard-btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => onSelectTab('setup')}
-                >
-                  Re-run Setup Wizard
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  data-testid="bots-open-terminal-btn"
-                  style={{ minHeight: 40 }}
-                  onClick={() => onSelectTab('terminal')}
-                >
-                  <Terminal size={14} />
-                  Open CLI Terminal
-                </button>
-              </div>
-            </div>
-            <GrokbotBotsPanel
-              grokbot={overview.grokbot}
-              grokbotSession={overview.grokbotSession}
-              activeChild={activeChild}
-              selectedChildId={selectedChildId}
+            <SkillPackManager
               connected={connected}
-              onOpenTab={onSelectTab}
+              initialConfig={overview.aiConfig}
               onRefresh={onRefresh}
               onToast={onToast}
             />
+            <details className="emub-advanced-details" data-testid="compass-bots-roster-details">
+              <summary className="emub-advanced-summary">
+                <span>GrokBot Roster &amp; Per-Child Assignment (gbot)</span>
+                <span className="emub-advanced-hint">
+                  Inspect, switch, or create additional GrokBot companions &amp; shared skills
+                </span>
+              </summary>
+              <div className="emub-advanced-body stack-col">
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', padding: '4px 4px 8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    data-testid="bots-rerun-wizard-btn"
+                    style={{ minHeight: 40 }}
+                    onClick={() => onSelectTab('setup')}
+                  >
+                    Re-run 5-Step Setup Wizard
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    data-testid="bots-open-terminal-btn"
+                    style={{ minHeight: 40 }}
+                    onClick={() => onSelectTab('terminal')}
+                  >
+                    <Terminal size={14} />
+                    Open CLI Terminal
+                  </button>
+                </div>
+                <GrokbotBotsPanel
+                  grokbot={overview.grokbot}
+                  grokbotSession={overview.grokbotSession}
+                  activeChild={activeChild}
+                  selectedChildId={selectedChildId}
+                  connected={connected}
+                  onOpenTab={onSelectTab}
+                  onRefresh={onRefresh}
+                  onToast={onToast}
+                />
+              </div>
+            </details>
           </div>
         )}
 
-        {tileId === 'ask-sparky' && activeTab === 'terminal' && (
+        {(tileId === 'ask-compass' || tileId === 'ask-sparky') && activeTab === 'terminal' && (
           <ParentTerminalWindow
             initialMode="gbot"
             onBackToWizard={() => onSelectTab('setup')}
@@ -768,20 +767,21 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
           />
         )}
 
-        {tileId === 'ask-sparky' && activeTab === 'transcript' && (
+        {(tileId === 'ask-compass' || tileId === 'ask-sparky') && activeTab === 'transcript' && (
           <GrokbotCard
             grokbot={overview.grokbot}
             connected={connected}
             mode="full"
             section="transcript"
             activeChild={activeChild}
+            mcpAudit={overview.mcpAudit}
             lastUpdated={lastUpdated}
             onRefresh={onRefresh}
             onToast={onToast}
           />
         )}
 
-        {tileId === 'ask-sparky' && activeTab === 'guardrails' && (
+        {(tileId === 'ask-compass' || tileId === 'ask-sparky') && activeTab === 'guardrails' && (
           <GrokbotCard
             grokbot={overview.grokbot}
             connected={connected}
@@ -789,7 +789,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
             section="guardrails"
             activeChild={activeChild}
             lastUpdated={lastUpdated}
-            onManageBots={() => onSelectTab('bots')}
+            onManageBots={() => onSelectTab('skill-packs')}
             onRefresh={onRefresh}
             onToast={onToast}
           />
@@ -1037,7 +1037,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
                   className="btn btn-blue btn-sm"
                   data-testid="logs-open-terminal-btn"
                   style={{ minHeight: 42 }}
-                  onClick={() => onNavigateTo?.('ask-sparky', 'terminal')}
+                  onClick={() => onNavigateTo?.('ask-compass', 'terminal')}
                 >
                   <Terminal size={14} />
                   Open CLI Terminal

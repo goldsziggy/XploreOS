@@ -218,7 +218,7 @@
   transition: border-color 120ms ease, background 120ms ease, transform 90ms ease, box-shadow 90ms ease;
 }
 
-.xploreos-dock-btn.sparky-tile .dock-tile {
+.xploreos-dock-btn.compass-tile .dock-tile {
   border-color: rgba(56, 189, 248, 0.42);
   background: radial-gradient(circle at 50% 50%, rgba(30, 46, 62, 0.96) 0%, rgba(18, 24, 34, 0.96) 100%);
 }
@@ -1681,7 +1681,7 @@ html.is-resizing .xploreos-window-body iframe {
   background: #cbd5e1;
 }
 
-[data-visual-theme='toybox'] .xploreos-dock-btn:not(.sparky-tile):not(.wayland-tile) .dock-tile svg {
+[data-visual-theme='toybox'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
   color: #0f172a;
   stroke: #0f172a;
 }
@@ -2081,12 +2081,12 @@ html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
-[data-visual-theme='fieldcraft'] .xploreos-dock-btn.sparky-tile .dock-tile {
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn.compass-tile .dock-tile {
   background: #efeae0;
   border-color: rgba(200, 125, 32, 0.55);
 }
 
-[data-visual-theme='fieldcraft'] .xploreos-dock-btn:not(.sparky-tile):not(.wayland-tile) .dock-tile svg {
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
   color: #1c2a24;
   stroke: #1c2a24;
 }
@@ -2352,12 +2352,12 @@ html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
   box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #14171b;
 }
 
-[data-visual-theme='maker'] .xploreos-dock-btn.sparky-tile .dock-tile {
+[data-visual-theme='maker'] .xploreos-dock-btn.compass-tile .dock-tile {
   background: linear-gradient(180deg, #f5f7fa 0%, #e4e7ee 100%);
   border-color: #b8bec9;
 }
 
-[data-visual-theme='maker'] .xploreos-dock-btn:not(.sparky-tile):not(.wayland-tile) .dock-tile svg {
+[data-visual-theme='maker'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
   color: #202328;
   stroke: #202328;
 }
@@ -2661,6 +2661,62 @@ html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
 [data-visual-theme='maker'] .xploreos-marquee {
   border: 1px solid #2563eb;
   background: rgba(37, 99, 235, 0.12);
+}
+
+/* About XploreOS Showcase Card (inside About XploreOS / System Telemetry window; zero backdrop-filter) */
+.xploreos-about-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: var(--xplore-surface-tile);
+  border: 1px solid var(--xplore-border-strong);
+  color: var(--xplore-text-primary);
+  text-align: center;
+}
+
+[data-visual-theme='toybox'] .xploreos-about-hero {
+  background: #fffdf7;
+  border: 2px solid #1e293b;
+  box-shadow: 3px 3px 0 #1e293b;
+}
+
+.xploreos-about-meta-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+
+.xploreos-about-meta-cell {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--xplore-surface-elevated);
+  border: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xploreos-about-meta-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--xplore-text-muted);
+}
+
+.xploreos-about-meta-val {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--xplore-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Strict Reduced-Motion Support */

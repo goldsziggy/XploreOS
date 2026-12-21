@@ -19,6 +19,29 @@ export interface GatewayTileMeta {
   pivots: readonly PivotTabSpec[];
 }
 
+const ASK_COMPASS_META: GatewayTileMeta = {
+  id: 'ask-compass',
+  title: 'Ask Compass',
+  shortTitle: 'Compass',
+  accent: 'blue',
+  shortcut: '4',
+  pivots: [
+    { id: 'setup', label: 'Setup' },
+    { id: 'skill-packs', label: 'Skill Packs' },
+    { id: 'transcript', label: 'Transcript' },
+    { id: 'guardrails', label: 'Guardrails' },
+    { id: 'terminal', label: 'Terminal' },
+  ],
+};
+
+export function formatShortSkillPackVersion(version?: string | null): string {
+  const cleaned = (version ?? '').trim().replace(/^v/i, '');
+  if (!cleaned) return 'v1.0';
+  const match = cleaned.match(/^(\d+)\.(\d+)/);
+  if (match) return `v${match[1]}.${match[2]}`;
+  return `v${cleaned}`;
+}
+
 export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
   'screen-time': {
     id: 'screen-time',
@@ -59,20 +82,8 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
       { id: 'records', label: 'Records' },
     ],
   },
-  'ask-sparky': {
-    id: 'ask-sparky',
-    title: 'Ask Sparky',
-    shortTitle: 'Sparky',
-    accent: 'blue',
-    shortcut: '4',
-    pivots: [
-      { id: 'setup', label: 'Setup Wizard' },
-      { id: 'bots', label: 'Bots & gbot' },
-      { id: 'terminal', label: 'CLI Terminal' },
-      { id: 'transcript', label: 'Transcript' },
-      { id: 'guardrails', label: 'Guardrails' },
-    ],
-  },
+  'ask-compass': ASK_COMPASS_META,
+  'ask-sparky': ASK_COMPASS_META,
   games: {
     id: 'games',
     title: 'Games',
@@ -193,8 +204,8 @@ export function computeLiveTileSummaries(params: {
     schoolDefaultTab = 'checklist';
   }
 
-  // 4. Ask Sparky
-  const sparkyEnabled = overview.grokbot.config.enabled;
+  // 4. Ask Compass
+  const compassEnabled = overview.grokbot.config.enabled;
   const grokSession = overview.grokbotSession;
   const needsGrokSignIn = Boolean(
     grokSession
@@ -202,37 +213,40 @@ export function computeLiveTileSummaries(params: {
           (overview.grokbot.config.mode === 'live' || grokSession.appInstalled)
       : overview.grokbot.config.mode === 'live' && !overview.grokbot.config.hasCredentials
   );
-  const companionName =
+  const rawAlias =
+    overview.aiConfig?.displayAlias?.trim() ||
     overview.grokbot.activeCompanion?.displayName?.trim() ||
     activeChild?.grokbotDisplayName?.trim() ||
     overview.grokbot.config.displayName?.trim() ||
-    'Sparky';
-  const shortCompanion =
-    companionName.length > 14 ? `${companionName.slice(0, 13)}…` : companionName;
+    'Compass';
+  const companionName = /^sparky$/i.test(rawAlias) ? 'Compass' : rawAlias;
+  const shortAlias =
+    companionName.length > 12 ? `${companionName.slice(0, 11)}…` : companionName;
+  const shortPackVer = formatShortSkillPackVersion(overview.aiConfig?.activeSkillPackVersion);
 
-  let sparkyStatus = `${shortCompanion} · Active`;
-  let sparkyTone: TilePillTone = 'ok';
-  let sparkyAttention: 'warn' | 'danger' | undefined;
-  let sparkyDefaultTab = 'bots';
+  let compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
+  let compassTone: TilePillTone = 'ok';
+  let compassAttention: 'warn' | 'danger' | undefined;
+  let compassDefaultTab = 'skill-packs';
   if (onboardingSkipped) {
-    sparkyStatus = 'Finish Setup';
-    sparkyTone = 'warn';
-    sparkyAttention = 'warn';
-    sparkyDefaultTab = 'setup';
-  } else if (!sparkyEnabled) {
-    sparkyStatus = 'Paused';
-    sparkyTone = 'danger';
-    sparkyAttention = 'danger';
-    sparkyDefaultTab = 'setup';
+    compassStatus = 'Finish Setup';
+    compassTone = 'warn';
+    compassAttention = 'warn';
+    compassDefaultTab = 'setup';
+  } else if (!compassEnabled) {
+    compassStatus = 'Paused';
+    compassTone = 'danger';
+    compassAttention = 'danger';
+    compassDefaultTab = 'setup';
   } else if (needsGrokSignIn) {
-    sparkyStatus = 'Sign-In Needed';
-    sparkyTone = 'warn';
-    sparkyAttention = 'warn';
-    sparkyDefaultTab = 'setup';
+    compassStatus = 'Sign-In Needed';
+    compassTone = 'warn';
+    compassAttention = 'warn';
+    compassDefaultTab = 'setup';
   } else {
-    sparkyStatus = `${shortCompanion} · Active`;
-    sparkyTone = 'ok';
-    sparkyDefaultTab = 'bots';
+    compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
+    compassTone = 'ok';
+    compassDefaultTab = 'skill-packs';
   }
 
   // 5. Games
@@ -323,12 +337,19 @@ export function computeLiveTileSummaries(params: {
       attention: schoolAttention,
       defaultTab: schoolDefaultTab,
     },
+    'ask-compass': {
+      id: 'ask-compass',
+      statusText: compassStatus,
+      pillTone: compassTone,
+      attention: compassAttention,
+      defaultTab: compassDefaultTab,
+    },
     'ask-sparky': {
-      id: 'ask-sparky',
-      statusText: sparkyStatus,
-      pillTone: sparkyTone,
-      attention: sparkyAttention,
-      defaultTab: sparkyDefaultTab,
+      id: 'ask-compass',
+      statusText: compassStatus,
+      pillTone: compassTone,
+      attention: compassAttention,
+      defaultTab: compassDefaultTab,
     },
     games: gamesSummary,
     'clubhouse-mail': mailSummary,

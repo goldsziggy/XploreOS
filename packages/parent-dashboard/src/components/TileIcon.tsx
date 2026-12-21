@@ -8,7 +8,6 @@ import {
   Gamepad2,
   MailCheck,
   Palette,
-  Terminal,
 } from 'lucide-react';
 
 export const TileIcon: React.FC<{ id: GatewayTileId; size?: number }> = ({ id, size = 18 }) => {
@@ -19,8 +18,18 @@ export const TileIcon: React.FC<{ id: GatewayTileId; size?: number }> = ({ id, s
       return <Coins size={size} />;
     case 'today-school':
       return <FolderOpen size={size} />;
+    case 'ask-compass':
     case 'ask-sparky':
-      return <Terminal size={size} />;
+      return (
+        <img
+          src="/assets/branding/xploreos-compass-ring.svg"
+          alt=""
+          width={size + 2}
+          height={size + 2}
+          aria-hidden="true"
+          style={{ display: 'block', flexShrink: 0 }}
+        />
+      );
     case 'games':
       return <Gamepad2 size={size} />;
     case 'clubhouse-mail':

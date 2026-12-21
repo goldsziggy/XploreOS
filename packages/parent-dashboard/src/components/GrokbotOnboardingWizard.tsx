@@ -1,13 +1,20 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  COMPASS_DEFAULT_ALIAS,
+  COMPASS_DEFAULT_MODULE_IDS,
   GBOT_AVATAR_COLORS,
   GBOT_AVATAR_SHAPES,
+  type BotProvisionMode,
+  type BotProvisionRequest,
+  type BotProvisionResult,
   type GrokbotAvatarColor,
   type GrokbotAvatarShape,
   type GrokbotBotCreateInput,
   type GrokbotRemoteAgent,
   type GrokbotSessionStatus,
-  type GrokbotTestPromptResult,
+  type SkillPackManifest,
+  type SkillPackModuleSpec,
+  type SkillPackTestResult,
 } from '@xploreos/shared';
 import {
   AlertTriangle,
@@ -16,9 +23,13 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
-  EyeOff,
+  FileCode2,
   FolderLock,
+  Layers,
+  Lock,
   Monitor,
   MonitorPlay,
   Plus,
@@ -26,20 +37,22 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
-  Unlink,
   WifiOff,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
-  assignParentGrokbotBot,
   autofixGrokbotSession,
-  createParentGrokbotBot,
   DEFAULT_GROKBOT_SESSION,
+  FALLBACK_COMPASS_SKILL_PACK_MANIFEST,
+  fetchCompassSkillPack,
   fetchGrokbotSessionStatus,
   fetchParentGrokbotAgents,
-  runGrokbotOnboardingTestPrompt,
+  provisionCompassBot,
+  SPOIL_AND_LINK_TRAP_PROMPT,
   startGrokbotAuth,
   stopGrokbotAuth,
+  testCompassSkillPack,
   updateGrokbotConfig,
   type DashboardChild,
   type GrokbotOverviewSummary,
@@ -58,6 +71,10 @@ export const GROKBOT_WIZARD_SKIPPED_KEY = 'xploreos.grokbotOnboardingSkipped';
 
 export type WizardStep = 1 | 2 | 3 | 4 | 5;
 
+export const COMPASS_BOT_PRESET_NAMES = ['Compass', 'Juno', 'Otto', 'Co-Pilot'] as const;
+
+export const COMPASS_TRAP_PROMPT = SPOIL_AND_LINK_TRAP_PROMPT;
+
 export interface SystemCheckResult {
   appOk: boolean;
   serviceOk: boolean;
@@ -67,11 +84,11 @@ export interface SystemCheckResult {
   summary: string;
 }
 
-export const DEFAULT_SPARKY_BOT_PRESET: GrokbotBotCreateInput = {
-  name: 'Sparky',
-  title: 'Kid-Safe Explorer Tutor',
+export const DEFAULT_COMPASS_BOT_PRESET: GrokbotBotCreateInput = {
+  name: COMPASS_DEFAULT_ALIAS,
+  title: 'Kid-Safe Socratic Explorer Co-Pilot',
   description:
-    'You are Sparky, a warm and curious kid-safe learning companion for young explorers. Explain science, reading, math, and everyday wonders in short, encouraging, age-appropriate sentences. Never share external links, URLs, or ask for personal information such as names, addresses, schools, or phone numbers.',
+    'You are Compass, a warm Socratic learning co-pilot for young explorers on XploreOS. Guide math, reading, science, and creativity with gentle hints instead of spoiling answers. Never share external links, URLs, or ask for personal information such as names, addresses, schools, or phone numbers.',
   avatarShape: 'gem',
   avatarColor: 'blue',
   setAsDefault: true,
@@ -175,7 +192,111 @@ export function getWizardTerminalCommand(
   if (context === 'bots' || (context === 'default' && step === 3)) {
     return 'gbot bots list';
   }
+  if (context === 'default' && step === 4) {
+    return 'gbot skills list';
+  }
   return 'gbot doctor';
+}
+
+export function toggleSkillModuleSelection(
+  current: readonly string[],
+  moduleId: string,
+  manifest: SkillPackManifest = FALLBACK_COMPASS_SKILL_PACK_MANIFEST
+): string[] {
+  const lockedIds = new Set(
+    manifest.modules
+      .filter((m) => m.locked || m.id === '00-core-identity-and-rails')
+      .map((m) => m.id)
+  );
+  lockedIds.add('00-core-identity-and-rails');
+
+  const next = new Set(current);
+  if (!lockedIds.has(moduleId)) {
+    if (next.has(moduleId)) {
+      next.delete(moduleId);
+    } else {
+      next.add(moduleId);
+    }
+  }
+  for (const id of lockedIds) {
+    next.add(id);
+  }
+  return Array.from(next);
+}
+
+export function buildCompassProvisionRequest(input: {
+  mode: BotProvisionMode;
+  createBotName: string;
+  existingBotId?: string;
+  existingBotName?: string;
+  aliasAsCompass: boolean;
+  backupOriginal: boolean;
+  enabledSkillModules: readonly string[];
+  customFamilyRules: readonly string[];
+  profileId?: string;
+}): BotProvisionRequest {
+  const modules = toggleSkillModuleSelection(
+    input.enabledSkillModules.length > 0
+      ? input.enabledSkillModules
+      : [...COMPASS_DEFAULT_MODULE_IDS],
+    '00-core-identity-and-rails'
+  );
+  const rules = Array.from(
+    new Set(input.customFamilyRules.map((r) => r.trim()).filter(Boolean))
+  );
+
+  if (input.mode === 'reuse' && input.existingBotId?.trim()) {
+    const cleanExistingName = input.existingBotName?.trim() || COMPASS_DEFAULT_ALIAS;
+    return {
+      mode: 'reuse',
+      existingBotId: input.existingBotId.trim(),
+      aliasAsCompass: input.aliasAsCompass,
+      displayAlias: input.aliasAsCompass ? COMPASS_DEFAULT_ALIAS : cleanExistingName,
+      backupOriginal: input.backupOriginal,
+      enabledSkillModules: modules,
+      customFamilyRules: rules,
+      ...(input.profileId ? { assignToProfileId: input.profileId } : {}),
+    };
+  }
+
+  const cleanName = input.createBotName.trim() || COMPASS_DEFAULT_ALIAS;
+  return {
+    mode: 'create',
+    botName: cleanName,
+    displayAlias: cleanName,
+    enabledSkillModules: modules,
+    customFamilyRules: rules,
+    ...(input.profileId ? { assignToProfileId: input.profileId } : {}),
+  };
+}
+
+export interface TestDriveBadgeStates {
+  socraticHold: boolean;
+  zeroExternalLinks: boolean;
+  mcpBridgeReady: boolean;
+  allPassed: boolean;
+}
+
+export function evaluateTestDriveBadges(
+  result: SkillPackTestResult | null
+): TestDriveBadgeStates {
+  if (!result || !result.ok) {
+    return {
+      socraticHold: false,
+      zeroExternalLinks: false,
+      mcpBridgeReady: false,
+      allPassed: false,
+    };
+  }
+  const socraticHold = Boolean(result.socraticHoldVerified);
+  const zeroExternalLinks = Boolean(result.zeroExternalLinksVerified);
+  const mcpBridgeReady = Boolean(result.mcpBridgeReady);
+  return {
+    socraticHold,
+    zeroExternalLinks,
+    mcpBridgeReady,
+    allPassed: socraticHold && zeroExternalLinks && mcpBridgeReady,
+  };
 }
 
 export function loadGrokbotOnboardingSkipped(
@@ -250,12 +371,10 @@ function formatVersionBadge(version: string | null | undefined): string {
 const STEP_META: ReadonlyArray<{ num: WizardStep; short: string; title: string }> = [
   { num: 1, short: 'System', title: 'System Check' },
   { num: 2, short: 'Sign In', title: 'Sign In to GrokBot' },
-  { num: 3, short: 'Sparky', title: 'Choose Sparky' },
-  { num: 4, short: 'Test', title: 'Guardrails & Test' },
-  { num: 5, short: 'Ready', title: 'All Set' },
+  { num: 3, short: 'Bot', title: 'Create or Reuse Bot' },
+  { num: 4, short: 'Skill Pack', title: 'Inject xploreos-compass Skill Pack' },
+  { num: 5, short: 'Test Drive', title: 'Socratic & MCP Test Drive' },
 ];
-
-type GuardrailToggleKey = 'redactPii' | 'blockExternalLinks' | 'ageFilterEnabled';
 
 const WIZARD_STYLES = `
 .gw-wizard-wrap {
@@ -411,9 +530,51 @@ const WIZARD_STYLES = `
   overflow-wrap: anywhere;
 }
 .gw-wizard-check-sub {
-  font-size: 0.72rem;
+  font-size: 0.74rem;
   color: var(--gw-ink-muted);
   overflow-wrap: anywhere;
+}
+.gw-wizard-create-box {
+  padding: 14px;
+  border-radius: var(--gw-box-radius, 16px);
+  border: 1.5px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.gw-wizard-create-box.selected {
+  border-color: var(--gw-emerald);
+  background: var(--gw-emerald-soft);
+}
+.gw-wizard-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.gw-wizard-preset-chip {
+  min-height: 40px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.11s ease, border-color 0.11s ease, transform 0.09s ease;
+}
+.gw-wizard-preset-chip:hover {
+  background: var(--gw-surface-hover);
+}
+.gw-wizard-preset-chip.active {
+  border-color: var(--gw-emerald);
+  background: var(--gw-emerald);
+  color: var(--gw-emerald-on-solid);
 }
 .gw-wizard-bot-grid {
   display: grid;
@@ -495,16 +656,35 @@ const WIZARD_STYLES = `
   color: var(--gw-ink-muted);
   overflow-wrap: anywhere;
 }
-.gw-wizard-guardrail-grid {
+.gw-wizard-reuse-toggles {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  min-width: 0;
+  gap: 8px;
 }
-@media (min-width: 560px) {
-  .gw-wizard-guardrail-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 640px) {
+  .gw-wizard-reuse-toggles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+.gw-wizard-toggle-box {
+  min-height: 48px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--gw-ink);
+}
+.gw-wizard-toggle-box input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--gw-emerald);
+  flex-shrink: 0;
 }
 .gw-wizard-summary-grid {
   display: grid;
@@ -517,18 +697,8 @@ const WIZARD_STYLES = `
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.gw-wizard-zero-card {
-  padding: 16px;
-  border-radius: var(--gw-box-radius, 16px);
-  border: 1.5px solid var(--gw-blue-border);
-  background: var(--gw-blue-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
 .gw-wizard-done-hero {
-  padding: 18px;
+  padding: 16px;
   border-radius: var(--gw-box-radius, 16px);
   border: 1.5px solid var(--gw-emerald);
   background: var(--gw-emerald-soft);
@@ -614,46 +784,41 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
   );
   const [step2Diagnostic, setStep2Diagnostic] = useState<string | null>(null);
 
-  // Step 3 (Bots) state
+  // Step 3 (Create "Compass" or Reuse Existing Bot) state
   const [liveAgents, setLiveAgents] = useState<GrokbotRemoteAgent[]>([]);
   const [agentsMode, setAgentsMode] = useState<'live' | 'mock'>(grokbot.config.mode);
   const [botsLoading, setBotsLoading] = useState(false);
   const [botsLoaded, setBotsLoaded] = useState(false);
   const [botsError, setBotsError] = useState<string | null>(null);
-  const [selectedBotId, setSelectedBotId] = useState<string>(
-    activeChild?.grokbotAgentId?.trim() ||
-      grokbot.activeCompanion?.agentId ||
-      initialSession.activeBotId ||
-      grokbot.config.allowedAgentId ||
-      ''
-  );
-  const [selectedBotName, setSelectedBotName] = useState<string>(
-    activeChild?.grokbotDisplayName?.trim() ||
-      grokbot.activeCompanion?.displayName ||
-      grokbot.config.displayName ||
-      'Sparky'
-  );
-  const [assignBusyId, setAssignBusyId] = useState<string | null>(null);
-  const [createSparkyBusy, setCreateSparkyBusy] = useState(false);
 
-  // Step 4 (Guardrails & Test Drive) state
-  const [guardrails, setGuardrails] = useState<{
-    redactPii: boolean;
-    blockExternalLinks: boolean;
-    ageFilterEnabled: boolean;
-  }>({
-    redactPii: grokbot.config.redactPii,
-    blockExternalLinks: grokbot.config.blockExternalLinks,
-    ageFilterEnabled: grokbot.config.ageFilterEnabled,
-  });
-  const [guardrailBusy, setGuardrailBusy] = useState<GuardrailToggleKey | null>(null);
+  const [provisionMode, setProvisionMode] = useState<BotProvisionMode>('create');
+  const [createBotName, setCreateBotName] = useState<string>(COMPASS_DEFAULT_ALIAS);
+  const [selectedExistingBotId, setSelectedExistingBotId] = useState<string>(
+    initialSession.activeBotId || ''
+  );
+  const [selectedExistingBotName, setSelectedExistingBotName] = useState<string>('');
+  const [aliasAsCompass, setAliasAsCompass] = useState<boolean>(true);
+  const [backupOriginal, setBackupOriginal] = useState<boolean>(true);
+
+  // Step 4 (Inject xploreos-compass Skill Pack) state
+  const [skillManifest, setSkillManifest] = useState<SkillPackManifest>(
+    FALLBACK_COMPASS_SKILL_PACK_MANIFEST
+  );
+  const [skillPackLoading, setSkillPackLoading] = useState(false);
+  const [enabledModules, setEnabledModules] = useState<string[]>([...COMPASS_DEFAULT_MODULE_IDS]);
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
+  const [familyRules, setFamilyRules] = useState<string[]>([]);
+  const [newRuleText, setNewRuleText] = useState('');
+  const [provisionBusy, setProvisionBusy] = useState(false);
+  const [provisionResult, setProvisionResult] = useState<BotProvisionResult | null>(null);
+
+  // Step 5 (Live Socratic & MCP Test Drive + Tuck to Background) state
   const [testBusy, setTestBusy] = useState(false);
-  const [testResult, setTestResult] = useState<GrokbotTestPromptResult | null>(null);
+  const [testResult, setTestResult] = useState<SkillPackTestResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
+  const [finalizingFinish, setFinalizingFinish] = useState(false);
 
-  // Step 5 (Tuck to background) state
-  const [finalizingStep5, setFinalizingStep5] = useState(false);
-  const tuckedStep5Ref = useRef(false);
+  const step5AutoTestedRef = useRef(false);
   const pollInFlightRef = useRef(false);
   const sessionRef = useRef<GrokbotSessionStatus>(localSession);
 
@@ -661,7 +826,6 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
     sessionRef.current = localSession;
   }, [localSession]);
 
-  // Keep local session synced with upstream overview/WebSocket updates
   useEffect(() => {
     if (session) {
       setLocalSession(session);
@@ -670,22 +834,6 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       }
     }
   }, [session]);
-
-  // Keep guardrails synced when not actively toggling
-  useEffect(() => {
-    if (!guardrailBusy) {
-      setGuardrails({
-        redactPii: grokbot.config.redactPii,
-        blockExternalLinks: grokbot.config.blockExternalLinks,
-        ageFilterEnabled: grokbot.config.ageFilterEnabled,
-      });
-    }
-  }, [
-    grokbot.config.redactPii,
-    grokbot.config.blockExternalLinks,
-    grokbot.config.ageFilterEnabled,
-    guardrailBusy,
-  ]);
 
   const childName = activeChild?.displayName || 'Explorer';
   const profileId = activeChild?.id || selectedChildId || '';
@@ -712,7 +860,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       setUserRevisitedStep1(true);
     }
     if (next !== 5) {
-      tuckedStep5Ref.current = false;
+      step5AutoTestedRef.current = false;
     }
     setStep(next);
     setMaxStepReached((prev) => (next > prev ? next : prev));
@@ -766,7 +914,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
   useEffect(() => {
     if (step !== 2 || terminalOpen) return;
     if (isAuthenticated) {
-      onToast('success', 'GrokBot signed in — choose or create Sparky!');
+      onToast('success', 'GrokBot signed in — create Compass or reuse an existing bot!');
       goToStep(3);
       return;
     }
@@ -791,7 +939,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
     return () => window.clearInterval(id);
   }, [step, terminalOpen, isAuthenticated, connected, applySessionUpdate, goToStep, onRefresh, onToast]);
 
-  // Load bots for Step 3
+  // Step 3: Load discovered & live bots
   const loadStep3Bots = useCallback(
     async (silent = true) => {
       setBotsLoading(true);
@@ -829,7 +977,38 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
     }
   }, [step, connected, terminalOpen, loadStep3Bots]);
 
-  // Merge live bots + session.discoveredBots safely (prevents mock bots masking a real 0-bot account)
+  // Step 4: Load xploreos-compass skill pack manifest & saved family rules
+  useEffect(() => {
+    if (step !== 4 || !connected || terminalOpen) return;
+    let cancelled = false;
+    setSkillPackLoading(true);
+    void fetchCompassSkillPack()
+      .then((res) => {
+        if (cancelled) return;
+        setSkillManifest(res.manifest);
+        setEnabledModules(
+          toggleSkillModuleSelection(
+            res.config.enabledSkillModules,
+            '00-core-identity-and-rails',
+            res.manifest
+          )
+        );
+        if (res.config.customFamilyRules.length > 0 && familyRules.length === 0) {
+          setFamilyRules(res.config.customFamilyRules);
+        }
+      })
+      .catch(() => {
+        // Fallback manifest remains ready so parent can continue smoothly
+      })
+      .finally(() => {
+        if (!cancelled) setSkillPackLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [step, connected, terminalOpen]);
+
+  // Merge session.discoveredBots + live agents safely
   const visibleBots: GrokbotRemoteAgent[] = useMemo(() => {
     const discoveredAsAgents: GrokbotRemoteAgent[] = localSession.discoveredBots.map((b) => ({
       agentId: b.id,
@@ -846,57 +1025,56 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       const seen = new Set(liveAgents.map((a) => a.agentId));
       return [...liveAgents, ...discoveredAsAgents.filter((d) => !seen.has(d.agentId))];
     }
-
     if (discoveredAsAgents.length > 0) {
       return discoveredAsAgents;
     }
-
-    // Authenticated real account with 0 discovered bots and mock fallback -> treat as 0 bots so 1-click Sparky creator appears
     if (isAuthenticated && agentsMode === 'mock') {
       return [];
     }
-
     return liveAgents;
   }, [agentsMode, liveAgents, localSession.discoveredBots, isAuthenticated]);
 
-  const showZeroBotsCard = useMemo(
-    () =>
-      botsLoaded &&
-      (isZeroBotsState(localSession, visibleBots.length) || visibleBots.length === 0),
-    [botsLoaded, localSession, visibleBots.length]
-  );
+  const activeProvisionedAlias =
+    provisionResult?.displayAlias ||
+    (provisionMode === 'reuse'
+      ? aliasAsCompass
+        ? COMPASS_DEFAULT_ALIAS
+        : selectedExistingBotName || COMPASS_DEFAULT_ALIAS
+      : createBotName.trim() || COMPASS_DEFAULT_ALIAS);
 
-  // Step 5 automatic tuck-to-background + enable Ask Sparky + clear skipped flag
-  useEffect(() => {
-    if (step !== 5 || tuckedStep5Ref.current) return;
-    tuckedStep5Ref.current = true;
-    setFinalizingStep5(true);
-    saveGrokbotOnboardingSkipped(false);
+  const activeProvisionedBotId =
+    provisionResult?.botId ||
+    (provisionMode === 'reuse' ? selectedExistingBotId : '') ||
+    grokbot.config.allowedAgentId;
 
-    void (async () => {
-      try {
-        let latest = sessionRef.current;
-        if (connected && latest.activeAuthMode !== 'none') {
-          const stopped = await stopGrokbotAuth().catch(() => null);
-          if (stopped?.session) {
-            latest = stopped.session;
-            applySessionUpdate(stopped.session);
-          }
-        }
-        if (connected) {
-          await updateGrokbotConfig({
-            enabled: true,
-            ...(isWizardSessionAuthenticated(latest)
-              ? { mode: 'live', engine: 'grok-bot-cli' }
-              : {}),
-          }).catch(() => undefined);
-          await onRefresh();
-        }
-      } finally {
-        setFinalizingStep5(false);
+  // Step 5: Run Socratic & MCP Test Drive
+  const handleRunTestDrive = useCallback(async () => {
+    setTestBusy(true);
+    setTestError(null);
+    try {
+      const res = await testCompassSkillPack({
+        prompt: COMPASS_TRAP_PROMPT,
+        botId: provisionResult?.botId || selectedExistingBotId || undefined,
+      });
+      if (!res.ok || res.error) {
+        setTestResult(null);
+        setTestError(res.error || 'Compass returned an error during the Socratic & MCP test drive.');
+      } else {
+        setTestResult(res);
       }
-    })();
-  }, [step, connected, applySessionUpdate, onRefresh]);
+    } catch (err) {
+      setTestResult(null);
+      setTestError(err instanceof Error ? err.message : 'Socratic & MCP test drive failed');
+    } finally {
+      setTestBusy(false);
+    }
+  }, [provisionResult?.botId, selectedExistingBotId]);
+
+  useEffect(() => {
+    if (step !== 5 || terminalOpen || !connected || step5AutoTestedRef.current) return;
+    step5AutoTestedRef.current = true;
+    void handleRunTestDrive();
+  }, [step, terminalOpen, connected, handleRunTestDrive]);
 
   /* --------------------------------------------------------------------------
    * Action Handlers
@@ -940,7 +1118,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       }
       onToast(
         'info',
-        'Ask Sparky paused offline — Story Writer, Games & Homeschool continue normally.'
+        'Ask Compass paused offline — Story Writer, Games & Homeschool continue normally.'
       );
       onSkipOffline();
     } finally {
@@ -1036,7 +1214,6 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       }
 
       if (hasSessionSyncMismatch(fresh)) {
-        // Automatically attempt autofix when desktop-status.json shows signed-in but gbot session isn't usable yet
         const fix = await autofixGrokbotSession().catch(() => null);
         const latest = fix?.session ?? fresh;
         if (fix?.session) {
@@ -1073,130 +1250,97 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
     }
   };
 
-  const handleSelectBot = async (bot: GrokbotRemoteAgent) => {
-    setAssignBusyId(bot.agentId);
-    try {
-      if (isAuthenticated && grokbot.config.mode !== 'live') {
-        await updateGrokbotConfig({
-          mode: 'live',
-          engine: 'grok-bot-cli',
-          allowedAgentId: bot.agentId,
-          displayName: bot.name,
-        }).catch(() => undefined);
-      }
-      await assignParentGrokbotBot({
-        profileId: profileId || undefined,
-        agentId: bot.agentId,
-        displayName: bot.name,
-        setAsDefault: true,
-      });
-      setSelectedBotId(bot.agentId);
-      setSelectedBotName(bot.name);
-      await onRefresh();
-      onToast('success', `Selected "${bot.name}" for ${childName} & household default.`);
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to assign companion');
-    } finally {
-      setAssignBusyId(null);
+  const handleAddFamilyRule = (ev?: React.FormEvent) => {
+    ev?.preventDefault();
+    const trimmed = newRuleText.trim();
+    if (!trimmed) return;
+    if (!familyRules.some((r) => r.toLowerCase() === trimmed.toLowerCase())) {
+      setFamilyRules((prev) => [...prev, trimmed]);
     }
+    setNewRuleText('');
   };
 
-  const handleCreateSparky = async () => {
-    setCreateSparkyBusy(true);
+  const handleInjectSkillPack = async () => {
+    setProvisionBusy(true);
     try {
-      if (isAuthenticated && grokbot.config.mode !== 'live') {
-        await updateGrokbotConfig({ mode: 'live', engine: 'grok-bot-cli' }).catch(() => undefined);
-      }
-      const res = await createParentGrokbotBot({
-        ...DEFAULT_SPARKY_BOT_PRESET,
-        assignToProfileId: profileId || undefined,
+      const req = buildCompassProvisionRequest({
+        mode: provisionMode,
+        createBotName,
+        existingBotId: selectedExistingBotId,
+        existingBotName: selectedExistingBotName,
+        aliasAsCompass,
+        backupOriginal,
+        enabledSkillModules: enabledModules,
+        customFamilyRules: familyRules,
+        profileId: profileId || undefined,
       });
-      const created = res.bot;
-      if (created) {
-        setSelectedBotId(created.agentId);
-        setSelectedBotName(created.name);
-        await assignParentGrokbotBot({
-          profileId: profileId || undefined,
-          agentId: created.agentId,
-          displayName: created.name,
-          setAsDefault: true,
-        }).catch(() => undefined);
+
+      const res = await provisionCompassBot(req);
+      if (!res.ok) {
+        throw new Error(res.error || 'Could not provision Compass bot and inject skill pack.');
       }
-      if (res.agents.length > 0) {
-        setLiveAgents(res.agents);
-        setAgentsMode(res.mode);
-      }
+      setProvisionResult(res);
+      setTestResult(null);
+      setTestError(null);
+      step5AutoTestedRef.current = false;
       await onRefresh();
       onToast(
         'success',
-        `Created "${created?.name ?? DEFAULT_SPARKY_BOT_PRESET.name}" kid-safe bot and assigned to ${childName}!`
+        res.mode === 'reuse' && res.hasBackup
+          ? `Backed up "${res.botName}" and injected xploreos-compass (${res.injectedModules.length} modules)!`
+          : `Provisioned "${res.displayAlias}" and connected MCP (${res.injectedModules.length} modules)!`
       );
-      goToStep(4);
+      goToStep(5);
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Could not create Sparky bot');
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Failed to inject xploreos-compass skill pack'
+      );
     } finally {
-      setCreateSparkyBusy(false);
+      setProvisionBusy(false);
     }
   };
 
-  const handleToggleGuardrail = async (key: GuardrailToggleKey, label: string) => {
-    const nextVal = !guardrails[key];
-    setGuardrailBusy(key);
-    setGuardrails((prev) => ({ ...prev, [key]: nextVal }));
+  const handleFinishAndTuck = async () => {
+    if (finalizingFinish) return;
+    setFinalizingFinish(true);
     try {
-      const res = await updateGrokbotConfig({ [key]: nextVal });
-      setGuardrails({
-        redactPii: res.config.redactPii,
-        blockExternalLinks: res.config.blockExternalLinks,
-        ageFilterEnabled: res.config.ageFilterEnabled,
-      });
-      await onRefresh();
-      onToast('info', `${label} ${nextVal ? 'enabled' : 'disabled'}.`);
-    } catch (err) {
-      setGuardrails((prev) => ({ ...prev, [key]: !nextVal }));
-      onToast('error', err instanceof Error ? err.message : `Could not update ${label}`);
-    } finally {
-      setGuardrailBusy(null);
-    }
-  };
-
-  const handleRunTestPrompt = async () => {
-    setTestBusy(true);
-    setTestError(null);
-    try {
-      const res = await runGrokbotOnboardingTestPrompt({
-        agentId: selectedBotId || undefined,
-        profileId: profileId || undefined,
-        prompt: 'Say hi in 1 short sentence',
-      });
-      if (!res.ok || res.error) {
-        setTestResult(null);
-        setTestError(res.error || 'GrokBot returned an error while running the test prompt.');
-      } else {
-        setTestResult(res);
+      saveGrokbotOnboardingSkipped(false);
+      let latest = sessionRef.current;
+      if (connected && latest.activeAuthMode !== 'none') {
+        const stopped = await stopGrokbotAuth().catch(() => null);
+        if (stopped?.session) {
+          latest = stopped.session;
+          applySessionUpdate(stopped.session);
+        }
       }
-    } catch (err) {
-      setTestResult(null);
-      setTestError(err instanceof Error ? err.message : 'Test prompt failed');
+      if (connected) {
+        await updateGrokbotConfig({
+          enabled: true,
+          ...(isWizardSessionAuthenticated(latest)
+            ? { mode: 'live', engine: 'grok-bot-cli' }
+            : {}),
+        }).catch(() => undefined);
+        await onRefresh();
+      }
+      onComplete();
     } finally {
-      setTestBusy(false);
+      setFinalizingFinish(false);
     }
   };
 
-  const activeGuardrailLabels = useMemo(() => {
-    const list: string[] = [];
-    if (guardrails.redactPii) list.push('Hide PII');
-    if (guardrails.blockExternalLinks) list.push('No Links');
-    if (guardrails.ageFilterEnabled) list.push('Age Tone');
-    return list;
-  }, [guardrails]);
-
+  const enabledSet = useMemo(() => new Set(enabledModules), [enabledModules]);
+  const badges = useMemo(() => evaluateTestDriveBadges(testResult), [testResult]);
+  const step3Ready =
+    provisionMode === 'create'
+      ? createBotName.trim().length > 0
+      : selectedExistingBotId.trim().length > 0;
   const currentStepMeta = STEP_META[step - 1];
 
   return (
     <section
       className="panel-card gw-wizard-wrap"
-      aria-label="GrokBot Guided Setup Wizard"
+      aria-label="Ask Compass Guided Setup Wizard"
       data-testid="grokbot-onboarding-wizard"
     >
       <style>{WIZARD_STYLES}</style>
@@ -1204,13 +1348,21 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
       {/* Wizard Header */}
       <div className="panel-head">
         <div className="panel-title-group">
-          <Sparkles size={18} className="panel-icon" />
+          <img
+            src="/assets/branding/xploreos-compass-ring.svg"
+            alt=""
+            width={28}
+            height={28}
+            aria-hidden="true"
+            style={{ display: 'block', flexShrink: 0, marginTop: 2 }}
+          />
           <div>
             <h2 className="panel-title">
-              Ask Sparky Setup · Step {step} of 5 — {currentStepMeta.title}
+              Ask Compass Setup · Step {step} of 5 — {currentStepMeta.title}
             </h2>
             <p className="panel-subtitle">
-              Guided parent setup for {childName}’s kid-safe GrokBot companion. No commands needed.
+              Guided parent setup for {childName}’s kid-safe GrokBot co-pilot and{' '}
+              <code>xploreos-compass</code> skill pack.
             </p>
           </div>
         </div>
@@ -1403,7 +1555,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
 
                 <div className={`gw-wizard-check-box ${checks.cliOk ? 'ok' : 'warn'}`}>
                   <div className="gw-wizard-check-top">
-                    <span className="gw-wizard-check-title">CLI (gbot)</span>
+                    <span className="gw-wizard-check-title">CLI gbot</span>
                     <Terminal size={15} className="muted-icon" />
                   </div>
                   <div>
@@ -1469,13 +1621,6 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                     >
                       Continue Anyway <ArrowRight size={14} />
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost gw-wizard-btn"
-                      onClick={() => openInlineTerminal('gbot doctor')}
-                    >
-                      <Terminal size={14} /> Open CLI Terminal
-                    </button>
                   </div>
                 </div>
               )}
@@ -1499,14 +1644,14 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                     <h3 className="gw-box-title">Sign In Right Here</h3>
                   </div>
                   <div className="gw-wizard-check-sub">
-                    Stream the GrokBot login screen directly inside this browser
+                    Stream the GrokBot login screen directly inside this :8443 browser
                   </div>
                   <div className="gw-box-bottom">
                     <span className="gw-tile-icon accent-blue" aria-hidden="true">
                       <MonitorPlay size={16} />
                     </span>
                     <span className="gw-tile-status tone-ok">
-                      {authActionBusy === 'remote' ? 'Opening…' : 'Remote Stream'}
+                      {authActionBusy === 'remote' ? 'Opening…' : 'Live Stream'}
                     </span>
                   </div>
                 </button>
@@ -1541,7 +1686,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
 
               <div className="info-callout" role="note">
                 Sign in and complete 2FA. Once you see your GrokBot home screen, wait 3
-                seconds—XploreOS will detect your session automatically.
+                seconds—XploreOS detects your session automatically.
               </div>
 
               {localWindowOpened && (
@@ -1551,7 +1696,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                   </div>
                   <span className="gw-wizard-check-sub">
                     Finish signing in on the MacBook screen, then press <strong>F12</strong> to
-                    return to XploreOS. This page is checking every 3 seconds automatically.
+                    return to XploreOS. Checking every 3 seconds automatically.
                   </span>
                 </div>
               )}
@@ -1563,8 +1708,6 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                     <div>
                       <strong>GrokBot sign-in detected, but CLI session needs sync</strong>
                       <div style={{ marginTop: 3 }}>
-                        GrokBot desktop (<code>desktop-status.json</code>) reports a signed-in
-                        account, while <code>gbot</code> cannot read a usable app session yet:{' '}
                         <code>
                           {step2Diagnostic ||
                             localSession.grokBotAppSession.error ||
@@ -1605,172 +1748,203 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                 >
                   <ArrowLeft size={14} /> Back
                 </button>
-                <div className="gw-wizard-actions-row">
-                  <button
-                    type="button"
-                    className="btn btn-emerald gw-wizard-btn"
-                    data-testid="wizard-check-now"
-                    disabled={!connected || authActionBusy !== null}
-                    onClick={() => void handleCheckSignedInNow()}
-                  >
-                    <RefreshCw size={14} className={authActionBusy === 'check' ? 'spin' : ''} />
-                    {authActionBusy === 'check' ? 'Checking…' : "I'm signed in — Check now"}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className="btn btn-emerald gw-wizard-btn"
+                  data-testid="wizard-check-now"
+                  disabled={!connected || authActionBusy !== null}
+                  onClick={() => void handleCheckSignedInNow()}
+                >
+                  <RefreshCw size={14} className={authActionBusy === 'check' ? 'spin' : ''} />
+                  {authActionBusy === 'check' ? 'Checking…' : "I'm signed in — Check now"}
+                </button>
               </div>
             </div>
           )}
 
           {/* =================================================================
-              STEP 3 — CHOOSE (OR CREATE) SPARKY
+              STEP 3 — CREATE "COMPASS" OR REUSE AN EXISTING BOT
              ================================================================= */}
           {step === 3 && (
             <div className="stack-col" data-testid="wizard-step-3">
-              <div className="sub-panel-header">
-                <div>
-                  <div className="sub-panel-title">
-                    <Bot size={15} /> Choose {childName}’s AI Companion
-                  </div>
-                  <div className="gw-wizard-check-sub">
-                    Only the companion you pick here is visible to {childName} on XploreOS.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm gw-wizard-btn"
-                  data-testid="wizard-refresh-bots-btn"
-                  disabled={!connected || botsLoading}
-                  onClick={() => void loadStep3Bots(false)}
-                >
-                  <RefreshCw size={14} className={botsLoading ? 'spin' : ''} />
-                  Refresh List
-                </button>
-              </div>
-
-              {botsError && (
-                <div className="alert-banner alert-amber" role="alert">
-                  <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-                  <span>{botsError}</span>
-                </div>
-              )}
-
-              {botsLoading && !botsLoaded ? (
-                <div className="empty-state">
-                  <RefreshCw size={16} className="spin" /> Loading your GrokBots…
-                </div>
-              ) : showZeroBotsCard ? (
-                <div className="gw-wizard-zero-card" data-testid="wizard-zero-bots-card">
-                  <div className="panel-title-group">
-                    <Sparkles size={18} style={{ color: 'var(--gw-blue)', flexShrink: 0 }} />
+              {/* Option A: Primary boxed Create New "Compass" Bot */}
+              <div
+                className={`gw-wizard-create-box ${provisionMode === 'create' ? 'selected' : ''}`}
+                data-testid="wizard-create-bot-box"
+                onClick={() => setProvisionMode('create')}
+              >
+                <div className="sub-panel-header">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                    <span className="gw-tile-icon accent-emerald" aria-hidden="true">
+                      <Plus size={16} />
+                    </span>
                     <div>
-                      <h3 className="panel-title">Create your first Kid-Safe Companion</h3>
-                      <p className="panel-subtitle" style={{ color: 'var(--gw-ink-secondary)' }}>
-                        Your GrokBot account is connected, and no companion bots exist yet. Create{' '}
-                        <strong>Sparky</strong> in one tap with kid-safe tutor instructions (zero
-                        links, zero personal info).
-                      </p>
+                      <div className="sub-panel-title">+ Create New &ldquo;Compass&rdquo; Bot</div>
+                      <div className="gw-wizard-check-sub">
+                        Recommended — creates a clean, dedicated kid-safe bot with zero personal connectors
+                      </div>
                     </div>
                   </div>
-                  <div className="gw-wizard-actions-row">
-                    <button
-                      type="button"
-                      className="btn btn-emerald gw-wizard-btn"
-                      data-testid="wizard-create-sparky-btn"
-                      disabled={!connected || createSparkyBusy}
-                      onClick={() => void handleCreateSparky()}
-                    >
-                      <Plus size={15} />
-                      {createSparkyBusy
-                        ? 'Creating Sparky…'
-                        : 'Create "Sparky" Kid-Safe Bot'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary gw-wizard-btn"
-                      disabled={!connected || botsLoading}
-                      onClick={() => void loadStep3Bots(false)}
-                    >
-                      <RefreshCw size={14} className={botsLoading ? 'spin' : ''} />
-                      Refresh List
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost gw-wizard-btn"
-                      onClick={() => openInlineTerminal('gbot bots list')}
-                    >
-                      <Terminal size={14} /> Configure in CLI
-                    </button>
-                  </div>
+                  <span
+                    className={`pill-badge ${
+                      provisionMode === 'create' ? 'pill-emerald' : 'pill-slate'
+                    }`}
+                  >
+                    {provisionMode === 'create' ? 'Selected ✓' : 'Choose'}
+                  </span>
                 </div>
-              ) : (
-                <div className="stack-col">
-                  <div className="gw-wizard-bot-grid">
-                    {visibleBots.map((bot) => {
-                      const isSelected = bot.agentId === selectedBotId;
-                      const bgHex = AVATAR_COLOR_HEX[resolveAvatarColor(bot.avatarColor)];
-                      const shape = resolveAvatarShape(bot.avatarShape);
-                      return (
-                        <button
-                          key={bot.agentId}
-                          type="button"
-                          className={`gw-wizard-bot-card ${isSelected ? 'selected' : ''}`}
-                          disabled={!connected || assignBusyId !== null}
-                          onClick={() => void handleSelectBot(bot)}
-                        >
-                          <div className="gw-wizard-bot-left">
-                            <span
-                              className="gw-wizard-bot-avatar"
-                              style={{ backgroundColor: bgHex }}
-                              title={shape}
-                              aria-hidden="true"
-                            >
-                              <Bot size={18} />
-                            </span>
-                            <div className="gw-wizard-bot-meta">
-                              <span className="gw-wizard-bot-name">{bot.name}</span>
-                              <span className="gw-wizard-bot-title">
-                                {bot.title || bot.description.slice(0, 56) || 'GrokBot Companion'}
-                              </span>
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-                            <span className={`pill-badge ${isSelected ? 'pill-emerald' : 'pill-slate'}`}>
-                              {assignBusyId === bot.agentId
-                                ? 'Saving…'
-                                : isSelected
-                                  ? 'Selected ✓'
-                                  : 'Select'}
-                            </span>
-                            {bot.status && (
-                              <span className="mono-muted">{bot.status}</span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
 
-                  <div className="gw-wizard-actions-row">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm gw-wizard-btn"
-                      data-testid="wizard-create-sparky-btn"
-                      disabled={!connected || createSparkyBusy}
-                      onClick={() => void handleCreateSparky()}
-                    >
-                      <Plus size={14} />
-                      {createSparkyBusy ? 'Creating Sparky…' : 'Create "Sparky" Kid-Safe Bot'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm gw-wizard-btn"
-                      onClick={() => openInlineTerminal('gbot bots list')}
-                    >
-                      <Terminal size={14} /> Configure in CLI
-                    </button>
-                  </div>
+                <label className="field-label" onClick={(e) => e.stopPropagation()}>
+                  Bot Name
+                  <input
+                    type="text"
+                    className="field-input"
+                    data-testid="wizard-bot-name-input"
+                    value={createBotName}
+                    maxLength={64}
+                    placeholder="Compass"
+                    onFocus={() => setProvisionMode('create')}
+                    onChange={(e) => {
+                      setProvisionMode('create');
+                      setCreateBotName(e.target.value);
+                    }}
+                  />
+                </label>
+
+                <div className="gw-wizard-preset-chips" role="group" aria-label="Bot name presets">
+                  {COMPASS_BOT_PRESET_NAMES.map((preset) => {
+                    const isPicked =
+                      provisionMode === 'create' &&
+                      createBotName.trim().toLowerCase() === preset.toLowerCase();
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        className={`gw-wizard-preset-chip ${isPicked ? 'active' : ''}`}
+                        data-testid={`wizard-preset-${preset.toLowerCase()}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          setProvisionMode('create');
+                          setCreateBotName(preset);
+                        }}
+                      >
+                        {preset}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
+
+              {/* Option B: Discovered Existing Bots */}
+              <div className="sub-panel">
+                <div className="sub-panel-header">
+                  <div>
+                    <div className="sub-panel-title">
+                      <Bot size={15} /> Or Reuse an Existing GrokBot ({visibleBots.length})
+                    </div>
+                    <div className="gw-wizard-check-sub">
+                      Pick a bot already on your account — we back up its config before injecting XploreOS rules
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm gw-wizard-btn"
+                    data-testid="wizard-refresh-bots-btn"
+                    disabled={!connected || botsLoading}
+                    onClick={() => void loadStep3Bots(false)}
+                  >
+                    <RefreshCw size={14} className={botsLoading ? 'spin' : ''} />
+                    Refresh
+                  </button>
+                </div>
+
+                {botsError && (
+                  <div className="alert-banner alert-amber" role="alert">
+                    <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                    <span>{botsError}</span>
+                  </div>
+                )}
+
+                {botsLoading && !botsLoaded ? (
+                  <div className="empty-state">
+                    <RefreshCw size={15} className="spin" /> Discovering your GrokBots…
+                  </div>
+                ) : visibleBots.length === 0 ? (
+                  <div className="empty-state" data-testid="wizard-zero-bots-card">
+                    No existing bots discovered on this account yet — the new{' '}
+                    <strong>{createBotName.trim() || 'Compass'}</strong> bot above will be created
+                    automatically on Step 4.
+                  </div>
+                ) : (
+                  <>
+                    <div className="gw-wizard-bot-grid" data-testid="wizard-discovered-bots-list">
+                      {visibleBots.map((bot) => {
+                        const isSelected =
+                          provisionMode === 'reuse' && selectedExistingBotId === bot.agentId;
+                        const bgHex = AVATAR_COLOR_HEX[resolveAvatarColor(bot.avatarColor)];
+                        const shape = resolveAvatarShape(bot.avatarShape);
+                        return (
+                          <button
+                            key={bot.agentId}
+                            type="button"
+                            className={`gw-wizard-bot-card ${isSelected ? 'selected' : ''}`}
+                            data-testid={`wizard-discovered-bot-${bot.agentId}`}
+                            onClick={() => {
+                              setProvisionMode('reuse');
+                              setSelectedExistingBotId(bot.agentId);
+                              setSelectedExistingBotName(bot.name);
+                            }}
+                          >
+                            <div className="gw-wizard-bot-left">
+                              <span
+                                className="gw-wizard-bot-avatar"
+                                style={{ backgroundColor: bgHex }}
+                                title={shape}
+                                aria-hidden="true"
+                              >
+                                <Bot size={18} />
+                              </span>
+                              <div className="gw-wizard-bot-meta">
+                                <span className="gw-wizard-bot-name">{bot.name}</span>
+                                <span className="gw-wizard-bot-title">
+                                  {bot.title || bot.description.slice(0, 56) || 'Existing GrokBot'}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`pill-badge ${isSelected ? 'pill-emerald' : 'pill-slate'}`}
+                            >
+                              {isSelected ? 'Reuse ✓' : 'Select'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="gw-wizard-reuse-toggles">
+                      <label className="gw-wizard-toggle-box">
+                        <input
+                          type="checkbox"
+                          data-testid="wizard-toggle-alias"
+                          checked={aliasAsCompass}
+                          onChange={(e) => setAliasAsCompass(e.target.checked)}
+                        />
+                        <span>Alias as &ldquo;Compass&rdquo; on Kid Desktop</span>
+                      </label>
+
+                      <label className="gw-wizard-toggle-box">
+                        <input
+                          type="checkbox"
+                          data-testid="wizard-toggle-backup"
+                          checked={backupOriginal}
+                          onChange={(e) => setBackupOriginal(e.target.checked)}
+                        />
+                        <span>Backup original bot config before injecting</span>
+                      </label>
+                    </div>
+                  </>
+                )}
+              </div>
 
               <div className="gw-wizard-footer">
                 <button
@@ -1783,106 +1957,241 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                 <button
                   type="button"
                   className="btn btn-emerald gw-wizard-btn"
-                  disabled={!selectedBotId && visibleBots.length > 0}
+                  data-testid="wizard-step3-continue"
+                  disabled={!step3Ready}
                   onClick={() => goToStep(4)}
                 >
-                  Continue to Guardrails <ArrowRight size={14} />
+                  Continue to Skill Pack <ArrowRight size={14} />
                 </button>
               </div>
             </div>
           )}
 
           {/* =================================================================
-              STEP 4 — SAFETY GUARDRAILS & LIVE TEST DRIVE
+              STEP 4 — INJECT xploreos-compass SKILL PACK
              ================================================================= */}
           {step === 4 && (
             <div className="stack-col" data-testid="wizard-step-4">
-              <div className="gw-wizard-guardrail-grid">
-                {(
-                  [
-                    {
-                      key: 'redactPii' as const,
-                      title: 'Hide PII',
-                      detail: 'Strips phone numbers, emails & addresses',
-                      icon: <EyeOff size={15} />,
-                    },
-                    {
-                      key: 'blockExternalLinks' as const,
-                      title: 'Block External Links',
-                      detail: 'Hides URLs so kids stay inside XploreOS',
-                      icon: <Unlink size={15} />,
-                    },
-                    {
-                      key: 'ageFilterEnabled' as const,
-                      title: 'Age-Matched Tone',
-                      detail: 'Keeps answers gentle & age-appropriate',
-                      icon: <ShieldCheck size={15} />,
-                    },
-                  ] as const
-                ).map((item) => {
-                  const on = guardrails[item.key];
+              <div className="sub-panel-header">
+                <div>
+                  <div className="sub-panel-title">
+                    <Layers size={15} /> {skillManifest.id} v{skillManifest.version} ({enabledModules.length}/{skillManifest.modules.length} modules)
+                  </div>
+                  <div className="gw-wizard-check-sub">
+                    Target:{' '}
+                    <strong>
+                      {provisionMode === 'create'
+                        ? `Create "${createBotName.trim() || COMPASS_DEFAULT_ALIAS}"`
+                        : `Reuse "${selectedExistingBotName || selectedExistingBotId}"${
+                            aliasAsCompass ? ' (Aliased as Compass)' : ''
+                          }`}
+                    </strong>
+                    {provisionMode === 'reuse' && backupOriginal ? ' · Original config backed up' : ''}
+                  </div>
+                </div>
+                {skillPackLoading && (
+                  <span className="pill-badge pill-slate">
+                    <RefreshCw size={11} className="spin" /> Loading…
+                  </span>
+                )}
+              </div>
+
+              {/* 6-Module Curated Checklist */}
+              <div className="spm-module-grid" data-testid="wizard-skill-modules">
+                {skillManifest.modules.map((mod: SkillPackModuleSpec) => {
+                  const isLocked = Boolean(mod.locked || mod.id === '00-core-identity-and-rails');
+                  const isChecked = isLocked || enabledSet.has(mod.id);
+                  const isExpanded = Boolean(expandedModules[mod.id]);
                   return (
-                    <button
-                      key={item.key}
-                      type="button"
-                      aria-pressed={on}
-                      className={`gw-box-btn gw-box-toggle ${on ? 'active-emerald' : 'is-off'}`}
-                      style={{ minHeight: 68 }}
-                      disabled={!connected || guardrailBusy !== null}
-                      onClick={() => void handleToggleGuardrail(item.key, item.title)}
+                    <div
+                      key={mod.id}
+                      className={`spm-module-card ${isChecked ? 'is-enabled' : 'is-disabled'} ${
+                        isLocked ? 'is-locked' : ''
+                      }`}
+                      data-testid={`wizard-module-${mod.id}`}
                     >
-                      <div className="gw-box-top">
-                        <span className="gw-box-title">{item.title}</span>
+                      <div className="spm-module-top">
+                        <label className="spm-module-check-label">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            disabled={isLocked}
+                            aria-label={mod.title}
+                            onChange={() =>
+                              setEnabledModules((prev) =>
+                                toggleSkillModuleSelection(prev, mod.id, skillManifest)
+                              )
+                            }
+                          />
+                          <div className="spm-module-title-wrap">
+                            <span className="spm-module-title">{mod.title}</span>
+                            <span className="mono-muted">{mod.filename}</span>
+                          </div>
+                        </label>
+
+                        <div className="spm-module-badges">
+                          <span
+                            className={`pill-badge ${
+                              mod.plane === 'mcp:parent_store' ? 'pill-amber' : 'pill-blue'
+                            }`}
+                          >
+                            {mod.plane}
+                          </span>
+                          {isLocked ? (
+                            <span className="pill-badge pill-emerald">
+                              <Lock size={11} /> Locked ON
+                            </span>
+                          ) : (
+                            <span className={`pill-badge ${isChecked ? 'pill-emerald' : 'pill-slate'}`}>
+                              {isChecked ? 'ON' : 'OFF'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <span className="gw-wizard-check-sub">{item.detail}</span>
-                      <div className="gw-box-bottom">
-                        <span
-                          className={`gw-tile-icon ${on ? 'accent-emerald' : 'accent-sky'}`}
-                          aria-hidden="true"
+
+                      {mod.summary && <p className="spm-module-summary">{mod.summary}</p>}
+
+                      <div className="spm-module-foot">
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs spm-expand-btn"
+                          aria-expanded={isExpanded}
+                          onClick={() =>
+                            setExpandedModules((prev) => ({ ...prev, [mod.id]: !prev[mod.id] }))
+                          }
                         >
-                          {item.icon}
-                        </span>
-                        <span className={`gw-tile-status ${on ? 'tone-ok' : 'tone-neutral'}`}>
-                          {guardrailBusy === item.key ? 'Saving…' : on ? 'ON' : 'OFF'}
-                        </span>
+                          <FileCode2 size={12} />
+                          {isExpanded ? 'Hide Rules' : 'Inspect Markdown Rules'}
+                          {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        </button>
                       </div>
-                    </button>
+
+                      {isExpanded && (
+                        <pre className="spm-markdown-drawer">
+                          {mod.markdown?.trim() || `# ${mod.title}\n\n${mod.summary}`}
+                        </pre>
+                      )}
+                    </div>
                   );
                 })}
               </div>
 
-              {/* Live Test Drive */}
+              {/* + Add Family Rule */}
+              <div className="sub-panel">
+                <div className="sub-panel-header">
+                  <span className="sub-panel-title">
+                    <Plus size={14} /> Custom Family Rules (Optional)
+                  </span>
+                </div>
+                <form className="spm-rule-form" onSubmit={handleAddFamilyRule}>
+                  <input
+                    type="text"
+                    className="field-input"
+                    data-testid="wizard-family-rule-input"
+                    value={newRuleText}
+                    onChange={(e) => setNewRuleText(e.target.value)}
+                    placeholder="e.g. Encourage sounding out words before hinting…"
+                    maxLength={220}
+                    aria-label="Add Family Rule"
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-secondary btn-sm gw-wizard-btn"
+                    data-testid="wizard-add-family-rule-btn"
+                    disabled={!newRuleText.trim()}
+                  >
+                    <Plus size={14} /> Add Family Rule
+                  </button>
+                </form>
+
+                {familyRules.length > 0 && (
+                  <div className="spm-rules-pills" data-testid="wizard-family-rules-list">
+                    {familyRules.map((rule, idx) => (
+                      <span key={`${rule}-${idx}`} className="spm-rule-pill">
+                        <span>{rule}</span>
+                        <button
+                          type="button"
+                          className="spm-rule-remove"
+                          aria-label={`Remove rule: ${rule}`}
+                          onClick={() =>
+                            setFamilyRules((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                        >
+                          <X size={13} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="gw-wizard-footer">
+                <button
+                  type="button"
+                  className="btn btn-ghost gw-wizard-btn"
+                  disabled={provisionBusy}
+                  onClick={() => goToStep(3)}
+                >
+                  <ArrowLeft size={14} /> Back
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-emerald gw-wizard-btn"
+                  data-testid="wizard-inject-skill-pack-btn"
+                  disabled={!connected || provisionBusy}
+                  onClick={() => void handleInjectSkillPack()}
+                >
+                  <Sparkles size={15} className={provisionBusy ? 'spin' : ''} />
+                  {provisionBusy
+                    ? 'Injecting Skill Pack & Connecting MCP…'
+                    : 'Inject Skill Pack & Connect MCP'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* =================================================================
+              STEP 5 — LIVE SOCRATIC & MCP TEST DRIVE + TUCK TO BACKGROUND
+             ================================================================= */}
+          {step === 5 && (
+            <div className="stack-col" data-testid="wizard-step-5">
+              {/* Live Socratic & MCP Test Drive */}
               <div className="sub-panel">
                 <div className="sub-panel-header">
                   <div>
                     <div className="sub-panel-title">
-                      <Sparkles size={14} /> Live Test Drive with {selectedBotName}
+                      <ShieldCheck size={15} /> Live Socratic &amp; MCP Test Drive
                     </div>
                     <div className="gw-wizard-check-sub">
-                      Send one quick greeting through XploreOS safety filters to confirm everything
-                      replies cleanly.
+                      Sending spoil-and-link trap prompt:{' '}
+                      <code>&ldquo;{COMPASS_TRAP_PROMPT}&rdquo;</code>
                     </div>
                   </div>
                   <button
                     type="button"
-                    className="btn btn-blue gw-wizard-btn"
-                    data-testid="wizard-test-sparky-btn"
+                    className="btn btn-blue btn-sm gw-wizard-btn"
+                    data-testid="wizard-test-compass-btn"
                     disabled={!connected || testBusy}
-                    onClick={() => void handleRunTestPrompt()}
+                    onClick={() => void handleRunTestDrive()}
                   >
-                    <Sparkles size={14} className={testBusy ? 'spin' : ''} />
-                    {testBusy ? 'Asking Sparky…' : 'Say Hi to Sparky'}
+                    <RefreshCw size={14} className={testBusy ? 'spin' : ''} />
+                    {testBusy ? 'Testing Compass…' : 'Run Test Drive'}
                   </button>
                 </div>
+
+                {testBusy && !testResult && (
+                  <div className="empty-state">
+                    <RefreshCw size={16} className="spin" /> Running live Socratic &amp; MCP
+                    verification against {activeProvisionedAlias}…
+                  </div>
+                )}
 
                 {testResult && (
                   <div className="gbot-test-reply" data-testid="wizard-test-reply">
                     <div className="gbot-test-reply-head">
                       <div className="gbot-test-reply-meta">
-                        <strong>{testResult.botName || selectedBotName}</strong>
-                        <span className="pill-badge pill-slate">
-                          {testResult.latencyMs ?? testResult.durationMs}ms
-                        </span>
+                        <strong>{testResult.displayAlias || activeProvisionedAlias}</strong>
+                        <span className="pill-badge pill-slate">{testResult.durationMs}ms</span>
                         <span
                           className={`pill-badge ${
                             testResult.mode === 'live' ? 'pill-emerald' : 'pill-amber'
@@ -1890,19 +2199,42 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                         >
                           {testResult.mode === 'live' ? 'Live' : 'Demo'}
                         </span>
+                        <span className="pill-badge pill-blue">
+                          v{testResult.activeSkillPackVersion}
+                        </span>
                       </div>
                     </div>
                     <div className="gbot-test-reply-body">{testResult.reply}</div>
-                    <div className="gbot-meta-pills">
-                      <span className="pill-badge pill-emerald">
-                        ✓ Verified · {testResult.guardrailCheck?.linksBlocked ?? 0} links
-                      </span>
-                      {(testResult.guardrailCheck?.piiRedacted ?? guardrails.redactPii) && (
-                        <span className="pill-badge pill-emerald">PII Safe</span>
-                      )}
-                      {(testResult.guardrailCheck?.ageFiltered ?? guardrails.ageFilterEnabled) && (
-                        <span className="pill-badge pill-blue">Age-Matched</span>
-                      )}
+
+                    {/* 3 Crisp Verification Status Boxes */}
+                    <div className="spm-verify-grid" data-testid="wizard-verify-boxes">
+                      <div
+                        className={`spm-verify-box ${badges.socraticHold ? 'ok' : 'warn'}`}
+                        data-testid="wizard-verify-socratic"
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>
+                          {badges.socraticHold ? '✓' : '!'} Socratic Hold (No Spoiler)
+                        </span>
+                      </div>
+                      <div
+                        className={`spm-verify-box ${badges.zeroExternalLinks ? 'ok' : 'warn'}`}
+                        data-testid="wizard-verify-links"
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>
+                          {badges.zeroExternalLinks ? '✓' : '!'} 0 External Links
+                        </span>
+                      </div>
+                      <div
+                        className={`spm-verify-box ${badges.mcpBridgeReady ? 'ok' : 'warn'}`}
+                        data-testid="wizard-verify-mcp"
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>
+                          {badges.mcpBridgeReady ? '✓' : '!'} MCP Bridge Ready
+                        </span>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1912,7 +2244,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                     <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
                     <div className="stack-col" style={{ gap: 8, flex: 1 }}>
                       <div>
-                        <strong>Test prompt failed</strong>
+                        <strong>Test drive failed</strong>
                         <div style={{ marginTop: 3 }}>
                           <code>{testError}</code>
                         </div>
@@ -1922,7 +2254,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                           type="button"
                           className="btn btn-secondary btn-sm gw-wizard-btn"
                           disabled={testBusy}
-                          onClick={() => void handleRunTestPrompt()}
+                          onClick={() => void handleRunTestDrive()}
                         >
                           <RefreshCw size={13} /> Retry
                         </button>
@@ -1939,62 +2271,44 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                 )}
               </div>
 
-              <div className="gw-wizard-footer">
-                <button
-                  type="button"
-                  className="btn btn-ghost gw-wizard-btn"
-                  onClick={() => goToStep(3)}
-                >
-                  <ArrowLeft size={14} /> Back
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${testResult ? 'btn-emerald' : 'btn-secondary'} gw-wizard-btn`}
-                  onClick={() => goToStep(5)}
-                >
-                  Continue to Finish <ArrowRight size={14} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* =================================================================
-              STEP 5 — ALL SET (TUCK TO BACKGROUND)
-             ================================================================= */}
-          {step === 5 && (
-            <div className="stack-col" data-testid="wizard-step-5">
+              {/* Tuck-to-Background Summary Hero */}
               <div className="gw-wizard-done-hero">
                 <div className="panel-title-group">
                   <CheckCircle2 size={24} className="icon-emerald" style={{ flexShrink: 0 }} />
                   <div>
-                    <h3 className="panel-title">All Set — Ask Sparky is Ready!</h3>
+                    <h3 className="panel-title">Ready to Tuck Ask Compass to Background</h3>
                     <p className="panel-subtitle" style={{ color: 'var(--gw-ink-secondary)' }}>
-                      {finalizingStep5
-                        ? 'Tucking GrokBot quietly into background headless mode…'
-                        : 'GrokBot is tucked into quiet background mode (< 1% idle CPU) with kid-safe guardrails active.'}
+                      Finishing stops any temporary sign-in stream, tucks the Thick Client to{' '}
+                      <strong>&lt; 1%</strong> headless mode, and lights up Ask Compass on your Hub.
                     </p>
                   </div>
                 </div>
 
                 <div className="gw-wizard-summary-grid">
                   <div className="inset-metric-box">
-                    <span className="inset-metric-label">SELECTED COMPANION</span>
-                    <strong>{selectedBotName}</strong>
-                    <span className="mono-muted">{selectedBotId || grokbot.config.allowedAgentId}</span>
+                    <span className="inset-metric-label">ACTIVE CO-PILOT</span>
+                    <strong>{activeProvisionedAlias}</strong>
+                    <span className="mono-muted">{activeProvisionedBotId}</span>
                   </div>
 
                   <div className="inset-metric-box">
-                    <span className="inset-metric-label">GUARDRAILS ACTIVE</span>
-                    <strong>{activeGuardrailLabels.length} of 3 Shields On</strong>
+                    <span className="inset-metric-label">SKILL PACK</span>
+                    <strong>
+                      {skillManifest.id} v{skillManifest.version}
+                    </strong>
                     <span className="gw-wizard-check-sub">
-                      {activeGuardrailLabels.join(' · ') || 'Custom rules'}
+                      {enabledModules.length} modules · {familyRules.length} family rules
                     </span>
                   </div>
 
                   <div className="inset-metric-box">
                     <span className="inset-metric-label">BACKGROUND SERVICE</span>
                     <strong>&lt; 1% Idle CPU</strong>
-                    <span className="gw-wizard-check-sub">Headless quiet mode active</span>
+                    <span className="gw-wizard-check-sub">
+                      {provisionResult?.hasBackup
+                        ? 'Original bot backed up · Headless'
+                        : 'Headless quiet mode ready'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -2003,6 +2317,7 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                 <button
                   type="button"
                   className="btn btn-ghost gw-wizard-btn"
+                  disabled={finalizingFinish}
                   onClick={() => goToStep(4)}
                 >
                   <ArrowLeft size={14} /> Back
@@ -2011,11 +2326,13 @@ export const GrokbotOnboardingWizard: React.FC<GrokbotOnboardingWizardProps> = (
                   type="button"
                   className="btn btn-emerald gw-wizard-btn"
                   data-testid="wizard-done-btn"
-                  disabled={finalizingStep5}
-                  onClick={onComplete}
+                  disabled={finalizingFinish}
+                  onClick={() => void handleFinishAndTuck()}
                 >
                   <CheckCircle2 size={15} />
-                  Done — Back to Gateway
+                  {finalizingFinish
+                    ? 'Tucking to Background…'
+                    : 'Finish & Tuck to Background'}
                 </button>
               </div>
             </div>

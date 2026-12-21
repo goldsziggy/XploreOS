@@ -16,8 +16,8 @@ import type {
 import { AGENT_HTTP, agentFetch } from './api';
 
 // ============================================================
-// XploreOS v0.7 Curriculum + Sparky MCP API client (loopback :4000)
-// Shared by the shell desk (DailyChecklist, SparkyCoPilotBar, curriculum
+// XploreOS v0.7 Curriculum + Compass MCP API client (loopback :4000)
+// Shared by the shell desk (DailyChecklist, CompassCoPilotBar, curriculum
 // windows) and the in-shell Parent Mode curriculum store.
 // Every helper resolves (never throws) with `{ ok: false, error }` on failure.
 // ============================================================
@@ -25,6 +25,7 @@ import { AGENT_HTTP, agentFetch } from './api';
 /** Shared props every built-in curriculum window (Phonogram, Chronicle, ScrunchMap, Maker Quest) receives. */
 export interface CurriculumAppWindowProps {
   visualTheme: VisualTheme;
+  aiDisplayName?: string;
   profileId?: string;
   enrollmentId?: string | null;
   mcpCommand?: CanvasMcpCommand | null;
@@ -231,6 +232,7 @@ export interface KidMcpAskPayload {
   appSlug: string;
   prompt?: string;
   nudge?: boolean;
+  hintAttemptCount?: number;
   state?: Record<string, unknown>;
   enrollmentId?: string;
 }
@@ -280,6 +282,14 @@ const LOCAL_SOCRATIC_HINTS: Record<string, { toolName: string; args: Record<stri
     args: {},
     hint: 'Walk the bot one step at a time. Where does it go a different way than you planned?',
   },
+  'story-writer': {
+    toolName: 'writer.insert_margin_seed',
+    args: {
+      question: 'What surprising sound or sight could your character notice next?',
+      wordBank: ['suddenly', 'whispered', 'glowing'],
+    },
+    hint: 'What surprising sound or sight could your character notice next?',
+  },
 };
 
 /** Deterministic, spoiler-free local tutor hint used when the agent itself is unreachable. */
@@ -303,7 +313,17 @@ export function buildLocalCoPilotCommand(appSlug: string, prompt?: string): Canv
 }
 
 export async function askKidMcpCoPilot(payload: KidMcpAskPayload): Promise<KidMcpAskResult> {
-  const res = await kidRequest<Json>('/api/kid/mcp/ask', 'POST', payload, 'Sparky is resting right now.');
+  const enrichedPayload: KidMcpAskPayload =
+    typeof payload.hintAttemptCount === 'number'
+      ? {
+          ...payload,
+          state: {
+            ...(payload.state ?? {}),
+            hintAttemptCount: payload.hintAttemptCount,
+          },
+        }
+      : payload;
+  const res = await kidRequest<Json>('/api/kid/mcp/ask', 'POST', enrichedPayload, 'Compass is resting right now.');
   if (!res.ok) {
     // Offline-first: the agent is unreachable, so answer with a deterministic local Socratic hint.
     const command = buildLocalCoPilotCommand(payload.appSlug, payload.prompt);
@@ -467,7 +487,7 @@ export function proposeParentCurriculumMcp(
     '/mcp/propose',
     'POST',
     payload,
-    'Sparky could not draft that schedule change',
+    'Compass could not draft that schedule change',
     45_000
   );
 }

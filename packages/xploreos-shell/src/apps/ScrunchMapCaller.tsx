@@ -7,7 +7,7 @@ import {
   postKidCurriculumProgress,
   type CurriculumAppWindowProps,
 } from '../utils/curriculum-api';
-import { SparkyCoPilotBar } from '../components/SparkyCoPilotBar';
+import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
 import { speakText, startDictation, stopAllSpeech, stopDictation } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -352,6 +352,7 @@ const CSS = `
 
 export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
   visualTheme,
+  aiDisplayName = 'Compass',
   enrollmentId,
   mcpCommand,
   mcpLive,
@@ -642,13 +643,15 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
     }
   }, [completeCheckIn, dictation?.lastTranscript, dictation?.status, focusWithin]);
 
-  const nudge = useCallback(async () => {
+  const nudge = useCallback(async (hintAttemptCount?: number, customPrompt?: string) => {
     setBusy(true);
     const local = localHuntHint(activeHunt, activeHunt.deg);
     try {
       const res = await askKidMcpCoPilot({
         appSlug: APP_SLUG,
         nudge: true,
+        prompt: customPrompt,
+        hintAttemptCount,
         state: canvasState,
         enrollmentId: enrollmentId ?? undefined,
       });
@@ -674,7 +677,7 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
     }
   }, [activeHunt, applyCommand, canvasState, enrollmentId, flashTag, turnTo]);
 
-  // Sparky bar "talk": ask Sparky a spoken question about the expedition.
+  // Compass bar "talk": ask Compass a spoken question about the expedition.
   const startTalk = useCallback(async () => {
     if (talkRef.current) return;
     talkRef.current = true;
@@ -750,7 +753,7 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
           className="xsm-tag"
           data-fresh={tagFresh ? 'true' : 'false'}
           data-idle={lastCommand ? 'false' : 'true'}
-          title={lastCommand?.displayTag ?? 'Sparky MCP idle'}
+          title={lastCommand?.displayTag ?? `${aiDisplayName} MCP idle`}
         >
           {lastCommand?.displayTag ?? `[mcp: compass.set_bearing(${bearing})]`}
         </span>
@@ -799,7 +802,7 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
 
         <div className="xsm-card xploreos-ivory-paper">
           <div className="xsm-card-label">
-            {customHunt ? 'Sparky Expedition' : `Hunt ${huntIndex + 1}/${HUNT_COUNT}`} · {activeHunt.region}
+            {customHunt ? `${aiDisplayName} Expedition` : `Hunt ${huntIndex + 1}/${HUNT_COUNT}`} · {activeHunt.region}
           </div>
           <p className="xsm-prompt">{activeHunt.prompt}</p>
           <svg className="xsm-map" viewBox="0 0 160 84" aria-hidden="true">
@@ -939,18 +942,22 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
         </div>
       )}
 
-      <SparkyCoPilotBar
+      <CompassCoPilotBar
         appSlug={APP_SLUG}
         appTitle={APP_TITLE}
         visualTheme={visualTheme}
+        displayName={aiDisplayName}
         mcpLive={mcpLive}
         lastCommand={lastCommand}
         hintText={hint ?? localHuntHint(activeHunt, activeHunt.deg)}
+        problemKey={`${huntIndex}-${page}`}
+        promptChips={['Which direction?', 'Nearby landmark?']}
         nudgeLabel="✦ Nudge Me"
         talkLabel="Hold Right Cmd to Talk"
         busy={busy}
         isListening={listeningAny}
-        onNudge={() => void nudge()}
+        onNudge={(attempt) => void nudge(attempt)}
+        onSelectPromptChip={(prompt, attempt) => void nudge(attempt, prompt)}
         onStartTalk={() => void startTalk()}
         onStopTalk={() => void stopTalk()}
         onReadAloud={() => void speakText(hint ?? activeHunt.prompt)}

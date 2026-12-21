@@ -3,11 +3,12 @@ import {
   DEFAULT_VISUAL_THEME,
   THEME_TOKENS,
   type AgeTheme,
+  type CanvasMcpCommand,
   type DeskFileEntry,
   type DictationState,
   type VisualTheme,
 } from '@xploreos/shared';
-import { AlignLeft, FilePlus2, Grid3x3, Image as ImageIcon, Mic, Send, Square, Volume2, X } from 'lucide-react';
+import { AlignLeft, ChevronDown, ChevronUp, FilePlus2, Grid3x3, Image as ImageIcon, Mic, Send, Square, Volume2, X } from 'lucide-react';
 import {
   fetchDeskFiles,
   resolveLoopbackUrl,
@@ -18,6 +19,8 @@ import {
   turnInWork,
   type StorySaveResult,
 } from '../utils/api';
+import { askKidMcpCoPilot, postKidCanvasState } from '../utils/curriculum-api';
+import { XploreLogo } from '../components/XploreLogo';
 import { uiSfx } from '../utils/sound-fx';
 
 const INK_SWATCHES = [
@@ -47,6 +50,41 @@ interface AttachedIllustration {
   name: string;
 }
 
+interface MarginSeedCardData {
+  commandId: string;
+  question: string;
+  wordBank: string[];
+  displayTag?: string;
+}
+
+const FALLBACK_WORD_BANK = ['suddenly', 'whispered', 'glowing'];
+
+function extractMarginSeed(cmd: CanvasMcpCommand): MarginSeedCardData {
+  const args = cmd.args && typeof cmd.args === 'object' ? cmd.args : {};
+  const questionCandidate =
+    [args.question, args.curiosityQuestion, args.prompt, args.seed, args.note, cmd.spokenHint].find(
+      (v) => typeof v === 'string' && v.trim().length > 0
+    ) as string | undefined;
+  const rawBank =
+    args.wordBank ?? args.spellingBank ?? args.spellingWords ?? args.helperWords ?? args.words;
+  let words: string[] = [];
+  if (Array.isArray(rawBank)) {
+    words = rawBank.map((w) => String(w).trim()).filter(Boolean);
+  } else if (typeof rawBank === 'string') {
+    words = rawBank
+      .split(/[,;\n]+/)
+      .map((w) => w.trim())
+      .filter(Boolean);
+  }
+  const normalizedBank = (words.length > 0 ? words : FALLBACK_WORD_BANK).slice(0, 6);
+  return {
+    commandId: cmd.commandId,
+    question: questionCandidate?.trim() || 'What surprising sight or sound happens next in your story?',
+    wordBank: normalizedBank.slice(0, 3),
+    displayTag: cmd.displayTag,
+  };
+}
+
 function splitSentences(text: string): string[] {
   const cleaned = text.trim();
   if (!cleaned) return [];
@@ -58,6 +96,9 @@ function splitSentences(text: string): string[] {
 export const StoryWriter: React.FC<{
   theme?: AgeTheme;
   visualTheme?: VisualTheme;
+  aiDisplayName?: string;
+  mcpCommand?: CanvasMcpCommand | null;
+  mcpLive?: boolean;
   initialTitle?: string;
   initialBody?: string;
   focused?: boolean;
@@ -72,6 +113,9 @@ export const StoryWriter: React.FC<{
 }> = React.memo(({
   theme = 'explorers',
   visualTheme = DEFAULT_VISUAL_THEME,
+  aiDisplayName = 'Compass',
+  mcpCommand = null,
+  mcpLive = false,
   initialTitle = 'THE SECRET TREEHOUSE',
   initialBody =
     'My dad and I are building a secret treehouse in the big oak tree at the edge of the forest. We hauled up three thick wood boards, a bucket of nails, and a rope ladder.\n\nWe made a lookout window facing the stream where birds drink.\n\nSoon we will add a flag and a secret code so only friends can come inside.',
@@ -107,8 +151,14 @@ export const StoryWriter: React.FC<{
   const [promptDismissedNonce, setPromptDismissedNonce] = useState<number>(0);
   const [paperMode, setPaperMode] = useState<'lined' | 'grid'>('lined');
   const [isTalking, setIsTalking] = useState<boolean>(false);
+  const [marginSeed, setMarginSeed] = useState<MarginSeedCardData | null>(null);
+  const [marginExpanded, setMarginExpanded] = useState<boolean>(true);
+  const [seedBusy, setSeedBusy] = useState<boolean>(false);
+  const seenMcpCommandIdRef = useRef<string | null>(null);
+  const seedAttemptRef = useRef<number>(0);
   const talkStartedAtRef = useRef<number>(0);
   const bodyTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const companionName = aiDisplayName.trim() || 'Compass';
 
   const stopWriterDictation = useCallback(async () => {
     if (!isTalking) return;
@@ -242,6 +292,110 @@ export const StoryWriter: React.FC<{
   }, [focused, handleUndo, triggerSave]);
 
   const sentences = useMemo(() => splitSentences(body), [body]);
+  const wordCount = useMemo(() => body.trim().split(/\s+/).filter(Boolean).length, [body]);
+
+  // Debounced canvas state snapshot for Compass MCP (`writer.read_draft` compatibility)
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      void postKidCanvasState({
+        appSlug: 'story-writer',
+        appTitle: 'Story Writer',
+        prompt: title.trim() || 'Untitled Story',
+        state: {
+          title: title.trim() || 'Untitled Story',
+          body: body.slice(0, 4000),
+          draftText: body.slice(0, 4000),
+          wordCount,
+          sentenceCount: sentences.length,
+          folder: saveFolder,
+          illustrations: droppedImages.map((img) => img.name),
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    }, 700);
+    return () => window.clearTimeout(id);
+  }, [title, body, wordCount, sentences.length, saveFolder, droppedImages]);
+
+  // Receive live MCP `writer.insert_margin_seed` commands from Compass
+  useEffect(() => {
+    if (!mcpCommand) return;
+    if (mcpCommand.commandId && mcpCommand.commandId === seenMcpCommandIdRef.current) return;
+    if (mcpCommand.toolName !== 'writer.insert_margin_seed') return;
+    seenMcpCommandIdRef.current = mcpCommand.commandId;
+    setMarginSeed(extractMarginSeed(mcpCommand));
+    setMarginExpanded(true);
+    uiSfx.windowSnap();
+  }, [mcpCommand]);
+
+  const handleRequestMarginSeed = useCallback(async () => {
+    if (seedBusy) return;
+    uiSfx.clickThunk();
+    setSeedBusy(true);
+    const attempt = seedAttemptRef.current + 1;
+    seedAttemptRef.current = attempt;
+    try {
+      const res = await askKidMcpCoPilot({
+        appSlug: 'story-writer',
+        nudge: true,
+        hintAttemptCount: attempt,
+        state: {
+          title: title.trim() || 'Untitled Story',
+          body: body.slice(0, 4000),
+          draftText: body.slice(0, 4000),
+          wordCount,
+        },
+      });
+      if (res.ok && res.command) {
+        seenMcpCommandIdRef.current = res.command.commandId;
+        setMarginSeed(extractMarginSeed(res.command));
+        setMarginExpanded(true);
+        uiSfx.windowSnap();
+      } else {
+        setMarginSeed({
+          commandId: `local-seed-${Date.now()}`,
+          question:
+            res.spokenHint ||
+            'What surprising sound or sight could your character notice next?',
+          wordBank: FALLBACK_WORD_BANK,
+          displayTag: '[mcp: writer.insert_margin_seed()]',
+        });
+        setMarginExpanded(true);
+      }
+    } finally {
+      setSeedBusy(false);
+    }
+  }, [body, seedBusy, title, wordCount]);
+
+  const insertWordBankChip = useCallback(
+    (word: string) => {
+      const clean = word.trim();
+      if (!clean) return;
+      uiSfx.clickThunk();
+      const ta = bodyTextareaRef.current;
+      setUndoStack((prev) => [...prev.slice(-24), body]);
+      if (ta && typeof ta.selectionStart === 'number' && typeof ta.selectionEnd === 'number') {
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        const before = body.slice(0, start);
+        const after = body.slice(end);
+        const leadSpace = before.length > 0 && !/[\s(\n]$/.test(before) ? ' ' : '';
+        const trailSpace = after.length > 0 && !/^[\s.,!?;:)\n]/.test(after) ? ' ' : '';
+        const inserted = `${leadSpace}${clean}${trailSpace}`;
+        const next = `${before}${inserted}${after}`;
+        setBody(next);
+        const cursor = start + inserted.length;
+        window.requestAnimationFrame(() => {
+          ta.focus();
+          ta.setSelectionRange(cursor, cursor);
+        });
+      } else {
+        const spacer = body.length > 0 && !/\s$/.test(body) ? ' ' : '';
+        setBody(`${body}${spacer}${clean} `);
+        window.requestAnimationFrame(() => ta?.focus());
+      }
+    },
+    [body]
+  );
 
   // Single-channel Read Aloud (ZERO double/triple TTS!)
   const triggerReadAloud = () => {
@@ -594,6 +748,23 @@ export const StoryWriter: React.FC<{
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
           <button
             type="button"
+            data-testid="writer-compass-seed-btn"
+            className={`xploreos-keycap ${marginSeed && marginExpanded ? 'active' : ''}`}
+            style={keycapThemeStyle(Boolean(marginSeed && marginExpanded))}
+            disabled={seedBusy}
+            onClick={() => void handleRequestMarginSeed()}
+            title={
+              mcpLive
+                ? `Ask ${companionName} for a curiosity question & spelling helper bank`
+                : `Get a story spark & spelling helper words from ${companionName}`
+            }
+          >
+            <XploreLogo variant="compass" size={15} alt="" />
+            <span>{seedBusy ? 'Sparking…' : 'Story Seed'}</span>
+          </button>
+
+          <button
+            type="button"
             className="xploreos-keycap"
             style={keycapThemeStyle(showArtDrawer)}
             onClick={() => {
@@ -816,8 +987,169 @@ export const StoryWriter: React.FC<{
               )}
             </div>
 
-            {droppedImages.length > 0 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: 172, flexShrink: 0 }}>
+            {(marginSeed || droppedImages.length > 0) && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: marginSeed ? 210 : 172, flexShrink: 0 }}>
+                {marginSeed && (
+                  <aside
+                    data-testid="writer-margin-seed-card"
+                    aria-label={`${companionName} Margin Seed`}
+                    style={{
+                      background: isToybox ? '#FEF9C3' : isFieldcraft ? '#F3ECDC' : isMaker ? '#F4F6FA' : '#FFFBEB',
+                      color: '#18181B',
+                      border: isToybox ? '2px solid #1E293B' : '1px solid rgba(217, 119, 6, 0.45)',
+                      borderRadius: 12,
+                      padding: '10px 11px',
+                      boxShadow: isToybox ? '3px 3px 0 #1E293B' : '0 4px 12px rgba(24, 24, 27, 0.08)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800, color: '#0F172A' }}>
+                        <XploreLogo variant="compass" size={18} alt="" />
+                        <span>{companionName}&apos;s Seed</span>
+                      </span>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                        <button
+                          type="button"
+                          data-testid="writer-margin-seed-toggle"
+                          aria-expanded={marginExpanded}
+                          aria-label={marginExpanded ? 'Collapse margin seed' : 'Expand margin seed'}
+                          onClick={() => {
+                            uiSfx.clickThunk();
+                            setMarginExpanded((v) => !v);
+                          }}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#52525B',
+                            cursor: 'pointer',
+                            padding: 2,
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          {marginExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Dismiss margin seed"
+                          onClick={() => setMarginSeed(null)}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: '#52525B',
+                            cursor: 'pointer',
+                            padding: 2,
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {marginExpanded && (
+                      <>
+                        <p
+                          data-testid="writer-margin-seed-question"
+                          style={{
+                            margin: 0,
+                            fontSize: 12.5,
+                            lineHeight: 1.42,
+                            fontWeight: 600,
+                            color: '#1E293B',
+                          }}
+                        >
+                          {marginSeed.question}
+                        </p>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                          <span
+                            style={{
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              letterSpacing: '0.04em',
+                              textTransform: 'uppercase',
+                              color: '#64748B',
+                            }}
+                          >
+                            Spelling Helper Bank
+                          </span>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                            {marginSeed.wordBank.map((word, idx) => (
+                              <button
+                                key={`${word}-${idx}`}
+                                type="button"
+                                data-testid={`writer-word-bank-chip-${idx}`}
+                                onPointerDown={(e) => e.preventDefault()}
+                                onClick={() => insertWordBankChip(word)}
+                                style={{
+                                  padding: '4px 9px',
+                                  borderRadius: 999,
+                                  border: isToybox ? '1.5px solid #1E293B' : '1px solid #D97706',
+                                  background: '#FFFFFF',
+                                  color: '#0F172A',
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  boxShadow: isToybox ? '1.5px 1.5px 0 #1E293B' : 'none',
+                                }}
+                                title={`Insert "${word}" into your story`}
+                              >
+                                + {word}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              uiSfx.clickThunk();
+                              void speakText(marginSeed.question);
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              padding: '3px 7px',
+                              borderRadius: 7,
+                              border: '1px solid rgba(15, 23, 42, 0.16)',
+                              background: '#FFFFFF',
+                              color: '#334155',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Volume2 size={12} /> Hear Question
+                          </button>
+                          {marginSeed.displayTag && (
+                            <code
+                              style={{
+                                fontSize: 9.5,
+                                fontFamily: 'var(--xplore-font-mono)',
+                                color: '#9A5B0B',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                                maxWidth: 96,
+                              }}
+                              title={marginSeed.displayTag}
+                            >
+                              {marginSeed.displayTag}
+                            </code>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </aside>
+                )}
+
                 {droppedImages.map((img, idx) => (
                   <figure
                     key={`${img.name}-${idx}`}
@@ -939,8 +1271,7 @@ export const StoryWriter: React.FC<{
           style={{
             position: 'absolute',
             inset: 0,
-            background: isObsidian ? 'rgba(8, 11, 16, 0.58)' : 'rgba(15, 23, 42, 0.36)',
-            backdropFilter: 'blur(4px)',
+            background: isObsidian ? 'rgba(8, 11, 16, 0.72)' : 'rgba(15, 23, 42, 0.48)',
             display: 'flex',
             justifyContent: 'center',
             alignItems: 'flex-start',

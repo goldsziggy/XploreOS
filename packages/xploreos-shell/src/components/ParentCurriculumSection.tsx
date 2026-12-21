@@ -361,7 +361,7 @@ export const ParentCurriculumSection: React.FC<ParentCurriculumSectionProps> = (
     if (res?.ok && res.proposal) {
       setProposal(res.proposal);
       setCommandText('');
-      say('info', 'Sparky staged a preview — nothing changes until you apply it.');
+      say('info', 'Compass staged a preview — nothing changes until you apply it.');
     }
   };
 
@@ -419,7 +419,7 @@ export const ParentCurriculumSection: React.FC<ParentCurriculumSectionProps> = (
       <section className="pcs-mcp" data-testid="parent-mcp-action-preview" aria-live="polite">
         <div className="pcs-mcp-head">
           <span className="pcs-mcp-kicker">
-            <Sparkles size={13} /> SPARKY MCP ACTION PREVIEW
+            <Sparkles size={13} /> COMPASS MCP ACTION PREVIEW
           </span>
           <span className="pcs-chip warn">Staged · Not Applied</span>
         </div>
@@ -793,7 +793,7 @@ export const ParentCurriculumSection: React.FC<ParentCurriculumSectionProps> = (
               if (commandText.trim()) void propose({ commandText: commandText.trim() });
             }}
           >
-            <span className="pcs-kicker">ASK SPARKY TO CHANGE THE SCHEDULE</span>
+            <span className="pcs-kicker">ASK COMPASS TO CHANGE THE SCHEDULE</span>
             <div className="pcs-ask-row">
               <input
                 className="pcs-input"

@@ -30,11 +30,12 @@ text
 #   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
 #   iommu=pt           : Passthrough DMA for host Intel i915 GPU and PCIe SSD I/O to eliminate
 #                        VT-d page-table overhead on Haswell/Broadwell MacBooks
+#   quiet splash ...   : Silent console cold-boot into XploreOS Plymouth theme with hidden VT cursor
 #
 # DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
 # Add `radeon.modeset=0 amdgpu.modeset=0` to disable the hot discrete Radeon
 # and run on integrated Intel Iris Pro (i915).
-bootloader --append="hid_apple.fnmode=1 intel_iommu=on iommu=pt"
+bootloader --append="hid_apple.fnmode=1 intel_iommu=on iommu=pt quiet splash loglevel=3 rd.systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0"
 
 lang en_US.UTF-8
 keyboard us

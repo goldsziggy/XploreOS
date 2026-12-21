@@ -74,7 +74,7 @@ function createFullTestDb() {
       enabled INTEGER NOT NULL DEFAULT 1,
       mode TEXT NOT NULL DEFAULT 'mock',
       allowed_agent_id TEXT NOT NULL DEFAULT 'bot-sparky-tutor',
-      display_name TEXT NOT NULL DEFAULT 'Sparky',
+      display_name TEXT NOT NULL DEFAULT 'Compass',
       avatar_url TEXT NOT NULL DEFAULT '/assets/avatar-grokbot-pal.jpg',
       economy_tier TEXT NOT NULL DEFAULT 'learn',
       max_messages_per_hour INTEGER NOT NULL DEFAULT 20,
@@ -422,7 +422,7 @@ test('GrokbotBridgeService supports mock CRUD, per-child companions, skills, tes
     assert.equal(bridge.getOverviewSummary(mayaId).activeCompanion.agentId, createdRes.bot.agentId);
 
     bridge.setActiveProfile(FIRST_CHILD_ID, 'explorers');
-    assert.equal(bridge.getBootstrapSummary().displayName, 'Sparky');
+    assert.equal(bridge.getBootstrapSummary().displayName, 'Compass');
 
     // 4. Update mock bot metadata
     const updatedBot = await bridge.updateRemoteBot(createdRes.bot.agentId, {
@@ -444,7 +444,7 @@ test('GrokbotBridgeService supports mock CRUD, per-child companions, skills, tes
     bridge.setActiveProfile(FIRST_CHILD_ID, 'explorers');
     assert.equal(bridge.getKidState().displayName, 'Professor Hoot Story Buddy');
     await bridge.assignBotToChild({ profileId: FIRST_CHILD_ID, clearCustom: true });
-    assert.equal(bridge.getKidState().displayName, 'Sparky');
+    assert.equal(bridge.getKidState().displayName, 'Compass');
 
     // 5. Clearing Maya's custom override falls back to household default and clears stale cursor
     bridge.setThreadCursor(mayaId, 'stale-cursor-42');

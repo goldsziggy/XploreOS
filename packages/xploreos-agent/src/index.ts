@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
+  COMPASS_DEFAULT_ALIAS,
   CanvasStateSnapshotSchema,
   DEFAULT_VISUAL_THEME,
   SystemPoliciesSchema,
@@ -22,6 +23,7 @@ import {
   isVisualTheme,
   type ActivePlaySession,
   type AppManifest,
+  type BotProvisionRequest,
   type CoinLedgerEntry,
   type DeskFolder,
   type DeviceControlsState,
@@ -63,6 +65,11 @@ import {
   GrokbotBridgeService,
   type GrokbotConfigUpdateInput,
 } from './services/grokbot-bridge.js';
+import {
+  GrokbotSkillInjector,
+  ensureCompassConfigSchema,
+  type UpdateSkillPackPatch,
+} from './services/grokbot-skill-injector.js';
 import { GrokbotSessionService } from './services/grokbot-session.js';
 import {
   normalizeTerminalMode,
@@ -84,7 +91,7 @@ import {
   WELCOME_QUEST_POSTCARD,
   syncBundledManifests,
 } from './starter-seed.js';
-import { ensureLearningSchema, type PayResult } from './services/learning-store.js';
+import { ensureLearningSchema, getGrades, type PayResult } from './services/learning-store.js';
 import { registerLearningRoutes } from './services/learning-routes.js';
 import { ensureHomeschoolSchema, readTodayChecklistSummary, type ChecklistPay } from './services/homeschool.js';
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
@@ -107,7 +114,7 @@ import {
   type CustomCourseInput,
 } from './services/curriculum-store.js';
 import { importBundledFixturePdf, importTimberdoodlePdf } from './services/curriculum-pdf-importer.js';
-import { CurriculumMcpHost } from './services/curriculum-mcp.js';
+import { CurriculumMcpHost, KID_TUTOR_TOOLS } from './services/curriculum-mcp.js';
 import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
@@ -281,7 +288,7 @@ sqlite.exec(`
     enabled INTEGER NOT NULL DEFAULT 1,
     mode TEXT NOT NULL DEFAULT 'mock',
     allowed_agent_id TEXT NOT NULL DEFAULT 'bot-sparky-tutor',
-    display_name TEXT NOT NULL DEFAULT 'Sparky',
+    display_name TEXT NOT NULL DEFAULT 'Compass',
     avatar_url TEXT NOT NULL DEFAULT '/assets/avatar-grokbot-pal.jpg',
     economy_tier TEXT NOT NULL DEFAULT 'learn',
     max_messages_per_hour INTEGER NOT NULL DEFAULT 20,
@@ -339,6 +346,7 @@ ensureProfileWorld(sqlite);
 ensureLearningSchema(sqlite);
 ensureHomeschoolSchema(sqlite);
 ensureCurriculumSchema(sqlite);
+ensureCompassConfigSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -1724,7 +1732,7 @@ const parentTerminal = new ParentTerminalService({
   recordLog: recordSystemLog,
 });
 
-const curriculumMcp = new CurriculumMcpHost({
+const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
   sqlite,
   broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
   fixtureRoots: [AGENT_PKG_DIR, path.resolve(AGENT_PKG_DIR, '..', '..')],
@@ -1732,12 +1740,28 @@ const curriculumMcp = new CurriculumMcpHost({
     const cfg = grokbotBridge.getPublicConfig();
     return Boolean(cfg.enabled && cfg.mode === 'live' && cfg.connectionStatus === 'connected' && (cfg.cliAvailable || cfg.hasCredentials));
   },
-  enhanceSocraticHint: async ({ profileId, appSlug, toolName, baseHint, prompt }) => {
+  getActiveOsContext: (profileId) => {
+    const child = getChild(sqlite, profileId);
+    const focusedWin = swayIpc.getCachedWindows().find((w) => w.focused);
+    return {
+      childFirstName: child?.displayName,
+      ageTheme: child?.theme ?? 'explorers',
+      visualTheme: child?.visualTheme ?? DEFAULT_VISUAL_THEME,
+      activeWindow: focusedWin?.title ?? null,
+      activeAppSlug: focusedWin?.slug ?? null,
+    };
+  },
+  getProfileDeskRoot: (profileId) => deskFs.getProfileDeskRoot(profileId),
+  isLearningAppAllowed: (profileId, appId) => {
+    const app = bridge.listApps().find((a) => a.slug === appId);
+    return Boolean(app && app.economyTier !== 'play' && appAllowed(sqlite, profileId, appId));
+  },
+  enhanceSocraticHint: async ({ profileId, appSlug, toolName, baseHint, prompt, hintAttemptCount }) => {
     const cfg = grokbotBridge.getPublicConfig();
     if (!cfg.enabled || cfg.mode !== 'live') return null;
     const socraticPrompt = [
-      `You are a gentle, Socratic first-grade homeschool tutor inside "${appSlug}" (${toolName}).`,
-      'Reply in 1-2 short, warm sentences. NEVER spoil or state the direct answer, NEVER promise or mint coins, and NEVER mention Mac/MacBook/macOS.',
+      `You are Compass, a calm Socratic thinking instrument inside "${appSlug}" (${toolName}).`,
+      'Reply in 1-2 short, warm sentences. NEVER spoil or state the direct answer, NEVER promise or mint coins, NEVER emit URLs, and NEVER mention Mac/MacBook/macOS.',
       prompt ? `Child said: "${prompt.slice(0, 180)}"` : '',
       `Suggested hint direction: "${baseHint}"`,
     ]
@@ -1745,12 +1769,12 @@ const curriculumMcp = new CurriculumMcpHost({
       .join(' ');
     const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
     const call = grokbotBridge
-      .sendParentTestPrompt({ profileId, prompt: socraticPrompt })
+      .sendParentTestPrompt({ profileId, prompt: socraticPrompt, hintAttemptCount })
       .then((res) => (res.ok && res.reply ? res.reply : null))
       .catch(() => null);
     return Promise.race([call, timer]);
   },
-  recordSparkyAuditEntry: (profileId, text) => {
+  recordCompassAuditEntry: (profileId, text) => {
     db.insert(schema.grokbotMessages)
       .values({
         id: `mcp-audit-${crypto.randomUUID()}`,
@@ -1766,6 +1790,38 @@ const curriculumMcp = new CurriculumMcpHost({
       })
       .run();
   },
+});
+
+const compassSkillInjector = new GrokbotSkillInjector({
+  sqlite,
+  grokbotBridge,
+  getKidTutorTools: () => KID_TUTOR_TOOLS,
+  mcpServerUrl: `http://127.0.0.1:${KID_PORT}/api/kid/mcp`,
+  recordLog: recordSystemLog,
+  onConfigUpdated: () => {
+    bridge.broadcastShellEvent({ type: 'GROKBOT_UPDATED', isThinking: false });
+  },
+});
+
+grokbotBridge.setCompassDisplayAliasResolver(
+  () => compassSkillInjector.getConfig().displayAlias || COMPASS_DEFAULT_ALIAS
+);
+grokbotBridge.setRuntimeEnvelopeBuilder((ctx) => {
+  const child = getChild(sqlite, ctx.profileId);
+  const focusedWin = swayIpc.getCachedWindows().find((w) => w.focused);
+  const latestSnap = curriculumMcp.getLatestCanvasStateForProfile(ctx.profileId);
+  return compassSkillInjector.buildRuntimeEnvelope({
+    plane: 'mcp:kid_tutor',
+    userText: ctx.userText,
+    ageTheme: ctx.ageTheme,
+    gradeBySubject: getGrades(sqlite, ctx.profileId),
+    visualTheme: child?.visualTheme ?? DEFAULT_VISUAL_THEME,
+    childFirstName: ctx.childFirstName,
+    hintAttemptCount: ctx.hintAttemptCount,
+    activeWindow: focusedWin?.title ?? latestSnap?.appTitle ?? null,
+    canvasStateSnapshot: latestSnap,
+    attachedArtLabel: ctx.attachedArtLabel,
+  });
 });
 
 bridge.curriculum = {
@@ -2300,7 +2356,19 @@ kidServer.get('/api/kid/bootstrap', async () => {
       ? apps.filter((a) => a.economyTier === 'play').map((a) => a.slug)
       : piggyBank.unlockedSlugs,
     unreadMailCount: getUnreadMailCount(),
-    grokbot: grokbotBridge.getBootstrapSummary(),
+    grokbot: (() => {
+      const summary = grokbotBridge.getBootstrapSummary();
+      const aiCfg = compassSkillInjector.getConfig();
+      return {
+        ...summary,
+        displayName:
+          aiCfg.displayAlias ||
+          (summary.displayName && summary.displayName !== 'Sparky'
+            ? summary.displayName
+            : COMPASS_DEFAULT_ALIAS),
+      };
+    })(),
+    aiConfig: compassSkillInjector.getConfig(),
     deviceControls: (() => {
       systemControls.refreshPowerState();
       return systemControls.getState(policies.maxVolumePercent);
@@ -2529,6 +2597,8 @@ kidServer.get('/api/kid/parent/overview', async (req, reply) => {
     tls: deviceTls,
     grokbotSession: grokbotSessionStatus,
     grokbot: grokbotBridge.getOverviewSummary(sessionChildId),
+    aiConfig: compassSkillInjector.getConfig(),
+    mcpAudit: curriculumMcp.listAuditLog(sessionChildId, 60),
     systemTelemetry,
     thermal,
     deviceControls: systemControls.getState(policies.maxVolumePercent),
@@ -2770,7 +2840,7 @@ kidServer.get('/api/kid/grokbot/state', async () => {
   return grokbotBridge.getKidState();
 });
 
-kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string } }>(
+kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; hintAttemptCount?: number } }>(
   '/api/kid/grokbot/send',
   async (req, reply) => {
     try {
@@ -2780,6 +2850,10 @@ kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string } }>(
         text: typeof req.body?.text === 'string' ? req.body.text : '',
         artUrl: typeof req.body?.artUrl === 'string' ? req.body.artUrl : undefined,
         artName: typeof req.body?.artName === 'string' ? req.body.artName : undefined,
+        hintAttemptCount:
+          typeof req.body?.hintAttemptCount === 'number' && Number.isFinite(req.body.hintAttemptCount)
+            ? req.body.hintAttemptCount
+            : undefined,
       });
       return result;
     } catch (err) {
@@ -3974,7 +4048,7 @@ kidServer.post<{
   } catch (err) {
     return reply.code(400).send({
       ok: false,
-      error: err instanceof Error ? err.message : 'Failed to run Sparky test prompt',
+      error: err instanceof Error ? err.message : 'Failed to run Compass test prompt',
     });
   }
 });
@@ -4191,6 +4265,99 @@ kidServer.get('/api/kid/parent/grokbot/skills', async (req, reply) => {
       mode: cfg.mode,
       skills: [],
       error: err instanceof Error ? err.message : 'Failed to list Grok Bot skills',
+    });
+  }
+});
+
+kidServer.get('/api/kid/parent/grokbot/skill-pack', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    return {
+      ok: true,
+      manifest: compassSkillInjector.loadManifest(true),
+      config: compassSkillInjector.getConfig(),
+    };
+  } catch (err) {
+    return reply.code(500).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to load Compass skill pack',
+    });
+  }
+});
+
+kidServer.patch<{ Body?: UpdateSkillPackPatch & { token?: string } }>(
+  '/api/kid/parent/grokbot/skill-pack',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      const { token: _token, ...patch } = req.body ?? {};
+      const res = await compassSkillInjector.updateSkillPack(patch);
+      return res;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update Compass skill pack',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Body?: BotProvisionRequest & { token?: string } }>(
+  '/api/kid/parent/grokbot/bots/provision',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      const { token: _token, ...payload } = (req.body ?? {}) as BotProvisionRequest & {
+        token?: string;
+      };
+      if (payload.assignToProfileId && !isChildId(sqlite, payload.assignToProfileId)) {
+        return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+      }
+      return await compassSkillInjector.provisionBot(payload);
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to provision Compass bot',
+      });
+    }
+  }
+);
+
+kidServer.post<{ Params: { id: string }; Body?: { token?: string } }>(
+  '/api/kid/parent/grokbot/bots/:id/restore',
+  async (req, reply) => {
+    if (!requireParent(req, reply)) return;
+    try {
+      return await compassSkillInjector.restoreOriginalBot(decodeURIComponent(req.params.id));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to restore original bot';
+      return reply.code(/not found|no original/i.test(msg) ? 404 : 400).send({
+        ok: false,
+        error: msg,
+      });
+    }
+  }
+);
+
+kidServer.post<{
+  Body?: { token?: string; botId?: string; prompt?: string; profileId?: string; hintAttemptCount?: number };
+}>('/api/kid/parent/grokbot/test-skill-pack', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  try {
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    return await compassSkillInjector.testSkillPack({
+      botId: req.body?.botId,
+      prompt: req.body?.prompt,
+      profileId: focusId,
+      hintAttemptCount: req.body?.hintAttemptCount,
+    });
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to run Compass skill pack check',
     });
   }
 });
@@ -4756,6 +4923,10 @@ kidServer.post('/api/kid/mcp/ask', async (req, reply) => {
     enrollmentId: typeof body.enrollmentId === 'string' ? body.enrollmentId : null,
     toolName: typeof body.toolName === 'string' ? body.toolName : undefined,
     args: body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : undefined,
+    hintAttemptCount:
+      typeof body.hintAttemptCount === 'number' && Number.isFinite(body.hintAttemptCount)
+        ? body.hintAttemptCount
+        : undefined,
   });
   if (!result.ok) {
     return reply.code(result.blocked ? 403 : 400).send({ ok: false, error: result.error });
@@ -5281,6 +5452,8 @@ adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/overview', 
     systemLogs: [...systemAuditLogs].reverse().slice(0, 100),
     grokbot: grokbotBridge.getOverviewSummary(focusId),
     grokbotSession: grokbotSessionStatus,
+    aiConfig: compassSkillInjector.getConfig(),
+    mcpAudit: curriculumMcp.listAuditLog(focusId, 60),
     mustChangePin: systemControls.mustChangePin(),
     tls: deviceTls,
   };
@@ -5728,6 +5901,98 @@ adminServer.post('/api/admin/grokbot/autofix', async (_req, reply) => {
   }
 });
 
+adminServer.get('/api/admin/grokbot/skill-pack', async (_req, reply) => {
+  try {
+    return {
+      ok: true,
+      manifest: compassSkillInjector.loadManifest(true),
+      config: compassSkillInjector.getConfig(),
+    };
+  } catch (err) {
+    return reply.code(500).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to load Compass skill pack',
+    });
+  }
+});
+
+adminServer.patch<{ Body?: UpdateSkillPackPatch }>(
+  '/api/admin/grokbot/skill-pack',
+  async (req, reply) => {
+    try {
+      const res = await compassSkillInjector.updateSkillPack(req.body ?? {});
+      recordSystemLog(
+        'compass-skill-pack',
+        'info',
+        `Updated Compass skill pack (${res.config.enabledSkillModules.length} modules enabled)`
+      );
+      return res;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to update Compass skill pack',
+      });
+    }
+  }
+);
+
+adminServer.post<{ Body?: BotProvisionRequest }>(
+  '/api/admin/grokbot/bots/provision',
+  async (req, reply) => {
+    try {
+      const payload = (req.body ?? {}) as BotProvisionRequest;
+      if (payload.assignToProfileId && !isChildId(sqlite, payload.assignToProfileId)) {
+        return reply.code(404).send({ ok: false, error: 'Child profile not found' });
+      }
+      const result = await compassSkillInjector.provisionBot(payload);
+      return result;
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to provision Compass bot',
+      });
+    }
+  }
+);
+
+adminServer.post<{ Params: { id: string } }>(
+  '/api/admin/grokbot/bots/:id/restore',
+  async (req, reply) => {
+    try {
+      const result = await compassSkillInjector.restoreOriginalBot(decodeURIComponent(req.params.id));
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to restore original bot';
+      return reply.code(/not found|no original/i.test(msg) ? 404 : 400).send({
+        ok: false,
+        error: msg,
+      });
+    }
+  }
+);
+
+adminServer.post<{
+  Body?: { botId?: string; prompt?: string; profileId?: string; hintAttemptCount?: number };
+}>('/api/admin/grokbot/test-skill-pack', async (req, reply) => {
+  try {
+    const focusId =
+      req.body?.profileId && isChildId(sqlite, req.body.profileId)
+        ? req.body.profileId
+        : sessionChildId;
+    return await compassSkillInjector.testSkillPack({
+      botId: req.body?.botId,
+      prompt: req.body?.prompt,
+      profileId: focusId,
+      hintAttemptCount: req.body?.hintAttemptCount,
+    });
+  } catch (err) {
+    return reply.code(400).send({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to test Compass skill pack',
+    });
+  }
+});
+
 adminServer.post<{ Body?: { agentId?: string; prompt?: string; profileId?: string } }>(
   '/api/admin/grokbot/test-prompt',
   async (req, reply) => {
@@ -5746,7 +6011,7 @@ adminServer.post<{ Body?: { agentId?: string; prompt?: string; profileId?: strin
     } catch (err) {
       return reply.code(400).send({
         ok: false,
-        error: err instanceof Error ? err.message : 'Failed to run Sparky test prompt',
+        error: err instanceof Error ? err.message : 'Failed to run Compass test prompt',
       });
     }
   }

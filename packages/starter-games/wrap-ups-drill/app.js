@@ -71,7 +71,7 @@ const COPILOT = {
   nudgeLabel: '✦ Nudge Me',
   talkLabel: 'Hold Right Cmd to Talk',
   offlineBadge: 'Local Coach',
-  liveBadge: 'Sparky MCP · Live',
+  liveBadge: 'Compass MCP · Live',
 };
 
 const keyCache = new Map();
@@ -861,6 +861,7 @@ function getState() {
       crossedPins: state.flipped && v.complete ? v.results.filter((r) => !r.ok).map((r) => r.index + 1) : [],
       finished: state.keyFinished,
       cleanKeys: state.progress.keysClean.length,
+      hintAttemptCount: state.keyHints,
     };
   }
   const p = currentProblem();
@@ -886,6 +887,7 @@ function getState() {
     mistakes: state.mistakes[state.problemIndex] ?? 0,
     ghostRod: state.ghost ? sumRods(state.ghost) : null,
     lessonsDone: state.progress.lessonsDone.length,
+    hintAttemptCount: state.hints[state.problemIndex] ?? 0,
   };
 }
 
@@ -1020,10 +1022,17 @@ async function nudge({ nudge: isNudge = true, prompt } = {}) {
   sdk.sfx('press-detent');
   if (state.tab === 'keys') state.keyHints += 1;
   else if (state.hints.length) state.hints[state.problemIndex] += 1;
+  const attemptCount =
+    state.tab === 'keys' ? state.keyHints : state.hints[state.problemIndex] ?? 1;
 
   let cmd = null;
   try {
-    const res = await mcp()?.askCoPilot?.({ nudge: isNudge, prompt, state: getState() });
+    const res = await mcp()?.askCoPilot?.({
+      nudge: isNudge,
+      prompt,
+      hintAttemptCount: attemptCount,
+      state: getState(),
+    });
     cmd = res && typeof res === 'object' ? (res.command && typeof res.command === 'object' ? res.command : res) : null;
   } catch {
     cmd = null;

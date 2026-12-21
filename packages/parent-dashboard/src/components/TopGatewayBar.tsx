@@ -31,6 +31,7 @@ interface TopGatewayBarProps {
   resolvedTheme: ResolvedTheme;
   onSelectAppearance: (next: AppearancePreference) => void;
   onSelectChild: (id: string) => void;
+  onGoHome?: () => void;
   onRefresh: () => Promise<void>;
   onPrintRecords: () => void;
   onSignOut: () => void;
@@ -55,6 +56,7 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
   resolvedTheme,
   onSelectAppearance,
   onSelectChild,
+  onGoHome,
   onRefresh,
   onPrintRecords,
   onSignOut,
@@ -104,18 +106,40 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
   return (
     <>
       <header className="gw-topbar">
-        <button
-          type="button"
-          className="gw-icon-btn"
-          aria-label="Open Quick Drawer"
-          data-testid="gateway-drawer-btn"
-          onClick={() => {
-            setChildMenuOpen(false);
-            setDrawerOpen(true);
-          }}
-        >
-          <Menu size={19} />
-        </button>
+        <div className="gw-topbar-left">
+          <button
+            type="button"
+            className="gw-icon-btn"
+            aria-label="Open Quick Drawer"
+            data-testid="gateway-drawer-btn"
+            onClick={() => {
+              setChildMenuOpen(false);
+              setDrawerOpen(true);
+            }}
+          >
+            <Menu size={19} />
+          </button>
+
+          <button
+            type="button"
+            className="gw-brand-mark-btn"
+            aria-label="XploreOS Parent Gateway Home"
+            title="XploreOS Parent Gateway"
+            data-testid="gateway-brand-mark"
+            onClick={() => {
+              setChildMenuOpen(false);
+              onGoHome?.();
+            }}
+          >
+            <img
+              src="/assets/branding/xploreos-mark.svg"
+              alt="XploreOS"
+              width={26}
+              height={26}
+              className="gw-brand-mark-img"
+            />
+          </button>
+        </div>
 
         <div className="gw-child-pill-wrap">
           <button
@@ -218,10 +242,20 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
         >
           <aside className="gw-drawer">
             <div className="gw-dialog-head">
-              <div>
-                <h2 className="gw-dialog-title">XploreOS Gateway</h2>
-                <div className="mono-muted">
-                  {hostname}:{adminPort}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <img
+                  src="/assets/branding/xploreos-mark.svg"
+                  alt=""
+                  width={30}
+                  height={30}
+                  aria-hidden="true"
+                  className="gw-brand-mark-img"
+                />
+                <div>
+                  <h2 className="gw-dialog-title">XploreOS Gateway</h2>
+                  <div className="mono-muted">
+                    {hostname}:{adminPort}
+                  </div>
                 </div>
               </div>
               <button

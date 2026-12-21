@@ -18,7 +18,8 @@ export interface CommandContext {
   balance: number;
   freeExploreMode: boolean;
   thermalProfile: ThermalProfile;
-  sparkyEnabled: boolean;
+  compassEnabled?: boolean;
+  sparkyEnabled?: boolean;
   volumePercent: number;
   muted: boolean;
   dailyExtensionMinutes: number;
@@ -48,7 +49,7 @@ export type ParsedCommandAction =
       profile: ThermalProfile;
     }
   | {
-      type: 'set_sparky_enabled';
+      type: 'set_compass_enabled';
       enabled: boolean;
     }
   | {
@@ -113,12 +114,12 @@ export interface JumpSuggestion {
 export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   {
     id: 'grokbot-login',
-    label: 'Open Grokbot Sign-In',
-    subtitle: 'Ask Sparky · Guided App Auth',
-    tileId: 'ask-sparky',
-    tab: 'grokbot-auth',
+    label: 'Open GrokBot Sign-In',
+    subtitle: 'Ask Compass · Guided Setup & App Auth',
+    tileId: 'ask-compass',
+    tab: 'setup',
     openGrokbotAuth: true,
-    keywords: ['grokbot', 'login', 'sign in', 'signin', 'auth', 'cli', 'vnc', 'session'],
+    keywords: ['grokbot', 'compass', 'login', 'sign in', 'signin', 'auth', 'cli', 'vnc', 'session'],
   },
   {
     id: 'screen-time-overrides',
@@ -161,12 +162,28 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
     keywords: ['pacing', 'weeks', 'week', 'vacation', 'break', 'balance', 'load', 'calendar', 'curriculum', 'friday', 'project'],
   },
   {
-    id: 'ask-sparky',
-    label: 'Ask Sparky & gbot Companions',
-    subtitle: 'Bot roster, per-child selection, skills, transcript & guardrails',
-    tileId: 'ask-sparky',
-    tab: 'bots',
-    keywords: ['sparky', 'ai', 'bot', 'bots', 'gbot', 'companion', 'skills', 'transcript', 'guardrail', 'chat', 'prompt'],
+    id: 'ask-compass',
+    label: 'Ask Compass & Skill Packs',
+    subtitle: 'xploreos-compass skill pack, bots, transcript, guardrails & CLI',
+    tileId: 'ask-compass',
+    tab: 'skill-packs',
+    keywords: [
+      'compass',
+      'skill',
+      'skills',
+      'skill pack',
+      'ai',
+      'bot',
+      'bots',
+      'gbot',
+      'companion',
+      'copilot',
+      'transcript',
+      'guardrail',
+      'chat',
+      'prompt',
+      'sparky',
+    ],
   },
   {
     id: 'games',
@@ -247,17 +264,17 @@ export function parseGatewayCommand(
   if (!input) return null;
   const lower = input.toLowerCase();
 
-  // 1. Open Grokbot login / sign-in
+  // 1. Open GrokBot login / sign-in
   if (
     /\b(open|start|launch|show)?\s*grok\s*-?\s*bot\b.*\b(log\s*in|sign\s*-?\s*in|auth)\b/i.test(input) ||
     /\b(log\s*in|sign\s*-?\s*in)\b.*\bgrok\s*-?\s*bot\b/i.test(input)
   ) {
     return {
       kind: 'navigate',
-      title: 'Open Grokbot App Sign-In',
-      subtitle: 'Jump to Ask Sparky → Grokbot Login and open guided sign-in modal',
-      tileId: 'ask-sparky',
-      tab: 'grokbot-auth',
+      title: 'Open GrokBot App Sign-In',
+      subtitle: 'Jump to Ask Compass → Setup and open guided sign-in modal',
+      tileId: 'ask-compass',
+      tab: 'setup',
       openGrokbotAuth: true,
     };
   }
@@ -349,25 +366,26 @@ export function parseGatewayCommand(
     }
   }
 
-  // 5. Pause / Resume Ask Sparky
-  if (/\b(sparky|ai\s*buddy|grok\s*bot)\b/i.test(input)) {
+  // 5. Pause / Resume Ask Compass (also accepts legacy "sparky" phrase gracefully)
+  if (/\b(compass|sparky|ai\s*buddy|co-?pilot|grok\s*-?\s*bot)\b/i.test(input)) {
     const pauseIntent = /\b(pause|stop|disable|off|kill|freeze|mute)\b/i.test(lower);
     const resumeIntent = /\b(resume|start|enable|on|unpause|wake|active)\b/i.test(lower);
     if (pauseIntent || resumeIntent) {
       const enabled = resumeIntent && !pauseIntent;
-      const before = context.sparkyEnabled ? 'Active' : 'Paused';
+      const currentlyEnabled = context.compassEnabled ?? context.sparkyEnabled ?? true;
+      const before = currentlyEnabled ? 'Active' : 'Paused';
       const after = enabled ? 'Active' : 'Paused';
       return {
         kind: 'mutation',
-        title: `${enabled ? 'Resume' : 'Pause'} Ask Sparky`,
+        title: `${enabled ? 'Resume' : 'Pause'} Ask Compass`,
         diff: {
-          field: 'Ask Sparky',
+          field: 'Ask Compass',
           before,
           after,
-          summary: `Ask Sparky: ${before} → ${after}`,
+          summary: `Ask Compass: ${before} → ${after}`,
         },
         action: {
-          type: 'set_sparky_enabled',
+          type: 'set_compass_enabled',
           enabled,
         },
       };
@@ -446,7 +464,7 @@ export function parseGatewayCommand(
     };
   }
 
-  if (/\bmute\b/i.test(input) && !/\bsparky\b/i.test(lower)) {
+  if (/\bmute\b/i.test(input) && !/\b(compass|sparky)\b/i.test(lower)) {
     const before = context.muted ? 'Muted' : `${context.volumePercent}%`;
     return {
       kind: 'mutation',
@@ -589,7 +607,7 @@ export function parseCurriculumCommand(
       return {
         kind: 'curriculum',
         title: `Enroll ${target.displayName} in “${courseQuery}”`,
-        subtitle: 'Grokbot matches the catalog course and stages the weekly pace',
+        subtitle: 'Compass matches the catalog course and stages the weekly pace',
         toolName: 'store.enroll',
         args: { courseQuery },
         mcpPreview: `store.enroll(course="${courseQuery}")`,

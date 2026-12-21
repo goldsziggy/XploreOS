@@ -22,6 +22,7 @@ import {
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 import { GameOpenBox, type GameLaunchOptions } from './GameOpenBox';
+import { XploreLogo } from '../components/XploreLogo';
 import '../styles/games-library.css';
 
 export type LibraryCategory = 'all' | 'learn' | 'ai' | 'play' | 'cd-rom' | 'carts';
@@ -131,7 +132,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
 
     const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-    // Filter out non-game builtin utilities (Sparky, Finder, Story Writer, Mail) so the shelf feels like a genuine Games Library
+    // Filter out non-game builtin utilities (Compass, Finder, Story Writer, Mail) so the shelf feels like a genuine Games Library
     const gameApps = useMemo(
       () => apps.filter((a) => a.runner !== 'builtin'),
       [apps]
@@ -576,7 +577,10 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
                               style={{ opacity: isLocked ? 0.72 : 1 }}
                             />
                             <div className="xgl-poster-strip">
-                              <span>{mediaStripLabel(app)}</span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                {spec.mediaType === 'xplore-module' && <XploreLogo variant="mark" size={11} alt="" />}
+                                {mediaStripLabel(app)}
+                              </span>
                               <span>{spec.releaseYear}</span>
                             </div>
                             {isLocked ? (

@@ -42,7 +42,7 @@ ARG INSTALL_REMOTE_DESKTOP=0
 RUN set -eu; \
     dnf5 install -y --setopt=install_weak_deps=False \
       sway swaybg swayidle wlr-randr \
-      greetd gamescope nftables \
+      greetd plymouth plymouth-plugin-script gamescope nftables \
       mesa-dri-drivers mesa-vulkan-drivers \
       thermald powertop upower \
       pipewire wireplumber alsa-utils \
@@ -132,11 +132,14 @@ RUN set -eu; \
 #    Place binaries/scripts under immutable /usr (NOT /usr/local, which symlinks to mutable
 #    /var/usrlocal on Fedora Atomic / bootc and is not updated across `bootc upgrade`).
 COPY ${AGENT_DIR}/ /usr/lib/xploreos-agent/
+COPY packages/xploreos-agent/skill-packs/ /usr/lib/xploreos-agent/skill-packs/
 COPY packages/parent-dashboard/dist/ /usr/lib/xploreos-agent/parent-dashboard/dist/
 COPY packages/xploreos-shell/dist/ /usr/share/xploreos/shell-dist/
 COPY ${SHELL_BIN} /usr/bin/xploreos-shell
 COPY packages/starter-games/ /usr/share/xploreos/starter-games/
 COPY packages/xploreos-shell/public/assets/ /usr/share/xploreos/assets/
+COPY packages/xploreos-shell/public/assets/branding/ /usr/share/xploreos/branding/
+COPY os/usr/share/plymouth/themes/xploreos/ /usr/share/plymouth/themes/xploreos/
 
 # 3. Install runners, default Fedora 45 Wayland Ozone shell env & helper scripts
 COPY os/runners/ /usr/libexec/xploreos/
@@ -182,7 +185,17 @@ COPY os/etc/systemd/system/xploreos-firstboot.service /etc/systemd/system/xplore
 
 # 5. Wire nftables include, enable boot services, and enforce bootc / ostree cleanliness
 RUN set -eu; \
-    mkdir -p /etc/sysconfig /etc/systemd/system-sleep /etc/xploreos; \
+    mkdir -p /etc/sysconfig /etc/systemd/system-sleep /etc/xploreos /etc/plymouth; \
+    chmod 0755 /usr/share/plymouth/themes/xploreos /usr/share/plymouth/themes/xploreos/frames /usr/share/xploreos/branding; \
+    chmod 0644 /usr/share/plymouth/themes/xploreos/xploreos.plymouth /usr/share/plymouth/themes/xploreos/xploreos.script /usr/share/plymouth/themes/xploreos/frames/*.png /usr/share/xploreos/branding/*; \
+    printf 'd /var/usrlocal/share/xploreos 0755 root root -\nL /var/usrlocal/share/xploreos/branding - - - - /usr/share/xploreos/branding\n' \
+      > /usr/lib/tmpfiles.d/xploreos-branding.conf; \
+    chmod 0644 /usr/lib/tmpfiles.d/xploreos-branding.conf; \
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then \
+      plymouth-set-default-theme xploreos || true; \
+    fi; \
+    printf '[Daemon]\nTheme=xploreos\nShowDelay=0\nDeviceTimeout=8\n' > /etc/plymouth/plymouthd.conf; \
+    chmod 0644 /etc/plymouth/plymouthd.conf; \
     printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json; \
     chmod 0644 /etc/xploreos/thermal.json; \
     printf '#!/bin/sh\nif [ "$1" = "post" ]; then\n  /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py || true\n  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true\nfi\nexit 0\n' \

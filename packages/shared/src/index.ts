@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ChildProfileSchema, ScreenTimeStatusSchema, VisualThemeSchema } from './profiles.js';
 import { CanvasMcpCommandSchema, ScheduleMutationDiffSchema } from './curriculum.js';
+import { CompassAiConfigSchema } from './compass.js';
 import { AppManifestSchema } from './games.js';
 
 export const GameSaveSlotSchema = z.object({
@@ -272,6 +273,7 @@ export const GatewayTileIdSchema = z.enum([
   'screen-time',
   'piggy-bank',
   'today-school',
+  'ask-compass',
   'ask-sparky',
   'games',
   'clubhouse-mail',
@@ -735,6 +737,7 @@ export const KidBootstrapResponseSchema = z.object({
   unlockedSlugs: z.array(z.string()),
   unreadMailCount: z.number().int().nonnegative(),
   grokbot: GrokbotBootstrapSummarySchema.optional(),
+  aiConfig: CompassAiConfigSchema.optional(),
   deviceControls: DeviceControlsStateSchema.optional(),
   mustChangePin: z.boolean().optional(),
   profile: ChildProfileSchema.optional(),
@@ -758,4 +761,5 @@ export * from './homeschool.js';
 export * from './admin-url.js';
 export * from './shell-apps.js';
 export * from './curriculum.js';
+export * from './compass.js';
 export * from './ui-contracts.js';

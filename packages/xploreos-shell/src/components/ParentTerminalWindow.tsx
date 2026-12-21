@@ -48,7 +48,7 @@ const QUICK_RUN_CHIPS: readonly QuickRunChip[] = [
   {
     id: 'test',
     testId: 'term-quick-test',
-    label: 'Test Sparky',
+    label: 'Test Compass',
     command: 'gbot doctor --json && gbot bots list --json\r',
   },
   {

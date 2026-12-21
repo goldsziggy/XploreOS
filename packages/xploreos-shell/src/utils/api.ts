@@ -78,7 +78,7 @@ export const DEFAULT_POLICIES: SystemPolicies = {
 export const FALLBACK_APPS: AppManifest[] = [
   {
     slug: 'grokbot-pal',
-    title: 'SPARKY AI BUDDY',
+    title: 'COMPASS AI BUDDY',
     subtitle: 'Your Safe Explorer Helper',
     runner: 'builtin',
     economyTier: 'learn',
@@ -1125,8 +1125,8 @@ export const DEFAULT_GROKBOT_STARTERS: GrokbotStarterPrompt[] = [
 export const FALLBACK_GROKBOT_STATE: GrokbotKidState = {
   enabled: true,
   mode: 'mock',
-  displayName: 'Sparky',
-  avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+  displayName: 'Compass',
+  avatarUrl: '/assets/branding/xploreos-compass-ring.svg',
   economyTier: 'learn',
   remainingThisHour: 20,
   maxMessagesPerHour: 20,
@@ -1134,10 +1134,10 @@ export const FALLBACK_GROKBOT_STATE: GrokbotKidState = {
   bedtimeLocked: false,
   messages: [
     {
-      id: 'welcome-sparky-1',
+      id: 'welcome-compass-1',
       role: 'bot',
       textSanitized:
-        "Hi Explorer! I'm Sparky, your safe curiosity buddy! Ask me about space rockets, silly dinosaurs, fun math riddles, or let's dream up a story together!",
+        "Hi Explorer! I'm Compass, your safe curiosity buddy! Ask me about space rockets, silly dinosaurs, fun math riddles, or let's dream up a story together!",
       attachments: [],
       suggestedReplies: [
         'Tell me a silly dino joke!',
@@ -1212,7 +1212,7 @@ export async function sendGrokbotMessage(payload: {
     if (!res.ok) {
       return {
         ok: false,
-        error: typeof json.error === 'string' ? json.error : `Could not reach Sparky (HTTP ${res.status})`,
+        error: typeof json.error === 'string' ? json.error : `Could not reach Compass (HTTP ${res.status})`,
         state: json.state ? normalizeGrokbotState(json.state as Partial<GrokbotKidState>) : undefined,
         offline: false,
       };
@@ -2191,7 +2191,7 @@ export async function testParentGrokbotPrompt(
       ok: true,
       mode: res.json.mode === 'live' ? 'live' : 'mock',
       agentId: typeof res.json.agentId === 'string' ? res.json.agentId : (payload.agentId ?? ''),
-      botName: typeof res.json.botName === 'string' ? res.json.botName : 'Sparky',
+      botName: typeof res.json.botName === 'string' ? res.json.botName : 'Compass',
       prompt: typeof res.json.prompt === 'string' ? res.json.prompt : payload.prompt,
       reply: typeof res.json.reply === 'string' ? res.json.reply : '',
       durationMs,
@@ -2238,7 +2238,7 @@ export async function testParentGrokbotOnboardingPrompt(
       ok: true,
       mode: res.json.mode === 'live' ? 'live' : 'mock',
       agentId: typeof res.json.agentId === 'string' ? res.json.agentId : (payload?.agentId ?? ''),
-      botName: typeof res.json.botName === 'string' ? res.json.botName : 'Sparky',
+      botName: typeof res.json.botName === 'string' ? res.json.botName : 'Compass',
       prompt: typeof res.json.prompt === 'string' ? res.json.prompt : prompt,
       reply: typeof res.json.reply === 'string' ? res.json.reply : '',
       durationMs,

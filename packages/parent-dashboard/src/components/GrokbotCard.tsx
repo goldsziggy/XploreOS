@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   GrokbotCloudHardening,
   GrokbotConfig,
   GrokbotMessage,
+  McpAuditEntry,
 } from '@xploreos/shared';
 import {
   AlertTriangle,
@@ -37,6 +38,7 @@ import {
   type DashboardChild,
   type GrokbotOverviewSummary,
 } from '../api';
+import { fetchCurriculumPlan } from '../utils/curriculum-api';
 import type { ToastSender } from './PiggyBankCard';
 
 interface GrokbotCardProps {
@@ -45,6 +47,7 @@ interface GrokbotCardProps {
   mode?: 'compact' | 'full';
   section?: 'all' | 'transcript' | 'guardrails';
   activeChild?: DashboardChild;
+  mcpAudit?: McpAuditEntry[];
   lastUpdated?: Date | null;
   onOpenFullConfig?: () => void;
   onManageBots?: () => void;
@@ -98,51 +101,28 @@ function formatMessageTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function SparkyEmblem({ size = 50, active = true }: { size?: number; active?: boolean }) {
-  const id = size > 36 ? 'sparkyHero' : 'sparkyMini';
+function CompassEmblem({ size = 48, active = true }: { size?: number; active?: boolean }) {
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
+    <span
       className={`sparky-emblem ${active ? 'active' : 'paused'}`}
+      style={{
+        width: size,
+        height: size,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: active ? 1 : 0.55,
+      }}
+      aria-hidden="true"
     >
-      <defs>
-        <radialGradient id={`${id}-glow`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={active ? '#34D399' : '#64748B'} stopOpacity="0.32" />
-          <stop offset="68%" stopColor={active ? '#38BDF8' : '#475569'} stopOpacity="0.12" />
-          <stop offset="100%" stopColor="#0E1117" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={`${id}-ring`} x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor={active ? '#6EE7B7' : '#94A3B8'} />
-          <stop offset="50%" stopColor={active ? '#38BDF8' : '#64748B'} />
-          <stop offset="100%" stopColor={active ? '#F59E0B' : '#475569'} />
-        </linearGradient>
-      </defs>
-      <circle cx="32" cy="32" r="30" fill={`url(#${id}-glow)`} />
-      <circle
-        cx="32"
-        cy="32"
-        r="24"
-        stroke={`url(#${id}-ring)`}
-        strokeWidth="1.6"
-        strokeOpacity="0.72"
+      <img
+        src="/assets/branding/xploreos-compass-ring.svg"
+        alt=""
+        width={size}
+        height={size}
+        style={{ display: 'block', width: size, height: size }}
       />
-      <circle
-        cx="32"
-        cy="32"
-        r="17.5"
-        stroke={active ? 'var(--gw-blue)' : 'var(--gw-ink-dim)'}
-        strokeWidth="1.2"
-        strokeOpacity="0.45"
-      />
-      <path
-        d="M32 19L35.2 28.8L45 32L35.2 35.2L32 45L28.8 35.2L19 32L28.8 28.8L32 19Z"
-        fill={active ? 'var(--gw-ink)' : 'var(--gw-ink-muted)'}
-      />
-    </svg>
+    </span>
   );
 }
 
@@ -154,6 +134,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   mode = 'full',
   section = 'all',
   activeChild,
+  mcpAudit: overviewMcpAudit,
   lastUpdated,
   onOpenFullConfig,
   onManageBots,
@@ -188,7 +169,31 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const [transcriptCount, setTranscriptCount] = useState<number>(grokbot.messageCount);
   const [transcriptBusy, setTranscriptBusy] = useState(false);
   const [clearBusy, setClearBusy] = useState(false);
+  const [loadedMcpAudit, setLoadedMcpAudit] = useState<McpAuditEntry[]>(overviewMcpAudit ?? []);
   const initialSyncDoneRef = useRef(false);
+
+  useEffect(() => {
+    if (overviewMcpAudit && overviewMcpAudit.length > 0) {
+      setLoadedMcpAudit(overviewMcpAudit);
+    }
+  }, [overviewMcpAudit]);
+
+  useEffect(() => {
+    if (!connected || (section !== 'transcript' && section !== 'all')) return;
+    const pid = activeChild?.id;
+    if (!pid) return;
+    let cancelled = false;
+    void fetchCurriculumPlan(pid)
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.audit)) {
+          setLoadedMcpAudit(res.audit);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [connected, section, activeChild?.id, transcriptCount]);
 
   useEffect(() => {
     if (!toggleBusy && !modeBusy && !credBusy && !hardeningBusyKey && !guardrailBusy) {
@@ -304,7 +309,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
           : `Ask ${res.config.displayName} paused immediately (Kill Switch active).`
       );
     } catch (err) {
-      onToast('error', err instanceof Error ? err.message : 'Failed to toggle Sparky AI');
+      onToast('error', err instanceof Error ? err.message : 'Failed to toggle Compass AI');
     } finally {
       setToggleBusy(false);
     }
@@ -460,7 +465,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
       setTranscript([]);
       setTranscriptCount(0);
       await onRefresh();
-      onToast('info', 'Cleared Ask Sparky transcript history.');
+      onToast('info', 'Cleared Ask Compass transcript history.');
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to clear chat history');
     } finally {
@@ -474,11 +479,12 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
   const allHardened = checkedCount === HARDENING_ITEMS.length;
   const showLiveAmberWarning = config.mode === 'live' && !allHardened;
 
-  const activeCompanionName =
+  const rawCompanionName =
     grokbot.activeCompanion?.displayName?.trim() ||
     activeChild?.grokbotDisplayName?.trim() ||
     config.displayName ||
-    'Sparky';
+    'Compass';
+  const activeCompanionName = /^sparky$/i.test(rawCompanionName) ? 'Compass' : rawCompanionName;
   const activeCompanionId =
     grokbot.activeCompanion?.agentId?.trim() ||
     activeChild?.grokbotAgentId?.trim() ||
@@ -537,11 +543,45 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     ? lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     : 'Live';
 
+  const { badgesByMessageId, standaloneMcpEntries } = useMemo(() => {
+    const byMsg = new Map<string, McpAuditEntry[]>();
+    const unmatched: McpAuditEntry[] = [];
+    const botMsgs = displayedMessages
+      .filter((m) => m.role === 'bot')
+      .map((m) => ({ id: m.id, ts: Date.parse(m.createdAt) || 0 }));
+
+    for (const entry of loadedMcpAudit) {
+      const entryTs = Date.parse(entry.createdAt) || 0;
+      let matchedId: string | null = null;
+      let bestDelta = 90_000;
+      if (entryTs > 0) {
+        for (const msg of botMsgs) {
+          const delta = Math.abs(msg.ts - entryTs);
+          if (delta <= bestDelta) {
+            bestDelta = delta;
+            matchedId = msg.id;
+          }
+        }
+      }
+      if (matchedId) {
+        const list = byMsg.get(matchedId) ?? [];
+        list.push(entry);
+        byMsg.set(matchedId, list);
+      } else {
+        unmatched.push(entry);
+      }
+    }
+    return {
+      badgesByMessageId: byMsg,
+      standaloneMcpEntries: unmatched.slice(0, 12),
+    };
+  }, [displayedMessages, loadedMcpAudit]);
+
   const renderHeroHeader = () => (
     <>
       <div className="sparky-hero-header">
         <div className="sparky-hero-left">
-          <SparkyEmblem size={54} active={config.enabled} />
+          <CompassEmblem size={50} active={config.enabled} />
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="sparky-title-row">
               <h2 className="sparky-title">
@@ -637,99 +677,137 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
 
   const renderTranscriptBox = (isCompact: boolean) => (
     <div className={`sparky-transcript-box ${isCompact ? 'compact' : 'full'}`} role="log" aria-live="polite">
-      {displayedMessages.length === 0 ? (
+      {displayedMessages.length === 0 && standaloneMcpEntries.length === 0 ? (
         <div className="empty-state" style={{ border: 'none', background: 'transparent' }}>
-          No conversation turns recorded yet. Questions asked to {config.displayName || 'Sparky'} and
+          No conversation turns recorded yet. Questions asked to {activeCompanionName} and
           CDR-sanitized answers stream here in real time.
         </div>
       ) : (
-        displayedMessages.map((msg) => {
-          const isKid = msg.role === 'kid';
-          return (
-            <article key={msg.id} className={`sparky-turn ${isKid ? 'kid' : 'bot'}`}>
-              <div className="sparky-turn-avatar">
-                {isKid ? (
-                  activeChild?.avatarUrl ? (
-                    <img
-                      src={activeChild.avatarUrl}
-                      alt={activeChild.displayName}
-                      className="turn-avatar-img"
-                    />
-                  ) : (
-                    <div className="turn-avatar-fallback">
-                      {(activeChild?.displayName || 'E').slice(0, 1).toUpperCase()}
-                    </div>
-                  )
-                ) : (
-                  <SparkyEmblem size={28} active={config.enabled} />
-                )}
+        <>
+          {standaloneMcpEntries.length > 0 && (
+            <div className="mcp-audit-strip" data-testid="transcript-mcp-audit-strip">
+              <span className="inset-metric-label">RECENT COMPASS MCP TOOL ACTIONS</span>
+              <div className="mcp-audit-list">
+                {standaloneMcpEntries.map((entry) => (
+                  <div key={entry.id} className="mcp-audit-row">
+                    <span
+                      className="mcp-tool-badge"
+                      data-testid="transcript-mcp-badge"
+                      title={entry.summary}
+                    >
+                      [mcp: {entry.toolName}]
+                    </span>
+                    <span className="mcp-audit-summary">{entry.summary}</span>
+                    <span className="turn-time">{formatMessageTime(entry.createdAt)}</span>
+                  </div>
+                ))}
               </div>
-
-              <div className="sparky-turn-content">
-                <div className="sparky-turn-body">
-                  <div className="sparky-turn-text">
-                    {renderSanitizedText(msg.textSanitized || '(Empty message)')}
-                  </div>
-                  <div className="sparky-turn-meta">
-                    {msg.coinsAwarded > 0 && (
-                      <span className="pill-badge pill-emerald">+{msg.coinsAwarded} Coins</span>
-                    )}
-                    {msg.status !== 'complete' && msg.status !== 'sent' && (
-                      <span className="pill-badge pill-amber">{msg.status}</span>
-                    )}
-                    <span className="turn-time">{formatMessageTime(msg.createdAt)}</span>
-                  </div>
+            </div>
+          )}
+          {displayedMessages.map((msg) => {
+            const isKid = msg.role === 'kid';
+            const turnMcpEntries = !isKid ? badgesByMessageId.get(msg.id) ?? [] : [];
+            return (
+              <article key={msg.id} className={`sparky-turn ${isKid ? 'kid' : 'bot'}`}>
+                <div className="sparky-turn-avatar">
+                  {isKid ? (
+                    activeChild?.avatarUrl ? (
+                      <img
+                        src={activeChild.avatarUrl}
+                        alt={activeChild.displayName}
+                        className="turn-avatar-img"
+                      />
+                    ) : (
+                      <div className="turn-avatar-fallback">
+                        {(activeChild?.displayName || 'E').slice(0, 1).toUpperCase()}
+                      </div>
+                    )
+                  ) : (
+                    <CompassEmblem size={28} active={config.enabled} />
+                  )}
                 </div>
 
-                {msg.attachments.length > 0 && (
-                  <div className="attachment-strip" style={{ marginTop: 8 }}>
-                    {msg.attachments.map((att, attIdx) =>
-                      att.type === 'image' ? (
-                        <a
-                          key={`${msg.id}-att-${attIdx}`}
-                          href={att.localUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="attachment-thumb-wrap"
-                          title={att.caption || att.filename}
-                        >
-                          <img src={att.localUrl} alt={att.caption || att.filename} className="attachment-thumb" />
-                          <span className="attachment-name">{att.filename}</span>
-                        </a>
-                      ) : (
-                        <div key={`${msg.id}-att-${attIdx}`} className="attachment-thumb-wrap">
-                          <audio controls src={att.localUrl} style={{ height: 28, maxWidth: 200 }} />
-                          <span className="attachment-name">{att.filename}</span>
-                        </div>
-                      )
-                    )}
+                <div className="sparky-turn-content">
+                  <div className="sparky-turn-body">
+                    <div className="sparky-turn-text">
+                      {renderSanitizedText(msg.textSanitized || '(Empty message)')}
+                    </div>
+                    <div className="sparky-turn-meta">
+                      {msg.coinsAwarded > 0 && (
+                        <span className="pill-badge pill-emerald">+{msg.coinsAwarded} Coins</span>
+                      )}
+                      {msg.status !== 'complete' && msg.status !== 'sent' && (
+                        <span className="pill-badge pill-amber">{msg.status}</span>
+                      )}
+                      <span className="turn-time">{formatMessageTime(msg.createdAt)}</span>
+                    </div>
                   </div>
-                )}
 
-                {!isKid && msg.suggestedReplies.length > 0 && (
-                  <div className="sparky-followup-row">
-                    {msg.suggestedReplies.map((reply, rIdx) => (
-                      <span key={rIdx} className="sparky-followup-chip">
-                        {reply}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </article>
-          );
-        })
+                  {turnMcpEntries.length > 0 && (
+                    <div className="mcp-turn-badges" data-testid="transcript-turn-mcp-badges">
+                      {turnMcpEntries.map((entry) => (
+                        <span
+                          key={entry.id}
+                          className="mcp-tool-badge"
+                          data-testid="transcript-mcp-badge"
+                          title={entry.summary}
+                        >
+                          [mcp: {entry.toolName}]
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.attachments.length > 0 && (
+                    <div className="attachment-strip" style={{ marginTop: 8 }}>
+                      {msg.attachments.map((att, attIdx) =>
+                        att.type === 'image' ? (
+                          <a
+                            key={`${msg.id}-att-${attIdx}`}
+                            href={att.localUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="attachment-thumb-wrap"
+                            title={att.caption || att.filename}
+                          >
+                            <img src={att.localUrl} alt={att.caption || att.filename} className="attachment-thumb" />
+                            <span className="attachment-name">{att.filename}</span>
+                          </a>
+                        ) : (
+                          <div key={`${msg.id}-att-${attIdx}`} className="attachment-thumb-wrap">
+                            <audio controls src={att.localUrl} style={{ height: 28, maxWidth: 200 }} />
+                            <span className="attachment-name">{att.filename}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+
+                  {!isKid && msg.suggestedReplies.length > 0 && (
+                    <div className="sparky-followup-row">
+                      {msg.suggestedReplies.map((reply, rIdx) => (
+                        <span key={rIdx} className="sparky-followup-chip">
+                          {reply}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </>
       )}
     </div>
   );
 
-  // COMPACT MODE (Dashboard Bento Hero Card — Matches Mock 17)
+  // COMPACT MODE
   if (mode === 'compact') {
     return (
       <section
         className="panel-card sparky-hero-card"
-        aria-label="Ask Sparky Safety and Live Transcript"
-        data-testid="sparky-compact-card"
+        aria-label="Ask Compass Safety and Live Transcript"
+        data-testid="compass-compact-card"
       >
         {renderHeroHeader()}
 
@@ -761,12 +839,12 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
     );
   }
 
-  // FULL MODE (Sparky AI Tab)
+  // FULL MODE (Ask Compass Tab)
   return (
     <section
       className="panel-card sparky-full-card"
-      aria-label="Ask Sparky Full Configuration and Audit"
-      data-testid="sparky-full-card"
+      aria-label="Ask Compass Full Configuration and Audit"
+      data-testid="compass-full-card"
     >
       {renderHeroHeader()}
 
@@ -944,9 +1022,9 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
             </div>
             <p className="row-secondary-text" style={{ margin: 0 }}>
               Active companion for <strong>{activeChild?.displayName || 'Explorer'}</strong>:{' '}
-              <strong>{activeCompanionName}</strong> (<code>{activeCompanionId}</code>). Create
-              kid-safe bots, assign different companions per child, inspect shared skills, or run
-              private test prompts in <strong>Bots &amp; gbot</strong>.
+              <strong>{activeCompanionName}</strong> (<code>{activeCompanionId}</code>). Manage
+              the <code>xploreos-compass</code> skill pack, custom family rules, bot roster, or run
+              Socratic &amp; MCP verification in <strong>Skill Packs</strong>.
             </p>
             {onManageBots && (
               <button
@@ -955,7 +1033,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                 onClick={onManageBots}
               >
                 <Bot size={13} />
-                Manage Bots in Bots &amp; gbot
+                Open Skill Packs &amp; Bots
                 <ArrowRight size={13} />
               </button>
             )}
@@ -981,7 +1059,7 @@ export const GrokbotCard: React.FC<GrokbotCardProps> = ({
                     setSettingsDirty(true);
                     setDisplayName(e.target.value);
                   }}
-                  placeholder="Sparky"
+                  placeholder="Compass"
                   maxLength={36}
                   required
                 />

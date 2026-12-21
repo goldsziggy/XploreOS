@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { resolveLoopbackUrl, speakText, stopAllSpeech } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
+import { XploreLogo } from './XploreLogo';
 
 export interface PhysicalMediaStageProps {
   app: AppManifest;
@@ -330,10 +331,28 @@ export const PhysicalMediaStage: React.FC<PhysicalMediaStageProps> = React.memo(
           ))}
         </ul>
         <div className="xgl-barcode-row">
-          <div>
-            <div style={{ fontSize: 8, fontWeight: 800, opacity: 0.78 }}>{spec.boxCode || 'XPL-001'}</div>
-            <div style={{ fontSize: 7.5, opacity: 0.68 }}>
-              {spec.cachedOffline ? 'OFFLINE READY · SAFE PROFILE' : 'WALLED GARDEN ALLOWLIST'}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {spec.mediaType === 'xplore-module' && (
+              <span
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: '50%',
+                  background: 'rgba(15, 23, 42, 0.88)',
+                  border: '1px solid rgba(56, 189, 248, 0.45)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <XploreLogo variant="mark" size={14} alt="XploreOS Official Seal" />
+              </span>
+            )}
+            <div>
+              <div style={{ fontSize: 8, fontWeight: 800, opacity: 0.78 }}>{spec.boxCode || 'XPL-001'}</div>
+              <div style={{ fontSize: 7.5, opacity: 0.68 }}>
+                {spec.cachedOffline ? 'OFFLINE READY · SAFE PROFILE' : 'WALLED GARDEN ALLOWLIST'}
+              </div>
             </div>
           </div>
           <div className="xgl-barcode" aria-hidden="true" />
@@ -532,10 +551,13 @@ export const PhysicalMediaStage: React.FC<PhysicalMediaStageProps> = React.memo(
                         fontSize: 8,
                         fontWeight: 800,
                         letterSpacing: '0.07em',
-                        opacity: 0.84,
+                        opacity: 0.9,
                       }}
                     >
-                      <span>{spec.boxCode || 'XPL-LAB'}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <XploreLogo variant="mark" size={12} alt="" />
+                        {spec.boxCode || 'XPL-LAB'}
+                      </span>
                       <span style={{ color: accent }}>● MODULE</span>
                     </div>
                     <div
@@ -608,9 +630,13 @@ export const PhysicalMediaStage: React.FC<PhysicalMediaStageProps> = React.memo(
                         letterSpacing: '0.08em',
                         display: 'flex',
                         justifyContent: 'space-between',
+                        alignItems: 'center',
                       }}
                     >
-                      <span>{mediaBadgeShort(spec.mediaType)}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <XploreLogo variant="mark" size={13} alt="" />
+                        {mediaBadgeShort(spec.mediaType)}
+                      </span>
                       <span>{spec.boxCode || 'XPL'}</span>
                     </div>
                     <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
@@ -621,6 +647,25 @@ export const PhysicalMediaStage: React.FC<PhysicalMediaStageProps> = React.memo(
                         draggable={false}
                         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                       />
+                      <span
+                        data-testid="module-xploreos-seal"
+                        title="Official XploreOS HD Module"
+                        style={{
+                          position: 'absolute',
+                          right: 7,
+                          bottom: 7,
+                          width: 28,
+                          height: 28,
+                          borderRadius: '50%',
+                          background: 'linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92))',
+                          border: '1.5px solid rgba(251, 191, 36, 0.72)',
+                          boxShadow: 'inset 0 1px 1px rgba(255,255,255,0.28), 0 2px 6px rgba(0,0,0,0.45)',
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
+                      >
+                        <XploreLogo variant="mark" size={19} alt="XploreOS Seal" />
+                      </span>
                     </div>
                     <div style={{ padding: '8px 9px' }}>
                       <div
@@ -722,7 +767,11 @@ export const PhysicalMediaStage: React.FC<PhysicalMediaStageProps> = React.memo(
                 <div className="xgl-manual-book" role="dialog" aria-label={`${app.title} Instruction Manual`}>
                   <div className="xgl-manual-topbar">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <BookOpen size={16} color="#18181b" />
+                      {spec.mediaType === 'xplore-module' ? (
+                        <XploreLogo variant="mark" size={20} alt="" />
+                      ) : (
+                        <BookOpen size={16} color="#18181b" />
+                      )}
                       <div>
                         <div style={{ fontSize: 13.5, fontWeight: 800, color: '#18181b' }}>{app.title} — Field Manual</div>
                         <div style={{ fontSize: 11, color: '#52525b' }}>

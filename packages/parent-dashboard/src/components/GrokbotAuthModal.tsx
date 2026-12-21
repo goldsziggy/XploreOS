@@ -433,7 +433,7 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
 };
 
 /* ============================================================================
- * Inline Grokbot App & Sign-In Panel (Hosted inside ask-sparky -> grokbot-auth)
+ * Inline GrokBot App & Sign-In Panel (Hosted inside ask-compass -> setup)
  * ============================================================================ */
 
 interface GrokbotSessionPanelProps {

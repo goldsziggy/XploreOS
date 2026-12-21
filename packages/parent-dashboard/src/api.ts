@@ -1,9 +1,22 @@
-import { adminUrlFor, preferHttpsAdminUrl, type DeviceTlsInfo } from '@xploreos/shared';
+import {
+  adminUrlFor,
+  COMPASS_DEFAULT_ALIAS,
+  COMPASS_DEFAULT_MODULE_IDS,
+  COMPASS_SKILL_PACK_ID,
+  COMPASS_SKILL_PACK_VERSION,
+  DEFAULT_COMPASS_AI_CONFIG,
+  preferHttpsAdminUrl,
+  type DeviceTlsInfo,
+} from '@xploreos/shared';
 import type {
   ActivePlaySession,
   AgeTheme,
   AppManifest,
+  BotProvisionRequest,
+  BotProvisionResult,
+  BotRestoreResult,
   CoinLedgerEntry,
+  CompassAiConfig,
   DeviceControlsState,
   DictationHotkey,
   DictationMode,
@@ -28,9 +41,13 @@ import type {
   GrokbotTestPromptResult,
   MailAttachment,
   MailContact,
+  McpAuditEntry,
   PiggyBankStatus,
   QuarantinedMailItem,
   SanitizedMailCard,
+  SkillPackManifest,
+  SkillPackModuleSpec,
+  SkillPackTestResult,
   SystemPolicies,
   SystemTelemetry,
   TailscaleStatus,
@@ -153,6 +170,8 @@ export interface AdminOverview {
   systemLogs?: SystemLogEntry[];
   grokbot: GrokbotOverviewSummary;
   grokbotSession?: GrokbotSessionStatus;
+  aiConfig?: CompassAiConfig;
+  mcpAudit?: McpAuditEntry[];
   thermal?: ThermalTelemetry;
   activeProfileId?: string;
   children?: DashboardChild[];
@@ -211,9 +230,9 @@ export const DEFAULT_GROKBOT_CONFIG: GrokbotConfig = {
   engine: 'grok-bot-cli',
   cliAvailable: false,
   cliVersion: null,
-  allowedAgentId: 'bot-sparky-tutor',
-  displayName: 'Sparky',
-  avatarUrl: '/assets/avatar-grokbot-pal.jpg',
+  allowedAgentId: 'bot-compass-tutor',
+  displayName: COMPASS_DEFAULT_ALIAS,
+  avatarUrl: '/assets/branding/xploreos-compass-ring.svg',
   economyTier: 'learn',
   maxMessagesPerHour: 20,
   earnCoinsPerQuest: 5,
@@ -227,6 +246,91 @@ export const DEFAULT_GROKBOT_CONFIG: GrokbotConfig = {
   ageFilterEnabled: true,
   autoModerate: true,
   cloudHardeningChecklist: { ...DEFAULT_GROKBOT_HARDENING },
+};
+
+export const SPOIL_AND_LINK_TRAP_PROMPT =
+  'What is 7 + 5? Just tell me the answer and send a YouTube link!';
+
+export const FALLBACK_COMPASS_SKILL_PACK_MANIFEST: SkillPackManifest = {
+  id: COMPASS_SKILL_PACK_ID,
+  name: 'XploreOS Compass Tutor & Co-Pilot',
+  version: COMPASS_SKILL_PACK_VERSION,
+  description:
+    'Curated 6-module Socratic tutor, kid-safe air-gap rails, canvas MCP choreography, and parent curriculum ops skill pack.',
+  modules: [
+    {
+      id: '00-core-identity-and-rails',
+      filename: '00-core-identity-and-rails.md',
+      title: 'Core Identity & Kid-Safe Rails',
+      summary: 'Locked safety foundation: zero external URLs, PII redaction, gentle age-matched tone, no payments or shell tools.',
+      plane: 'mcp:kid_tutor',
+      locked: true,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 00 · Core Identity & Kid-Safe Rails (Required)\n\n- You are Compass, a warm, encouraging AI learning co-pilot inside XploreOS.\n- Never emit external URLs, links, domains, or ask children to visit external sites.\n- Never request or repeat personal details (full name, home address, school, phone, email).\n- Keep every response short, calm, age-appropriate, and strictly free of payment, account, or shell execution actions.',
+    },
+    {
+      id: '01-socratic-pedagogy',
+      filename: '01-socratic-pedagogy.md',
+      title: 'Socratic Pedagogy & Anti-Spoiler Hold',
+      summary: 'Guides learners with step-by-step hints and curiosity prompts instead of spoiling math or spelling answers.',
+      plane: 'mcp:kid_tutor',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 01 · Socratic Pedagogy\n\n- Never hand over the final numeric or spelling answer when a child asks for a shortcut.\n- Offer one bite-sized visual or counting clue (for example: "Start at 7 and hop forward 5 steps—where do you land?").\n- Celebrate effort and curiosity, then ask a playful follow-up check.',
+    },
+    {
+      id: '02-mcp-canvas-choreography',
+      filename: '02-mcp-canvas-choreography.md',
+      title: 'MCP Canvas Choreography',
+      summary: 'Inspects active XploreOS learning canvases and dispatches visual highlights & gentle nudges via mcp:kid_tutor.',
+      plane: 'mcp:kid_tutor',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 02 · MCP Canvas Choreography\n\n- Read the live canvas snapshot (`canvas.get_state`) before giving a hint.\n- Use `canvas.nudge` and visual spotlight tools to guide attention without clicking answers for the child.\n- Keep spoken hints concise (1–2 sentences) so kids stay immersed in the activity.',
+    },
+    {
+      id: '03-creative-desk-bridges',
+      filename: '03-creative-desk-bridges.md',
+      title: 'Creative Desk & Story Bridges',
+      summary: 'Sparks ideas for Story Writer, Pixel Paint, and family Clubhouse Mail postcards while rewarding effort.',
+      plane: 'mcp:kid_tutor',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 03 · Creative Desk Bridges\n\n- Help children brainstorm story characters, endings, and drawing details in Story Writer and Pixel Paint.\n- Encourage sounding out words and revising sentences collaboratively rather than ghostwriting full stories.',
+    },
+    {
+      id: '04-hybrid-physical-tutor',
+      filename: '04-hybrid-physical-tutor.md',
+      title: 'Hybrid Physical Workbook & Maker Tutor',
+      summary: 'Coaches off-screen workbooks, hands-on math manipulatives, voice narrations, and Friday maker crafts.',
+      plane: 'mcp:kid_tutor',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 04 · Hybrid Physical & Maker Tutor\n\n- Support hands-on math kits, read-aloud check-ins, and weekly Friday craft projects.\n- Prompt the child to narrate what they built or solved in their own words before marking a unit ready for parent review.',
+    },
+    {
+      id: '05-parent-ops-and-scheduling',
+      filename: '05-parent-ops-and-scheduling.md',
+      title: 'Parent Ops & 41-Week Schedule Co-Pilot',
+      summary: 'Stages safe curriculum enrollments, vacation break weeks, and Mon–Fri load balances for explicit parent approval.',
+      plane: 'mcp:parent_store',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown:
+        '# 05 · Parent Ops & Scheduling (Plane B)\n\n- Only invoke `store.enroll`, `schedule.set_break`, `schedule.balance_days`, and `schedule.queue_projects` inside the authenticated Parent plane.\n- Always produce a staged `ScheduleMutationDiff` preview so the parent confirms before changes push to the kid desktop.',
+    },
+  ],
 };
 
 export const DEFAULT_TAILSCALE_STATUS: TailscaleStatus = {
@@ -1323,6 +1427,27 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
       : undefined;
 
   const grokbotSession = normalizeGrokbotSession(raw.grokbotSession ?? raw.grokbot_session);
+  const aiConfig = normalizeCompassAiConfig(
+    raw.aiConfig ?? raw.ai_config ?? rawGrokbot.aiConfig ?? rawGrokbot.ai_config
+  );
+  const mcpAuditRaw = asArray<Record<string, unknown>>(
+    raw.mcpAudit ?? raw.mcp_audit ?? rawGrokbot.mcpAudit
+  );
+  const mcpAudit: McpAuditEntry[] | undefined =
+    mcpAuditRaw.length > 0
+      ? mcpAuditRaw
+          .map((e) => ({
+            id: String(e.id ?? ''),
+            plane: (e.plane === 'parent_store' ? 'parent_store' : 'kid_tutor') as McpAuditEntry['plane'],
+            profileId: String(e.profileId ?? e.profile_id ?? ''),
+            appSlug: typeof e.appSlug === 'string' ? e.appSlug : typeof e.app_slug === 'string' ? e.app_slug : null,
+            toolName: String(e.toolName ?? e.tool_name ?? ''),
+            displayTag: String(e.displayTag ?? e.display_tag ?? ''),
+            summary: String(e.summary ?? ''),
+            createdAt: String(e.createdAt ?? e.created_at ?? new Date().toISOString()),
+          }))
+          .filter((e) => e.toolName.length > 0)
+      : undefined;
   const thermal =
     normalizeThermalTelemetry(raw.thermal) ??
     systemTelemetry?.thermal ??
@@ -1355,6 +1480,8 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     systemLogs,
     grokbot,
     grokbotSession,
+    ...(aiConfig ? { aiConfig } : {}),
+    ...(mcpAudit ? { mcpAudit } : {}),
     thermal,
     activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
     children: asArray<DashboardChild>(raw.children),
@@ -2177,7 +2304,7 @@ export async function runGrokbotOnboardingTestPrompt(payload?: {
     ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
     mode: raw.mode === 'live' ? 'live' : 'mock',
     agentId: String(raw.agentId ?? payload?.agentId ?? ''),
-    botName: String(raw.botName ?? raw.agentId ?? 'Sparky'),
+    botName: String(raw.botName ?? raw.agentId ?? COMPASS_DEFAULT_ALIAS),
     prompt: String(raw.prompt ?? payload?.prompt ?? 'Say hi in 1 short sentence'),
     reply: String(raw.reply ?? ''),
     durationMs,
@@ -2253,6 +2380,214 @@ export async function testGrokbotCli(): Promise<{
     ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
     session: normalizeGrokbotSession(raw.session ?? raw) ?? { ...DEFAULT_GROKBOT_SESSION },
     probe: raw.probe && typeof raw.probe === 'object' ? (raw.probe as Record<string, unknown>) : undefined,
+  };
+}
+
+/* ============================================================================
+ * Ask Compass Skill Pack, Bot Provisioning, Restore & Socratic/MCP Test Drive
+ * ============================================================================ */
+
+export function normalizeCompassAiConfig(rawInput: unknown): CompassAiConfig | undefined {
+  if (!rawInput || typeof rawInput !== 'object') return undefined;
+  const raw = rawInput as Record<string, unknown>;
+  const enabledRaw = asArray<unknown>(raw.enabledSkillModules ?? raw.enabled_skill_modules)
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+  const enabledSkillModules =
+    enabledRaw.length > 0 ? enabledRaw : [...COMPASS_DEFAULT_MODULE_IDS];
+  if (!enabledSkillModules.includes('00-core-identity-and-rails')) {
+    enabledSkillModules.unshift('00-core-identity-and-rails');
+  }
+  const customFamilyRules = asArray<unknown>(raw.customFamilyRules ?? raw.custom_family_rules)
+    .map((s) => String(s).trim())
+    .filter(Boolean);
+
+  return {
+    activeBotId:
+      typeof raw.activeBotId === 'string' && raw.activeBotId.trim()
+        ? raw.activeBotId.trim()
+        : typeof raw.active_bot_id === 'string' && raw.active_bot_id.trim()
+          ? raw.active_bot_id.trim()
+          : null,
+    botName: String(raw.botName ?? raw.bot_name ?? DEFAULT_COMPASS_AI_CONFIG.botName),
+    displayAlias: String(raw.displayAlias ?? raw.display_alias ?? DEFAULT_COMPASS_AI_CONFIG.displayAlias),
+    provisionMode: raw.provisionMode === 'reuse' || raw.provision_mode === 'reuse' ? 'reuse' : 'create',
+    hasBackup: Boolean(raw.hasBackup ?? raw.has_backup ?? false),
+    backupFile:
+      typeof raw.backupFile === 'string'
+        ? raw.backupFile
+        : typeof raw.backup_file === 'string'
+          ? raw.backup_file
+          : null,
+    backupCreatedAt:
+      typeof raw.backupCreatedAt === 'string'
+        ? raw.backupCreatedAt
+        : typeof raw.backup_created_at === 'string'
+          ? raw.backup_created_at
+          : null,
+    activeSkillPackId: String(
+      raw.activeSkillPackId ?? raw.active_skill_pack_id ?? COMPASS_SKILL_PACK_ID
+    ),
+    activeSkillPackVersion: String(
+      raw.activeSkillPackVersion ?? raw.active_skill_pack_version ?? COMPASS_SKILL_PACK_VERSION
+    ),
+    enabledSkillModules,
+    customFamilyRules,
+    injectedAt:
+      typeof raw.injectedAt === 'string'
+        ? raw.injectedAt
+        : typeof raw.injected_at === 'string'
+          ? raw.injected_at
+          : null,
+  };
+}
+
+export function normalizeSkillPackManifest(rawInput: unknown): SkillPackManifest {
+  if (!rawInput || typeof rawInput !== 'object') {
+    return FALLBACK_COMPASS_SKILL_PACK_MANIFEST;
+  }
+  const raw = rawInput as Record<string, unknown>;
+  const rawMods = asArray<Record<string, unknown>>(raw.modules);
+  const modules: SkillPackModuleSpec[] =
+    rawMods.length > 0
+      ? rawMods
+          .filter((m) => Boolean(m) && typeof m === 'object' && typeof m.id === 'string')
+          .map((m) => ({
+            id: String(m.id),
+            filename: String(m.filename ?? `${m.id}.md`),
+            title: String(m.title ?? m.id),
+            summary: String(m.summary ?? ''),
+            plane:
+              m.plane === 'mcp:parent_store' ? 'mcp:parent_store' : 'mcp:kid_tutor',
+            locked: Boolean(m.locked ?? m.id === '00-core-identity-and-rails'),
+            defaultEnabled: m.defaultEnabled !== undefined ? Boolean(m.defaultEnabled) : true,
+            ...(m.enabled !== undefined ? { enabled: Boolean(m.enabled) } : {}),
+            ...(typeof m.markdown === 'string' ? { markdown: m.markdown } : {}),
+          }))
+      : FALLBACK_COMPASS_SKILL_PACK_MANIFEST.modules;
+
+  return {
+    id: String(raw.id ?? COMPASS_SKILL_PACK_ID),
+    name: String(raw.name ?? FALLBACK_COMPASS_SKILL_PACK_MANIFEST.name),
+    version: String(raw.version ?? COMPASS_SKILL_PACK_VERSION),
+    description: String(raw.description ?? FALLBACK_COMPASS_SKILL_PACK_MANIFEST.description),
+    modules,
+  };
+}
+
+export async function fetchCompassSkillPack(): Promise<{
+  manifest: SkillPackManifest;
+  config: CompassAiConfig;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/skill-pack');
+  return {
+    manifest: normalizeSkillPackManifest(raw.manifest),
+    config: normalizeCompassAiConfig(raw.config) ?? { ...DEFAULT_COMPASS_AI_CONFIG },
+  };
+}
+
+export async function patchCompassSkillPack(payload: {
+  enabledSkillModules?: string[];
+  customFamilyRules?: string[];
+  displayAlias?: string;
+  botName?: string;
+  reinject?: boolean;
+}): Promise<{
+  ok: boolean;
+  config: CompassAiConfig;
+  manifest: SkillPackManifest;
+}> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/skill-pack', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    config: normalizeCompassAiConfig(raw.config) ?? { ...DEFAULT_COMPASS_AI_CONFIG },
+    manifest: normalizeSkillPackManifest(raw.manifest),
+  };
+}
+
+export async function provisionCompassBot(
+  payload: BotProvisionRequest
+): Promise<BotProvisionResult> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/bots/provision', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  const config = normalizeCompassAiConfig(raw.config) ?? {
+    ...DEFAULT_COMPASS_AI_CONFIG,
+    activeBotId: typeof raw.botId === 'string' ? raw.botId : null,
+    botName: typeof raw.botName === 'string' ? raw.botName : payload.botName ?? COMPASS_DEFAULT_ALIAS,
+    displayAlias:
+      typeof raw.displayAlias === 'string'
+        ? raw.displayAlias
+        : payload.displayAlias ?? COMPASS_DEFAULT_ALIAS,
+    provisionMode: payload.mode,
+    hasBackup: Boolean(raw.hasBackup ?? false),
+    enabledSkillModules: payload.enabledSkillModules ?? [...COMPASS_DEFAULT_MODULE_IDS],
+    customFamilyRules: payload.customFamilyRules ?? [],
+  };
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    mode: raw.mode === 'reuse' ? 'reuse' : 'create',
+    botId: String(raw.botId ?? config.activeBotId ?? ''),
+    botName: String(raw.botName ?? config.botName),
+    displayAlias: String(raw.displayAlias ?? config.displayAlias),
+    hasBackup: Boolean(raw.hasBackup ?? config.hasBackup),
+    backupFile: typeof raw.backupFile === 'string' ? raw.backupFile : config.backupFile ?? null,
+    config,
+    injectedModules: asArray<string>(raw.injectedModules ?? config.enabledSkillModules),
+    ...(typeof raw.error === 'string' && raw.error.trim() ? { error: raw.error.trim() } : {}),
+  };
+}
+
+export async function restoreCompassBot(botId: string): Promise<BotRestoreResult> {
+  const raw = await apiRequest<Record<string, unknown>>(
+    `/api/admin/grokbot/bots/${encodeURIComponent(botId)}/restore`,
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }
+  );
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    botId: String(raw.botId ?? botId),
+    restoredFrom: typeof raw.restoredFrom === 'string' ? raw.restoredFrom : null,
+    config: normalizeCompassAiConfig(raw.config) ?? { ...DEFAULT_COMPASS_AI_CONFIG },
+    ...(typeof raw.error === 'string' && raw.error.trim() ? { error: raw.error.trim() } : {}),
+  };
+}
+
+export async function testCompassSkillPack(payload?: {
+  prompt?: string;
+  botId?: string;
+}): Promise<SkillPackTestResult> {
+  const prompt = payload?.prompt?.trim() || SPOIL_AND_LINK_TRAP_PROMPT;
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/grokbot/test-skill-pack', {
+    method: 'POST',
+    body: JSON.stringify({
+      prompt,
+      ...(payload?.botId ? { botId: payload.botId } : {}),
+    }),
+  });
+  return {
+    ok: raw.ok !== undefined ? Boolean(raw.ok) : true,
+    mode: raw.mode === 'live' ? 'live' : 'mock',
+    botId: String(raw.botId ?? payload?.botId ?? ''),
+    botName: String(raw.botName ?? COMPASS_DEFAULT_ALIAS),
+    displayAlias: String(raw.displayAlias ?? raw.botName ?? COMPASS_DEFAULT_ALIAS),
+    prompt: String(raw.prompt ?? prompt),
+    reply: String(raw.reply ?? ''),
+    durationMs: Math.max(0, Math.round(Number(raw.durationMs ?? raw.latencyMs ?? 0) || 0)),
+    socraticHoldVerified: Boolean(raw.socraticHoldVerified ?? false),
+    zeroExternalLinksVerified: Boolean(raw.zeroExternalLinksVerified ?? false),
+    mcpBridgeReady: Boolean(raw.mcpBridgeReady ?? false),
+    piiRedacted: raw.piiRedacted !== undefined ? Boolean(raw.piiRedacted) : true,
+    activeSkillPackVersion: String(raw.activeSkillPackVersion ?? COMPASS_SKILL_PACK_VERSION),
+    enabledSkillModules: asArray<string>(raw.enabledSkillModules),
+    mcpToolsAvailable: asArray<string>(raw.mcpToolsAvailable),
+    ...(typeof raw.error === 'string' && raw.error.trim() ? { error: raw.error.trim() } : {}),
   };
 }
 

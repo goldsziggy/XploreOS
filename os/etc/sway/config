@@ -1,6 +1,6 @@
 # XploreOS v0.3 Locked Wayland Compositor Configuration (2015 Retina MacBook Pro)
-# Matte Obsidian substrate (#0E1117) aligned with SpaceX/xAI avionics palette
-output * scale 2 bg #0E1117 solid_color
+# Matte Obsidian substrate (#0E1117) + centered hero splash for zero-blink Plymouth -> Sway handoff
+output * scale 2 bg /usr/local/share/xploreos/branding/boot-splash-2560x1600.png center #0E1117
 seat * xcursor_theme Adwaita 32
 
 input type:touchpad {

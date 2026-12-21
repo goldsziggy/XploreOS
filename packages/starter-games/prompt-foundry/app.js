@@ -31,7 +31,7 @@ const dom = {
   botSpeech: document.getElementById('botSpeech'),
   promptForm: document.getElementById('promptForm'),
   promptInput: document.getElementById('promptInput'),
-  sparkyBtn: document.getElementById('sparkyBtn'),
+  compassBtn: document.getElementById('compassBtn'),
   composerGroups: document.getElementById('composerGroups'),
   gremlinBox: document.getElementById('gremlinBox'),
   gremlinText: document.getElementById('gremlinText'),
@@ -125,7 +125,7 @@ function pushCard(card) {
   renderAll();
 }
 
-function handleNaturalText(rawText, viaSparky = false) {
+function handleNaturalText(rawText, viaCompass = false) {
   const clean = String(rawText || '').trim();
   if (!clean) return;
   const parsed = parseNaturalPrompt(clean);
@@ -136,13 +136,13 @@ function handleNaturalText(rawText, viaSparky = false) {
     return;
   }
   const card = makePromptCard(parsed.traits, {
-    label: viaSparky ? `✨ Sparky: ${parsed.label}` : parsed.label,
+    label: viaCompass ? `✦ Compass: ${parsed.label}` : parsed.label,
     kind: parsed.matchedCount >= 2 ? 'summary' : 'trait',
   });
   pushCard(card);
 }
 
-async function handleSparkyParse() {
+async function handleCompassParse() {
   const text = dom.promptInput.value.trim();
   if (!text) {
     dom.promptInput.focus();
@@ -150,9 +150,9 @@ async function handleSparkyParse() {
   }
   sdk.sfx('press-detent');
   const prompt = `Extract JSON traits {size, color, item, material, detail} from kid prompt: "${text}". Return strict JSON only.`;
-  const sparkyRes = await sdk.askSparkyJson(prompt);
-  if (sparkyRes && typeof sparkyRes === 'object') {
-    const candidateObj = sparkyRes.json || sparkyRes.data || sparkyRes;
+  const compassRes = await (sdk.askCompassJson ?? sdk.askSparkyJson)(prompt);
+  if (compassRes && typeof compassRes === 'object') {
+    const candidateObj = compassRes.json || compassRes.data || compassRes;
     const mergedText = [text, ...Object.values(candidateObj || {}).map(String)].join(' ');
     handleNaturalText(mergedText, true);
   } else {
@@ -644,8 +644,8 @@ async function boot() {
     dom.promptInput.value = '';
   });
 
-  dom.sparkyBtn.addEventListener('click', () => {
-    void handleSparkyParse();
+  dom.compassBtn.addEventListener('click', () => {
+    void handleCompassParse();
   });
 
   dom.mergeBtn.addEventListener('click', () => {

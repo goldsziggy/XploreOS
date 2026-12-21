@@ -83,7 +83,7 @@ export const grokbotConfig = sqliteTable('grokbot_config', {
   enabled: integer('enabled', { mode: 'boolean' }).default(true).notNull(),
   mode: text('mode', { enum: ['live', 'mock'] }).default('mock').notNull(),
   allowedAgentId: text('allowed_agent_id').default('bot-sparky-tutor').notNull(),
-  displayName: text('display_name').default('Sparky').notNull(),
+  displayName: text('display_name').default('Compass').notNull(),
   avatarUrl: text('avatar_url').default('/assets/avatar-grokbot-pal.jpg').notNull(),
   economyTier: text('economy_tier', { enum: ['learn', 'create'] }).default('learn').notNull(),
   maxMessagesPerHour: integer('max_messages_per_hour').default(20).notNull(),
@@ -95,6 +95,27 @@ export const grokbotConfig = sqliteTable('grokbot_config', {
     .default('{"noVaultPayments":false,"noPersonalConnectors":false,"noLocalExec":false,"kidSafePrompt":false}')
     .notNull(),
   lastError: text('last_error'),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
+});
+
+export const compassAiConfig = sqliteTable('compass_ai_config', {
+  id: text('id').primaryKey().default('default'),
+  activeBotId: text('active_bot_id'),
+  botName: text('bot_name').default('Compass').notNull(),
+  displayAlias: text('display_alias').default('Compass').notNull(),
+  provisionMode: text('provision_mode', { enum: ['create', 'reuse'] }).default('create').notNull(),
+  hasBackup: integer('has_backup', { mode: 'boolean' }).default(false).notNull(),
+  backupFile: text('backup_file'),
+  backupCreatedAt: text('backup_created_at'),
+  activeSkillPackId: text('active_skill_pack_id').default('xploreos-compass').notNull(),
+  activeSkillPackVersion: text('active_skill_pack_version').default('1.0.0').notNull(),
+  enabledSkillModulesJson: text('enabled_skill_modules_json')
+    .default(
+      '["00-core-identity-and-rails","01-socratic-pedagogy","02-mcp-canvas-choreography","03-creative-desk-bridges","04-hybrid-physical-tutor","05-parent-ops-and-scheduling"]'
+    )
+    .notNull(),
+  customFamilyRulesJson: text('custom_family_rules_json').default('[]').notNull(),
+  injectedAt: text('injected_at'),
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull(),
 });
 

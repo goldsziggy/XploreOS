@@ -548,6 +548,25 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
             )
         )
 
+    # 4b. Compass AI live pill (strictly ASCII escapes for Unicode glyphs)
+    if isinstance(bootstrap, dict):
+        ai_cfg = bootstrap.get("aiConfig") if isinstance(bootstrap.get("aiConfig"), dict) else {}
+        gbot = bootstrap.get("grokbot") if isinstance(bootstrap.get("grokbot"), dict) else {}
+        ai_enabled = bool(gbot.get("enabled"))
+        ai_live = str(gbot.get("mode") or "").lower() == "live"
+        if ai_enabled and ai_live:
+            alias = str(ai_cfg.get("displayAlias") or gbot.get("displayName") or "Compass").strip() or "Compass"
+            blocks.append(
+                pill(
+                    "compass",
+                    f"\u2726 {alias} \u00b7 Live",
+                    color=str(p["text_on_ok_tint"]),
+                    background=str(p["bg_ok_tint"]),
+                    border=status_border(str(p["ok"])),
+                    border_width=bw,
+                )
+            )
+
     # 5. Coins balance pill
     if isinstance(bootstrap, dict) and bootstrap.get("balance") is not None:
         balance = int(bootstrap["balance"])

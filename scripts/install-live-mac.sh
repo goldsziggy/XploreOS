@@ -56,6 +56,12 @@ if [[ -d "${INSTALL_ROOT}.new/starter-games/_sdk" && -d /var/lib/xploreos/apps/_
   cp -a "${INSTALL_ROOT}.new/starter-games/_sdk/." /var/lib/xploreos/apps/_sdk/
 fi
 
+# Ensure bundled agent skill-packs are present under ${INSTALL_ROOT}/agent/skill-packs
+if [[ ! -d "${INSTALL_ROOT}.new/agent/skill-packs" && -d /usr/lib/xploreos-agent/skill-packs ]]; then
+  mkdir -p "${INSTALL_ROOT}.new/agent/skill-packs"
+  cp -a /usr/lib/xploreos-agent/skill-packs/. "${INSTALL_ROOT}.new/agent/skill-packs/"
+fi
+
 # Atomic swap of /opt/xploreos-v03
 rm -rf "${INSTALL_ROOT}.prev"
 if [[ -d "${INSTALL_ROOT}" ]]; then
@@ -63,6 +69,47 @@ if [[ -d "${INSTALL_ROOT}" ]]; then
 fi
 mv "${INSTALL_ROOT}.new" "${INSTALL_ROOT}"
 rm -rf "${INSTALL_ROOT}.prev"
+if [[ -d "${INSTALL_ROOT}/agent/skill-packs" ]]; then
+  chmod -R a+rX "${INSTALL_ROOT}/agent/skill-packs" 2>/dev/null || true
+fi
+
+# Install world-readable branding assets for Sway swaybg zero-blink boot handoff
+if [[ -d "${INSTALL_ROOT}/assets/branding" ]]; then
+  if [[ -L /usr/local/share/xploreos/branding ]]; then
+    rm -f /usr/local/share/xploreos/branding
+  fi
+  mkdir -p /usr/local/share/xploreos/branding
+  cp -a "${INSTALL_ROOT}/assets/branding/." /usr/local/share/xploreos/branding/
+  chmod 0755 /usr/local/share/xploreos /usr/local/share/xploreos/branding
+  find /usr/local/share/xploreos/branding -type d -exec chmod 0755 {} + 2>/dev/null || true
+  find /usr/local/share/xploreos/branding -type f -exec chmod 0644 {} + 2>/dev/null || true
+fi
+
+# Configure Plymouth console boot splash gracefully on Fedora Atomic live overlay (never fail on read-only /usr)
+if [[ -d "${INSTALL_ROOT}/plymouth/xploreos" ]]; then
+  mkdir -p /usr/local/share/plymouth/themes/xploreos
+  cp -a "${INSTALL_ROOT}/plymouth/xploreos/." /usr/local/share/plymouth/themes/xploreos/
+  if [[ -f /usr/local/share/plymouth/themes/xploreos/xploreos.plymouth ]]; then
+    sed -i 's|/usr/share/plymouth/themes/xploreos|/usr/local/share/plymouth/themes/xploreos|g' \
+      /usr/local/share/plymouth/themes/xploreos/xploreos.plymouth 2>/dev/null || true
+  fi
+  find /usr/local/share/plymouth/themes/xploreos -type d -exec chmod 0755 {} + 2>/dev/null || true
+  find /usr/local/share/plymouth/themes/xploreos -type f -exec chmod 0644 {} + 2>/dev/null || true
+  if [[ -d /usr/share/plymouth/themes && -w /usr/share/plymouth/themes ]]; then
+    mkdir -p /usr/share/plymouth/themes/xploreos 2>/dev/null || true
+    cp -a "${INSTALL_ROOT}/plymouth/xploreos/." /usr/share/plymouth/themes/xploreos/ 2>/dev/null || true
+    find /usr/share/plymouth/themes/xploreos -type d -exec chmod 0755 {} + 2>/dev/null || true
+    find /usr/share/plymouth/themes/xploreos -type f -exec chmod 0644 {} + 2>/dev/null || true
+  fi
+  mkdir -p /etc/plymouth
+  cat > /etc/plymouth/plymouthd.conf <<'EOF'
+[Daemon]
+Theme=xploreos
+ShowDelay=0
+DeviceTimeout=8
+EOF
+  chmod 0644 /etc/plymouth/plymouthd.conf
+fi
 
 # Install updated runner scripts into /usr/local/libexec/xploreos and global /usr/local/bin/gbot wrapper
 mkdir -p "${RUNNERS_DIR}" /usr/local/bin
@@ -138,15 +185,15 @@ if [[ ! -f /etc/xploreos/thermal.json ]]; then
   printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json
   chmod 0644 /etc/xploreos/thermal.json
 fi
-# Ensure root-only 0700 Grokbot Thick Client profile, runtime directories & /root/.config symlink
-mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /root/.config
-chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /run/xploreos-grokbot /root/.config
+# Ensure root-only 0700 Grokbot Thick Client profile, backups, runtime directories & /root/.config symlink
+mkdir -p /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /run/xploreos-grokbot /root/.config
+chmod 0700 /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups /run/xploreos-grokbot /root/.config
 if [[ -d "/root/.config/Grok Bot" && ! -L "/root/.config/Grok Bot" ]]; then
   cp -an "/root/.config/Grok Bot/." /var/lib/xploreos/grokbot-profile/"Grok Bot"/ 2>/dev/null || true
   rm -rf "/root/.config/Grok Bot"
 fi
 ln -sfn /var/lib/xploreos/grokbot-profile/"Grok Bot" "/root/.config/Grok Bot"
-chmod 0700 /root/.config /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot"
+chmod 0700 /root/.config /var/lib/xploreos/grokbot-profile /var/lib/xploreos/grokbot-profile/"Grok Bot" /var/lib/xploreos/grokbot-backups
 
 # Provision stock native Linux x86_64 Grok Bot Thick Client into /opt/grokbot/ (idempotent, zero FUSE)
 GROKBOT_DIR="/opt/grokbot"
@@ -479,8 +526,8 @@ for _ in $(seq 1 80); do
   sleep 0.25
 done
 
-# Cleanly terminate any stray kid shell supervisors before restarting greetd/Sway
-pkill -u kid -f 'launch-shell\.sh|xploreos-shell|xploreos-shell-fallback' 2>/dev/null || true
+# Cleanly terminate any stray kid shell supervisors/browsers before restarting greetd/Sway
+pkill -u kid -f 'launch-shell\.sh|xploreos-shell|xploreos-shell-fallback|xploreos-shell-chromium' 2>/dev/null || true
 systemctl restart greetd.service
 sleep 4
 

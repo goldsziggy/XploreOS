@@ -4,9 +4,14 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0E1117" />
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F7F9" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0D11" />
-    <meta id="gw-theme-color" name="theme-color" content="#F6F7F9" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0E1117" />
+    <meta id="gw-theme-color" name="theme-color" content="#0E1117" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>XploreOS Parent Gateway</title>
     <script>
       (function () {
@@ -21,7 +26,7 @@
           document.documentElement.dataset.theme = resolved;
           document.documentElement.style.colorScheme = resolved;
           var meta = document.getElementById('gw-theme-color');
-          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0B0D11' : '#F6F7F9');
+          if (meta) meta.setAttribute('content', resolved === 'dark' ? '#0E1117' : '#F6F7F9');
         } catch (_err) {
           var fallbackDark =
             typeof window.matchMedia === 'function' &&

@@ -7,7 +7,7 @@ import {
   postKidCurriculumProgress,
   type CurriculumAppWindowProps,
 } from '../utils/curriculum-api';
-import { SparkyCoPilotBar } from '../components/SparkyCoPilotBar';
+import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
 import { speakText, startDictation, stopAllSpeech, stopDictation } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 
@@ -344,6 +344,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 
 export const PhonogramChunkStudio: React.FC<CurriculumAppWindowProps> = ({
   visualTheme,
+  aiDisplayName = 'Compass',
   profileId,
   enrollmentId,
   mcpCommand,
@@ -420,7 +421,7 @@ export const PhonogramChunkStudio: React.FC<CurriculumAppWindowProps> = ({
     return new Set([family.chunk, family.partner]);
   }, [highlightMode, mcpHighlight, family]);
 
-  // ---------- Canvas state snapshot for Sparky (debounced) ----------
+  // ---------- Canvas state snapshot for Compass (debounced) ----------
   const canvasState = useMemo(
     () => ({
       lesson,
@@ -517,11 +518,18 @@ export const PhonogramChunkStudio: React.FC<CurriculumAppWindowProps> = ({
     return 'Wonderful work! Can you read the whole poem aloud like a storyteller?';
   }, [tray, family, target, trayIsWord, copyCount, poem]);
 
-  const handleNudge = useCallback(async () => {
+  const handleNudge = useCallback(async (hintAttemptCount?: number, customPrompt?: string) => {
     setBusy(true);
     uiSfx.clickThunk();
     try {
-      const res = await askKidMcpCoPilot({ appSlug: SLUG, nudge: true, state: canvasState, enrollmentId: enrollmentId ?? undefined });
+      const res = await askKidMcpCoPilot({
+        appSlug: SLUG,
+        nudge: true,
+        prompt: customPrompt,
+        hintAttemptCount,
+        state: canvasState,
+        enrollmentId: enrollmentId ?? undefined,
+      });
       if (res.ok && res.command) {
         applyCommand(res.command, false);
         const spoken = res.spokenHint || res.command.spokenHint || localHint();
@@ -746,7 +754,7 @@ export const PhonogramChunkStudio: React.FC<CurriculumAppWindowProps> = ({
             {copyMode === 'dictation' ? ' · Audio Dictation' : ''}
           </span>
         </div>
-        <span className={`xpc-live ${mcpLive ? 'is-live' : ''}`}>{mcpLive ? '✦ Sparky MCP · Live' : '✦ Offline Tutor'}</span>
+        <span className={`xpc-live ${mcpLive ? 'is-live' : ''}`}>{mcpLive ? `✦ ${aiDisplayName} MCP · Live` : '✦ Offline Tutor'}</span>
       </header>
 
       <div className="xpc-body">
@@ -933,18 +941,22 @@ export const PhonogramChunkStudio: React.FC<CurriculumAppWindowProps> = ({
         </section>
       </div>
 
-      <SparkyCoPilotBar
+      <CompassCoPilotBar
         appSlug={SLUG}
         appTitle={APP_TITLE}
         visualTheme={visualTheme}
+        displayName={aiDisplayName}
         mcpLive={mcpLive}
         lastCommand={lastCommand}
         hintText={hint || `The '${family.chunk}' team makes ${family.sound}. Let's lock it into '${target.word}'!`}
+        problemKey={`${family.chunk}-${target.word}-${poem.number}`}
+        promptChips={['Sound out the chunk', 'Check my tiles']}
         nudgeLabel="✦ Nudge Me"
         talkLabel="Hold Right Cmd to Read Aloud"
         busy={busy}
         isListening={listening}
-        onNudge={() => void handleNudge()}
+        onNudge={(attempt) => void handleNudge(attempt)}
+        onSelectPromptChip={(prompt, attempt) => void handleNudge(attempt, prompt)}
         onStartTalk={() => void startRecital()}
         onStopTalk={() => void stopRecital()}
         onReadAloud={readPoemAloud}

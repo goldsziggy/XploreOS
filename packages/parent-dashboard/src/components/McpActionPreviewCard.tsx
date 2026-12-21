@@ -1,6 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import type { ScheduleMutationDiff } from '@xploreos/shared';
-import { ArrowRight, Check, Sparkles, X, Zap } from 'lucide-react';
+import { ArrowRight, Check, X, Zap } from 'lucide-react';
 import {
   getStagedProposal,
   normalizeMcpCall,
@@ -74,12 +74,20 @@ export const McpActionPreviewCard: React.FC<McpActionPreviewCardProps> = ({
       data-testid="mcp-action-preview-card"
       role="region"
       aria-live="polite"
-      aria-label="Grokbot MCP action preview"
+      aria-label="Compass MCP action preview"
     >
       <div className="cur-mcp-head">
         <span className="cur-mcp-kicker">
-          <Sparkles size={13} />
-          GROKBOT MCP ACTION PREVIEW
+          <img
+            src="/assets/branding/xploreos-compass-ring.svg"
+            alt=""
+            width={16}
+            height={16}
+            aria-hidden="true"
+            className="cur-mcp-compass-icon"
+          />
+          <span aria-hidden="true">🧭</span>
+          COMPASS MCP ACTION PREVIEW
         </span>
         <span className={`pill-badge ${pending ? 'pill-amber' : 'pill-slate'}`}>
           {pending ? 'Staged · Not Applied' : proposal.status}

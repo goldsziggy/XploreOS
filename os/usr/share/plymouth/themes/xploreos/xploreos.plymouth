@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=XploreOS
+Description=XploreOS Console Boot Splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/xploreos
+ScriptFile=/usr/share/plymouth/themes/xploreos/xploreos.script
