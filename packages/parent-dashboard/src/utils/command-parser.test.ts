@@ -148,21 +148,21 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.equal(mute.diff.after, 'Muted');
   });
 
-  it('routes Open GrokBot login to Ask Compass setup modal and finds jump suggestions', () => {
+  it('routes Open GrokBot login to Ask Compass safety_skills modal and finds jump suggestions', () => {
     const login = parseGatewayCommand('Open Grokbot login', BASE_CONTEXT);
     assert.ok(login && login.kind === 'navigate');
     assert.equal(login.tileId, 'ask-compass');
-    assert.equal(login.tab, 'setup');
+    assert.equal(login.tab, 'safety_skills');
     assert.equal(login.openGrokbotAuth, true);
 
     const suggestions = getJumpSuggestions('tailscale');
     assert.ok(suggestions.some((s) => s.tileId === 'mac-tailscale'));
 
     const compassSuggestions = getJumpSuggestions('compass');
-    assert.ok(compassSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'skill-packs'));
+    assert.ok(compassSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'safety_skills'));
 
     const skillPackSuggestions = getJumpSuggestions('skill pack');
-    assert.ok(skillPackSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'skill-packs'));
+    assert.ok(skillPackSuggestions.some((s) => s.tileId === 'ask-compass' && s.tab === 'safety_skills'));
   });
 
   it('stages curriculum & schedule MCP commands (Plane B parent_store)', () => {
@@ -208,11 +208,23 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.deepEqual(extractWeekNumbers('no week numbers here'), []);
 
     const storeJump = getJumpSuggestions('curriculum store');
-    assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'store'));
+    assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'plan_records'));
     const pacingJump = getJumpSuggestions('pacing');
-    assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'pacing'));
+    assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'plan_records'));
     const wsJump = getJumpSuggestions('worksheet');
-    assert.ok(wsJump.some((s) => s.tileId === 'today-school' && s.tab === 'worksheets'));
+    assert.ok(wsJump.some((s) => s.tileId === 'today-school' && s.tab === 'worksheet_lab'));
+  });
+
+  it('parses prompt-to-worksheet generation commands for Mock 29 fast-track', () => {
+    const gen = parseGatewayCommand(
+      'Make Leo a 10-question dinosaur bridging-ten worksheet',
+      BASE_CONTEXT
+    );
+    assert.ok(gen && gen.kind === 'worksheet_generate');
+    assert.equal(gen.childId, 'child-leo');
+    assert.equal(gen.childName, 'Leo');
+    assert.equal(gen.length, 10);
+    assert.equal(gen.visualModel, 'ten_frame');
   });
 
   it('parses natural-language adaptive worksheet follow-up commands across all 3 tiers (easier, same_challenge, harder)', () => {

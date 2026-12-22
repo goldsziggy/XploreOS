@@ -1,4 +1,8 @@
-import type { GatewayTileId } from '@xploreos/shared';
+import {
+  GATEWAY_SEGMENT_CONFIG,
+  normalizeGatewaySegment,
+  type GatewayTileId,
+} from '@xploreos/shared';
 import { normalizeGatewayTileId } from './pinned-tiles';
 
 export interface GatewayRoute {
@@ -6,48 +10,32 @@ export interface GatewayRoute {
   tab: string | null;
 }
 
-const ASK_COMPASS_TABS = [
-  'setup',
-  'skill-packs',
-  'transcript',
-  'guardrails',
-  'terminal',
-] as const;
-
 export const DEFAULT_TILE_TABS: Record<GatewayTileId, string> = {
-  'screen-time': 'overrides',
-  'piggy-bank': 'grant',
-  'today-school': 'review',
-  'ask-compass': 'skill-packs',
-  'ask-sparky': 'skill-packs',
-  games: 'catalog',
-  'clubhouse-mail': 'quarantine',
-  'theme-keys': 'appearance',
-  'mac-tailscale': 'hardware',
+  'today-school': GATEWAY_SEGMENT_CONFIG.today_school.defaultSegment,
+  'ask-compass': GATEWAY_SEGMENT_CONFIG.ask_compass.defaultSegment,
+  'ask-sparky': GATEWAY_SEGMENT_CONFIG.ask_compass.defaultSegment,
+  games: GATEWAY_SEGMENT_CONFIG.games_apps.defaultSegment,
+  'screen-time': GATEWAY_SEGMENT_CONFIG.screen_time.defaultSegment,
+  'piggy-bank': GATEWAY_SEGMENT_CONFIG.piggy_bank.defaultSegment,
+  'clubhouse-mail': GATEWAY_SEGMENT_CONFIG.clubhouse_mail.defaultSegment,
+  'theme-keys': GATEWAY_SEGMENT_CONFIG.theme_keys.defaultSegment,
+  'mac-tailscale': GATEWAY_SEGMENT_CONFIG.mac_tailscale.defaultSegment,
 };
 
 export const VALID_TILE_TABS: Record<GatewayTileId, readonly string[]> = {
-  'screen-time': ['overrides', 'limits', 'schedule'],
-  'piggy-bank': ['grant', 'quests', 'ledger'],
-  'today-school': ['store', 'pacing', 'review', 'worksheets', 'checklist', 'typing', 'records'],
-  'ask-compass': ASK_COMPASS_TABS,
-  'ask-sparky': ASK_COMPASS_TABS,
-  games: ['catalog', 'emu-url', 'zip-upload'],
-  'clubhouse-mail': ['quarantine', 'contacts'],
-  'theme-keys': ['appearance', 'profile', 'input'],
-  'mac-tailscale': ['hardware', 'tailscale', 'logs'],
+  'today-school': GATEWAY_SEGMENT_CONFIG.today_school.segments.map((s) => s.id),
+  'ask-compass': GATEWAY_SEGMENT_CONFIG.ask_compass.segments.map((s) => s.id),
+  'ask-sparky': GATEWAY_SEGMENT_CONFIG.ask_compass.segments.map((s) => s.id),
+  games: GATEWAY_SEGMENT_CONFIG.games_apps.segments.map((s) => s.id),
+  'screen-time': GATEWAY_SEGMENT_CONFIG.screen_time.segments.map((s) => s.id),
+  'piggy-bank': GATEWAY_SEGMENT_CONFIG.piggy_bank.segments.map((s) => s.id),
+  'clubhouse-mail': GATEWAY_SEGMENT_CONFIG.clubhouse_mail.segments.map((s) => s.id),
+  'theme-keys': GATEWAY_SEGMENT_CONFIG.theme_keys.segments.map((s) => s.id),
+  'mac-tailscale': GATEWAY_SEGMENT_CONFIG.mac_tailscale.segments.map((s) => s.id),
 };
 
 function normalizeTileTab(tileId: GatewayTileId, rawTab: string | null | undefined): string {
-  const trimmed = rawTab?.trim();
-  if (!trimmed) return DEFAULT_TILE_TABS[tileId];
-  let mapped = trimmed;
-  if (tileId === 'ask-compass' || tileId === 'ask-sparky') {
-    if (trimmed === 'bots') mapped = 'skill-packs';
-    else if (trimmed === 'grokbot-auth') mapped = 'setup';
-  }
-  const allowed = VALID_TILE_TABS[tileId];
-  return allowed.includes(mapped) ? mapped : DEFAULT_TILE_TABS[tileId];
+  return normalizeGatewaySegment(tileId, rawTab);
 }
 
 export function parseGatewayHash(hash: string): GatewayRoute {

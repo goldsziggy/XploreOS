@@ -38,6 +38,8 @@ const STATUS_META: Record<
   { label: string; pill: string }
 > = {
   draft_confirm: { label: 'Confirm Boxes', pill: 'pill-amber' },
+  saved_library: { label: 'Saved Library', pill: 'pill-slate' },
+  queued_tomorrow: { label: 'Tomorrow', pill: 'pill-sky' },
   assigned: { label: 'Assigned', pill: 'pill-blue' },
   in_progress: { label: 'In Progress', pill: 'pill-sky' },
   submitted: { label: 'Submitted', pill: 'pill-amber' },

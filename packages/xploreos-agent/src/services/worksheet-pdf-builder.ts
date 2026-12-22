@@ -693,10 +693,19 @@ export async function compileBlueprintWorksheetPdf(
               });
             }
           } else {
-            ctx.page.drawText(safePrompt, {
+            const maxPromptW = Math.max(80, cardW - 110);
+            let fontSize = 15.5;
+            while (fontSize > 9.5 && fontBold.widthOfTextAtSize(safePrompt, fontSize) > maxPromptW) {
+              fontSize -= 0.75;
+            }
+            let fittedPrompt = safePrompt;
+            while (fittedPrompt.length > 6 && fontBold.widthOfTextAtSize(fittedPrompt, fontSize) > maxPromptW) {
+              fittedPrompt = `${fittedPrompt.slice(0, -2).trimEnd()}…`;
+            }
+            ctx.page.drawText(fittedPrompt, {
               x: cardX + 34,
-              y: cardY + 18,
-              size: 15.5,
+              y: cardY + 18 + (15.5 - fontSize) * 0.25,
+              size: fontSize,
               font: fontBold,
               color: COLOR_INK,
             });
@@ -2592,10 +2601,10 @@ function coerceSocraticHints(
   ];
 }
 
-function normalizeLlmBlueprintCandidate(
+export function normalizeLlmBlueprintCandidate(
   rawObj: unknown,
   context: {
-    sourceWorksheet: WorksheetDocument;
+    sourceWorksheet: Pick<WorksheetDocument, 'title' | 'subject' | 'gradeBand' | 'skillTag'>;
     canonicalMode: CanonicalFollowUpMode;
   }
 ): unknown {
@@ -2830,10 +2839,10 @@ function normalizeLlmBlueprintCandidate(
   };
 }
 
-function tryParseBlueprintJson(
+export function tryParseBlueprintJson(
   raw: string,
   context?: {
-    sourceWorksheet: WorksheetDocument;
+    sourceWorksheet: Pick<WorksheetDocument, 'title' | 'subject' | 'gradeBand' | 'skillTag'>;
     canonicalMode: CanonicalFollowUpMode;
   }
 ): { blueprint: WorksheetBlueprint | null; error?: string } {

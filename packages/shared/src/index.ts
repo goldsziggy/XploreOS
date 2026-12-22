@@ -3,6 +3,10 @@ import { ChildProfileSchema, ScreenTimeStatusSchema, VisualThemeSchema } from '.
 import { CanvasMcpCommandSchema, ScheduleMutationDiffSchema } from './curriculum.js';
 import { CompassAiConfigSchema } from './compass.js';
 import { AppManifestSchema } from './games.js';
+import {
+  ActiveWorksheetProgressEventSchema,
+  WorksheetStatusSchema,
+} from './worksheets.js';
 
 export const GameSaveSlotSchema = z.object({
   slotId: z.string().min(1),
@@ -561,8 +565,12 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('WORKSHEET_UPDATED'),
     profileId: z.string(),
     worksheetId: z.string(),
-    status: z.enum(['draft_confirm', 'assigned', 'in_progress', 'submitted', 'approved']),
+    status: WorksheetStatusSchema,
     title: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('WORKSHEET_PROGRESS'),
+    progress: ActiveWorksheetProgressEventSchema,
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
@@ -818,3 +826,4 @@ export * from './curriculum.js';
 export * from './compass.js';
 export * from './ui-contracts.js';
 export * from './worksheets.js';
+export * from './gateway.js';

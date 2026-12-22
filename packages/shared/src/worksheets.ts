@@ -83,6 +83,8 @@ export type WorksheetOcrEngine = z.infer<typeof WorksheetOcrEngineSchema>;
 
 export const WORKSHEET_STATUSES = [
   'draft_confirm',
+  'saved_library',
+  'queued_tomorrow',
   'assigned',
   'in_progress',
   'submitted',
@@ -90,6 +92,93 @@ export const WORKSHEET_STATUSES = [
 ] as const;
 export const WorksheetStatusSchema = z.enum(WORKSHEET_STATUSES);
 export type WorksheetStatus = z.infer<typeof WorksheetStatusSchema>;
+
+export const WORKSHEET_VISUAL_SCAFFOLD_CHOICES = [
+  'auto',
+  'ten_frame',
+  'number_line',
+  'base_ten',
+  'state_map',
+  'word_bank',
+] as const;
+export const WorksheetVisualScaffoldChoiceSchema = z.enum(WORKSHEET_VISUAL_SCAFFOLD_CHOICES);
+export type WorksheetVisualScaffoldChoice = z.infer<typeof WorksheetVisualScaffoldChoiceSchema>;
+
+export const WORKSHEET_LENGTH_CHOICES = [5, 10, 15] as const;
+export const WorksheetLengthChoiceSchema = z.union([z.literal(5), z.literal(10), z.literal(15)]);
+export type WorksheetLengthChoice = z.infer<typeof WorksheetLengthChoiceSchema>;
+
+export const WORKSHEET_SMART_SPARK_CATEGORIES = [
+  'missed_items',
+  'active_curriculum',
+  'weak_keys',
+] as const;
+export const WorksheetSmartSparkCategorySchema = z.enum(WORKSHEET_SMART_SPARK_CATEGORIES);
+export type WorksheetSmartSparkCategory = z.infer<typeof WorksheetSmartSparkCategorySchema>;
+
+export const WorksheetSmartSparkSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  category: WorksheetSmartSparkCategorySchema,
+  promptText: z.string().min(1),
+  defaultLength: WorksheetLengthChoiceSchema,
+  recommendedVisualModel: WorksheetVisualScaffoldChoiceSchema,
+  subjectHint: z.string().optional(),
+});
+export type WorksheetSmartSpark = z.infer<typeof WorksheetSmartSparkSchema>;
+
+export const ParentWorksheetGenerateRequestSchema = z.object({
+  childId: z.string().min(1),
+  prompt: z.string().min(1),
+  sparkId: z.string().optional(),
+  length: WorksheetLengthChoiceSchema.default(10),
+  visualModel: WorksheetVisualScaffoldChoiceSchema.default('auto'),
+  subjectHint: z.string().optional(),
+  rewardCoins: z.number().int().nonnegative().optional(),
+});
+export type ParentWorksheetGenerateRequest = z.infer<typeof ParentWorksheetGenerateRequestSchema>;
+
+export const WORKSHEET_REFINE_QUICK_CHIPS = [
+  'easier',
+  'harder',
+  'add_visual_svg',
+  'remake_vector',
+] as const;
+export const WorksheetRefineQuickChipSchema = z.enum(WORKSHEET_REFINE_QUICK_CHIPS);
+export type WorksheetRefineQuickChip = z.infer<typeof WorksheetRefineQuickChipSchema>;
+
+export const ParentWorksheetRefineRequestSchema = z.object({
+  worksheetId: z.string().min(1),
+  tweakPrompt: z.string().optional(),
+  quickChip: WorksheetRefineQuickChipSchema.optional(),
+});
+export type ParentWorksheetRefineRequest = z.infer<typeof ParentWorksheetRefineRequestSchema>;
+
+export const WORKSHEET_DELIVERY_TARGETS = [
+  'assign_today',
+  'queue_tomorrow',
+  'print_only',
+  'save_library',
+] as const;
+export const WorksheetDeliveryTargetSchema = z.enum(WORKSHEET_DELIVERY_TARGETS);
+export type WorksheetDeliveryTarget = z.infer<typeof WorksheetDeliveryTargetSchema>;
+
+export const ParentWorksheetDeliverRequestSchema = z.object({
+  worksheetId: z.string().min(1),
+  childId: z.string().min(1),
+  delivery: WorksheetDeliveryTargetSchema,
+  rewardCoins: z.number().int().nonnegative().optional(),
+});
+export type ParentWorksheetDeliverRequest = z.infer<typeof ParentWorksheetDeliverRequestSchema>;
+
+export const ActiveWorksheetProgressEventSchema = z.object({
+  worksheetId: z.string().min(1),
+  childId: z.string().min(1),
+  filledFieldCount: z.number().int().nonnegative(),
+  totalFieldCount: z.number().int().nonnegative(),
+  activeFieldIndex: z.number().int().nonnegative().optional(),
+});
+export type ActiveWorksheetProgressEvent = z.infer<typeof ActiveWorksheetProgressEventSchema>;
 
 /**
  * Kid-Safe Worksheet Document — STRICTLY ZERO answer-key fields.
@@ -116,6 +205,8 @@ export const WorksheetDocumentSchema = z.object({
   previewPageUrls: z.array(z.string()).optional(),
   pdfUrl: z.string().optional(),
   checklistItemId: z.string().nullable().optional(),
+  savedLibraryOnly: z.boolean().optional(),
+  scheduledForDate: z.string().nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

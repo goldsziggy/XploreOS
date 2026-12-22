@@ -2534,7 +2534,9 @@ export class GrokbotBridgeService {
         rawReply: cleaned,
         durationMs: Math.max(0, Date.now() - startedAt),
         engineUsed,
-        ...(cleaned.length === 0 ? { error: 'Empty reply from live GrokBot' } : {}),
+        ...(cleaned.length === 0
+          ? { error: signal.aborted ? `Timed out after ${timeoutMs}ms waiting for live GrokBot` : 'Empty reply from live GrokBot' }
+          : {}),
       };
     } catch (err) {
       return {
@@ -3311,8 +3313,8 @@ export class GrokbotBridgeService {
       );
     }
 
-    // Poll ListGrokBotTranscriptEntries up to 45s for the Temporal server bot reply
-    const deadline = Date.now() + 45_000;
+    // Poll ListGrokBotTranscriptEntries up to 75s (bounded by caller AbortSignal) for the Temporal server bot reply
+    const deadline = Date.now() + 75_000;
     while (Date.now() < deadline) {
       if (signal.aborted) {
         return { text: '', suggestedReplies: [], attachments: [], interrupted: true, remoteEntryId: null };

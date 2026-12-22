@@ -1,13 +1,15 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type { GatewayTileId, WorksheetAdminDetail } from '@xploreos/shared';
-import { ArrowRight, Check, Mic, Search, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, Mic, Search, Sparkles, X, Zap } from 'lucide-react';
 import {
+  formatVisualModelLabel,
   getJumpSuggestions,
   parseGatewayCommand,
   type CommandContext,
   type CurriculumCommandResult,
   type ParsedCommandAction,
   type WorksheetFollowupCommandResult,
+  type WorksheetGenerateCommandResult,
 } from '../utils/command-parser';
 import {
   applyCurriculumProposal,
@@ -16,7 +18,11 @@ import {
   publishCurriculumPlan,
   setStagedProposal,
 } from '../utils/curriculum-api';
-import { formatChallengeTierMeta, runWorksheetFollowupCommand } from '../utils/worksheets-api';
+import {
+  formatChallengeTierMeta,
+  runWorksheetFollowupCommand,
+  runWorksheetGenerateCommand,
+} from '../utils/worksheets-api';
 import { McpActionPreviewCard, useStagedMcpProposal } from './McpActionPreviewCard';
 
 interface CommandPillProps {
@@ -26,6 +32,7 @@ interface CommandPillProps {
   onApplyAction: (action: ParsedCommandAction) => Promise<void>;
   onNavigate: (tileId: GatewayTileId, tab?: string, openGrokbotAuth?: boolean) => void;
   onOpenWorksheetBlueprint?: (detail: WorksheetAdminDetail, childName?: string) => void;
+  onFastTrackWorksheet?: (detail: WorksheetAdminDetail, childName?: string) => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -55,6 +62,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
   onApplyAction,
   onNavigate,
   onOpenWorksheetBlueprint,
+  onFastTrackWorksheet,
 }) => {
   const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
@@ -72,7 +80,8 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     () =>
       parsed?.kind === 'mutation' ||
       parsed?.kind === 'curriculum' ||
-      parsed?.kind === 'worksheet_followup'
+      parsed?.kind === 'worksheet_followup' ||
+      parsed?.kind === 'worksheet_generate'
         ? []
         : getJumpSuggestions(query),
     [parsed, query]
@@ -157,14 +166,46 @@ export const CommandPill: React.FC<CommandPillProps> = ({
         parentNote: cmd.parentNote,
         commandText: cmd.commandText,
       });
-      if (onOpenWorksheetBlueprint) {
+      if (onFastTrackWorksheet) {
+        onFastTrackWorksheet(detail, cmd.childName);
+      } else if (onOpenWorksheetBlueprint) {
         onOpenWorksheetBlueprint(detail, cmd.childName);
       } else {
-        onNavigate('today-school', 'worksheets');
+        onNavigate('today-school', 'worksheet_lab');
       }
       reset();
     } catch (err) {
       setStageError(err instanceof Error ? err.message : 'Could not generate worksheet blueprint');
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const runWorksheetGenerate = async (cmd: WorksheetGenerateCommandResult) => {
+    const childId = cmd.childId ?? context.activeChildId;
+    if (!childId) {
+      setStageError('Select an explorer profile first.');
+      return;
+    }
+    setApplying(true);
+    setStageError(null);
+    try {
+      const detail = await runWorksheetGenerateCommand({
+        childId,
+        prompt: cmd.prompt,
+        length: cmd.length,
+        visualModel: cmd.visualModel,
+      });
+      if (onFastTrackWorksheet) {
+        onFastTrackWorksheet(detail, cmd.childName);
+      } else if (onOpenWorksheetBlueprint) {
+        onOpenWorksheetBlueprint(detail, cmd.childName);
+      } else {
+        onNavigate('today-school', 'worksheet_lab');
+      }
+      reset();
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : 'Could not compile worksheet preview');
     } finally {
       setApplying(false);
     }
@@ -183,6 +224,10 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     }
     if (parsed.kind === 'worksheet_followup') {
       await runWorksheetFollowup(parsed);
+      return;
+    }
+    if (parsed.kind === 'worksheet_generate') {
+      await runWorksheetGenerate(parsed);
       return;
     }
     setApplying(true);
@@ -247,6 +292,46 @@ export const CommandPill: React.FC<CommandPillProps> = ({
           />
         )}
 
+        {showOverlay && parsed?.kind === 'worksheet_generate' && (
+          <div
+            className="gw-diff-card"
+            data-testid="command-worksheet-generate-card"
+            role="region"
+            aria-live="polite"
+          >
+            <div className="gw-diff-head">
+              <span className="gw-diff-title">{parsed.title}</span>
+              <span className="pill-badge pill-emerald">
+                <Zap size={11} /> Fast-Track · {parsed.length}Q · {formatVisualModelLabel(parsed.visualModel)}
+              </span>
+            </div>
+            <div className="gw-suggestion-sub cur-command-sub">{parsed.subtitle}</div>
+            <code className="cur-mcp-call cur-command-call">
+              <span className="cur-mcp-plus">+</span> mcp: {parsed.mcpPreview}
+            </code>
+            {stageError && (
+              <div className="alert-banner alert-crimson cur-command-error" role="alert">
+                <span>{stageError}</span>
+              </div>
+            )}
+            <div className="gw-diff-actions">
+              <button type="button" className="btn btn-ghost btn-xs" onClick={reset} disabled={applying}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-emerald btn-xs"
+                data-testid="command-fast-track-worksheet-btn"
+                disabled={!connected || applying}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => void handleApply()}
+              >
+                <Zap size={13} />
+                {applying ? 'Compiling Preview…' : 'Fast-Track to Lab'}
+              </button>
+            </div>
+          </div>
+        )}
         {showOverlay && parsed?.kind === 'worksheet_followup' && (() => {
           const tier = formatChallengeTierMeta(parsed.mode);
           return (

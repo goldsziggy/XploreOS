@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite --port 5174",
     "build": "tsc && vite build",
-    "test": "tsx --test src/hooks/useColorScheme.test.ts src/utils/pinned-tiles.test.ts src/utils/command-parser.test.ts src/utils/ui-alignment.test.ts src/components/GrokbotOnboardingWizard.test.ts"
+    "test": "tsx --test src/hooks/useColorScheme.test.ts src/utils/pinned-tiles.test.ts src/utils/command-parser.test.ts src/utils/ui-alignment.test.ts src/utils/gateway-segments.test.ts src/components/GrokbotOnboardingWizard.test.ts"
   },
   "dependencies": {
     "@xploreos/shared": "workspace:*",

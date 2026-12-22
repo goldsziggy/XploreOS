@@ -1,4 +1,10 @@
-import type { CanonicalFollowUpMode, GatewayTileId, ThermalProfile } from '@xploreos/shared';
+import type {
+  CanonicalFollowUpMode,
+  GatewayTileId,
+  ThermalProfile,
+  WorksheetLengthChoice,
+  WorksheetVisualScaffoldChoice,
+} from '@xploreos/shared';
 
 export interface CommandChildInfo {
   id: string;
@@ -96,6 +102,19 @@ export interface WorksheetFollowupCommandResult {
   childName: string;
 }
 
+export interface WorksheetGenerateCommandResult {
+  kind: 'worksheet_generate';
+  title: string;
+  subtitle: string;
+  childId?: string;
+  childName: string;
+  prompt: string;
+  length: WorksheetLengthChoice;
+  visualModel: WorksheetVisualScaffoldChoice;
+  mcpPreview: string;
+  commandText: string;
+}
+
 export type ParsedCommandResult =
   | {
       kind: 'mutation';
@@ -112,7 +131,8 @@ export type ParsedCommandResult =
       openGrokbotAuth?: boolean;
     }
   | CurriculumCommandResult
-  | WorksheetFollowupCommandResult;
+  | WorksheetFollowupCommandResult
+  | WorksheetGenerateCommandResult;
 
 export interface JumpSuggestion {
   id: string;
@@ -128,18 +148,18 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   {
     id: 'grokbot-login',
     label: 'Open GrokBot Sign-In',
-    subtitle: 'Ask Compass · Guided Setup & App Auth',
+    subtitle: 'Ask Compass · Safety, Skills & Guided Auth',
     tileId: 'ask-compass',
-    tab: 'setup',
+    tab: 'safety_skills',
     openGrokbotAuth: true,
     keywords: ['grokbot', 'compass', 'login', 'sign in', 'signin', 'auth', 'cli', 'vnc', 'session'],
   },
   {
     id: 'screen-time-overrides',
-    label: 'Screen Time & Master Overrides',
+    label: 'Screen Time & Live Controls',
     subtitle: 'Free Explore, Bedtime & Time-Up',
     tileId: 'screen-time',
-    tab: 'overrides',
+    tab: 'live_controls',
     keywords: ['screen', 'time', 'override', 'free explore', 'bedtime', 'limit', 'pause', 'resume', 'lock'],
   },
   {
@@ -147,47 +167,47 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
     label: 'Piggy Bank & Coins',
     subtitle: 'Grant rewards, quests & ledger',
     tileId: 'piggy-bank',
-    tab: 'grant',
+    tab: 'coins_ledger',
     keywords: ['piggy', 'bank', 'coin', 'coins', 'reward', 'bonus', 'ledger', 'quest', 'postcard'],
   },
   {
     id: 'today-school',
     label: 'Today & School',
-    subtitle: 'Review queue, checklist, typing & records',
+    subtitle: 'Guided review deck & active desk queue',
     tileId: 'today-school',
-    tab: 'review',
-    keywords: ['school', 'homeschool', 'today', 'checklist', 'review', 'typing', 'records', 'print', 'verse'],
+    tab: 'today',
+    keywords: ['school', 'homeschool', 'today', 'checklist', 'review', 'queue', 'verse'],
   },
   {
     id: 'worksheets',
-    label: 'Worksheets & Fillable PDFs',
-    subtitle: 'Snap worksheet photo, upload PDF & adaptive follow-ups',
+    label: 'Worksheet Lab · Generate & Snap',
+    subtitle: 'Prompt to fillable PDF, snap paper photo & saved shelf',
     tileId: 'today-school',
-    tab: 'worksheets',
-    keywords: ['worksheet', 'worksheets', 'snap', 'photo', 'scan', 'fillable', 'pdf', 'acroform', 'math sheet', 'print'],
+    tab: 'worksheet_lab',
+    keywords: ['worksheet', 'worksheets', 'lab', 'snap', 'photo', 'scan', 'fillable', 'pdf', 'acroform', 'math sheet', 'print'],
   },
   {
     id: 'curriculum-store',
-    label: 'Curriculum Store',
-    subtitle: 'Year kits, courses, custom books & PDF import',
+    label: 'Curriculum Store & Plan Records',
+    subtitle: 'Year kits, courses, PDF import, typing & transcripts',
     tileId: 'today-school',
-    tab: 'store',
-    keywords: ['curriculum', 'store', 'kit', 'kits', 'course', 'courses', 'enroll', 'pdf', 'import', 'workbook', 'book'],
+    tab: 'plan_records',
+    keywords: ['curriculum', 'store', 'kit', 'kits', 'course', 'courses', 'enroll', 'pdf', 'import', 'workbook', 'book', 'records', 'transcript', 'typing'],
   },
   {
     id: 'weekly-pacing',
-    label: '41-Week Pacing',
+    label: '41-Week Pacing & Records',
     subtitle: 'Weekly schedule, vacation breaks, task load & Friday projects',
     tileId: 'today-school',
-    tab: 'pacing',
+    tab: 'plan_records',
     keywords: ['pacing', 'weeks', 'week', 'vacation', 'break', 'balance', 'load', 'calendar', 'curriculum', 'friday', 'project'],
   },
   {
     id: 'ask-compass',
-    label: 'Ask Compass & Skill Packs',
-    subtitle: 'xploreos-compass skill pack, bots, transcript, guardrails & CLI',
+    label: 'Ask Compass · Safety & Skills',
+    subtitle: 'xploreos-compass skill pack, bots, guardrails & setup',
     tileId: 'ask-compass',
-    tab: 'skill-packs',
+    tab: 'safety_skills',
     keywords: [
       'compass',
       'skill',
@@ -208,34 +228,34 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   },
   {
     id: 'games',
-    label: 'Games & App Catalog',
+    label: 'Games & App Library',
     subtitle: 'Installed apps, WebApp URL & .ZIP upload',
     tileId: 'games',
-    tab: 'catalog',
-    keywords: ['game', 'games', 'app', 'apps', 'catalog', 'zip', 'sideload', 'emu', 'emubrowser', 'retro'],
+    tab: 'library',
+    keywords: ['game', 'games', 'app', 'apps', 'catalog', 'library', 'zip', 'sideload', 'emu', 'emubrowser', 'retro'],
   },
   {
     id: 'clubhouse-mail',
-    label: 'Clubhouse Mail & Quarantine',
+    label: 'Clubhouse Mail & Hold Queue',
     subtitle: 'Held mail CDR moderation & family contacts',
     tileId: 'clubhouse-mail',
-    tab: 'quarantine',
-    keywords: ['mail', 'email', 'clubhouse', 'quarantine', 'cdr', 'contact', 'contacts', 'allowlist'],
+    tab: 'hold_queue',
+    keywords: ['mail', 'email', 'clubhouse', 'quarantine', 'hold', 'cdr', 'contact', 'contacts', 'allowlist'],
   },
   {
     id: 'theme-keys',
-    label: 'Theme, Profiles & Keys',
+    label: 'Theme, Look & Guide',
     subtitle: 'Desk theme, Light/Dark, ⌘ keys, dictation & gamepads',
     tileId: 'theme-keys',
-    tab: 'appearance',
+    tab: 'look_guide',
     keywords: ['theme', 'dark', 'light', 'appearance', 'avatar', 'child', 'profile', 'key', 'keys', 'dictation', 'gamepad', 'controller'],
   },
   {
     id: 'mac-tailscale',
-    label: 'Device Hardware, Fan & Tailscale',
+    label: 'Device Hardware, Fans & Tailscale',
     subtitle: 'CPU °C, fan profile, audio, Tailscale & logs',
     tileId: 'mac-tailscale',
-    tab: 'hardware',
+    tab: 'hardware_fans',
     keywords: ['device', 'machine', 'hardware', 'fan', 'thermal', 'temp', 'cpu', 'quiet', 'balanced', 'cool', 'tailscale', 'wifi', 'volume', 'brightness', 'logs', 'cert', 'tls'],
   },
 ];
@@ -293,9 +313,9 @@ export function parseGatewayCommand(
     return {
       kind: 'navigate',
       title: 'Open GrokBot App Sign-In',
-      subtitle: 'Jump to Ask Compass → Setup and open guided sign-in modal',
+      subtitle: 'Jump to Ask Compass → Safety & Skills and open guided sign-in modal',
       tileId: 'ask-compass',
-      tab: 'setup',
+      tab: 'safety_skills',
       openGrokbotAuth: true,
     };
   }
@@ -303,6 +323,10 @@ export function parseGatewayCommand(
   // 1b. Adaptive Fillable PDF Worksheet Follow-Up ("Make Leo a Next Challenge PDF...", "reinforcing 8+7")
   const worksheetFollowup = parseWorksheetFollowupCommand(input, context);
   if (worksheetFollowup) return worksheetFollowup;
+
+  // 1b2. Prompt-to-Worksheet Fast-Track ("Make Leo a 10-question dinosaur bridging-ten worksheet")
+  const worksheetGenerate = parseWorksheetGenerateCommand(input, context);
+  if (worksheetGenerate) return worksheetGenerate;
 
   // 1c. Curriculum Store & 41-Week Pacing (Plane B `mcp:parent_store` staged proposals)
   const curriculum = parseCurriculumCommand(input, context);
@@ -685,10 +709,8 @@ export function parseWorksheetFollowupCommand(
     );
   const standaloneReinforce = /^\s*reinforc(?:e|ing)\s+\S+/i.test(input);
   const mentionsChallengeMode = easierIntent || harderIntent || sameIntent || standaloneReinforce;
-  const mentionsCreateIntent =
-    /\b(make|generate|create|build|give|assign|draft|prep|prepare)\b/i.test(input);
 
-  if (!standaloneReinforce && (!mentionsWorksheet || (!mentionsChallengeMode && !mentionsCreateIntent))) {
+  if (!standaloneReinforce && (!mentionsWorksheet || !mentionsChallengeMode)) {
     return null;
   }
   // Avoid matching generic "open worksheets" or "import pdf" navigation/curriculum phrases
@@ -730,6 +752,92 @@ export function parseWorksheetFollowupCommand(
     commandText: input,
     profileId: target.id,
     childName: target.displayName,
+  };
+}
+
+function inferWorksheetLength(input: string): WorksheetLengthChoice {
+  const m = input.match(
+    /\b(\d{1,2})\s*-?\s*(?:questions?|problems?|items?|sums?|exercises?|prompts?|q)\b/i
+  );
+  if (!m) return 10;
+  const n = Number.parseInt(m[1], 10);
+  if (!Number.isFinite(n)) return 10;
+  if (n <= 7) return 5;
+  if (n >= 13) return 15;
+  return 10;
+}
+
+function inferWorksheetVisualModel(input: string): WorksheetVisualScaffoldChoice {
+  if (/\b(ten[\s-]*frames?|10[\s-]*frames?|bridging[\s-]*ten|make[\s-]*ten|bridge[\s-]*ten)\b/i.test(input)) {
+    return 'ten_frame';
+  }
+  if (/\b(number[\s-]*line|hop[\s-]*line|hops)\b/i.test(input)) {
+    return 'number_line';
+  }
+  if (/\b(state[\s-]*map|map\s+callout|geography\s+map|capitals?|borders?|map)\b/i.test(input)) {
+    return 'state_map';
+  }
+  if (/\b(base[\s-]*ten|base[\s-]*10|place[\s-]*value|regroup(?:ing)?|tens\s+and\s+ones)\b/i.test(input)) {
+    return 'base_ten';
+  }
+  if (/\b(word[\s-]*bank|vocab(?:ulary)?|spelling|phonics|sight\s+words?)\b/i.test(input)) {
+    return 'word_bank';
+  }
+  return 'auto';
+}
+
+export function formatVisualModelLabel(model: WorksheetVisualScaffoldChoice): string {
+  switch (model) {
+    case 'ten_frame':
+      return '10-Frame';
+    case 'number_line':
+      return 'Number Line';
+    case 'state_map':
+      return 'State Map';
+    case 'base_ten':
+      return 'Base-10';
+    case 'word_bank':
+      return 'Word Bank';
+    default:
+      return 'Auto Visuals';
+  }
+}
+
+export function parseWorksheetGenerateCommand(
+  rawInput: string,
+  context: CommandContext
+): WorksheetGenerateCommandResult | null {
+  const input = rawInput.trim();
+  if (!input) return null;
+
+  const mentionsWorksheet =
+    /\b(worksheet|math\s+sheet|practice\s+sheet|vocab(?:ulary)?\s+sheet|geography\s+sheet|reading\s+sheet|spelling\s+sheet|phonics\s+sheet|fillable\s+pdf|math\s+pdf|pdf|sheet)\b/i.test(
+      input
+    );
+  const mentionsCreateIntent =
+    /\b(make|generate|create|build|write|draft|prep|prepare|design|compile|give)\b/i.test(input);
+  const blockedNavigation = /\b(open|show|go\s+to|import|enroll)\b/i.test(input);
+
+  if (!mentionsWorksheet || !mentionsCreateIntent || blockedNavigation) {
+    return null;
+  }
+
+  const target = matchTargetChild(input, context);
+  const length = inferWorksheetLength(input);
+  const visualModel = inferWorksheetVisualModel(input);
+  const visualLabel = formatVisualModelLabel(visualModel);
+
+  return {
+    kind: 'worksheet_generate',
+    title: `Fast-Track ${length}-Question Worksheet for ${target.displayName}`,
+    subtitle: `Compass compiles a fillable PDF + Answer Key (${visualLabel}) → Step 2 Preview`,
+    childId: target.id,
+    childName: target.displayName,
+    prompt: input,
+    length,
+    visualModel,
+    mcpPreview: `worksheet.generate_from_prompt(child="${target.displayName}", length=${length}, visual="${visualModel}")`,
+    commandText: input,
   };
 }
 

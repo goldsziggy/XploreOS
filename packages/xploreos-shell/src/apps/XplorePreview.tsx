@@ -655,6 +655,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     const renderTaskRef = useRef<RenderTask | null>(null);
     const fieldElRefs = useRef<Map<string, HTMLElement>>(new Map());
     const autosaveTimerRef = useRef<number | null>(null);
+    const progressTimerRef = useRef<number | null>(null);
     const toastTimerRef = useRef<number | null>(null);
     const openedAtRef = useRef<number>(Date.now());
     const dirtyRef = useRef<boolean>(false);
@@ -664,6 +665,8 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     scratchRef.current = scratchByPage;
     const worksheetRef = useRef<WorksheetDocument | null>(worksheet);
     worksheetRef.current = worksheet;
+    const focusedFieldIdRef = useRef<string | null>(focusedFieldId);
+    focusedFieldIdRef.current = focusedFieldId;
     const appliedCommandIdsRef = useRef<Set<string>>(new Set());
     const lastMenuNonceRef = useRef<number>(0);
     const lastDictationNonceRef = useRef<number>(0);
@@ -686,6 +689,8 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       const list = worksheet?.fields && worksheet.fields.length > 0 ? worksheet.fields : extractedFields;
       return [...list].sort((a, b) => a.page - b.page || a.tabOrder - b.tabOrder || a.index - b.index);
     }, [worksheet?.fields, extractedFields]);
+    const allFieldsRef = useRef<WorksheetFieldSpec[]>(allFields);
+    allFieldsRef.current = allFields;
 
     const pageFields = useMemo(
       () => allFields.filter((f) => f.page === currentPage),
@@ -730,6 +735,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       return () => {
         stopAllSpeech();
         if (autosaveTimerRef.current !== null) window.clearTimeout(autosaveTimerRef.current);
+        if (progressTimerRef.current !== null) window.clearTimeout(progressTimerRef.current);
         if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
         try {
           renderTaskRef.current?.cancel();
@@ -742,6 +748,16 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
         }
       };
     }, []);
+
+    // Cancel any queued progress telemetry when switching worksheets
+    useEffect(() => {
+      return () => {
+        if (progressTimerRef.current !== null) {
+          window.clearTimeout(progressTimerRef.current);
+          progressTimerRef.current = null;
+        }
+      };
+    }, [worksheet?.id]);
 
     // Stop local talk flag when shell dictation settles
     useEffect(() => {
@@ -798,6 +814,10 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
 
     // ---------------- Document Loader ----------------
     const loadPdfBytes = useCallback(async (bytes: Uint8Array, linkedWorksheet: WorksheetDocument | null, filename: string) => {
+      if (progressTimerRef.current !== null) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
       if (loadingTaskRef.current) {
         void loadingTaskRef.current.destroy();
         loadingTaskRef.current = null;
@@ -1034,6 +1054,56 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       img.src = savedUrl;
     }, [currentPage, basePageSize.width, basePageSize.height, worksheet?.id]);
 
+    // ---------------- Live Box X/Y Progress Telemetry ----------------
+    const emitWorksheetProgress = useCallback(
+      (overrideValues?: Record<string, string>, overrideActiveFieldId?: string | null) => {
+        const ws = worksheetRef.current;
+        if (!ws) return;
+        const fields = allFieldsRef.current;
+        const vals = overrideValues ?? valuesRef.current;
+        const filledFieldCount = fields.filter((f) => (vals[f.id] ?? '').trim().length > 0).length;
+        const totalFieldCount = fields.length;
+        const activeId =
+          overrideActiveFieldId !== undefined ? overrideActiveFieldId : focusedFieldIdRef.current;
+        const activeField = activeId ? fields.find((f) => f.id === activeId) : null;
+        const payload: {
+          filledFieldCount: number;
+          totalFieldCount: number;
+          activeFieldIndex?: number;
+        } = {
+          filledFieldCount,
+          totalFieldCount,
+          ...(activeField ? { activeFieldIndex: activeField.index } : {}),
+        };
+        try {
+          void agentFetch(`${AGENT_HTTP}/api/kid/worksheets/${encodeURIComponent(ws.id)}/progress`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          }).catch(() => {
+            // Best-effort live telemetry: never disrupt offline or save flows
+          });
+        } catch {
+          // Best-effort live telemetry: silently swallow synchronous errors
+        }
+      },
+      []
+    );
+
+    const scheduleProgressEmit = useCallback(
+      (overrideValues?: Record<string, string>, overrideActiveFieldId?: string | null) => {
+        if (!worksheetRef.current) return;
+        if (progressTimerRef.current !== null) {
+          window.clearTimeout(progressTimerRef.current);
+        }
+        progressTimerRef.current = window.setTimeout(() => {
+          progressTimerRef.current = null;
+          emitWorksheetProgress(overrideValues, overrideActiveFieldId);
+        }, 350);
+      },
+      [emitWorksheetProgress]
+    );
+
     // ---------------- Save & Submit Persistence ----------------
     const persistSave = useCallback(
       async (opts?: { silent?: boolean }) => {
@@ -1045,6 +1115,11 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
           }
           return true;
         }
+        if (progressTimerRef.current !== null) {
+          window.clearTimeout(progressTimerRef.current);
+          progressTimerRef.current = null;
+        }
+        emitWorksheetProgress();
         setSaving(true);
         try {
           const res = await agentFetch(`${AGENT_HTTP}/api/kid/worksheets/${encodeURIComponent(ws.id)}/save`, {
@@ -1075,7 +1150,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
         }
         return false;
       },
-      [showLocalToast]
+      [emitWorksheetProgress, showLocalToast]
     );
 
     const scheduleAutosave = useCallback(() => {
@@ -1097,6 +1172,10 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
         autosaveTimerRef.current = null;
+      }
+      if (progressTimerRef.current !== null) {
+        window.clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
       }
       const elapsedSeconds = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
       try {
@@ -1142,11 +1221,13 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     // ---------------- Field Value Mutations & Undo ----------------
     const updateFieldValue = useCallback(
       (fieldId: string, nextVal: string, recordUndo = true) => {
+        const oldVal = valuesRef.current[fieldId] ?? '';
+        const nextValues = oldVal === nextVal ? valuesRef.current : { ...valuesRef.current, [fieldId]: nextVal };
         setValues((prev) => {
-          const oldVal = prev[fieldId] ?? '';
-          if (oldVal === nextVal) return prev;
+          const prevVal = prev[fieldId] ?? '';
+          if (prevVal === nextVal) return prev;
           if (recordUndo) {
-            setUndoStack((u) => [...u.slice(-39), { kind: 'field', fieldId, prevValue: oldVal }]);
+            setUndoStack((u) => [...u.slice(-39), { kind: 'field', fieldId, prevValue: prevVal }]);
           }
           return { ...prev, [fieldId]: nextVal };
         });
@@ -1154,8 +1235,9 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
           setPulsingField(null);
         }
         scheduleAutosave();
+        scheduleProgressEmit(nextValues, fieldId);
       },
-      [pulsingField?.fieldId, scheduleAutosave]
+      [pulsingField?.fieldId, scheduleAutosave, scheduleProgressEmit]
     );
 
     const handleUndo = useCallback(() => {
@@ -1164,8 +1246,10 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
         if (prev.length === 0) return prev;
         const last = prev[prev.length - 1];
         if (last.kind === 'field') {
+          const nextValues = { ...valuesRef.current, [last.fieldId]: last.prevValue };
           setValues((curr) => ({ ...curr, [last.fieldId]: last.prevValue }));
           scheduleAutosave();
+          scheduleProgressEmit(nextValues, last.fieldId);
         } else {
           setScratchByPage((curr) => {
             const next = { ...curr };
@@ -1189,7 +1273,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
         }
         return prev.slice(0, -1);
       });
-    }, [currentPage, scheduleAutosave]);
+    }, [currentPage, scheduleAutosave, scheduleProgressEmit]);
 
     // ---------------- Scratchwork Pencil / Eraser Drawing ----------------
     const getScratchPoint = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {

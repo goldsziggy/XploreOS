@@ -4,11 +4,11 @@ export const PINNED_TILES_STORAGE_KEY = 'xploreos-gateway-pinned';
 export const MAX_PINNED_TILES = 3;
 
 export const GATEWAY_TILE_IDS: readonly GatewayTileId[] = [
-  'screen-time',
-  'piggy-bank',
   'today-school',
   'ask-compass',
   'games',
+  'screen-time',
+  'piggy-bank',
   'clubhouse-mail',
   'theme-keys',
   'mac-tailscale',

@@ -1,5 +1,9 @@
-import type { GatewayTileId } from '@xploreos/shared';
-import { resolveVisualTheme, VISUAL_THEME_META } from '@xploreos/shared';
+import {
+  GATEWAY_SEGMENT_CONFIG,
+  resolveVisualTheme,
+  VISUAL_THEME_META,
+  type GatewayTileId,
+} from '@xploreos/shared';
 import type { AdminOverview, DashboardChild, HomeschoolDaySummary } from '../api';
 
 export type TileAccent = 'purple' | 'emerald' | 'amber' | 'blue' | 'sky' | 'rose' | 'teal';
@@ -24,14 +28,8 @@ const ASK_COMPASS_META: GatewayTileMeta = {
   title: 'Ask Compass',
   shortTitle: 'Compass',
   accent: 'blue',
-  shortcut: '4',
-  pivots: [
-    { id: 'setup', label: 'Setup' },
-    { id: 'skill-packs', label: 'Skill Packs' },
-    { id: 'transcript', label: 'Transcript' },
-    { id: 'guardrails', label: 'Guardrails' },
-    { id: 'terminal', label: 'Terminal' },
-  ],
+  shortcut: '2',
+  pivots: GATEWAY_SEGMENT_CONFIG.ask_compass.segments,
 };
 
 export function formatShortSkillPackVersion(version?: string | null): string {
@@ -43,59 +41,39 @@ export function formatShortSkillPackVersion(version?: string | null): string {
 }
 
 export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
+  'today-school': {
+    id: 'today-school',
+    title: 'Today & School',
+    shortTitle: 'School',
+    accent: 'amber',
+    shortcut: '1',
+    pivots: GATEWAY_SEGMENT_CONFIG.today_school.segments,
+  },
+  'ask-compass': ASK_COMPASS_META,
+  'ask-sparky': ASK_COMPASS_META,
+  games: {
+    id: 'games',
+    title: 'Games & Apps',
+    shortTitle: 'Games',
+    accent: 'sky',
+    shortcut: '3',
+    pivots: GATEWAY_SEGMENT_CONFIG.games_apps.segments,
+  },
   'screen-time': {
     id: 'screen-time',
     title: 'Screen Time',
     shortTitle: 'Screen',
     accent: 'purple',
-    shortcut: '1',
-    pivots: [
-      { id: 'overrides', label: 'Overrides' },
-      { id: 'limits', label: 'Limits' },
-      { id: 'schedule', label: 'Schedule' },
-    ],
+    shortcut: '4',
+    pivots: GATEWAY_SEGMENT_CONFIG.screen_time.segments,
   },
   'piggy-bank': {
     id: 'piggy-bank',
     title: 'Piggy Bank',
     shortTitle: 'Coins',
     accent: 'emerald',
-    shortcut: '2',
-    pivots: [
-      { id: 'grant', label: 'Grant Coins' },
-      { id: 'quests', label: 'Quests' },
-      { id: 'ledger', label: 'Ledger' },
-    ],
-  },
-  'today-school': {
-    id: 'today-school',
-    title: 'Today & School',
-    shortTitle: 'School',
-    accent: 'amber',
-    shortcut: '3',
-    pivots: [
-      { id: 'store', label: 'Store' },
-      { id: 'pacing', label: 'Pacing' },
-      { id: 'review', label: 'Review' },
-      { id: 'worksheets', label: 'Worksheets' },
-      { id: 'checklist', label: 'Checklist' },
-      { id: 'typing', label: 'Typing' },
-      { id: 'records', label: 'Records' },
-    ],
-  },
-  'ask-compass': ASK_COMPASS_META,
-  'ask-sparky': ASK_COMPASS_META,
-  games: {
-    id: 'games',
-    title: 'Games',
-    shortTitle: 'Games',
-    accent: 'sky',
     shortcut: '5',
-    pivots: [
-      { id: 'catalog', label: 'Catalog' },
-      { id: 'emu-url', label: 'EmuBrowser' },
-      { id: 'zip-upload', label: '.ZIP Upload' },
-    ],
+    pivots: GATEWAY_SEGMENT_CONFIG.piggy_bank.segments,
   },
   'clubhouse-mail': {
     id: 'clubhouse-mail',
@@ -103,10 +81,7 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     shortTitle: 'Mail',
     accent: 'rose',
     shortcut: '6',
-    pivots: [
-      { id: 'quarantine', label: 'Quarantine' },
-      { id: 'contacts', label: 'Contacts' },
-    ],
+    pivots: GATEWAY_SEGMENT_CONFIG.clubhouse_mail.segments,
   },
   'theme-keys': {
     id: 'theme-keys',
@@ -114,23 +89,15 @@ export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
     shortTitle: 'Theme',
     accent: 'teal',
     shortcut: '7',
-    pivots: [
-      { id: 'appearance', label: 'Appearance' },
-      { id: 'profile', label: 'Profiles' },
-      { id: 'input', label: 'Keys & Pads' },
-    ],
+    pivots: GATEWAY_SEGMENT_CONFIG.theme_keys.segments,
   },
   'mac-tailscale': {
     id: 'mac-tailscale',
-    title: 'Device & Tailscale',
-    shortTitle: 'Device',
+    title: 'Mac & Tailscale',
+    shortTitle: 'Mac',
     accent: 'emerald',
     shortcut: '8',
-    pivots: [
-      { id: 'hardware', label: 'Hardware & Fan' },
-      { id: 'tailscale', label: 'Tailscale' },
-      { id: 'logs', label: 'Logs & TLS' },
-    ],
+    pivots: GATEWAY_SEGMENT_CONFIG.mac_tailscale.segments,
   },
 };
 
@@ -154,7 +121,73 @@ export function computeLiveTileSummaries(params: {
   );
   const st = activeChild?.screenTime;
 
-  // 1. Screen Time
+  // 1. Today & School
+  let schoolStatus = 'Plan ready';
+  let schoolTone: TilePillTone = 'neutral';
+  let schoolAttention: 'warn' | 'danger' | undefined;
+  const schoolDefaultTab = GATEWAY_SEGMENT_CONFIG.today_school.defaultSegment;
+  if (homeschoolSummary && homeschoolSummary.pendingReview > 0) {
+    schoolStatus = `${homeschoolSummary.pendingReview} review`;
+    schoolTone = 'warn';
+    schoolAttention = 'warn';
+  } else if (homeschoolSummary && homeschoolSummary.total > 0) {
+    schoolStatus = `${homeschoolSummary.done}/${homeschoolSummary.total} done`;
+    schoolTone = homeschoolSummary.done >= homeschoolSummary.total ? 'ok' : 'neutral';
+  } else if (homeschoolSummary) {
+    schoolStatus = '0/0 done';
+  }
+
+  // 2. Ask Compass
+  const compassEnabled = overview.grokbot.config.enabled;
+  const grokSession = overview.grokbotSession;
+  const needsGrokSignIn = Boolean(
+    grokSession
+      ? grokSession.authState !== 'authenticated' &&
+          (overview.grokbot.config.mode === 'live' || grokSession.appInstalled)
+      : overview.grokbot.config.mode === 'live' && !overview.grokbot.config.hasCredentials
+  );
+  const rawAlias =
+    overview.aiConfig?.displayAlias?.trim() ||
+    overview.grokbot.activeCompanion?.displayName?.trim() ||
+    activeChild?.grokbotDisplayName?.trim() ||
+    overview.grokbot.config.displayName?.trim() ||
+    'Compass';
+  const companionName = /^sparky$/i.test(rawAlias) ? 'Compass' : rawAlias;
+  const shortAlias =
+    companionName.length > 12 ? `${companionName.slice(0, 11)}…` : companionName;
+  const shortPackVer = formatShortSkillPackVersion(overview.aiConfig?.activeSkillPackVersion);
+
+  let compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
+  let compassTone: TilePillTone = 'ok';
+  let compassAttention: 'warn' | 'danger' | undefined;
+  const compassDefaultTab = GATEWAY_SEGMENT_CONFIG.ask_compass.defaultSegment;
+  if (onboardingSkipped) {
+    compassStatus = 'Finish Setup';
+    compassTone = 'warn';
+    compassAttention = 'warn';
+  } else if (!compassEnabled) {
+    compassStatus = 'Paused';
+    compassTone = 'danger';
+    compassAttention = 'danger';
+  } else if (needsGrokSignIn) {
+    compassStatus = 'Sign-In Needed';
+    compassTone = 'warn';
+    compassAttention = 'warn';
+  } else {
+    compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
+    compassTone = 'ok';
+  }
+
+  // 3. Games & Apps
+  const visibleApps = overview.apps.filter((a) => a.visible).length;
+  const gamesSummary: LiveTileSummary = {
+    id: 'games',
+    statusText: `${overview.apps.length || visibleApps} apps`,
+    pillTone: 'neutral',
+    defaultTab: GATEWAY_SEGMENT_CONFIG.games_apps.defaultSegment,
+  };
+
+  // 4. Screen Time
   let screenStatus = `${overview.policies.dailyScreenLimitMinutes}m cap`;
   let screenTone: TilePillTone = 'neutral';
   let screenAttention: 'warn' | 'danger' | undefined;
@@ -178,84 +211,13 @@ export function computeLiveTileSummaries(params: {
     screenTone = st.remainingMinutes <= 15 ? 'warn' : 'neutral';
   }
 
-  // 2. Piggy Bank
+  // 5. Piggy Bank
   const coinCount = activeChild?.balance ?? overview.balance;
   const piggySummary: LiveTileSummary = {
     id: 'piggy-bank',
     statusText: `${coinCount} coins`,
     pillTone: 'ok',
-  };
-
-  // 3. Today & School
-  let schoolStatus = 'Plan ready';
-  let schoolTone: TilePillTone = 'neutral';
-  let schoolAttention: 'warn' | 'danger' | undefined;
-  let schoolDefaultTab = 'review';
-  if (homeschoolSummary && homeschoolSummary.pendingReview > 0) {
-    schoolStatus = `${homeschoolSummary.pendingReview} review`;
-    schoolTone = 'warn';
-    schoolAttention = 'warn';
-    schoolDefaultTab = 'review';
-  } else if (homeschoolSummary && homeschoolSummary.total > 0) {
-    schoolStatus = `${homeschoolSummary.done}/${homeschoolSummary.total} done`;
-    schoolTone = homeschoolSummary.done >= homeschoolSummary.total ? 'ok' : 'neutral';
-    schoolDefaultTab = 'checklist';
-  } else if (homeschoolSummary) {
-    schoolStatus = '0/0 done';
-    schoolDefaultTab = 'checklist';
-  }
-
-  // 4. Ask Compass
-  const compassEnabled = overview.grokbot.config.enabled;
-  const grokSession = overview.grokbotSession;
-  const needsGrokSignIn = Boolean(
-    grokSession
-      ? grokSession.authState !== 'authenticated' &&
-          (overview.grokbot.config.mode === 'live' || grokSession.appInstalled)
-      : overview.grokbot.config.mode === 'live' && !overview.grokbot.config.hasCredentials
-  );
-  const rawAlias =
-    overview.aiConfig?.displayAlias?.trim() ||
-    overview.grokbot.activeCompanion?.displayName?.trim() ||
-    activeChild?.grokbotDisplayName?.trim() ||
-    overview.grokbot.config.displayName?.trim() ||
-    'Compass';
-  const companionName = /^sparky$/i.test(rawAlias) ? 'Compass' : rawAlias;
-  const shortAlias =
-    companionName.length > 12 ? `${companionName.slice(0, 11)}…` : companionName;
-  const shortPackVer = formatShortSkillPackVersion(overview.aiConfig?.activeSkillPackVersion);
-
-  let compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
-  let compassTone: TilePillTone = 'ok';
-  let compassAttention: 'warn' | 'danger' | undefined;
-  let compassDefaultTab = 'skill-packs';
-  if (onboardingSkipped) {
-    compassStatus = 'Finish Setup';
-    compassTone = 'warn';
-    compassAttention = 'warn';
-    compassDefaultTab = 'setup';
-  } else if (!compassEnabled) {
-    compassStatus = 'Paused';
-    compassTone = 'danger';
-    compassAttention = 'danger';
-    compassDefaultTab = 'setup';
-  } else if (needsGrokSignIn) {
-    compassStatus = 'Sign-In Needed';
-    compassTone = 'warn';
-    compassAttention = 'warn';
-    compassDefaultTab = 'setup';
-  } else {
-    compassStatus = `Active · ${shortAlias} ${shortPackVer}`;
-    compassTone = 'ok';
-    compassDefaultTab = 'skill-packs';
-  }
-
-  // 5. Games
-  const visibleApps = overview.apps.filter((a) => a.visible).length;
-  const gamesSummary: LiveTileSummary = {
-    id: 'games',
-    statusText: `${overview.apps.length || visibleApps} apps`,
-    pillTone: 'neutral',
+    defaultTab: GATEWAY_SEGMENT_CONFIG.piggy_bank.defaultSegment,
   };
 
   // 6. Clubhouse Mail
@@ -267,13 +229,13 @@ export function computeLiveTileSummaries(params: {
           statusText: `${heldCount} held`,
           pillTone: 'danger',
           attention: 'danger',
-          defaultTab: 'quarantine',
+          defaultTab: GATEWAY_SEGMENT_CONFIG.clubhouse_mail.defaultSegment,
         }
       : {
           id: 'clubhouse-mail',
           statusText: 'Clear',
           pillTone: 'ok',
-          defaultTab: 'quarantine',
+          defaultTab: GATEWAY_SEGMENT_CONFIG.clubhouse_mail.defaultSegment,
         };
 
   // 7. Theme & Keys
@@ -283,9 +245,10 @@ export function computeLiveTileSummaries(params: {
     id: 'theme-keys',
     statusText: themeLabel,
     pillTone: 'neutral',
+    defaultTab: GATEWAY_SEGMENT_CONFIG.theme_keys.defaultSegment,
   };
 
-  // 8. Device & Tailscale
+  // 8. Mac & Tailscale
   const thermal = overview.thermal ?? overview.systemTelemetry?.thermal;
   const cpuTemp = thermal?.cpuTempC ?? overview.systemTelemetry?.cpuTempC ?? null;
   const primaryFan =
@@ -323,14 +286,6 @@ export function computeLiveTileSummaries(params: {
   }
 
   return {
-    'screen-time': {
-      id: 'screen-time',
-      statusText: screenStatus,
-      pillTone: screenTone,
-      attention: screenAttention,
-      defaultTab: 'overrides',
-    },
-    'piggy-bank': piggySummary,
     'today-school': {
       id: 'today-school',
       statusText: schoolStatus,
@@ -353,6 +308,14 @@ export function computeLiveTileSummaries(params: {
       defaultTab: compassDefaultTab,
     },
     games: gamesSummary,
+    'screen-time': {
+      id: 'screen-time',
+      statusText: screenStatus,
+      pillTone: screenTone,
+      attention: screenAttention,
+      defaultTab: GATEWAY_SEGMENT_CONFIG.screen_time.defaultSegment,
+    },
+    'piggy-bank': piggySummary,
     'clubhouse-mail': mailSummary,
     'theme-keys': themeSummary,
     'mac-tailscale': {
@@ -360,7 +323,7 @@ export function computeLiveTileSummaries(params: {
       statusText: macStatus,
       pillTone: macTone,
       attention: macAttention,
-      defaultTab: 'hardware',
+      defaultTab: GATEWAY_SEGMENT_CONFIG.mac_tailscale.defaultSegment,
     },
   };
 }

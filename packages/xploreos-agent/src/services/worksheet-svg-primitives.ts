@@ -1971,8 +1971,13 @@ export function renderBlueprintPreviewSvg(
             `<rect x="${ix + colW / 2 - 32}" y="${iy + 106 + yShift}" width="66" height="26" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`
           );
         } else {
+          const cleanPrompt = item.promptText.trim();
+          const maxChars = 24;
+          const displayPrompt =
+            cleanPrompt.length > maxChars ? `${cleanPrompt.slice(0, maxChars - 1).trimEnd()}…` : cleanPrompt;
+          const fontSize = displayPrompt.length <= 12 ? 20 : displayPrompt.length <= 18 ? 15 : 12.5;
           lines.push(
-            `<text x="${ix + 40}" y="${iy + 44}" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(item.promptText.slice(0, 22))}</text>`
+            `<text x="${ix + 40}" y="${iy + 44}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${fontSize}" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(displayPrompt)}</text>`
           );
           lines.push(
             `<rect x="${ix + colW - 84}" y="${iy + 18}" width="70" height="34" rx="6" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.6"/>`

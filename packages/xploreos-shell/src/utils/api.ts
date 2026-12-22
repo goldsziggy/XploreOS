@@ -59,7 +59,11 @@ export function agentFetch(input: string, init?: RequestInit): Promise<Response>
   if (shellProfileId) headers.set('x-xplore-profile', shellProfileId);
   let signal = init?.signal;
   if (!signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    signal = AbortSignal.timeout(15_000);
+    const isLongRunning =
+      /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|mcp\/|curriculum\/|grokbot\/)/i.test(
+        input
+      );
+    signal = AbortSignal.timeout(isLongRunning ? 90_000 : 15_000);
   }
   return fetch(input, { ...init, headers, signal });
 }

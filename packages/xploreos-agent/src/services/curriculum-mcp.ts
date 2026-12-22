@@ -45,13 +45,19 @@ import {
   getSocraticHintSeedForField,
   getWorksheetKidSafe,
   incrementWorksheetHintCounter,
+  listWorksheetsAdmin,
   type WorksheetStoreService,
 } from './worksheet-store.js';
 import {
+  WorksheetDeliveryTargetSchema,
+  WorksheetRefineQuickChipSchema,
+  WorksheetVisualScaffoldChoiceSchema,
   normalizeFollowUpMode,
   type CanonicalFollowUpMode,
   type WorksheetDocument,
   type WorksheetFieldSpec,
+  type WorksheetLengthChoice,
+  type WorksheetVisualScaffoldChoice,
 } from '@xploreos/shared';
 
 export const KID_PARENT_REQUEST_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
@@ -109,6 +115,9 @@ export const PARENT_STORE_TOOLS = [
   'worksheet.extract_schema',
   'worksheet.generate_followup',
   'worksheet.assign_to_today',
+  'worksheet.generate_from_prompt',
+  'worksheet.refine_blueprint',
+  'worksheet.deliver',
 ] as const;
 export type ParentStoreToolName = (typeof PARENT_STORE_TOOLS)[number];
 const PARENT_STORE_TOOL_SET = new Set<string>(PARENT_STORE_TOOLS);
@@ -2015,6 +2024,186 @@ export class CurriculumMcpHost {
           data: { worksheetDetail: detail, summary, mcpCalls },
         };
       }
+
+      case 'worksheet.generate_from_prompt': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        const prompt = String(args.prompt ?? input.commandText ?? '').trim();
+        if (!prompt) {
+          return { ok: false, error: 'Provide a prompt to generate a fillable worksheet' };
+        }
+        const rawLen = Number(args.length);
+        const length: WorksheetLengthChoice =
+          rawLen === 5 || rawLen === 10 || rawLen === 15
+            ? rawLen
+            : /\b5\s*(?:problems?|questions?|items?)\b/i.test(prompt)
+              ? 5
+              : /\b15\s*(?:problems?|questions?|items?)\b/i.test(prompt)
+                ? 15
+                : 10;
+        const visualParsed = WorksheetVisualScaffoldChoiceSchema.safeParse(args.visualModel);
+        const visualModel: WorksheetVisualScaffoldChoice = visualParsed.success ? visualParsed.data : 'auto';
+        const detail = await this.deps.worksheetService.generateWorksheet({
+          childId: profileId,
+          prompt,
+          sparkId: typeof args.sparkId === 'string' ? args.sparkId : undefined,
+          length,
+          visualModel,
+          subjectHint: typeof args.subjectHint === 'string' ? args.subjectHint : undefined,
+          rewardCoins: typeof args.rewardCoins === 'number' ? args.rewardCoins : undefined,
+        });
+        const mcpCalls = [
+          `worksheet.generate_from_prompt({ worksheetId: "${detail.worksheet.id}", length: ${length}, visualModel: "${visualModel}" })`,
+        ];
+        const summary = `Drafted fillable PDF "${detail.worksheet.title}" (${detail.worksheet.fields.length} fields) ready for Preview & Tweak.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_generate',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(
+          profileId,
+          toolName,
+          `[mcp: ${toolName}]`,
+          summary,
+          { worksheetId: detail.worksheet.id, length, visualModel },
+          staged.proposal,
+          now
+        );
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: {
+            worksheetDetail: detail,
+            fastTrackWorksheetDraft: detail,
+            summary,
+            mcpCalls,
+          },
+        };
+      }
+
+      case 'worksheet.refine_blueprint': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        let targetId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
+        if (!targetId) {
+          targetId = listWorksheetsAdmin(this.deps.sqlite, profileId)[0]?.worksheet.id ?? '';
+        }
+        if (!targetId) {
+          return { ok: false, error: 'No worksheet found to refine' };
+        }
+        const chipParsed = WorksheetRefineQuickChipSchema.safeParse(args.quickChip);
+        const tweakPrompt =
+          typeof args.tweakPrompt === 'string' && args.tweakPrompt.trim()
+            ? args.tweakPrompt.trim()
+            : typeof input.commandText === 'string' && input.commandText.trim()
+              ? input.commandText.trim()
+              : undefined;
+        const detail = await this.deps.worksheetService.refineWorksheet(targetId, {
+          tweakPrompt,
+          quickChip: chipParsed.success ? chipParsed.data : undefined,
+        });
+        if (!detail) {
+          return { ok: false, error: `Worksheet "${targetId}" not found` };
+        }
+        const mcpCalls = [
+          `worksheet.refine_blueprint({ worksheetId: "${detail.worksheet.id}"${chipParsed.success ? `, quickChip: "${chipParsed.data}"` : ''} })`,
+        ];
+        const summary = `Refined "${detail.worksheet.title}" (${detail.worksheet.fields.length} fields) and updated live PDF preview.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_refine',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(
+          profileId,
+          toolName,
+          `[mcp: ${toolName}]`,
+          summary,
+          { worksheetId: detail.worksheet.id },
+          staged.proposal,
+          now
+        );
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: {
+            worksheetDetail: detail,
+            fastTrackWorksheetDraft: detail,
+            summary,
+            mcpCalls,
+          },
+        };
+      }
+
+      case 'worksheet.deliver': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        let targetId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
+        if (!targetId) {
+          targetId = listWorksheetsAdmin(this.deps.sqlite, profileId)[0]?.worksheet.id ?? '';
+        }
+        if (!targetId) {
+          return { ok: false, error: 'No worksheet found to deliver' };
+        }
+        const deliveryParsed = WorksheetDeliveryTargetSchema.safeParse(args.delivery ?? 'assign_today');
+        if (!deliveryParsed.success) {
+          return { ok: false, error: 'Invalid delivery target (assign_today | queue_tomorrow | print_only | save_library)' };
+        }
+        const detail = await this.deps.worksheetService.deliverWorksheet(targetId, {
+          childId: profileId,
+          delivery: deliveryParsed.data,
+          rewardCoins: typeof args.rewardCoins === 'number' ? args.rewardCoins : undefined,
+          scheduledForDate: typeof args.scheduledForDate === 'string' ? args.scheduledForDate : undefined,
+        });
+        if (!detail) {
+          return { ok: false, error: `Worksheet "${targetId}" not found` };
+        }
+        const mcpCalls = [
+          `worksheet.deliver({ worksheetId: "${detail.worksheet.id}", delivery: "${deliveryParsed.data}" })`,
+        ];
+        const summary = `Delivered "${detail.worksheet.title}" (${deliveryParsed.data}).`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'worksheet_deliver',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { worksheetId: detail.worksheet.id, delivery: deliveryParsed.data },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(
+          profileId,
+          toolName,
+          `[mcp: ${toolName}]`,
+          summary,
+          { worksheetId: detail.worksheet.id, delivery: deliveryParsed.data },
+          staged.proposal,
+          now
+        );
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: { worksheetDetail: detail, summary, mcpCalls },
+        };
+      }
     }
   }
 
@@ -2052,12 +2241,12 @@ export class CurriculumMcpHost {
     const raw = commandText.trim();
     const low = raw.toLowerCase();
 
-    // Fillable worksheet follow-up & assignment commands (must precede generic "pdf" Timberdoodle match!)
+    // Fillable worksheet follow-up, prompt generation & delivery commands (must precede generic "pdf" Timberdoodle match!)
     if (
-      /\b(next\s+challenge|same\s+challenge|more\s+like\s+this|practice\s+twin|step\s*down|level\s*up|follow[- ]?up\s+pdf|follow[- ]?up\s+worksheet|another\s+worksheet|reinforce|practice\s+worksheet|worksheet\s+follow[- ]?up)\b/.test(
+      /\b(next\s+challenge|same\s+challenge|more\s+like\s+this|practice\s+twin|step\s*down|level\s*up|follow[- ]?up\s+pdf|follow[- ]?up\s+worksheet|another\s+worksheet|reinforce|worksheet\s+follow[- ]?up)\b/.test(
         low
       ) ||
-      (/\b(easier|simpler|scaffold|harder|stretch|twin|math|geography|vocabulary|map|word\s+bank)\b/.test(low) &&
+      (/\b(easier|simpler|scaffold|harder|stretch|twin)\b/.test(low) &&
         /\b(worksheet|pdf|sheet|practice|follow[- ]?up|challenge)\b/.test(low))
     ) {
       const mode: CanonicalFollowUpMode = /\b(easier|simpler|step\s*down|scaffold)\b/.test(low)
@@ -2071,6 +2260,24 @@ export class CurriculumMcpHost {
         toolName: 'worksheet.generate_followup',
         args: { mode, parentNote: raw },
       };
+    }
+    if (
+      /\b(make|create|generate|build|draft|design)\b/.test(low) &&
+      /\b(worksheet|sheet|fillable\s+pdf|practice\s+pdf)\b/.test(low) &&
+      !/\b(timberdoodle|curriculum\s+plan|maximilian)\b/.test(low)
+    ) {
+      const lenMatch = /\b(5|10|15)\s*(?:problems?|questions?|items?|sums?|words?)\b/i.exec(raw);
+      const length = lenMatch ? Number(lenMatch[1]) : 10;
+      return {
+        toolName: 'worksheet.generate_from_prompt',
+        args: { prompt: raw, length },
+      };
+    }
+    if (/\b(queue|schedule)\b/.test(low) && /\b(worksheet|pdf)\b/.test(low) && /\btomorrow\b/.test(low)) {
+      return { toolName: 'worksheet.deliver', args: { delivery: 'queue_tomorrow' } };
+    }
+    if (/\bsave\b/.test(low) && /\b(worksheet|pdf)\b/.test(low) && /\blibrary\b/.test(low)) {
+      return { toolName: 'worksheet.deliver', args: { delivery: 'save_library' } };
     }
     if (/\bassign\b/.test(low) && /\b(worksheet|pdf)\b/.test(low)) {
       return { toolName: 'worksheet.assign_to_today', args: {} };

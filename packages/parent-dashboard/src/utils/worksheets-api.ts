@@ -1,13 +1,20 @@
 import {
   normalizeFollowUpMode,
   type CanonicalFollowUpMode,
+  type ParentWorksheetDeliverRequest,
+  type ParentWorksheetGenerateRequest,
+  type ParentWorksheetRefineRequest,
   type WorksheetAdminDetail,
   type WorksheetAnswerKeyEntry,
   type WorksheetAttemptSummary,
   type WorksheetChallengeMode,
+  type WorksheetDeliveryTarget,
   type WorksheetFieldSpec,
   type WorksheetFollowUpMode,
   type WorksheetGradeBand,
+  type WorksheetLengthChoice,
+  type WorksheetSmartSpark,
+  type WorksheetVisualScaffoldChoice,
 } from '@xploreos/shared';
 import { apiRequest } from '../api';
 
@@ -192,6 +199,145 @@ export async function deleteAdminWorksheet(id: string): Promise<{ ok: boolean }>
   });
 }
 
+function unwrapWorksheetDetail(
+  raw: Partial<WorksheetAdminDetail> & { detail?: WorksheetAdminDetail }
+): WorksheetAdminDetail {
+  if (raw.detail?.worksheet) return raw.detail;
+  if (raw.worksheet) {
+    return {
+      worksheet: raw.worksheet,
+      answerKey: Array.isArray(raw.answerKey) ? raw.answerKey : [],
+      latestAttempt: raw.latestAttempt ?? null,
+      blueprint: raw.blueprint ?? null,
+      extractionEngine: raw.extractionEngine,
+      ocrEngineUsed: raw.ocrEngineUsed,
+      warnings: Array.isArray(raw.warnings) ? raw.warnings : [],
+    };
+  }
+  throw new Error('Unexpected worksheet response from daemon.');
+}
+
+export async function fetchWorksheetSparks(childId: string): Promise<WorksheetSmartSpark[]> {
+  const qs = childId ? `?childId=${encodeURIComponent(childId)}` : '';
+  const raw = await apiRequest<
+    WorksheetSmartSpark[] | { ok?: boolean; sparks?: WorksheetSmartSpark[] }
+  >(`${BASE}/sparks${qs}`);
+  if (Array.isArray(raw)) return raw;
+  return Array.isArray(raw?.sparks) ? raw.sparks : [];
+}
+
+export async function generateAdminWorksheet(
+  payload: ParentWorksheetGenerateRequest
+): Promise<WorksheetAdminDetail> {
+  const raw = await apiRequest<Partial<WorksheetAdminDetail> & { detail?: WorksheetAdminDetail }>(
+    `${BASE}/generate`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return unwrapWorksheetDetail(raw);
+}
+
+export async function refineAdminWorksheet(
+  worksheetId: string,
+  payload: Omit<ParentWorksheetRefineRequest, 'worksheetId'>
+): Promise<WorksheetAdminDetail> {
+  const raw = await apiRequest<Partial<WorksheetAdminDetail> & { detail?: WorksheetAdminDetail }>(
+    `${BASE}/${encodeURIComponent(worksheetId)}/refine`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ worksheetId, ...payload }),
+    }
+  );
+  return unwrapWorksheetDetail(raw);
+}
+
+export async function deliverAdminWorksheet(
+  worksheetId: string,
+  payload: Omit<ParentWorksheetDeliverRequest, 'worksheetId'>
+): Promise<{ ok: boolean; detail: WorksheetAdminDetail; delivery: WorksheetDeliveryTarget }> {
+  const raw = await apiRequest<
+    Partial<WorksheetAdminDetail> & {
+      ok?: boolean;
+      detail?: WorksheetAdminDetail;
+      delivery?: WorksheetDeliveryTarget;
+    }
+  >(`${BASE}/${encodeURIComponent(worksheetId)}/deliver`, {
+    method: 'POST',
+    body: JSON.stringify({ worksheetId, ...payload }),
+  });
+  return {
+    ok: raw.ok !== false,
+    detail: unwrapWorksheetDetail(raw),
+    delivery: raw.delivery ?? payload.delivery,
+  };
+}
+
+export async function cloneAdminWorksheet(
+  worksheetId: string,
+  payload: { targetChildId: string; title?: string; gradeBand?: WorksheetGradeBand }
+): Promise<WorksheetAdminDetail> {
+  const raw = await apiRequest<Partial<WorksheetAdminDetail> & { detail?: WorksheetAdminDetail }>(
+    `${BASE}/${encodeURIComponent(worksheetId)}/clone`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return unwrapWorksheetDetail(raw);
+}
+
+/**
+ * Natural-language prompt-to-worksheet generator used by CommandPill Fast-Track (Mock 29):
+ * Tries `/api/admin/mcp/command` (`worksheet.generate_from_prompt`) first, then falls back
+ * directly to `POST /api/admin/worksheets/generate`.
+ */
+export async function runWorksheetGenerateCommand(params: {
+  childId: string;
+  prompt: string;
+  length?: WorksheetLengthChoice;
+  visualModel?: WorksheetVisualScaffoldChoice;
+}): Promise<WorksheetAdminDetail> {
+  const length: WorksheetLengthChoice = params.length ?? 10;
+  const visualModel: WorksheetVisualScaffoldChoice = params.visualModel ?? 'auto';
+
+  try {
+    const mcpRes = await apiRequest<
+      Partial<WorksheetAdminDetail> & {
+        ok?: boolean;
+        detail?: WorksheetAdminDetail;
+      }
+    >('/api/admin/mcp/command', {
+      method: 'POST',
+      body: JSON.stringify({
+        profileId: params.childId,
+        childId: params.childId,
+        commandText: params.prompt,
+        toolName: 'worksheet.generate_from_prompt',
+        args: {
+          childId: params.childId,
+          prompt: params.prompt,
+          length,
+          visualModel,
+        },
+      }),
+    });
+    if (mcpRes.detail?.worksheet || mcpRes.worksheet) {
+      return unwrapWorksheetDetail(mcpRes);
+    }
+  } catch {
+    // Fallback to direct prompt-to-worksheet generation endpoint below.
+  }
+
+  return generateAdminWorksheet({
+    childId: params.childId,
+    prompt: params.prompt,
+    length,
+    visualModel,
+  });
+}
+
 /**
  * Natural-language follow-up helper used by CommandPill:
  * Tries `/api/admin/mcp/command` first; falls back to generating from the child's
@@ -263,8 +409,17 @@ export function withDashboardToken(url: string): string {
   }
 }
 
-export function worksheetPageImageUrl(id: string, pageIndex = 0): string {
-  return withDashboardToken(`${BASE}/${encodeURIComponent(id)}/page/${pageIndex}.png`);
+export function worksheetPageImageUrl(
+  id: string,
+  pageIndex = 0,
+  cacheBust?: string | number
+): string {
+  const base = `${BASE}/${encodeURIComponent(id)}/page/${pageIndex}.png`;
+  const withBust =
+    cacheBust !== undefined && cacheBust !== ''
+      ? `${base}?v=${encodeURIComponent(String(cacheBust))}`
+      : base;
+  return withDashboardToken(withBust);
 }
 
 export function worksheetPdfUrl(id: string): string {

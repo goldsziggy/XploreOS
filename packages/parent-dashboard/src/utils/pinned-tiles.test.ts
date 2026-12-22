@@ -28,8 +28,9 @@ function createMemoryStorage(initial: Record<string, string> = {}): StorageLike 
 }
 
 describe('pinned-tiles & ask-compass route utilities', () => {
-  it('uses ask-compass as canonical Hub Tile #4 and default pin', () => {
-    assert.equal(GATEWAY_TILE_IDS[3], 'ask-compass');
+  it('uses ask-compass as canonical Hub tile (Mock 29 order) and default pin', () => {
+    assert.equal(GATEWAY_TILE_IDS[0], 'today-school');
+    assert.equal(GATEWAY_TILE_IDS[1], 'ask-compass');
     assert.equal(GATEWAY_TILE_IDS.includes('ask-sparky'), false);
     assert.deepEqual([...DEFAULT_PINNED_TILES], ['screen-time', 'ask-compass']);
   });
@@ -83,14 +84,14 @@ describe('pinned-tiles & ask-compass route utilities', () => {
     assert.deepEqual(loadPinnedTiles(storage), ['screen-time', 'ask-compass']);
   });
 
-  it('parses & redirects legacy #/tile/ask-sparky and #tile=ask-sparky hashes to ask-compass', () => {
+  it('parses & redirects legacy #/tile/ask-sparky and #tile=ask-sparky hashes to ask-compass v0.9 segments', () => {
     assert.deepEqual(parseGatewayHash('#/tile/ask-sparky'), {
       tileId: 'ask-compass',
-      tab: 'skill-packs',
+      tab: 'safety_skills',
     });
     assert.deepEqual(parseGatewayHash('#/tile/ask-sparky/setup'), {
       tileId: 'ask-compass',
-      tab: 'setup',
+      tab: 'safety_skills',
     });
     assert.deepEqual(parseGatewayHash('#/tile/ask-sparky?tab=transcript'), {
       tileId: 'ask-compass',
@@ -98,18 +99,18 @@ describe('pinned-tiles & ask-compass route utilities', () => {
     });
     assert.deepEqual(parseGatewayHash('#tile=ask-sparky&tab=bots'), {
       tileId: 'ask-compass',
-      tab: 'skill-packs',
+      tab: 'safety_skills',
     });
     assert.deepEqual(parseGatewayHash('#tile=ask-sparky&tab=grokbot-auth'), {
       tileId: 'ask-compass',
-      tab: 'setup',
+      tab: 'safety_skills',
     });
     assert.deepEqual(parseGatewayHash('#tile=ask-compass&tab=skill-packs'), {
       tileId: 'ask-compass',
-      tab: 'skill-packs',
+      tab: 'safety_skills',
     });
-    assert.equal(buildGatewayHash('ask-sparky', 'bots'), '#tile=ask-compass&tab=skill-packs');
-    assert.equal(buildGatewayHash('ask-compass', 'guardrails'), '#tile=ask-compass&tab=guardrails');
+    assert.equal(buildGatewayHash('ask-sparky', 'bots'), '#tile=ask-compass&tab=safety_skills');
+    assert.equal(buildGatewayHash('ask-compass', 'guardrails'), '#tile=ask-compass&tab=safety_skills');
   });
 
   it('sanitizes duplicates, invalid IDs, and arrays exceeding max 3', () => {

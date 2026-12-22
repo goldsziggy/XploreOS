@@ -613,6 +613,7 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'CURRICULUM_UPDATED',
   'MCP_PROPOSAL_UPDATED',
   'WORKSHEET_UPDATED',
+  'WORKSHEET_PROGRESS',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -1786,6 +1787,8 @@ const worksheetService = new WorksheetStoreService({
     const child = getChild(sqlite, childId);
     return child ? { displayName: child.displayName, theme: child.theme } : null;
   },
+  getChildGrades: (childId) => getGrades(sqlite, childId),
+  isAiPaused: () => !grokbotBridge.getPublicConfig().enabled,
   payWorksheetCoins: (childId, coins, note) =>
     withEconomyChild(childId, () => {
       const balance = bridge.addLedgerEntry(coins, 'WORKSHEET_APPROVED', note, 'xplore-preview');
@@ -1803,7 +1806,7 @@ const worksheetService = new WorksheetStoreService({
     const res = await grokbotBridge.runStructuredParentPrompt({
       profileId: sessionChildId,
       prompt,
-      timeoutMs: 45_000,
+      timeoutMs: 65_000,
     });
     if (!res.ok) {
       console.warn(`[worksheet-grokbot] runStructuredParentPrompt failed (${res.engineUsed}, ${res.durationMs}ms): ${res.error ?? 'unknown'}`);
@@ -1812,6 +1815,7 @@ const worksheetService = new WorksheetStoreService({
     return res.rawReply;
   },
 });
+void worksheetService.promoteQueuedForToday().catch(() => {});
 
 const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
   sqlite,
@@ -5346,6 +5350,9 @@ function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, pa
       res.data && 'worksheetDetail' in res.data
         ? {
             worksheetDetail: res.data.worksheetDetail,
+            ...('fastTrackWorksheetDraft' in res.data
+              ? { fastTrackWorksheetDraft: res.data.fastTrackWorksheetDraft }
+              : {}),
             summary: res.data.summary,
             mcpCalls: res.data.mcpCalls,
           }

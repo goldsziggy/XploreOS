@@ -5,6 +5,7 @@ import {
   PIN_KEYPAD_CELLS,
   PIN_MAX_LENGTH,
   PIN_MIN_LENGTH,
+  type ActiveWorksheetProgressEvent,
   type DeviceControlsState,
   type DeviceTlsInfo,
   type GatewayTileId,
@@ -15,6 +16,8 @@ import {
 } from '@xploreos/shared';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import './styles/auth-keypad.css';
+import './styles/gateway.css';
+import './styles/today-school-v09.css';
 import {
   adjustCoins,
   AdminAuthError,
@@ -141,6 +144,11 @@ export default function App() {
     detail: WorksheetAdminDetail;
     childName: string;
   } | null>(null);
+  const [liveWorksheetProgress, setLiveWorksheetProgress] = useState<
+    Record<string, ActiveWorksheetProgressEvent>
+  >({});
+  const [fastTrackWorksheet, setFastTrackWorksheet] = useState<WorksheetAdminDetail | null>(null);
+  const [pendingReviewOverride, setPendingReviewOverride] = useState<number | null>(null);
   const [grokbotOnboardingSkipped, setGrokbotOnboardingSkipped] = useState<boolean>(() =>
     loadGrokbotOnboardingSkipped()
   );
@@ -228,7 +236,10 @@ export default function App() {
       }
       if (resolvedChildId) {
         void fetchHomeschoolDaySummary(resolvedChildId)
-          .then((summary) => setHomeschoolSummary(summary))
+          .then((summary) => {
+            setHomeschoolSummary(summary);
+            setPendingReviewOverride(null);
+          })
           .catch(() => undefined);
       }
     } catch (err) {
@@ -378,6 +389,13 @@ export default function App() {
             return;
           }
         }
+        if (type === 'WORKSHEET_PROGRESS' && parsed.progress && typeof parsed.progress === 'object') {
+          const p = parsed.progress as ActiveWorksheetProgressEvent;
+          if (p.worksheetId) {
+            setLiveWorksheetProgress((prev) => ({ ...prev, [p.worksheetId]: p }));
+          }
+          return;
+        }
         if (type) {
           scheduleOverviewRefresh();
         }
@@ -478,15 +496,31 @@ export default function App() {
   const activeChild =
     childrenList.find((child) => child.id === selectedChildId) ?? childrenList[0];
 
+  const effectiveHomeschoolSummary = useMemo(
+    () =>
+      homeschoolSummary
+        ? {
+            ...homeschoolSummary,
+            pendingReview:
+              pendingReviewOverride !== null
+                ? pendingReviewOverride
+                : homeschoolSummary.pendingReview,
+          }
+        : pendingReviewOverride !== null
+          ? { done: 0, total: 0, pendingReview: pendingReviewOverride }
+          : null,
+    [homeschoolSummary, pendingReviewOverride]
+  );
+
   const tileSummaries = useMemo(
     () =>
       computeLiveTileSummaries({
         overview,
         activeChild,
-        homeschoolSummary,
+        homeschoolSummary: effectiveHomeschoolSummary,
         onboardingSkipped: grokbotOnboardingSkipped,
       }),
-    [overview, activeChild, homeschoolSummary, grokbotOnboardingSkipped]
+    [overview, activeChild, effectiveHomeschoolSummary, grokbotOnboardingSkipped]
   );
 
   const controls = overview.deviceControls ?? {
@@ -629,7 +663,7 @@ export default function App() {
   );
 
   const handlePrintRecords = useCallback(() => {
-    navigateTo('today-school', 'records');
+    navigateTo('today-school', 'plan_records');
     window.setTimeout(() => {
       document.body.classList.add('printing-records');
       window.print();
@@ -1029,6 +1063,10 @@ export default function App() {
             activeChild={activeChild}
             selectedChildId={selectedChildId}
             childrenList={childrenList}
+            homeschoolSummary={effectiveHomeschoolSummary}
+            liveWorksheetProgress={liveWorksheetProgress}
+            fastTrackWorksheet={fastTrackWorksheet}
+            onboardingSkipped={grokbotOnboardingSkipped}
             connected={connected}
             lastUpdated={lastUpdated}
             tls={overview.tls ?? signInTls}
@@ -1039,6 +1077,8 @@ export default function App() {
             onSelectTab={(tabId) => navigateTo(route.tileId, tabId)}
             onNavigateTo={navigateTo}
             onOnboardingSkipChanged={setGrokbotOnboardingSkipped}
+            onConsumeFastTrackDraft={() => setFastTrackWorksheet(null)}
+            onPendingReviewCountChange={setPendingReviewOverride}
             onTogglePin={handleTogglePin}
             onSelectChild={handleSelectChild}
             onControlsUpdated={updateControlsState}
@@ -1064,6 +1104,10 @@ export default function App() {
             childName: childName ?? activeChild?.displayName ?? 'Explorer',
           })
         }
+        onFastTrackWorksheet={(detail) => {
+          setFastTrackWorksheet(detail);
+          navigateTo('today-school', 'worksheet_lab');
+        }}
       />
 
       {/* CommandPill Adaptive Worksheet Blueprint Preview Modal */}

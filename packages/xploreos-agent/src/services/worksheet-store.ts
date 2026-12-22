@@ -17,7 +17,10 @@ import {
   WorksheetFieldSpecSchema,
   WorksheetGradeBandSchema,
   normalizeFollowUpMode,
+  type ActiveWorksheetProgressEvent,
   type AgeTheme,
+  type ParentWorksheetGenerateRequest,
+  type ParentWorksheetRefineRequest,
   type ShellWsEvent,
   type Subject,
   type WorksheetAdminDetail,
@@ -25,12 +28,14 @@ import {
   type WorksheetAttemptSummary,
   type WorksheetBlueprint,
   type WorksheetChallengeMode,
+  type WorksheetDeliveryTarget,
   type WorksheetDocument,
   type WorksheetFieldGradeResult,
   type WorksheetFieldSpec,
   type WorksheetFollowUpMode,
   type WorksheetGradeBand,
   type WorksheetOcrEngine,
+  type WorksheetSmartSpark,
   type WorksheetSourceType,
   type WorksheetStatus,
 } from '@xploreos/shared';
@@ -51,6 +56,11 @@ import {
   updatePdfFormValues,
 } from './worksheet-pdf-builder.js';
 import { gradeWorksheetSubmission } from './worksheet-grader.js';
+import {
+  generateWorksheetFromPrompt,
+  getSmartSparksForChild,
+  refineWorksheetBlueprint,
+} from './worksheet-generator.js';
 
 const SUBJECT_SET = new Set<string>(SUBJECTS);
 
@@ -79,6 +89,8 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
       word_bank_json TEXT,
       warnings_json TEXT,
       checklist_item_id TEXT,
+      saved_library_only INTEGER NOT NULL DEFAULT 0,
+      scheduled_for_date TEXT,
       storage_dir TEXT NOT NULL,
       pdf_path TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -126,7 +138,7 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
     );
   `);
 
-  // Safe idempotent column migrations on worksheets (v0.8.1 word_bank_json + ocr_engine_used)
+  // Safe idempotent column migrations on worksheets (v0.8.1 + v0.9)
   try {
     const wsCols = sqlite.prepare('PRAGMA table_info(worksheets)').all() as Array<{ name: string }>;
     if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'word_bank_json')) {
@@ -134,6 +146,12 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
     }
     if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'ocr_engine_used')) {
       sqlite.exec('ALTER TABLE worksheets ADD COLUMN ocr_engine_used TEXT;');
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'saved_library_only')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN saved_library_only INTEGER NOT NULL DEFAULT 0;');
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'scheduled_for_date')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN scheduled_for_date TEXT;');
     }
   } catch {
     // Ignore when worksheets table is unavailable
@@ -173,6 +191,8 @@ interface WorksheetRow {
   word_bank_json: string | null;
   warnings_json: string | null;
   checklist_item_id: string | null;
+  saved_library_only?: number;
+  scheduled_for_date?: string | null;
   storage_dir: string;
   pdf_path: string;
   created_at: string;
@@ -283,6 +303,8 @@ function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): Wo
     previewPageUrls,
     pdfUrl: `${previewPrefix}/pdf`,
     checklistItemId: row.checklist_item_id ?? null,
+    savedLibraryOnly: Boolean(row.saved_library_only),
+    scheduledForDate: row.scheduled_for_date ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -351,10 +373,172 @@ function toAttemptSummary(row: AttemptRow, ws?: WorksheetRow): WorksheetAttemptS
 // Pure SQLite Query Helpers (Safe for MCP & Services)
 // ============================================================================
 
+const KID_VISIBLE_STATUS_SQL = `status IN ('assigned', 'in_progress', 'submitted', 'approved')`;
+
+export function nextSchoolDayIso(nowMs = Date.now()): string {
+  const d = new Date(nowMs);
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() + 1);
+  // Advance Saturday (6) or Sunday (0) to Monday
+  while (d.getDay() === 0 || d.getDay() === 6) {
+    d.setDate(d.getDate() + 1);
+  }
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function ensureChecklistItemForWorksheet(
+  sqlite: SqlDb,
+  row: { id: string; child_id: string; title: string; subject: string; checklist_item_id: string | null },
+  rewardCoins: number,
+  nowMs: number
+): string | null {
+  const bounds = todayBounds(nowMs);
+  try {
+    loadChecklist(sqlite, row.child_id, bounds.day, { now: nowMs });
+  } catch {
+    // Ignore if checklist tables aren't initialized
+  }
+
+  let checklistItemId = row.checklist_item_id;
+  try {
+    const subject = normalizeHomeschoolSubject(row.subject);
+    sqlite
+      .prepare(
+        `INSERT INTO checklist_day (profile_id, day, bonus_coins, bonus_awarded, customized)
+         VALUES (?, ?, 0, 0, 1)
+         ON CONFLICT(profile_id, day) DO UPDATE SET customized = 1`
+      )
+      .run(row.child_id, bounds.day);
+
+    const existingItem = checklistItemId
+      ? (sqlite
+          .prepare('SELECT id FROM checklist_day_item WHERE id = ?')
+          .get(checklistItemId) as { id: string } | undefined)
+      : undefined;
+
+    if (existingItem) {
+      sqlite
+        .prepare(
+          `UPDATE checklist_day_item
+           SET title = ?, subject = ?, coins = ?, app_slug = 'xplore-preview', tool = 'xplore-preview', worksheet_id = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(row.title.slice(0, 80), subject, rewardCoins, row.id, nowMs, existingItem.id);
+    } else {
+      checklistItemId = `chk-ws-${crypto.randomUUID().slice(0, 10)}`;
+      const maxOrderRow = sqlite
+        .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM checklist_day_item WHERE profile_id = ? AND day = ?')
+        .get(row.child_id, bounds.day) as { max_sort: number };
+      const sortOrder = (maxOrderRow?.max_sort ?? -1) + 1;
+      sqlite
+        .prepare(
+          `INSERT INTO checklist_day_item
+            (id, profile_id, day, template_id, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool, worksheet_id, status, progress_minutes, progress_count, coins_awarded, submission_id, parent_note, sticker_id, announce, updated_at)
+           VALUES (?, ?, ?, NULL, ?, 'turn_in', ?, ?, ?, 'xplore-preview', NULL, NULL, 1, 'xplore-preview', ?, 'open', 0, 0, 0, NULL, NULL, NULL, NULL, ?)`
+        )
+        .run(
+          checklistItemId,
+          row.child_id,
+          bounds.day,
+          sortOrder,
+          row.title.slice(0, 80),
+          subject,
+          rewardCoins,
+          row.id,
+          nowMs
+        );
+    }
+  } catch {
+    // Allow worksheet assignment even in isolated DBs without homeschool schema
+  }
+  return checklistItemId;
+}
+
+/**
+ * Promotes `queued_tomorrow` worksheets whose `scheduled_for_date <= today`
+ * into active `assigned` Desk/School worksheets + Today checklist items.
+ */
+export async function promoteQueuedWorksheetsForToday(
+  sqlite: SqlDb,
+  deskFs: ChrootedDeskFs,
+  childId?: string,
+  options: {
+    todayIso?: string;
+    broadcastShellEvent?: (event: ShellWsEvent) => void;
+  } = {}
+): Promise<WorksheetDocument[]> {
+  const nowMs = Date.now();
+  const todayIso = options.todayIso ?? todayBounds(nowMs).day;
+  const dueRows = (childId
+    ? sqlite
+        .prepare(
+          `SELECT * FROM worksheets
+           WHERE child_id = ? AND status = 'queued_tomorrow'
+             AND scheduled_for_date IS NOT NULL AND scheduled_for_date <= ?
+           ORDER BY updated_at ASC`
+        )
+        .all(childId, todayIso)
+    : sqlite
+        .prepare(
+          `SELECT * FROM worksheets
+           WHERE status = 'queued_tomorrow'
+             AND scheduled_for_date IS NOT NULL AND scheduled_for_date <= ?
+           ORDER BY updated_at ASC`
+        )
+        .all(todayIso)) as WorksheetRow[];
+
+  const promoted: WorksheetDocument[] = [];
+  for (const row of dueRows) {
+    if (!existsSync(row.pdf_path)) continue;
+    const pdfBytes = await fs.readFile(row.pdf_path);
+    const targetFileName = sanitizeWorksheetFilename(row.title);
+    const savedDesk = await deskFs.savePdfBuffer(
+      'School',
+      targetFileName,
+      pdfBytes,
+      undefined,
+      row.child_id
+    );
+    const checklistItemId = ensureChecklistItemForWorksheet(sqlite, row, row.reward_coins, nowMs);
+    const nowIso = new Date(nowMs).toISOString();
+    sqlite
+      .prepare(
+        `UPDATE worksheets
+         SET status = 'assigned', saved_library_only = 0, scheduled_for_date = NULL,
+             desk_relative_path = ?, checklist_item_id = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(savedDesk.deskRelativePath, checklistItemId ?? null, nowIso, row.id);
+
+    options.broadcastShellEvent?.({
+      type: 'WORKSHEET_UPDATED',
+      profileId: row.child_id,
+      worksheetId: row.id,
+      status: 'assigned',
+      title: row.title,
+    });
+    options.broadcastShellEvent?.({ type: 'CHECKLIST_UPDATED', profileId: row.child_id });
+    options.broadcastShellEvent?.({ type: 'FILES_UPDATED', folder: 'School' });
+
+    const doc = getWorksheetKidSafe(sqlite, row.id);
+    if (doc) promoted.push(doc);
+  }
+  return promoted;
+}
+
 export function listWorksheetsKidSafe(sqlite: SqlDb, childId?: string): WorksheetDocument[] {
   const rows = (childId
-    ? sqlite.prepare('SELECT * FROM worksheets WHERE child_id = ? ORDER BY updated_at DESC').all(childId)
-    : sqlite.prepare('SELECT * FROM worksheets ORDER BY updated_at DESC').all()) as WorksheetRow[];
+    ? sqlite
+        .prepare(
+          `SELECT * FROM worksheets WHERE child_id = ? AND ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`
+        )
+        .all(childId)
+    : sqlite
+        .prepare(`SELECT * FROM worksheets WHERE ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`)
+        .all()) as WorksheetRow[];
   return rows.map((r) => toKidSafeDocument(r, 'kid'));
 }
 
@@ -515,6 +699,8 @@ export interface WorksheetStoreDeps {
   deskFs: ChrootedDeskFs;
   broadcastShellEvent: (event: ShellWsEvent) => void;
   getChildInfo?: (childId: string) => { displayName: string; theme: AgeTheme } | null;
+  getChildGrades?: (childId: string) => Record<string, string>;
+  isAiPaused?: () => boolean;
   payWorksheetCoins?: (
     childId: string,
     coins: number,
@@ -942,74 +1128,19 @@ export class WorksheetStoreService {
 
     // Ensure today's checklist is materialized before adding a linked turn-in item
     const nowMs = Date.now();
-    const bounds = todayBounds(nowMs);
-    try {
-      loadChecklist(this.deps.sqlite, row.child_id, bounds.day, { now: nowMs });
-    } catch {
-      // Ignore if checklist tables aren't initialized
-    }
-
-    let checklistItemId = row.checklist_item_id;
-    try {
-      const subject = normalizeHomeschoolSubject(row.subject);
-      this.deps.sqlite
-        .prepare(
-          `INSERT INTO checklist_day (profile_id, day, bonus_coins, bonus_awarded, customized)
-           VALUES (?, ?, 0, 0, 1)
-           ON CONFLICT(profile_id, day) DO UPDATE SET customized = 1`
-        )
-        .run(row.child_id, bounds.day);
-
-      const existingItem = checklistItemId
-        ? (this.deps.sqlite
-            .prepare('SELECT id FROM checklist_day_item WHERE id = ?')
-            .get(checklistItemId) as { id: string } | undefined)
-        : undefined;
-
-      if (existingItem) {
-        this.deps.sqlite
-          .prepare(
-            `UPDATE checklist_day_item
-             SET title = ?, subject = ?, coins = ?, app_slug = 'xplore-preview', tool = 'xplore-preview', worksheet_id = ?, updated_at = ?
-             WHERE id = ?`
-          )
-          .run(row.title.slice(0, 80), subject, rewardCoins, id, nowMs, existingItem.id);
-      } else {
-        checklistItemId = `chk-ws-${crypto.randomUUID().slice(0, 10)}`;
-        const maxOrderRow = this.deps.sqlite
-          .prepare('SELECT COALESCE(MAX(sort_order), -1) AS max_sort FROM checklist_day_item WHERE profile_id = ? AND day = ?')
-          .get(row.child_id, bounds.day) as { max_sort: number };
-        const sortOrder = (maxOrderRow?.max_sort ?? -1) + 1;
-        this.deps.sqlite
-          .prepare(
-            `INSERT INTO checklist_day_item
-              (id, profile_id, day, template_id, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool, worksheet_id, status, progress_minutes, progress_count, coins_awarded, submission_id, parent_note, sticker_id, announce, updated_at)
-             VALUES (?, ?, ?, NULL, ?, 'turn_in', ?, ?, ?, 'xplore-preview', NULL, NULL, 1, 'xplore-preview', ?, 'open', 0, 0, 0, NULL, NULL, NULL, NULL, ?)`
-          )
-          .run(
-            checklistItemId,
-            row.child_id,
-            bounds.day,
-            sortOrder,
-            row.title.slice(0, 80),
-            subject,
-            rewardCoins,
-            id,
-            nowMs
-          );
-      }
-    } catch {
-      // Allow worksheet assignment even in isolated DBs without homeschool schema
-    }
+    const checklistItemId = ensureChecklistItemForWorksheet(this.deps.sqlite, row, rewardCoins, nowMs);
 
     const nowIso = new Date(nowMs).toISOString();
     const nextStatus: WorksheetStatus =
-      row.status === 'draft_confirm' ? 'assigned' : (row.status as WorksheetStatus);
+      row.status === 'draft_confirm' || row.status === 'saved_library' || row.status === 'queued_tomorrow'
+        ? 'assigned'
+        : (row.status as WorksheetStatus);
 
     this.deps.sqlite
       .prepare(
         `UPDATE worksheets
-         SET status = ?, desk_relative_path = ?, reward_coins = ?, checklist_item_id = ?, updated_at = ?
+         SET status = ?, saved_library_only = 0, scheduled_for_date = NULL,
+             desk_relative_path = ?, reward_coins = ?, checklist_item_id = ?, updated_at = ?
          WHERE id = ?`
       )
       .run(nextStatus, savedDesk.deskRelativePath, rewardCoins, checklistItemId ?? null, nowIso, id);
@@ -1468,6 +1599,7 @@ export class WorksheetStoreService {
     extractionEngine?: 'grokbot' | 'blueprint';
     childName?: string;
     autoAssign?: boolean;
+    warnings?: string[];
   }): Promise<WorksheetAdminDetail> {
     const bp = WorksheetBlueprintSchema.parse(input.blueprint);
     const canonicalMode = normalizeFollowUpMode(bp.challengeMode);
@@ -1497,8 +1629,8 @@ export class WorksheetStoreService {
           parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
           reward_coins, status, fields_json, saved_values_json, scratchwork_json,
           blueprint_json, extraction_engine, ocr_engine_used, word_bank_json, warnings_json, checklist_item_id,
-          storage_dir, pdf_path, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, 'draft_confirm', ?, '{}', NULL, ?, ?, 'fallback', ?, '[]', NULL, ?, ?, ?, ?)`
+          saved_library_only, scheduled_for_date, storage_dir, pdf_path, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, 'draft_confirm', ?, '{}', NULL, ?, ?, 'fallback', ?, ?, NULL, 0, NULL, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1516,6 +1648,7 @@ export class WorksheetStoreService {
         JSON.stringify({ ...bp, challengeMode: canonicalMode }),
         input.extractionEngine ?? 'blueprint',
         wordBank && wordBank.length > 0 ? JSON.stringify(wordBank) : null,
+        JSON.stringify(input.warnings ?? []),
         storageDir,
         pdfPath,
         nowIso,
@@ -1538,6 +1671,419 @@ export class WorksheetStoreService {
     }
 
     return getWorksheetAdminDetail(this.deps.sqlite, id)!;
+  }
+
+  // ============================================================================
+  // v0.9 Prompt-to-PDF Generator, Refine, Delivery, Clone & Live Progress
+  // ============================================================================
+
+  private readChildGradeMap(childId: string): Record<string, string> {
+    if (this.deps.getChildGrades) {
+      try {
+        return this.deps.getChildGrades(childId);
+      } catch {
+        // Fallback to SQLite query
+      }
+    }
+    try {
+      const rows = this.deps.sqlite
+        .prepare('SELECT subject, grade FROM child_grade WHERE profile_id = ?')
+        .all(childId) as Array<{ subject: string; grade: string }>;
+      const map: Record<string, string> = {};
+      for (const r of rows) map[r.subject] = r.grade;
+      return map;
+    } catch {
+      return {};
+    }
+  }
+
+  getSmartSparks(childId: string): WorksheetSmartSpark[] {
+    return getSmartSparksForChild(this.deps.sqlite, childId);
+  }
+
+  async promoteQueuedForToday(childId?: string, todayIso?: string): Promise<WorksheetDocument[]> {
+    return promoteQueuedWorksheetsForToday(this.deps.sqlite, this.deps.deskFs, childId, {
+      todayIso,
+      broadcastShellEvent: this.deps.broadcastShellEvent,
+    });
+  }
+
+  async generateWorksheet(input: ParentWorksheetGenerateRequest): Promise<WorksheetAdminDetail> {
+    const childInfo = this.deps.getChildInfo?.(input.childId);
+    const gradeBySubject = this.readChildGradeMap(input.childId);
+    const aiPaused = this.deps.isAiPaused?.() ?? false;
+
+    const { blueprint, engine, warnings } = await generateWorksheetFromPrompt({
+      request: input,
+      childName: childInfo?.displayName,
+      ageTheme: childInfo?.theme ?? 'explorers',
+      gradeBySubject,
+      aiPaused,
+      grokbotRunner: this.deps.runGrokbotJson,
+    });
+
+    return this.createFromBlueprint({
+      childId: input.childId,
+      blueprint,
+      extractionEngine: engine,
+      childName: childInfo?.displayName,
+      warnings,
+    });
+  }
+
+  async refineWorksheet(
+    id: string,
+    input: Omit<ParentWorksheetRefineRequest, 'worksheetId'>
+  ): Promise<WorksheetAdminDetail | null> {
+    const row = this.getRow(id);
+    const existingDetail = getWorksheetAdminDetail(this.deps.sqlite, id);
+    if (!row || !existingDetail) return null;
+
+    const childInfo = this.deps.getChildInfo?.(row.child_id);
+    const aiPaused = this.deps.isAiPaused?.() ?? false;
+
+    const { blueprint, engine, warnings } = await refineWorksheetBlueprint({
+      existingBlueprint: existingDetail.blueprint ?? null,
+      existingWorksheet: existingDetail.worksheet,
+      existingAnswerKey: existingDetail.answerKey,
+      request: {
+        worksheetId: id,
+        tweakPrompt: input.tweakPrompt,
+        quickChip: input.quickChip,
+      },
+      childName: childInfo?.displayName,
+      ageTheme: childInfo?.theme ?? 'explorers',
+      aiPaused,
+      grokbotRunner: this.deps.runGrokbotJson,
+    });
+
+    await fs.mkdir(row.storage_dir, { recursive: true });
+    const compiled = await compileBlueprintWorksheetPdf({
+      blueprint,
+      childName: childInfo?.displayName,
+      outputPdfPath: row.pdf_path,
+      pagePreviewDir: row.storage_dir,
+    });
+
+    // Clean up any stale preview pages if refined sheet has fewer pages
+    if (row.page_count > compiled.pageCount) {
+      for (let p = compiled.pageCount; p < row.page_count; p += 1) {
+        await fs.unlink(path.join(row.storage_dir, `page-${p}.png`)).catch(() => {});
+        await fs.unlink(path.join(row.storage_dir, `page-${p}.jpg`)).catch(() => {});
+      }
+    }
+
+    const wordBank = compiled.wordBank ?? blueprint.wordBank;
+    const nowIso = new Date().toISOString();
+    const nextSourceType: WorksheetSourceType =
+      input.quickChip === 'remake_vector' ? 'grokbot_generated' : (row.source_type as WorksheetSourceType);
+    const deskRelativePath =
+      row.status === 'draft_confirm' || row.status === 'saved_library' || row.status === 'queued_tomorrow'
+        ? `School/${sanitizeWorksheetFilename(blueprint.title)}`
+        : row.desk_relative_path;
+
+    this.deps.sqlite
+      .prepare(
+        `UPDATE worksheets SET
+          title = ?, subject = ?, grade_band = ?, skill_tag = ?, source_type = ?,
+          challenge_mode = ?, page_count = ?, desk_relative_path = ?, reward_coins = ?,
+          fields_json = ?, blueprint_json = ?, extraction_engine = ?,
+          word_bank_json = ?, warnings_json = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        blueprint.title,
+        blueprint.subject,
+        blueprint.gradeBand,
+        blueprint.skillTag,
+        nextSourceType,
+        normalizeFollowUpMode(blueprint.challengeMode),
+        compiled.pageCount,
+        deskRelativePath,
+        blueprint.rewardCoins,
+        JSON.stringify(compiled.fields),
+        JSON.stringify(blueprint),
+        engine,
+        wordBank && wordBank.length > 0 ? JSON.stringify(wordBank) : null,
+        JSON.stringify(warnings),
+        nowIso,
+        id
+      );
+
+    this.saveAnswerKeys(id, compiled.answerKey);
+
+    // If already assigned onto the child's Desk, sync the updated vector PDF immediately
+    if ((row.status === 'assigned' || row.status === 'in_progress') && existsSync(row.pdf_path)) {
+      const fname = path.posix.basename(deskRelativePath);
+      await this.deps.deskFs.savePdfBuffer('School', fname, compiled.pdfBytes, undefined, row.child_id);
+      this.deps.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'School' });
+    }
+
+    this.deps.broadcastShellEvent({
+      type: 'WORKSHEET_UPDATED',
+      profileId: row.child_id,
+      worksheetId: id,
+      status: row.status as WorksheetStatus,
+      title: blueprint.title,
+    });
+
+    return getWorksheetAdminDetail(this.deps.sqlite, id);
+  }
+
+  async deliverWorksheet(
+    id: string,
+    input: {
+      childId?: string;
+      delivery: WorksheetDeliveryTarget;
+      rewardCoins?: number;
+      scheduledForDate?: string;
+    }
+  ): Promise<WorksheetAdminDetail | null> {
+    let row = this.getRow(id);
+    if (!row) return null;
+
+    // Allow redirecting an unassigned draft to a target child if requested
+    if (
+      input.childId &&
+      input.childId !== row.child_id &&
+      (row.status === 'draft_confirm' || row.status === 'saved_library' || row.status === 'queued_tomorrow')
+    ) {
+      this.deps.sqlite
+        .prepare('UPDATE worksheets SET child_id = ?, updated_at = ? WHERE id = ?')
+        .run(input.childId, new Date().toISOString(), id);
+      row = this.getRow(id)!;
+    }
+
+    const rewardCoins =
+      input.rewardCoins !== undefined
+        ? Math.max(0, Math.min(50, Math.floor(input.rewardCoins)))
+        : row.reward_coins;
+
+    if (input.delivery === 'assign_today') {
+      return this.assignWorksheet(id, { rewardCoins });
+    }
+
+    const nowIso = new Date().toISOString();
+    if (input.delivery === 'queue_tomorrow') {
+      const targetDate =
+        input.scheduledForDate && /^\d{4}-\d{2}-\d{2}$/.test(input.scheduledForDate)
+          ? input.scheduledForDate
+          : nextSchoolDayIso();
+      this.deps.sqlite
+        .prepare(
+          `UPDATE worksheets
+           SET status = 'queued_tomorrow', saved_library_only = 0, scheduled_for_date = ?,
+               reward_coins = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(targetDate, rewardCoins, nowIso, id);
+
+      this.deps.broadcastShellEvent({
+        type: 'WORKSHEET_UPDATED',
+        profileId: row.child_id,
+        worksheetId: id,
+        status: 'queued_tomorrow',
+        title: row.title,
+      });
+
+      return getWorksheetAdminDetail(this.deps.sqlite, id);
+    }
+
+    // `print_only` & `save_library` -> cleanly saved on Saved & Recent Shelf without cluttering Desk
+    this.deps.sqlite
+      .prepare(
+        `UPDATE worksheets
+         SET status = 'saved_library', saved_library_only = 1, scheduled_for_date = NULL,
+             reward_coins = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(rewardCoins, nowIso, id);
+
+    this.deps.broadcastShellEvent({
+      type: 'WORKSHEET_UPDATED',
+      profileId: row.child_id,
+      worksheetId: id,
+      status: 'saved_library',
+      title: row.title,
+    });
+
+    return getWorksheetAdminDetail(this.deps.sqlite, id);
+  }
+
+  async cloneWorksheet(
+    id: string,
+    input: {
+      targetChildId: string;
+      title?: string;
+      gradeBand?: WorksheetGradeBand;
+      status?: 'draft_confirm' | 'saved_library';
+    }
+  ): Promise<WorksheetAdminDetail | null> {
+    const srcRow = this.getRow(id);
+    const srcDetail = getWorksheetAdminDetail(this.deps.sqlite, id);
+    if (!srcRow || !srcDetail) return null;
+
+    const targetChildId = input.targetChildId;
+    const childInfo = this.deps.getChildInfo?.(targetChildId);
+    const targetStatus: WorksheetStatus = input.status === 'saved_library' ? 'saved_library' : 'draft_confirm';
+    const savedLibraryOnly = targetStatus === 'saved_library' ? 1 : 0;
+
+    const newId = `ws-${crypto.randomUUID().slice(0, 12)}`;
+    const storageDir = path.resolve(this.deps.worksheetsRootDir, newId);
+    await fs.mkdir(storageDir, { recursive: true });
+    const pdfPath = path.join(storageDir, 'worksheet.pdf');
+
+    const title = input.title?.trim() || srcRow.title;
+    const gradeBand: WorksheetGradeBand = input.gradeBand
+      ? WorksheetGradeBandSchema.parse(input.gradeBand)
+      : (srcRow.grade_band as WorksheetGradeBand);
+
+    let pageCount = srcRow.page_count;
+    let fields = srcDetail.worksheet.fields;
+    let answerKey = srcDetail.answerKey;
+    let blueprintJson = srcRow.blueprint_json;
+    let wordBankJson = srcRow.word_bank_json;
+
+    if (srcDetail.blueprint) {
+      const clonedBp: WorksheetBlueprint = {
+        ...srcDetail.blueprint,
+        title,
+        gradeBand,
+      };
+      const compiled = await compileBlueprintWorksheetPdf({
+        blueprint: clonedBp,
+        childName: childInfo?.displayName,
+        outputPdfPath: pdfPath,
+        pagePreviewDir: storageDir,
+      });
+      pageCount = compiled.pageCount;
+      fields = compiled.fields;
+      answerKey = compiled.answerKey;
+      blueprintJson = JSON.stringify(clonedBp);
+      const wb = compiled.wordBank ?? clonedBp.wordBank;
+      wordBankJson = wb && wb.length > 0 ? JSON.stringify(wb) : null;
+    } else {
+      // Copy original PDF & page preview images cleanly with blank saved values
+      if (existsSync(srcRow.pdf_path)) {
+        await fs.copyFile(srcRow.pdf_path, pdfPath);
+        try {
+          await updatePdfFormValues(pdfPath, fields, {});
+        } catch {
+          // Best effort clearing copied AcroForm values
+        }
+      }
+      for (let p = 0; p < srcRow.page_count; p += 1) {
+        for (const ext of ['png', 'jpg'] as const) {
+          const srcImg = path.join(srcRow.storage_dir, `page-${p}.${ext}`);
+          if (existsSync(srcImg)) {
+            await fs.copyFile(srcImg, path.join(storageDir, `page-${p}.${ext}`));
+          }
+        }
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const deskRelativePath = `School/${sanitizeWorksheetFilename(title)}`;
+
+    this.deps.sqlite
+      .prepare(
+        `INSERT INTO worksheets (
+          id, child_id, title, subject, grade_band, skill_tag, source_type,
+          parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
+          reward_coins, status, fields_json, saved_values_json, scratchwork_json,
+          blueprint_json, extraction_engine, ocr_engine_used, word_bank_json, warnings_json, checklist_item_id,
+          saved_library_only, scheduled_for_date, storage_dir, pdf_path, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', NULL, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?)`
+      )
+      .run(
+        newId,
+        targetChildId,
+        title,
+        srcRow.subject,
+        gradeBand,
+        srcRow.skill_tag,
+        srcRow.source_type,
+        id,
+        srcRow.challenge_mode,
+        pageCount,
+        deskRelativePath,
+        srcRow.reward_coins,
+        targetStatus,
+        JSON.stringify(fields),
+        blueprintJson,
+        srcRow.extraction_engine,
+        srcRow.ocr_engine_used,
+        wordBankJson,
+        srcRow.warnings_json ?? '[]',
+        savedLibraryOnly,
+        storageDir,
+        pdfPath,
+        nowIso,
+        nowIso
+      );
+
+    this.saveAnswerKeys(newId, answerKey);
+
+    this.deps.broadcastShellEvent({
+      type: 'WORKSHEET_UPDATED',
+      profileId: targetChildId,
+      worksheetId: newId,
+      status: targetStatus,
+      title,
+    });
+
+    return getWorksheetAdminDetail(this.deps.sqlite, newId);
+  }
+
+  recordWorksheetProgress(
+    worksheetId: string,
+    childId: string,
+    input: {
+      filledFieldCount: number;
+      totalFieldCount: number;
+      activeFieldIndex?: number;
+    }
+  ): ActiveWorksheetProgressEvent | null {
+    const row = this.getRow(worksheetId);
+    if (!row || row.child_id !== childId) return null;
+
+    const totalFieldCount = Math.max(0, Math.floor(Number(input.totalFieldCount) || 0));
+    const filledFieldCount = Math.max(
+      0,
+      Math.min(totalFieldCount || Number.MAX_SAFE_INTEGER, Math.floor(Number(input.filledFieldCount) || 0))
+    );
+    const activeFieldIndex =
+      input.activeFieldIndex !== undefined && Number.isFinite(Number(input.activeFieldIndex))
+        ? Math.max(0, Math.floor(Number(input.activeFieldIndex)))
+        : undefined;
+
+    if (row.status === 'assigned' && filledFieldCount > 0) {
+      this.deps.sqlite
+        .prepare(`UPDATE worksheets SET status = 'in_progress', updated_at = ? WHERE id = ?`)
+        .run(new Date().toISOString(), worksheetId);
+      this.deps.broadcastShellEvent({
+        type: 'WORKSHEET_UPDATED',
+        profileId: childId,
+        worksheetId,
+        status: 'in_progress',
+        title: row.title,
+      });
+    }
+
+    const progress: ActiveWorksheetProgressEvent = {
+      worksheetId,
+      childId,
+      filledFieldCount,
+      totalFieldCount,
+      ...(activeFieldIndex !== undefined ? { activeFieldIndex } : {}),
+    };
+
+    this.deps.broadcastShellEvent({
+      type: 'WORKSHEET_PROGRESS',
+      progress,
+    });
+
+    return progress;
   }
 
   async compilePrintablePdf(id: string, includeKey: boolean): Promise<{ pdfBytes: Uint8Array; filename: string } | null> {

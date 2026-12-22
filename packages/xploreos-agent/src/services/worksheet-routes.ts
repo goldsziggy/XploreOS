@@ -9,9 +9,17 @@ import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  ParentWorksheetGenerateRequestSchema,
+  ParentWorksheetRefineRequestSchema,
+  WorksheetDeliveryTargetSchema,
+  WorksheetLengthChoiceSchema,
+  WorksheetRefineQuickChipSchema,
+  WorksheetVisualScaffoldChoiceSchema,
   normalizeFollowUpMode,
   type CanonicalFollowUpMode,
   type WorksheetGradeBand,
+  type WorksheetLengthChoice,
+  type WorksheetVisualScaffoldChoice,
 } from '@xploreos/shared';
 import type { SqlDb } from './screen-time.js';
 import type { ChrootedDeskFs } from './desk-fs.js';
@@ -69,6 +77,35 @@ function followUpModeDisplayLabel(mode: CanonicalFollowUpMode): string {
   return 'Harder · Level Up';
 }
 
+function parseLengthChoice(raw: unknown, fallbackText = ''): WorksheetLengthChoice {
+  const num = Number(raw);
+  if (num === 5 || num === 10 || num === 15) return num;
+  const m = /\b(5|10|15)\s*(?:problems?|questions?|items?|sums?|words?)\b/i.exec(fallbackText);
+  if (m) {
+    const n = Number(m[1]);
+    if (n === 5 || n === 10 || n === 15) return n;
+  }
+  return 10;
+}
+
+function parseVisualChoice(raw: unknown, fallbackText = ''): WorksheetVisualScaffoldChoice {
+  const parsed = WorksheetVisualScaffoldChoiceSchema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const low = fallbackText.toLowerCase();
+  if (/\bten[- ]?frame\b/.test(low)) return 'ten_frame';
+  if (/\bnumber\s*line\b/.test(low)) return 'number_line';
+  if (/\b(base[- ]?ten|regroup)\b/.test(low)) return 'base_ten';
+  if (/\b(state\s*map|map\s+callout|geography)\b/.test(low)) return 'state_map';
+  if (/\b(word\s*bank|phonics)\b/.test(low)) return 'word_bank';
+  return 'auto';
+}
+
+function isFollowUpCommandText(text: string): boolean {
+  return /\b(next\s+challenge|same\s+challenge|more\s+like\s+this|practice\s+twin|step\s*down|level\s*up|follow[- ]?up|easier|simpler|harder|stretch|twin|reinforce|review\s+missed)\b/i.test(
+    text
+  );
+}
+
 export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
   const { kid, admin, sqlite, deskFs, worksheetService } = deps;
 
@@ -78,6 +115,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
 
   kid.get('/api/kid/worksheets', async () => {
     const childId = deps.sessionChild();
+    await worksheetService.promoteQueuedForToday(childId).catch(() => {});
     return {
       ok: true,
       worksheets: listWorksheetsKidSafe(sqlite, childId),
@@ -178,6 +216,33 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
     }
   );
 
+  kid.post<{ Params: { id: string } }>(
+    '/api/kid/worksheets/:id/progress',
+    async (req, reply) => {
+      const childId = deps.sessionChild();
+      const body = bodyOf(req);
+      const filledFieldCount = Number(body.filledFieldCount ?? 0);
+      const totalFieldCount = Number(body.totalFieldCount ?? 0);
+      const activeFieldIndex =
+        body.activeFieldIndex !== undefined && body.activeFieldIndex !== null
+          ? Number(body.activeFieldIndex)
+          : undefined;
+      if (!Number.isFinite(filledFieldCount) || !Number.isFinite(totalFieldCount)) {
+        return reply.code(400).send({ ok: false, error: 'filledFieldCount and totalFieldCount must be numbers' });
+      }
+      const progress = worksheetService.recordWorksheetProgress(req.params.id, childId, {
+        filledFieldCount,
+        totalFieldCount,
+        activeFieldIndex,
+      });
+      if (!progress) {
+        return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+      }
+      // Strictly kid-safe response: ZERO answer keys!
+      return { ok: true, progress };
+    }
+  );
+
   kid.get<{ Querystring: { path?: string; folder?: string; name?: string; subpath?: string } }>(
     '/api/kid/files/binary',
     async (req, reply) => {
@@ -230,6 +295,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
         if (requestedChild && !childId) {
           return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
         }
+        await worksheetService.promoteQueuedForToday(childId ?? undefined).catch(() => {});
         const details = listWorksheetsAdmin(sqlite, childId ?? undefined);
         const attempts = details
           .map((d) => d.latestAttempt)
@@ -241,6 +307,165 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
         };
       }
     );
+
+    server.get<{ Querystring: { childId?: string; profileId?: string } }>(
+      `${prefix}/worksheets/sparks`,
+      async (req, reply) => {
+        if (!allowParent(req, reply)) return;
+        const childId = resolveChild(req.query?.childId ?? req.query?.profileId);
+        if (!childId) {
+          return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+        }
+        const sparks = worksheetService.getSmartSparks(childId);
+        return { ok: true, childId, sparks };
+      }
+    );
+
+    server.post(`${prefix}/worksheets/generate`, async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = bodyOf(req);
+      const childId = resolveChild(body.childId ?? body.profileId);
+      if (!childId) {
+        return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      }
+      const prompt = String(body.prompt ?? '').trim();
+      if (!prompt) {
+        return reply.code(400).send({ ok: false, error: 'prompt is required' });
+      }
+      const parsedLength = WorksheetLengthChoiceSchema.safeParse(Number(body.length ?? 10));
+      const parsedVisual = WorksheetVisualScaffoldChoiceSchema.safeParse(body.visualModel ?? 'auto');
+      const parsed = ParentWorksheetGenerateRequestSchema.safeParse({
+        childId,
+        prompt,
+        sparkId: typeof body.sparkId === 'string' && body.sparkId.trim() ? body.sparkId.trim() : undefined,
+        length: parsedLength.success ? parsedLength.data : parseLengthChoice(body.length, prompt),
+        visualModel: parsedVisual.success ? parsedVisual.data : parseVisualChoice(body.visualModel, prompt),
+        subjectHint:
+          typeof body.subjectHint === 'string' && body.subjectHint.trim()
+            ? body.subjectHint.trim()
+            : typeof body.subject === 'string' && body.subject.trim()
+              ? body.subject.trim()
+              : undefined,
+        rewardCoins: body.rewardCoins !== undefined ? Number(body.rewardCoins) : undefined,
+      });
+      if (!parsed.success) {
+        return reply.code(400).send({ ok: false, error: 'Invalid worksheet generation request' });
+      }
+      try {
+        const detail = await worksheetService.generateWorksheet(parsed.data);
+        return { ok: true, detail, ...detail };
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to generate worksheet',
+        });
+      }
+    });
+
+    server.post<{ Params: { id: string } }>(`${prefix}/worksheets/:id/refine`, async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = bodyOf(req);
+      const quickChipParsed =
+        body.quickChip !== undefined
+          ? WorksheetRefineQuickChipSchema.safeParse(body.quickChip)
+          : undefined;
+      if (quickChipParsed && !quickChipParsed.success) {
+        return reply.code(400).send({ ok: false, error: 'Invalid quickChip value' });
+      }
+      const tweakPrompt =
+        typeof body.tweakPrompt === 'string' && body.tweakPrompt.trim()
+          ? body.tweakPrompt.trim()
+          : typeof body.prompt === 'string' && body.prompt.trim()
+            ? body.prompt.trim()
+            : undefined;
+      const check = ParentWorksheetRefineRequestSchema.safeParse({
+        worksheetId: req.params.id,
+        tweakPrompt,
+        quickChip: quickChipParsed?.success ? quickChipParsed.data : undefined,
+      });
+      if (!check.success) {
+        return reply.code(400).send({ ok: false, error: 'Invalid worksheet refine request' });
+      }
+      try {
+        const detail = await worksheetService.refineWorksheet(req.params.id, {
+          tweakPrompt: check.data.tweakPrompt,
+          quickChip: check.data.quickChip,
+        });
+        if (!detail) {
+          return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+        }
+        return { ok: true, detail, ...detail };
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to refine worksheet',
+        });
+      }
+    });
+
+    server.post<{ Params: { id: string } }>(`${prefix}/worksheets/:id/deliver`, async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = bodyOf(req);
+      const deliveryParsed = WorksheetDeliveryTargetSchema.safeParse(body.delivery);
+      if (!deliveryParsed.success) {
+        return reply.code(400).send({
+          ok: false,
+          error: 'delivery must be one of assign_today, queue_tomorrow, print_only, save_library',
+        });
+      }
+      const requestedChild = body.childId ?? body.profileId;
+      const childId = requestedChild ? resolveChild(requestedChild) : undefined;
+      if (requestedChild && !childId) {
+        return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      }
+      try {
+        const detail = await worksheetService.deliverWorksheet(req.params.id, {
+          childId: childId ?? undefined,
+          delivery: deliveryParsed.data,
+          rewardCoins: body.rewardCoins !== undefined ? Number(body.rewardCoins) : undefined,
+          scheduledForDate:
+            typeof body.scheduledForDate === 'string' && body.scheduledForDate.trim()
+              ? body.scheduledForDate.trim()
+              : undefined,
+        });
+        if (!detail) {
+          return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+        }
+        return { ok: true, detail, ...detail };
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to deliver worksheet',
+        });
+      }
+    });
+
+    server.post<{ Params: { id: string } }>(`${prefix}/worksheets/:id/clone`, async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = bodyOf(req);
+      const rawTarget = body.targetChildId ?? body.childId ?? body.profileId;
+      if (typeof rawTarget !== 'string' || !rawTarget.trim() || !deps.isChild(rawTarget.trim())) {
+        return reply.code(404).send({ ok: false, error: 'Unknown target explorer' });
+      }
+      const targetChildId = rawTarget.trim();
+      try {
+        const detail = await worksheetService.cloneWorksheet(req.params.id, {
+          targetChildId,
+          title: typeof body.title === 'string' ? body.title : undefined,
+          gradeBand: parseGradeBand(body.gradeBand),
+          status: body.status === 'saved_library' ? 'saved_library' : 'draft_confirm',
+        });
+        if (!detail) {
+          return reply.code(404).send({ ok: false, error: 'Source worksheet not found' });
+        }
+        return { ok: true, detail, ...detail };
+      } catch (err) {
+        return reply.code(400).send({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to clone worksheet',
+        });
+      }
+    });
 
     server.get<{ Params: { id: string } }>(`${prefix}/worksheets/:id`, async (req, reply) => {
       if (!allowParent(req, reply)) return;
@@ -482,18 +707,143 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
         return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
       }
       const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {};
-      const commandText = String(body.commandText ?? body.instruction ?? '').trim();
-      const mode = resolveFollowUpMode(args.mode ?? body.mode, commandText);
-      const parentNote =
-        typeof args.parentNote === 'string' && args.parentNote.trim()
-          ? args.parentNote.trim()
-          : commandText || undefined;
+      const toolName = typeof body.toolName === 'string' ? body.toolName.trim() : '';
+      const commandText = String(body.commandText ?? body.instruction ?? args.prompt ?? '').trim();
+
+      // 1. v0.9 Fast-track `worksheet.refine_blueprint`
+      if (toolName === 'worksheet.refine_blueprint') {
+        const details = listWorksheetsAdmin(sqlite, childId);
+        const targetId =
+          (typeof args.worksheetId === 'string' && args.worksheetId.trim()) ||
+          (typeof body.worksheetId === 'string' && body.worksheetId.trim()) ||
+          details[0]?.worksheet.id ||
+          '';
+        if (!targetId) {
+          return reply.code(404).send({ ok: false, error: 'No worksheet found to refine.' });
+        }
+        const chipCheck = WorksheetRefineQuickChipSchema.safeParse(args.quickChip ?? body.quickChip);
+        const tweakPrompt = String(args.tweakPrompt ?? body.tweakPrompt ?? commandText).trim() || undefined;
+        try {
+          const detail = await worksheetService.refineWorksheet(targetId, {
+            tweakPrompt,
+            quickChip: chipCheck.success ? chipCheck.data : undefined,
+          });
+          if (!detail) {
+            return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+          }
+          return {
+            ok: true,
+            detail,
+            ...detail,
+            fastTrackWorksheetDraft: detail,
+            mcpCalls: [`worksheet.refine_blueprint(id=${detail.worksheet.id})`],
+            summary: `Refined PDF draft: ${detail.worksheet.title}`,
+          };
+        } catch (err) {
+          return reply.code(400).send({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to refine worksheet',
+          });
+        }
+      }
+
+      // 2. v0.9 Fast-track `worksheet.deliver`
+      if (toolName === 'worksheet.deliver') {
+        const details = listWorksheetsAdmin(sqlite, childId);
+        const targetId =
+          (typeof args.worksheetId === 'string' && args.worksheetId.trim()) ||
+          (typeof body.worksheetId === 'string' && body.worksheetId.trim()) ||
+          details[0]?.worksheet.id ||
+          '';
+        const deliveryParsed = WorksheetDeliveryTargetSchema.safeParse(
+          args.delivery ?? body.delivery ?? 'assign_today'
+        );
+        if (!targetId) {
+          return reply.code(404).send({ ok: false, error: 'No worksheet found to deliver.' });
+        }
+        if (!deliveryParsed.success) {
+          return reply.code(400).send({ ok: false, error: 'Invalid delivery target' });
+        }
+        const detail = await worksheetService.deliverWorksheet(targetId, {
+          childId,
+          delivery: deliveryParsed.data,
+          rewardCoins: args.rewardCoins !== undefined ? Number(args.rewardCoins) : undefined,
+        });
+        if (!detail) {
+          return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+        }
+        return {
+          ok: true,
+          detail,
+          ...detail,
+          mcpCalls: [`worksheet.deliver(delivery=${deliveryParsed.data})`],
+          summary: `Delivered "${detail.worksheet.title}" (${deliveryParsed.data})`,
+        };
+      }
+
       const details = listWorksheetsAdmin(sqlite, childId);
       const requestedWsId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
       const source =
         (requestedWsId ? details.find((d) => d.worksheet.id === requestedWsId) : undefined) ??
         details.find((d) => d.worksheet.status === 'submitted' || d.worksheet.status === 'approved') ??
         details[0];
+
+      // 3. v0.9 Fast-track `worksheet.generate_from_prompt` (explicit tool OR natural-language prompt generation)
+      const shouldGenerateFromPrompt =
+        toolName === 'worksheet.generate_from_prompt' ||
+        (toolName !== 'worksheet.generate_followup' &&
+          commandText.length > 0 &&
+          (!source || !isFollowUpCommandText(commandText)));
+
+      if (shouldGenerateFromPrompt) {
+        const prompt = String(args.prompt ?? body.prompt ?? commandText).trim();
+        if (!prompt) {
+          return reply.code(400).send({ ok: false, error: 'Provide a prompt to generate a worksheet.' });
+        }
+        try {
+          const length = parseLengthChoice(args.length ?? body.length, prompt);
+          const visualModel = parseVisualChoice(args.visualModel ?? body.visualModel, prompt);
+          const detail = await worksheetService.generateWorksheet({
+            childId,
+            prompt,
+            sparkId: typeof args.sparkId === 'string' ? args.sparkId : undefined,
+            length,
+            visualModel,
+            subjectHint:
+              typeof args.subjectHint === 'string'
+                ? args.subjectHint
+                : typeof body.subjectHint === 'string'
+                  ? body.subjectHint
+                  : undefined,
+            rewardCoins:
+              args.rewardCoins !== undefined
+                ? Number(args.rewardCoins)
+                : body.rewardCoins !== undefined
+                  ? Number(body.rewardCoins)
+                  : undefined,
+          });
+          return {
+            ok: true,
+            detail,
+            ...detail,
+            fastTrackWorksheetDraft: detail,
+            mcpCalls: [`worksheet.generate_from_prompt(length=${length}, visual=${visualModel})`],
+            summary: `Generated fillable PDF: ${detail.worksheet.title}`,
+          };
+        } catch (err) {
+          return reply.code(400).send({
+            ok: false,
+            error: err instanceof Error ? err.message : 'Failed to generate worksheet from prompt',
+          });
+        }
+      }
+
+      // 4. Existing adaptive follow-up generation path
+      const mode = resolveFollowUpMode(args.mode ?? body.mode, commandText);
+      const parentNote =
+        typeof args.parentNote === 'string' && args.parentNote.trim()
+          ? args.parentNote.trim()
+          : commandText || undefined;
       if (!source) {
         return reply.code(404).send({
           ok: false,
@@ -513,6 +863,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
           ok: true,
           detail,
           ...detail,
+          fastTrackWorksheetDraft: detail,
           mcpCalls: [`worksheet.generate_followup(mode=${mode})`],
           summary: `Generated ${followUpModeDisplayLabel(mode)} PDF: ${detail.worksheet.title}`,
         };
