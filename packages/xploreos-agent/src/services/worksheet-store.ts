@@ -42,6 +42,7 @@ import {
   extractWorksheetSchema,
   ingestUploadedPdfBuffer,
 } from './worksheet-ingest.js';
+import { runLocalOcr } from './ocr-runner.js';
 import {
   compileBlueprintWorksheetPdf,
   compileIngestedWorksheetPdf,
@@ -1358,13 +1359,92 @@ export class WorksheetStoreService {
     }
 
     const childInfo = this.deps.getChildInfo?.(sourceDetail.worksheet.childId);
+    let effectiveSource = sourceDetail.worksheet;
+    let sourcePageText: string | undefined;
+
+    // Auto-heal pre-v0.8.1 OCR-blind camera scans (e.g., generic "Problem #1" / default "math")
+    // by re-reading saved page-0.png with local Tesseract OCR before generating a follow-up!
+    const srcRowForOcr = this.getRow(sourceId);
+    const hasGenericPrompts =
+      effectiveSource.fields.length === 0 ||
+      effectiveSource.fields.every((f) => /^Problem\s*#?\d+$/i.test(f.promptSummary.trim()));
+    const isBlindScan =
+      effectiveSource.sourceType === 'camera_upload' &&
+      (hasGenericPrompts ||
+        !sourceDetail.ocrEngineUsed ||
+        sourceDetail.ocrEngineUsed === 'fallback');
+
+    if (srcRowForOcr && isBlindScan) {
+      const page0Path = path.join(srcRowForOcr.storage_dir, 'page-0.png');
+      if (existsSync(page0Path)) {
+        try {
+          const page0Buf = await fs.readFile(page0Path);
+          const reExtracted = await extractWorksheetSchema({
+            cleanedPageBuffers: [page0Buf],
+          });
+          if (reExtracted.ocrEngineUsed && reExtracted.ocrEngineUsed !== 'fallback') {
+            const refreshedTitle =
+              effectiveSource.title === 'Scanned Practice Worksheet' && reExtracted.title
+                ? reExtracted.title
+                : effectiveSource.title;
+            const refreshedWordBank =
+              reExtracted.wordBank && reExtracted.wordBank.length > 0
+                ? reExtracted.wordBank
+                : effectiveSource.wordBank;
+            const refreshedFields =
+              hasGenericPrompts && reExtracted.fields.length > 0
+                ? reExtracted.fields
+                : effectiveSource.fields;
+
+            effectiveSource = {
+              ...effectiveSource,
+              title: refreshedTitle,
+              subject: reExtracted.subject || effectiveSource.subject,
+              skillTag: reExtracted.skillTag || effectiveSource.skillTag,
+              ...(refreshedWordBank && refreshedWordBank.length > 0
+                ? { wordBank: refreshedWordBank }
+                : {}),
+              fields: refreshedFields,
+            };
+
+            // Persist the healed metadata back onto the source row so future refreshes & cards show it cleanly
+            this.deps.sqlite
+              .prepare(
+                `UPDATE worksheets
+                 SET title = ?, subject = ?, skill_tag = ?, ocr_engine_used = ?,
+                     word_bank_json = COALESCE(?, word_bank_json), updated_at = ?
+                 WHERE id = ?`
+              )
+              .run(
+                effectiveSource.title,
+                effectiveSource.subject,
+                effectiveSource.skillTag,
+                reExtracted.ocrEngineUsed,
+                refreshedWordBank && refreshedWordBank.length > 0
+                  ? JSON.stringify(refreshedWordBank)
+                  : null,
+                new Date().toISOString(),
+                sourceId
+              );
+          }
+
+          const ocr = await runLocalOcr(page0Buf, { psm: [6, 11], timeoutMs: 8_000 });
+          const joined = ocr.lines.map((l) => l.text).join(' | ').trim();
+          if (joined) sourcePageText = joined;
+        } catch {
+          // Best-effort auto-heal; proceed cleanly even if page-0.png cannot be OCR'd
+        }
+      }
+    }
+
     const { blueprint, engine } = await generateAdaptiveFollowUpBlueprint({
-      sourceWorksheet: sourceDetail.worksheet,
+      sourceWorksheet: effectiveSource,
       latestAttempt: attempt,
       childName: childInfo?.displayName,
       ageTheme: childInfo?.theme ?? 'explorers',
       mode: canonicalMode,
       parentNote: input.parentNote,
+      sourcePageText,
       grokbotRunner: this.deps.runGrokbotJson,
     });
 

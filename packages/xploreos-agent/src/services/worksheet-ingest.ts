@@ -2135,7 +2135,7 @@ async function extractFromMorphologyAndOcr(
   const isGeography =
     vocabCount > mathCount &&
     /pennsylvania|country|border|capital|state|geography|map|places|regions/.test(allTextLower);
-  const subject = mathCount >= vocabCount ? 'math' : isGeography ? 'reading' : 'reading';
+  const subject = mathCount >= vocabCount ? 'math' : isGeography ? 'geography' : 'reading';
   const skillTag =
     mathCount >= vocabCount
       ? 'addition_bridging_ten'
@@ -2519,8 +2519,13 @@ export async function extractWorksheetSchema(
 
   const wordBank = Array.from(wordBankSet);
 
-  // Try GrokBot live extractor when runner is supplied and OCR anchors exist
-  if (input.grokbotRunner && allAnchors.length > 0) {
+  // Only ask GrokBot to refine extraction when deterministic morphology found zero fields
+  // or left auto-gradable answers unresolved (keeps clean photo uploads < 2s & pixel-exact).
+  const needsGrokbotExtraction =
+    morphFields.length === 0 ||
+    morphAnswerKeys.some((k) => k.gradingMode !== 'parent_rubric' && k.acceptedAnswers.length === 0);
+
+  if (input.grokbotRunner && allAnchors.length > 0 && needsGrokbotExtraction) {
     const compactAnchors = allAnchors.slice(0, 180).map((a) => ({
       p: a.page,
       t: a.text,
@@ -2638,9 +2643,9 @@ export async function extractWorksheetSchema(
 
   return {
     title: input.titleHint?.trim() || 'Scanned Practice Worksheet',
-    subject: input.subjectHint?.trim() || 'math',
+    subject: input.subjectHint?.trim() || 'general',
     gradeBand: input.gradeBandHint ?? '1',
-    skillTag: 'addition_bridging_ten',
+    skillTag: 'general_practice',
     fields: projected.fields,
     answerKey: projected.answerKey,
     extractionEngine: 'offline_ocr',

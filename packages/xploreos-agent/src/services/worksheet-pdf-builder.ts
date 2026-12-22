@@ -1298,6 +1298,7 @@ export interface GenerateAdaptiveFollowUpInput {
   ageTheme?: AgeTheme;
   mode: WorksheetFollowUpMode;
   parentNote?: string;
+  sourcePageText?: string;
   grokbotRunner?: (prompt: string) => Promise<string | null>;
 }
 
@@ -2866,7 +2867,7 @@ export function buildFollowUpBlueprintPrompt(
   input: GenerateAdaptiveFollowUpInput,
   canonicalMode: CanonicalFollowUpMode
 ): string {
-  const { sourceWorksheet, latestAttempt, childName, ageTheme, parentNote } = input;
+  const { sourceWorksheet, latestAttempt, childName, ageTheme, parentNote, sourcePageText } = input;
   const sourcePrompts = sourceWorksheet.fields
     .slice(0, 14)
     .map((f) => `#${f.index} (${f.kind}): ${f.promptSummary}`)
@@ -2891,6 +2892,7 @@ export function buildFollowUpBlueprintPrompt(
       ? `SOURCE WORD BANK: ${JSON.stringify(sourceWorksheet.wordBank)}`
       : '',
     sourcePrompts ? `SOURCE ITEMS: ${sourcePrompts}` : '',
+    sourcePageText ? `SOURCE WORKSHEET OCR TEXT: ${sourcePageText.slice(0, 1200)}` : '',
     childName ? `CHILD FIRST NAME: ${childName}` : '',
     ageTheme ? `AGE TIER: ${ageTheme}` : '',
     latestAttempt
