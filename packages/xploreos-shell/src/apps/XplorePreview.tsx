@@ -11,6 +11,8 @@ import type {
   WorksheetFieldSpec,
 } from '@xploreos/shared';
 import {
+  BookOpen,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -700,6 +702,21 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       [allFields, values]
     );
 
+    const wordBank = useMemo(
+      () => (worksheet?.wordBank ?? []).map((w) => w.trim()).filter(Boolean),
+      [worksheet?.wordBank]
+    );
+
+    const usedWordCounts = useMemo(() => {
+      const counts = new Map<string, number>();
+      for (const field of allFields) {
+        const val = (values[field.id] ?? '').trim().toLowerCase();
+        if (!val) continue;
+        counts.set(val, (counts.get(val) ?? 0) + 1);
+      }
+      return counts;
+    }, [allFields, values]);
+
     const isListening = localTalking || (focused && dictation?.status === 'listening');
 
     const showLocalToast = useCallback((msg: string, ms = 2400) => {
@@ -1386,6 +1403,41 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       [currentPage]
     );
 
+    const handleWordBankChipClick = useCallback(
+      (word: string) => {
+        const textFields = allFields.filter((f) => f.kind === 'text_line');
+        const targetField =
+          (focusedField && focusedField.kind === 'text_line' ? focusedField : null) ??
+          pageFields.find((f) => f.kind === 'text_line' && !(valuesRef.current[f.id] ?? '').trim()) ??
+          textFields.find((f) => !(valuesRef.current[f.id] ?? '').trim()) ??
+          focusedField ??
+          textFields[0] ??
+          allFields[0] ??
+          null;
+
+        uiSfx.clickThunk();
+        if (!targetField) return;
+
+        if (mode !== 'fill') setMode('fill');
+        const clipped = targetField.maxLength ? word.slice(0, targetField.maxLength) : word;
+        updateFieldValue(targetField.id, clipped);
+
+        const nextEmpty =
+          textFields.find(
+            (f) => f.id !== targetField.id && !(valuesRef.current[f.id] ?? '').trim()
+          ) ?? null;
+
+        if (nextEmpty) {
+          setFocusedFieldId(nextEmpty.id);
+          focusAndScrollField(nextEmpty);
+        } else {
+          setFocusedFieldId(targetField.id);
+          focusAndScrollField(targetField);
+        }
+      },
+      [allFields, focusAndScrollField, focusedField, mode, pageFields, updateFieldValue]
+    );
+
     const applyMcpCommand = useCallback(
       (cmd: CanvasMcpCommand, speak: boolean) => {
         if (cmd.appSlug && cmd.appSlug !== APP_SLUG) return;
@@ -2014,6 +2066,50 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
             </button>
             <span style={{ marginLeft: 'auto', opacity: 0.72 }}>
               Sketch ten-frame dots or regrouping marks right on the paper!
+            </span>
+          </div>
+        )}
+
+        {/* Tactile Word Bank Helper Strip (directly above PDF page viewport when worksheet has wordBank) */}
+        {wordBank.length > 0 && (
+          <div
+            className="xpv-wordbank-strip"
+            data-testid="xpreview-word-bank"
+            role="region"
+            aria-label="Word Bank Helper"
+          >
+            <span className="xpv-wordbank-label">
+              <BookOpen size={14} />
+              <span>Word Bank</span>
+            </span>
+            <div className="xpv-wordbank-chips">
+              {wordBank.map((word) => {
+                const usedCount = usedWordCounts.get(word.toLowerCase()) ?? 0;
+                const isUsed = usedCount > 0;
+                return (
+                  <button
+                    key={word}
+                    type="button"
+                    data-testid={`xpreview-word-chip-${word.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
+                    data-used={isUsed ? 'true' : 'false'}
+                    className={`xpv-wordbank-chip ${isUsed ? 'is-used' : ''}`}
+                    title={`Tap to fill "${word}" into the active blank (reusable)`}
+                    onMouseDown={(ev) => ev.preventDefault()}
+                    onClick={() => handleWordBankChipClick(word)}
+                  >
+                    <span>{word}</span>
+                    {isUsed && (
+                      <span className="xpv-wordbank-check" aria-label="Used on sheet">
+                        <Check size={12} strokeWidth={2.75} />
+                        {usedCount > 1 && <span className="xpv-wordbank-count">×{usedCount}</span>}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="xpv-wordbank-hint">
+              Tap a word, type, or hold Right ⌘ to speak
             </span>
           </div>
         )}

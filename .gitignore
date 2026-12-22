@@ -39,3 +39,6 @@ __pycache__/
 # Rendered showcase / devlog video masters (synced directly to Google Drive)
 docs/branding/devlogs/*.mp4
 docs/showcase/*.mp4
+
+# Visual OCR fixture debug overlays generated during unit tests
+test-results/

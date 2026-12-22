@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
+  CanonicalFollowUpMode,
   WorksheetAdminDetail,
   WorksheetAttemptSummary,
 } from '@xploreos/shared';
@@ -52,7 +53,7 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
   const [approvedLocal, setApprovedLocal] = useState(
     Boolean(attempt.approvedAt || ws?.status === 'approved')
   );
-  const [generatingMode, setGeneratingMode] = useState<'same_challenge' | 'next_challenge' | null>(
+  const [generatingMode, setGeneratingMode] = useState<CanonicalFollowUpMode | null>(
     null
   );
 
@@ -92,6 +93,10 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
     ws?.subject ?? attempt.subject
   );
 
+  const scorePct = totalAuto > 0 ? Math.round((correctCount / totalAuto) * 100) : 75;
+  const recommendedMode: CanonicalFollowUpMode =
+    scorePct < 60 ? 'easier' : scorePct < 85 ? 'same_challenge' : 'harder';
+
   const scratchUrls = attempt.scratchworkDataUrls ?? ws?.scratchworkDataUrls;
   const firstScratchUrl = useMemo(() => {
     if (!scratchUrls) return null;
@@ -127,7 +132,7 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
     }
   };
 
-  const handleGenerateFollowup = async (mode: 'same_challenge' | 'next_challenge') => {
+  const handleGenerateFollowup = async (mode: CanonicalFollowUpMode) => {
     setGeneratingMode(mode);
     try {
       const created = await generateAdminWorksheetFollowup(attempt.worksheetId, {
@@ -321,33 +326,87 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
         </span>
       </button>
 
-      {/* GROKBOT ADAPTIVE FOLLOW-UP PDF 2-Column Squircle Grid (Mock 27 Left) */}
+      {/* GROKBOT ADAPTIVE FOLLOW-UP PDF 3-Tier Squircle Grid */}
       <div className="ws-followup-block">
         <div className="ws-followup-kicker">
           <Sparkles size={13} />
-          <span>GROKBOT ADAPTIVE FOLLOW-UP PDF</span>
+          <span>GENERATE FOLLOW-UP PDF · 3 ADAPTIVE TIERS</span>
         </div>
 
-        <div className="ws-followup-grid">
-          {/* Left Box: Same Challenge */}
-          <div className="ws-followup-tile ws-followup-same">
-            <div className="ws-followup-tile-title">Same Challenge</div>
-            <span className="ws-followup-pill ws-followup-pill-amber">{reinforcePillLabel}</span>
-            <p className="ws-followup-desc">Targeted practice on missed items</p>
+        <div className="ws-followup-grid ws-followup-grid-3">
+          {/* Tier 1: Easier */}
+          <div
+            className={`ws-followup-tile ws-followup-easier ${
+              recommendedMode === 'easier' ? 'is-recommended is-rec-emerald' : ''
+            }`}
+            data-recommended={recommendedMode === 'easier' ? 'true' : 'false'}
+          >
+            <div className="ws-followup-tile-head">
+              <div className="ws-followup-tile-title">Easier</div>
+              {recommendedMode === 'easier' && (
+                <span className="ws-followup-rec-badge ws-followup-rec-emerald">
+                  Recommended
+                </span>
+              )}
+            </div>
+            <span className="ws-followup-pill ws-followup-pill-emerald">
+              Easier · Scaffolded
+            </span>
+            <p className="ws-followup-desc">Visual hints &amp; stepped confidence practice</p>
             <button
               type="button"
-              className="ws-followup-gen-btn"
-              data-testid="ws-generate-same-btn"
+              className="ws-followup-gen-btn ws-followup-gen-btn-emerald"
+              data-testid="ws-followup-easier"
               disabled={!connected || generatingMode !== null}
-              onClick={() => void handleGenerateFollowup('same_challenge')}
+              onClick={() => void handleGenerateFollowup('easier')}
             >
-              {generatingMode === 'same_challenge' ? 'Generating…' : 'Generate'}
+              {generatingMode === 'easier' ? 'Generating…' : 'Easier'}
             </button>
           </div>
 
-          {/* Right Box: Next Challenge (Blue accent highlight) */}
-          <div className="ws-followup-tile ws-followup-next">
-            <div className="ws-followup-tile-title">Next Challenge</div>
+          {/* Tier 2: More Like This */}
+          <div
+            className={`ws-followup-tile ws-followup-same ${
+              recommendedMode === 'same_challenge' ? 'is-recommended is-rec-amber' : ''
+            }`}
+            data-recommended={recommendedMode === 'same_challenge' ? 'true' : 'false'}
+          >
+            <div className="ws-followup-tile-head">
+              <div className="ws-followup-tile-title">More Like This</div>
+              {recommendedMode === 'same_challenge' && (
+                <span className="ws-followup-rec-badge ws-followup-rec-amber">
+                  Recommended
+                </span>
+              )}
+            </div>
+            <span className="ws-followup-pill ws-followup-pill-amber">{reinforcePillLabel}</span>
+            <p className="ws-followup-desc">Fresh twin practice on the same skill</p>
+            <button
+              type="button"
+              className="ws-followup-gen-btn ws-followup-gen-btn-amber"
+              data-testid="ws-followup-same"
+              disabled={!connected || generatingMode !== null}
+              onClick={() => void handleGenerateFollowup('same_challenge')}
+            >
+              {generatingMode === 'same_challenge' ? 'Generating…' : 'More Like This'}
+            </button>
+          </div>
+
+          {/* Tier 3: Harder */}
+          <div
+            className={`ws-followup-tile ws-followup-next ${
+              recommendedMode === 'harder' ? 'is-recommended is-rec-blue' : ''
+            }`}
+            data-recommended={recommendedMode === 'harder' ? 'true' : 'false'}
+          >
+            <div className="ws-followup-tile-head">
+              <div className="ws-followup-tile-title">Harder</div>
+              {recommendedMode === 'harder' && (
+                <span className="ws-followup-rec-badge ws-followup-rec-blue">
+                  Recommended
+                </span>
+              )}
+            </div>
             <span className="ws-followup-pill ws-followup-pill-blue">
               Level Up · {nextSkillLabel}
             </span>
@@ -355,11 +414,11 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
             <button
               type="button"
               className="ws-followup-gen-btn ws-followup-gen-btn-blue"
-              data-testid="ws-generate-next-btn"
+              data-testid="ws-followup-harder"
               disabled={!connected || generatingMode !== null}
-              onClick={() => void handleGenerateFollowup('next_challenge')}
+              onClick={() => void handleGenerateFollowup('harder')}
             >
-              {generatingMode === 'next_challenge' ? 'Generating…' : 'Generate'}
+              {generatingMode === 'harder' ? 'Generating…' : 'Harder'}
             </button>
           </div>
         </div>

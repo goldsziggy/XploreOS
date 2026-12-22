@@ -413,3 +413,277 @@ test('v0.8 vector blueprint compiler renders <250ms and updates AcroForm values 
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 });
+
+test('v0.8.1 3-tier adaptive Math engine (15D style): easier, same_challenge, harder compile <500ms with valid AcroForm', async () => {
+  const mathSource: WorksheetDocument = {
+    id: 'ws-math-15d',
+    childId: 'child-explorer',
+    title: 'Lesson 15D Vertical & Horizontal Addition',
+    subject: 'math',
+    gradeBand: '1',
+    skillTag: 'vertical_horizontal_addition_15d',
+    sourceType: 'camera_upload',
+    pageCount: 1,
+    deskRelativePath: 'School/Lesson_15D.pdf',
+    rewardCoins: 15,
+    status: 'submitted',
+    fields: [],
+    savedValues: {},
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  const missedAttempt = {
+    attemptId: 'att-15d',
+    worksheetId: 'ws-math-15d',
+    childId: 'child-explorer',
+    autoGradableCount: 11,
+    correctCount: 9,
+    missedFieldIds: ['f3', 'f7'],
+    missedPromptsSummary: ['200 + 400', '9 + 6'],
+    totalHintCount: 1,
+    hintsByField: { f7: 1 },
+    fieldResults: [],
+    savedValues: {},
+    submittedPdfUrl: '/api/admin/worksheets/ws-math-15d/pdf',
+    coinsAwarded: 0,
+  };
+
+  for (const mode of ['easier', 'same_challenge', 'harder'] as const) {
+    const { blueprint } = await generateAdaptiveFollowUpBlueprint({
+      sourceWorksheet: mathSource,
+      latestAttempt: missedAttempt,
+      mode,
+    });
+    assert.equal(blueprint.challengeMode, mode);
+
+    const t0 = Date.now();
+    const compiled = await compileBlueprintWorksheetPdf({
+      blueprint,
+      childName: 'Maya',
+    });
+    const elapsedMs = Date.now() - t0;
+    assert.ok(elapsedMs < 500, `Math ${mode} compile took ${elapsedMs}ms (expected <500ms)`);
+    assert.ok(compiled.pdfBytes.length > 1000);
+
+    const pdfDoc = await PDFDocument.load(compiled.pdfBytes);
+    const form = pdfDoc.getForm();
+    assert.equal(form.getFields().length, compiled.fields.length);
+
+    if (mode === 'easier') {
+      assert.equal(blueprint.sections[0].visualModel?.kind, 'integer_bars');
+      assert.equal(compiled.fields.length, 8);
+      assert.ok(compiled.fields.every((f) => f.kind === 'number_box'));
+    } else if (mode === 'same_challenge') {
+      assert.equal(blueprint.sections[0].items.length, 8);
+      assert.equal(blueprint.sections[1].items.length, 3);
+      assert.equal(compiled.fields.length, 11);
+      // Prioritizes missed round-hundreds prompt from latestAttempt
+      assert.ok(compiled.fields.some((f) => f.promptSummary === '200 + 400'));
+    } else {
+      assert.equal(blueprint.title, 'Two-Digit Regrouping & Story Sums');
+      assert.ok(compiled.fields.some((f) => f.kind === 'carry_box'));
+      assert.ok(compiled.fields.some((f) => f.kind === 'choice_bubble'));
+      assert.ok(compiled.fields.some((f) => f.promptSummary.includes('?')));
+    }
+  }
+});
+
+test('v0.8.1 3-tier Geography/Vocabulary engine + store/routes/MCP: wordBank preserved, state_map_callouts AcroForm, zero answer-key leakage, printable key', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xplore-v081-geo-'));
+  const sqlite = createDb();
+  const deskFs = new ChrootedDeskFs(path.join(tmpDir, 'desk'), path.join(tmpDir, 'backups'));
+  await deskFs.init('child-explorer');
+
+  const events: ShellWsEvent[] = [];
+  const worksheetService = new WorksheetStoreService({
+    sqlite,
+    worksheetsRootDir: path.join(tmpDir, 'worksheets'),
+    deskFs,
+    broadcastShellEvent: (ev) => events.push(ev),
+    getChildInfo: () => ({ displayName: 'Maya', theme: 'explorers' }),
+  });
+
+  const mcpHost = new CurriculumMcpHost({
+    sqlite,
+    broadcastShellEvent: (ev) => events.push(ev),
+    worksheetService,
+  });
+
+  const kidServer = Fastify({ bodyLimit: 30 * 1024 * 1024 });
+  const adminServer = Fastify({ bodyLimit: 30 * 1024 * 1024 });
+  registerWorksheetRoutes({
+    kid: kidServer,
+    admin: adminServer,
+    sqlite,
+    deskFs,
+    worksheetService,
+    sessionChild: () => 'child-explorer',
+    isChild: (id) => id === 'child-explorer',
+    requireParent: () => true,
+  });
+
+  try {
+    // 1. Seed a baseline Pennsylvania Map & Vocabulary worksheet
+    const geoSeed: WorksheetDocument = {
+      id: 'ws-geo-src',
+      childId: 'child-explorer',
+      title: 'Pennsylvania Map & Vocabulary',
+      subject: 'geography',
+      gradeBand: '1',
+      skillTag: 'geography_map_vocabulary',
+      sourceType: 'camera_upload',
+      pageCount: 1,
+      deskRelativePath: 'School/Pennsylvania_Map.pdf',
+      rewardCoins: 15,
+      status: 'submitted',
+      fields: [],
+      wordBank: ['border', 'capital', 'state'],
+      savedValues: {},
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    // Compile all 3 Geography/Vocabulary tiers directly and verify <500ms + AcroForm widgets
+    const expectedWordCounts = { easier: 3, same_challenge: 3, harder: 6 };
+    const expectedFieldCounts = { easier: 5, same_challenge: 5, harder: 7 };
+
+    for (const mode of ['easier', 'same_challenge', 'harder'] as const) {
+      const { blueprint } = await generateAdaptiveFollowUpBlueprint({
+        sourceWorksheet: geoSeed,
+        mode,
+      });
+      assert.equal(blueprint.challengeMode, mode);
+      assert.equal(blueprint.wordBank?.length, expectedWordCounts[mode]);
+      assert.equal(blueprint.sections[0].visualModel?.kind, 'word_bank_box');
+      assert.equal(blueprint.sections[1].visualModel?.kind, 'state_map_callouts');
+      if (mode === 'harder') {
+        assert.equal(blueprint.sections[1].visualModel?.mapVariant, 'multi_state_region');
+        assert.equal(blueprint.sections[1].visualModel?.showCompassRose, true);
+      } else {
+        assert.equal(blueprint.sections[1].visualModel?.mapVariant, 'single_state');
+      }
+
+      const t0 = Date.now();
+      const compiled = await compileBlueprintWorksheetPdf({
+        blueprint,
+        childName: 'Maya',
+      });
+      const elapsedMs = Date.now() - t0;
+      assert.ok(elapsedMs < 500, `Geography ${mode} compile took ${elapsedMs}ms (expected <500ms)`);
+      assert.equal(compiled.fields.length, expectedFieldCounts[mode]);
+      assert.equal(compiled.wordBank?.length, expectedWordCounts[mode]);
+
+      const pdfDoc = await PDFDocument.load(compiled.pdfBytes);
+      const form = pdfDoc.getForm();
+      assert.equal(form.getFields().length, expectedFieldCounts[mode]);
+      assert.ok(form.getTextField('field_m1'), 'expected AcroForm text widget on map callout m1');
+      assert.ok(form.getTextField('field_m2'), 'expected AcroForm text widget on map callout m2');
+    }
+
+    // 2. Persist a Geography worksheet via store & test full HTTP + MCP 3-tier flow
+    const { blueprint: baseGeoBp } = await generateAdaptiveFollowUpBlueprint({
+      sourceWorksheet: geoSeed,
+      mode: 'same_challenge',
+    });
+    const baseDetail = await worksheetService.createFromBlueprint({
+      childId: 'child-explorer',
+      blueprint: baseGeoBp,
+    });
+    const baseId = baseDetail.worksheet.id;
+    assert.deepEqual(baseDetail.worksheet.wordBank, ['border', 'capital', 'state']);
+    assert.equal(baseDetail.ocrEngineUsed, 'fallback');
+
+    // Kid-safe endpoint preserves wordBank (student scaffold) with ZERO answer key leakage!
+    const kidRes = await kidServer.inject({
+      method: 'GET',
+      url: `/api/kid/worksheets/${baseId}`,
+    });
+    assert.equal(kidRes.statusCode, 200);
+    const kidBody = kidRes.json();
+    assert.deepEqual(kidBody.worksheet.wordBank, ['border', 'capital', 'state']);
+    assert.ok(!kidRes.body.includes('acceptedAnswers'));
+    assert.ok(!kidRes.body.includes('answerKey'));
+    assert.ok(!kidRes.body.includes('expectedAnswers'));
+
+    // Parent PATCH updates wordBank cleanly
+    const patchBankRes = await adminServer.inject({
+      method: 'PATCH',
+      url: `/api/admin/worksheets/${baseId}/fields`,
+      payload: { wordBank: ['border', 'capital', 'state', 'coast'] },
+    });
+    assert.equal(patchBankRes.statusCode, 200);
+    assert.deepEqual(patchBankRes.json().worksheet.wordBank, ['border', 'capital', 'state', 'coast']);
+
+    // POST /generate-followup supports easier, same_challenge, harder, and next_challenge -> harder
+    const easierRes = await adminServer.inject({
+      method: 'POST',
+      url: `/api/admin/worksheets/${baseId}/generate-followup`,
+      payload: { mode: 'easier' },
+    });
+    assert.equal(easierRes.statusCode, 200);
+    assert.equal(easierRes.json().worksheet.challengeMode, 'easier');
+    assert.deepEqual(easierRes.json().worksheet.wordBank, ['border', 'capital', 'state']);
+
+    const harderRes = await adminServer.inject({
+      method: 'POST',
+      url: `/api/admin/worksheets/${baseId}/generate-followup`,
+      payload: { mode: 'harder' },
+    });
+    assert.equal(harderRes.statusCode, 200);
+    const harderDetail = harderRes.json();
+    assert.equal(harderDetail.worksheet.challengeMode, 'harder');
+    assert.equal(harderDetail.worksheet.wordBank.length, 6);
+
+    // Printable PDF with separate Parent Answer Key for Geography/Vocabulary
+    const geoPrintNoKey = await adminServer.inject({
+      method: 'GET',
+      url: `/api/admin/worksheets/${harderDetail.worksheet.id}/print-pdf`,
+    });
+    const geoPrintWithKey = await adminServer.inject({
+      method: 'GET',
+      url: `/api/admin/worksheets/${harderDetail.worksheet.id}/print-pdf?includeKey=1`,
+    });
+    assert.equal(geoPrintNoKey.statusCode, 200);
+    assert.equal(geoPrintWithKey.statusCode, 200);
+    const docNoKey = await PDFDocument.load(geoPrintNoKey.rawPayload);
+    const docWithKey = await PDFDocument.load(geoPrintWithKey.rawPayload);
+    assert.ok(docWithKey.getPageCount() > docNoKey.getPageCount());
+
+    // Natural-language Admin MCP Route & CurriculumMcpHost recognize all 3 modes
+    const easierCmdRes = await adminServer.inject({
+      method: 'POST',
+      url: '/api/admin/mcp/command',
+      payload: {
+        childId: 'child-explorer',
+        commandText: 'Make an easier scaffolded geography worksheet',
+      },
+    });
+    assert.equal(easierCmdRes.statusCode, 200);
+    assert.equal(easierCmdRes.json().worksheet.challengeMode, 'easier');
+
+    const twinMcpRes = await mcpHost.invokeParentStore({
+      profileId: 'child-explorer',
+      commandText: 'Create a more like this practice twin geography worksheet',
+    });
+    assert.equal(twinMcpRes.ok, true);
+    if (twinMcpRes.ok) {
+      const wsDetail = twinMcpRes.data?.worksheetDetail as { worksheet: WorksheetDocument };
+      assert.equal(wsDetail.worksheet.challengeMode, 'same_challenge');
+    }
+
+    const harderMcpRes = await mcpHost.invokeParentStore({
+      profileId: 'child-explorer',
+      commandText: 'Generate a harder level up geography challenge worksheet',
+    });
+    assert.equal(harderMcpRes.ok, true);
+    if (harderMcpRes.ok) {
+      const wsDetail = harderMcpRes.data?.worksheetDetail as { worksheet: WorksheetDocument };
+      assert.equal(wsDetail.worksheet.challengeMode, 'harder');
+    }
+  } finally {
+    await kidServer.close();
+    await adminServer.close();
+    sqlite.close();
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+  }
+});

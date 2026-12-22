@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   assignAdminWorksheet,
+  formatChallengeTierMeta,
   worksheetPageImageUrl,
   worksheetPrintPdfUrl,
   withDashboardToken,
@@ -117,6 +118,115 @@ const BlueprintVisualDiagram: React.FC<{ spec: WorksheetVisualDiagramSpec }> = (
     );
   }
 
+  if (spec.kind === 'integer_bars') {
+    const first = Math.max(1, Math.min(12, spec.firstCount ?? 6));
+    const second = Math.max(1, Math.min(12, spec.secondCount ?? 4));
+    const bars =
+      spec.bars && spec.bars.length > 0
+        ? spec.bars.slice(0, 4).map((b) => ({
+            count: Math.max(1, Math.min(12, b.numerator || 1)),
+            total: Math.max(1, Math.min(12, b.denominator || 10)),
+            label: b.label ?? `${b.numerator}`,
+          }))
+        : [
+            { count: first, total: Math.max(first, second, 10), label: `${first}` },
+            { count: second, total: Math.max(first, second, 10), label: `${second}` },
+          ];
+    return (
+      <div className="ws-vec-integer-bars" data-testid="ws-vec-integer-bars">
+        {bars.map((bar, idx) => (
+          <div key={idx} className="ws-vec-int-row">
+            <span className="ws-vec-int-label">{bar.label}</span>
+            <div className="ws-vec-int-track">
+              {Array.from({ length: bar.count }, (_, unitIdx) => (
+                <span
+                  key={unitIdx}
+                  className={`ws-vec-int-unit ${idx % 2 === 0 ? 'tone-a' : 'tone-b'}`}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+        {spec.caption && <div className="ws-vec-caption">{spec.caption}</div>}
+      </div>
+    );
+  }
+
+  if (spec.kind === 'state_map_callouts') {
+    const mapHeading = spec.regionTitle || spec.stateName || 'State Map Callouts';
+    const borderLabel = spec.borderCalloutLabel || 'Dashed Border';
+    const capitalLabel = spec.capitalCalloutLabel || 'State Capital ★';
+    const neighbors = (spec.neighborLabels ?? []).slice(0, 4);
+    return (
+      <div className="ws-vec-state-map" data-testid="ws-vec-state-map">
+        <div className="ws-vec-map-head">
+          <strong>{mapHeading}</strong>
+          {spec.showCompassRose !== false && (
+            <span className="ws-vec-compass-rose" aria-label="Compass rose">
+              N · E · S · W
+            </span>
+          )}
+        </div>
+        <div className="ws-vec-map-canvas">
+          <svg
+            viewBox="0 0 260 118"
+            className="ws-vec-map-svg"
+            role="img"
+            aria-label={`${mapHeading} diagram`}
+          >
+            {spec.mapVariant === 'multi_state_region' ? (
+              <>
+                <polygon
+                  points="32,26 112,20 122,92 42,96"
+                  fill="#e0f2fe"
+                  stroke="#0284c7"
+                  strokeWidth="2"
+                  strokeDasharray="5 3"
+                />
+                <polygon
+                  points="116,22 222,28 214,96 124,90"
+                  fill="#fef3c7"
+                  stroke="#d97706"
+                  strokeWidth="2"
+                  strokeDasharray="5 3"
+                />
+                <text x="74" y="62" fontSize="11" fontWeight="700" textAnchor="middle" fill="#0f172a">
+                  {spec.stateName || 'State A'}
+                </text>
+                <text x="170" y="64" fontSize="11" fontWeight="700" textAnchor="middle" fill="#0f172a">
+                  {neighbors[0] || 'Neighbor'}
+                </text>
+                <text x="86" y="45" fontSize="13" fill="#dc2626">★</text>
+              </>
+            ) : (
+              <>
+                <polygon
+                  points="54,22 198,18 216,64 192,98 68,94 42,58"
+                  fill="#e0f2fe"
+                  stroke="#0369a1"
+                  strokeWidth="2.2"
+                  strokeDasharray="6 4"
+                />
+                <text x="130" y="64" fontSize="12" fontWeight="800" textAnchor="middle" fill="#0f172a">
+                  {spec.stateName || 'State'}
+                </text>
+                <text x="148" y="46" fontSize="14" fill="#dc2626">★</text>
+              </>
+            )}
+          </svg>
+          <div className="ws-vec-map-callouts">
+            <span className="ws-vec-map-callout">Border: {borderLabel}</span>
+            <span className="ws-vec-map-callout">Capital: {capitalLabel}</span>
+            {neighbors.length > 0 && (
+              <span className="ws-vec-map-callout">Neighbors: {neighbors.join(', ')}</span>
+            )}
+          </div>
+        </div>
+        {spec.caption && <div className="ws-vec-caption">{spec.caption}</div>}
+      </div>
+    );
+  }
+
   return spec.caption ? <div className="ws-vec-caption">{spec.caption}</div> : null;
 };
 
@@ -131,6 +241,10 @@ const StructuredBlueprintSheet: React.FC<{
   const displaySubtitle =
     blueprint?.subtitle ||
     `${childName ?? 'Explorer'} | ${ws.subject} · Grade ${ws.gradeBand}`;
+  const wordBank =
+    blueprint?.wordBank && blueprint.wordBank.length > 0
+      ? blueprint.wordBank
+      : ws.wordBank ?? [];
 
   return (
     <div className={forPrint ? 'ws-print-body' : 'ws-vec-sheet'}>
@@ -142,6 +256,19 @@ const StructuredBlueprintSheet: React.FC<{
         )}
       </div>
 
+      {wordBank.length > 0 && (
+        <div className="ws-vec-wordbank-wrap" data-testid={forPrint ? undefined : 'ws-blueprint-wordbank'}>
+          <span className="ws-vec-wordbank-title">Word Bank:</span>
+          <div className="ws-vec-wordbank">
+            {wordBank.map((word) => (
+              <span key={word} className="ws-vec-word-chip">
+                {word}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {blueprint && blueprint.sections.length > 0 ? (
         <div className="ws-vec-sections">
           {blueprint.sections.map((sec, secIdx) => (
@@ -151,23 +278,66 @@ const StructuredBlueprintSheet: React.FC<{
               </div>
               {sec.visualModel && <BlueprintVisualDiagram spec={sec.visualModel} />}
               <div className="ws-vec-items-grid">
-                {sec.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className={`ws-vec-item ${
-                      item.layout === 'word_problem_choices' || item.layout === 'short_response_ruled'
-                        ? 'is-wide'
-                        : ''
-                    }`}
-                  >
-                    <span className="ws-vec-item-prompt">
-                      {item.number}. {item.promptText}
-                    </span>
-                    <span className="ws-vec-input-box" aria-hidden="true">
-                      {forPrint ? '' : `#${item.number}`}
-                    </span>
-                  </div>
-                ))}
+                {sec.items.map((item) => {
+                  const isWide =
+                    item.layout === 'word_problem_choices' ||
+                    item.layout === 'short_response_ruled' ||
+                    item.layout === 'inline_sentence_blank' ||
+                    item.layout === 'map_callout_label';
+
+                  if (item.layout === 'inline_sentence_blank') {
+                    const parts = item.promptText.split(/_{3,}/);
+                    return (
+                      <div key={item.id} className="ws-vec-item is-wide ws-vec-inline-sentence">
+                        <span className="ws-vec-item-prompt">
+                          {item.number}.{' '}
+                          {parts.length > 1 ? (
+                            <>
+                              {parts[0]}
+                              <span className="ws-vec-inline-blank" aria-hidden="true">
+                                {forPrint ? '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0' : `#${item.number}`}
+                              </span>
+                              {parts.slice(1).join(' _____ ')}
+                            </>
+                          ) : (
+                            <>
+                              {item.promptText}{' '}
+                              <span className="ws-vec-inline-blank" aria-hidden="true">
+                                {forPrint ? '\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0\u00A0' : `#${item.number}`}
+                              </span>
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  if (item.layout === 'map_callout_label') {
+                    return (
+                      <div key={item.id} className="ws-vec-item is-wide ws-vec-map-label-item">
+                        <span className="ws-vec-map-pin-tag">Map #{item.number}</span>
+                        <span className="ws-vec-item-prompt">{item.promptText}</span>
+                        <span className="ws-vec-input-box" aria-hidden="true">
+                          {forPrint ? '' : `#${item.number}`}
+                        </span>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`ws-vec-item ${isWide ? 'is-wide' : ''}`}
+                    >
+                      <span className="ws-vec-item-prompt">
+                        {item.number}. {item.promptText}
+                      </span>
+                      <span className="ws-vec-input-box" aria-hidden="true">
+                        {forPrint ? '' : `#${item.number}`}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -227,8 +397,8 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
 
   const ws = currentDetail.worksheet;
   const blueprint = currentDetail.blueprint;
-  const challengeMode = blueprint?.challengeMode ?? ws.challengeMode ?? 'next_challenge';
-  const modeLabel = challengeMode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge';
+  const challengeMode = blueprint?.challengeMode ?? ws.challengeMode ?? 'harder';
+  const tierMeta = formatChallengeTierMeta(challengeMode);
   const rewardCoins = ws.rewardCoins ?? blueprint?.rewardCoins ?? 15;
   const isAssigned =
     ws.status === 'assigned' ||
@@ -303,6 +473,12 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
 
         <div className="ws-blueprint-title-row">
           <h2 className="ws-blueprint-title">Compass PDF Blueprint Preview</h2>
+          <span
+            className={`pill-badge pill-${tierMeta.tone}`}
+            data-testid="ws-blueprint-tier-badge"
+          >
+            {tierMeta.badge}
+          </span>
           <span className="pill-badge pill-blue ws-grokbot-badge">
             <Sparkles size={11} /> GrokBot AI
           </span>
@@ -312,9 +488,14 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
 
       {/* Codex Diff Summary Card (Mock 27 Right) */}
       <div className="ws-codex-diff-card" data-testid="ws-codex-diff-card">
-        <div className="ws-codex-diff-label">Codex Diff</div>
+        <div className="ws-codex-diff-head">
+          <div className="ws-codex-diff-label">Codex Diff</div>
+          <span className={`pill-badge pill-${tierMeta.tone}`}>
+            {tierMeta.badge}
+          </span>
+        </div>
         <div className="ws-codex-diff-meta">
-          mode: {modeLabel} · {ws.fields.length} AcroForm{' '}
+          mode: {tierMeta.badge} · {ws.fields.length} AcroForm{' '}
           {ws.fields.length === 1 ? 'field' : 'fields'} · Key stored
         </div>
         <div className="ws-codex-diff-ready">

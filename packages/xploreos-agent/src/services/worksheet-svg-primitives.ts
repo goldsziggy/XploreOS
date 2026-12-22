@@ -32,6 +32,12 @@ export const COLOR_AMBER = rgb(0.851, 0.467, 0.024); // #D97706
 export const COLOR_PAPER_BORDER = rgb(0.898, 0.871, 0.788); // #E5DEC9
 export const COLOR_SOFT_CARD = rgb(0.953, 0.929, 0.878); // #F3EDE0
 export const COLOR_WHITE = rgb(1, 1, 1);
+export const COLOR_EMERALD = rgb(0.059, 0.569, 0.396); // #0F9165
+export const COLOR_EMERALD_SOFT = rgb(0.847, 0.961, 0.902); // #D8F5E6
+export const COLOR_AMBER_SOFT = rgb(0.996, 0.945, 0.812); // #FEF1CF
+export const COLOR_CRIMSON_SOFT = rgb(0.996, 0.886, 0.886); // #FEE2E2
+export const COLOR_WATER_SOFT = rgb(0.867, 0.937, 0.988); // #DDEFFC
+export const COLOR_WATER_STROKE = rgb(0.275, 0.565, 0.812); // #4690CF
 
 const DANGEROUS_SVG_TAGS = [
   'script',
@@ -737,6 +743,578 @@ export function drawWordBankBox(
 }
 
 /**
+ * Draws Math-U-See-style colored/shaded proportional integer bar strips showing
+ * make-10 / part-part-whole relationships for scaffolded ('easier') math worksheets.
+ */
+export function drawIntegerBars(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  firstCount: number,
+  secondCount: number,
+  font: PDFFont
+): number {
+  const a = clamp(Math.floor(firstCount), 1, 10);
+  const b = clamp(Math.floor(secondCount), 1, 10);
+  const totalUnits = Math.max(10, a + b);
+  const cardHeight = 84;
+
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_SOFT_CARD,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1,
+  });
+
+  const caption =
+    a + b === 10
+      ? `Integer Bars (Make 10): ${a} + ${b} = 10`
+      : a + b < 10
+        ? `Integer Bars (Part-Part-Whole): ${a} + ${b} inside 10`
+        : `Integer Bars (Bridge 10): ${a} + ${b}`;
+
+  page.drawText(toPdfSafeText(caption), {
+    x: x + 14,
+    y: y + cardHeight - 15,
+    size: 9,
+    font,
+    color: COLOR_MUTED,
+  });
+
+  const padX = 24;
+  const maxBarW = Math.min(360, width - padX * 2 - 42);
+  const unitW = maxBarW / totalUnits;
+  const barH = 19;
+  const startX = x + (width - unitW * totalUnits) / 2;
+  const topBarY = y + 42;
+  const botBarY = y + 15;
+
+  const drawSegmentedBar = (
+    bx: number,
+    by: number,
+    units: number,
+    fill: ReturnType<typeof rgb>,
+    label: string
+  ) => {
+    const bw = units * unitW;
+    page.drawRectangle({
+      x: bx,
+      y: by,
+      width: bw,
+      height: barH,
+      color: fill,
+      borderColor: COLOR_INK,
+      borderWidth: 1.1,
+    });
+    for (let u = 1; u < units; u += 1) {
+      page.drawLine({
+        start: { x: bx + u * unitW, y: by },
+        end: { x: bx + u * unitW, y: by + barH },
+        thickness: 0.6,
+        color: COLOR_INK,
+      });
+    }
+    page.drawText(label, {
+      x: bx + bw / 2 - label.length * 3,
+      y: by + 5.5,
+      size: 10,
+      font,
+      color: COLOR_INK,
+    });
+  };
+
+  // Top whole reference bar (10-bar)
+  drawSegmentedBar(startX, topBarY, 10, COLOR_COBALT_SOFT, '10');
+  if (totalUnits > 10) {
+    drawSegmentedBar(startX + 10 * unitW, topBarY, totalUnits - 10, COLOR_WHITE, `+${totalUnits - 10}`);
+  }
+
+  // Bottom part-part bars aligned directly below
+  drawSegmentedBar(startX, botBarY, a, COLOR_EMERALD_SOFT, String(a));
+  drawSegmentedBar(startX + a * unitW, botBarY, b, COLOR_AMBER_SOFT, String(b));
+
+  // If a + b < 10, draw dashed empty units up to 10 so part-part-whole gap is clear
+  if (a + b < 10) {
+    const remX = startX + (a + b) * unitW;
+    const remW = (10 - (a + b)) * unitW;
+    page.drawLine({
+      start: { x: remX, y: botBarY },
+      end: { x: remX + remW, y: botBarY },
+      thickness: 0.9,
+      color: COLOR_MUTED,
+      dashArray: [3, 2],
+    });
+    page.drawLine({
+      start: { x: remX, y: botBarY + barH },
+      end: { x: remX + remW, y: botBarY + barH },
+      thickness: 0.9,
+      color: COLOR_MUTED,
+      dashArray: [3, 2],
+    });
+    page.drawLine({
+      start: { x: remX + remW, y: botBarY },
+      end: { x: remX + remW, y: botBarY + barH },
+      thickness: 0.9,
+      color: COLOR_MUTED,
+      dashArray: [3, 2],
+    });
+  }
+
+  return cardHeight;
+}
+
+export interface StateMapCalloutRect {
+  key: 'border' | 'capital' | 'region';
+  label: string;
+  xPt: number;
+  yPt: number;
+  wPt: number;
+  hPt: number;
+}
+
+export interface DrawStateMapCalloutsResult {
+  height: number;
+  calloutRects: StateMapCalloutRect[];
+}
+
+function getStatePolygonNormalized(stateName: string): Array<[number, number]> {
+  const low = stateName.trim().toLowerCase();
+  if (low.includes('ohio')) {
+    return [
+      [0.12, 0.86],
+      [0.36, 0.84],
+      [0.64, 0.82],
+      [0.86, 0.90],
+      [0.88, 0.56],
+      [0.78, 0.34],
+      [0.62, 0.16],
+      [0.42, 0.18],
+      [0.24, 0.28],
+      [0.12, 0.34],
+    ];
+  }
+  if (low.includes('virginia')) {
+    return [
+      [0.08, 0.24],
+      [0.32, 0.42],
+      [0.54, 0.68],
+      [0.72, 0.86],
+      [0.88, 0.64],
+      [0.84, 0.42],
+      [0.92, 0.24],
+    ];
+  }
+  if (low.includes('colorado')) {
+    return [
+      [0.10, 0.82],
+      [0.90, 0.82],
+      [0.90, 0.18],
+      [0.10, 0.18],
+    ];
+  }
+  if (low.includes('texas')) {
+    return [
+      [0.36, 0.92],
+      [0.60, 0.92],
+      [0.60, 0.66],
+      [0.88, 0.62],
+      [0.92, 0.38],
+      [0.64, 0.10],
+      [0.46, 0.26],
+      [0.26, 0.22],
+      [0.08, 0.46],
+      [0.36, 0.50],
+    ];
+  }
+  // Classic Pennsylvania / Keystone state silhouette
+  return [
+    [0.08, 0.84],
+    [0.16, 0.92],
+    [0.22, 0.84],
+    [0.86, 0.84],
+    [0.92, 0.64],
+    [0.88, 0.44],
+    [0.94, 0.28],
+    [0.84, 0.18],
+    [0.08, 0.18],
+  ];
+}
+
+function drawVectorStar(
+  page: PDFPage,
+  cx: number,
+  cy: number,
+  outerR: number,
+  innerR: number,
+  color: ReturnType<typeof rgb>
+): void {
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i < 10; i += 1) {
+    const angle = Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? outerR : innerR;
+    pts.push({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r });
+  }
+  for (let i = 0; i < pts.length; i += 1) {
+    const p0 = pts[i];
+    const p1 = pts[(i + 1) % pts.length];
+    page.drawLine({ start: p0, end: p1, thickness: 1.1, color });
+  }
+  page.drawCircle({ x: cx, y: cy, size: innerR * 0.65, color });
+}
+
+function drawCompassRose(page: PDFPage, cx: number, cy: number, r: number, font: PDFFont): void {
+  page.drawCircle({
+    x: cx,
+    y: cy,
+    size: r,
+    color: COLOR_WHITE,
+    borderColor: COLOR_INK,
+    borderWidth: 1,
+  });
+  page.drawLine({ start: { x: cx, y: cy - r + 2 }, end: { x: cx, y: cy + r - 2 }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: cx - r + 2, y: cy }, end: { x: cx + r - 2, y: cy }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: cx - 3.5, y: cy + r - 8 }, end: { x: cx, y: cy + r - 2 }, thickness: 1.4, color: COLOR_CRIMSON });
+  page.drawLine({ start: { x: cx + 3.5, y: cy + r - 8 }, end: { x: cx, y: cy + r - 2 }, thickness: 1.4, color: COLOR_CRIMSON });
+
+  page.drawText('N', { x: cx - 3, y: cy + r + 3, size: 8, font, color: COLOR_CRIMSON });
+  page.drawText('S', { x: cx - 2.8, y: cy - r - 9, size: 7.5, font, color: COLOR_INK });
+  page.drawText('E', { x: cx + r + 3, y: cy - 3, size: 7.5, font, color: COLOR_INK });
+  page.drawText('W', { x: cx - r - 10, y: cy - 3, size: 7.5, font, color: COLOR_INK });
+}
+
+function drawDashedPolygon(
+  page: PDFPage,
+  points: Array<{ x: number; y: number }>,
+  options: { color?: ReturnType<typeof rgb>; thickness?: number; dashArray?: number[] } = {}
+): void {
+  const color = options.color ?? COLOR_INK;
+  const thickness = options.thickness ?? 1.5;
+  const dashArray = options.dashArray ?? [5, 3];
+  for (let i = 0; i < points.length; i += 1) {
+    const p0 = points[i];
+    const p1 = points[(i + 1) % points.length];
+    page.drawLine({
+      start: p0,
+      end: p1,
+      thickness,
+      color,
+      dashArray,
+    });
+  }
+}
+
+/**
+ * Renders a crisp vector US state or multi-state regional map inside a Daylight Ivory
+ * bordered frame, complete with dashed borders, bold state name, circled capital star,
+ * pointer arrows, optional Compass Rose, and exact PDF coordinates for write-on callout lines.
+ */
+export function drawStateMapCallouts(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): DrawStateMapCalloutsResult {
+  const variant = spec.mapVariant ?? 'single_state';
+  const stateName = toPdfSafeText(spec.stateName || 'Pennsylvania');
+  const titleText = toPdfSafeText(
+    spec.regionTitle ||
+      spec.caption ||
+      (variant === 'multi_state_region'
+        ? `${stateName} Coastal Region Map`
+        : `${stateName} State Map`)
+  );
+
+  // Outer Daylight Ivory bordered map frame
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height,
+    color: COLOR_WHITE,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1.3,
+  });
+
+  // Subtle top title ribbon
+  page.drawRectangle({
+    x: x + 1,
+    y: y + height - 22,
+    width: width - 2,
+    height: 21,
+    color: COLOR_SOFT_CARD,
+  });
+  page.drawLine({
+    start: { x, y: y + height - 22 },
+    end: { x: x + width, y: y + height - 22 },
+    thickness: 0.9,
+    color: COLOR_PAPER_BORDER,
+  });
+  page.drawText(titleText, {
+    x: x + 12,
+    y: y + height - 15,
+    size: 9.5,
+    font,
+    color: COLOR_INK,
+  });
+
+  const calloutRects: StateMapCalloutRect[] = [];
+  const innerTop = y + height - 28;
+  const innerBottom = y + 14;
+  const innerH = Math.max(100, innerTop - innerBottom);
+
+  if (variant === 'multi_state_region') {
+    const mapLeft = x + 18;
+    const mapW = Math.min(310, width * 0.58);
+    const mapRight = mapLeft + mapW;
+    const waterW = 54;
+
+    page.drawRectangle({
+      x: mapRight - waterW,
+      y: innerBottom,
+      width: waterW,
+      height: innerH,
+      color: COLOR_WATER_SOFT,
+      borderColor: COLOR_WATER_STROKE,
+      borderWidth: 0.8,
+    });
+    for (let wy = innerBottom + 24; wy < innerTop - 16; wy += 28) {
+      page.drawLine({
+        start: { x: mapRight - waterW + 10, y: wy },
+        end: { x: mapRight - 10, y: wy },
+        thickness: 0.7,
+        color: COLOR_WATER_STROKE,
+        dashArray: [6, 4],
+      });
+    }
+    page.drawText('OCEAN', {
+      x: mapRight - waterW + 10,
+      y: innerBottom + 10,
+      size: 7.5,
+      font,
+      color: COLOR_WATER_STROKE,
+    });
+
+    const polyNorth = [
+      { x: mapLeft + 16, y: innerTop - 6 },
+      { x: mapRight - waterW + 6, y: innerTop - 6 },
+      { x: mapRight - waterW + 12, y: innerBottom + innerH * 0.66 },
+      { x: mapLeft + 10, y: innerBottom + innerH * 0.68 },
+    ];
+    const polyMain = [
+      { x: mapLeft + 10, y: innerBottom + innerH * 0.68 },
+      { x: mapRight - waterW + 12, y: innerBottom + innerH * 0.66 },
+      { x: mapRight - waterW + 28, y: innerBottom + innerH * 0.52 },
+      { x: mapRight - waterW + 6, y: innerBottom + innerH * 0.42 },
+      { x: mapRight - waterW + 2, y: innerBottom + innerH * 0.28 },
+      { x: mapLeft + 14, y: innerBottom + innerH * 0.28 },
+    ];
+    const polySouth = [
+      { x: mapLeft + 14, y: innerBottom + innerH * 0.28 },
+      { x: mapRight - waterW + 2, y: innerBottom + innerH * 0.28 },
+      { x: mapRight - waterW - 4, y: innerBottom + 6 },
+      { x: mapLeft + 20, y: innerBottom + 6 },
+    ];
+
+    page.drawRectangle({
+      x: mapLeft + 12,
+      y: innerBottom + innerH * 0.29,
+      width: mapRight - waterW - mapLeft - 8,
+      height: innerH * 0.38,
+      color: COLOR_SOFT_CARD,
+    });
+
+    drawDashedPolygon(page, polyNorth, { color: COLOR_MUTED, thickness: 1.1, dashArray: [4, 3] });
+    drawDashedPolygon(page, polySouth, { color: COLOR_MUTED, thickness: 1.1, dashArray: [4, 3] });
+    drawDashedPolygon(page, polyMain, { color: COLOR_INK, thickness: 1.7, dashArray: [5, 3] });
+
+    const neighbors = spec.neighborLabels ?? ['North State', 'South State'];
+    page.drawText(toPdfSafeText(neighbors[0] ?? 'North State'), {
+      x: mapLeft + 44,
+      y: innerBottom + innerH * 0.78,
+      size: 8.5,
+      font,
+      color: COLOR_MUTED,
+    });
+    page.drawText(stateName.toUpperCase(), {
+      x: mapLeft + 38,
+      y: innerBottom + innerH * 0.48,
+      size: 11.5,
+      font,
+      color: COLOR_INK,
+    });
+    page.drawText(toPdfSafeText(neighbors[1] ?? 'South State'), {
+      x: mapLeft + 44,
+      y: innerBottom + innerH * 0.14,
+      size: 8.5,
+      font,
+      color: COLOR_MUTED,
+    });
+
+    // Circled capital star inside primary state
+    const starX = mapLeft + mapW * 0.56;
+    const starY = innerBottom + innerH * 0.46;
+    page.drawCircle({
+      x: starX,
+      y: starY,
+      size: 7.5,
+      color: COLOR_WHITE,
+      borderColor: COLOR_INK,
+      borderWidth: 1.2,
+    });
+    drawVectorStar(page, starX, starY, 5.2, 2.2, COLOR_CRIMSON);
+
+    const calloutX = mapRight + 20;
+    const calloutW = Math.max(96, x + width - calloutX - 16);
+
+    // 1. Border callout
+    const borderLineY = innerTop - 32;
+    const borderTargetX = mapLeft + mapW * 0.42;
+    const borderTargetY = innerBottom + innerH * 0.68;
+    page.drawLine({ start: { x: calloutX - 4, y: borderLineY + 6 }, end: { x: borderTargetX, y: borderLineY + 6 }, thickness: 1.1, color: COLOR_INK });
+    page.drawLine({ start: { x: borderTargetX, y: borderLineY + 6 }, end: { x: borderTargetX, y: borderTargetY + 3 }, thickness: 1.1, color: COLOR_INK });
+    page.drawLine({ start: { x: borderTargetX - 3.5, y: borderTargetY + 8 }, end: { x: borderTargetX, y: borderTargetY + 2 }, thickness: 1.1, color: COLOR_INK });
+    page.drawLine({ start: { x: borderTargetX + 3.5, y: borderTargetY + 8 }, end: { x: borderTargetX, y: borderTargetY + 2 }, thickness: 1.1, color: COLOR_INK });
+    page.drawLine({ start: { x: calloutX, y: borderLineY }, end: { x: calloutX + calloutW, y: borderLineY }, thickness: 1.3, color: COLOR_INK });
+    calloutRects.push({
+      key: 'border',
+      label: spec.borderCalloutLabel ?? 'border',
+      xPt: calloutX,
+      yPt: borderLineY + 2,
+      wPt: calloutW,
+      hPt: 20,
+    });
+
+    // 2. Capital callout
+    const capLineY = starY - 4;
+    page.drawLine({ start: { x: starX + 9, y: starY }, end: { x: calloutX - 4, y: starY }, thickness: 1.1, color: COLOR_INK });
+    page.drawLine({ start: { x: calloutX, y: capLineY }, end: { x: calloutX + calloutW, y: capLineY }, thickness: 1.3, color: COLOR_INK });
+    calloutRects.push({
+      key: 'capital',
+      label: spec.capitalCalloutLabel ?? 'capital',
+      xPt: calloutX,
+      yPt: capLineY + 2,
+      wPt: calloutW,
+      hPt: 20,
+    });
+
+    // 3. Coast / Region callout
+    const coastLineY = innerBottom + 26;
+    const coastTargetX = mapRight - waterW + 2;
+    const coastTargetY = innerBottom + innerH * 0.34;
+    page.drawLine({ start: { x: coastTargetX, y: coastTargetY }, end: { x: calloutX - 4, y: coastLineY + 6 }, thickness: 1.1, color: COLOR_COBALT });
+    page.drawLine({ start: { x: calloutX, y: coastLineY }, end: { x: calloutX + calloutW, y: coastLineY }, thickness: 1.3, color: COLOR_INK });
+    calloutRects.push({
+      key: 'region',
+      label: 'coast',
+      xPt: calloutX,
+      yPt: coastLineY + 2,
+      wPt: calloutW,
+      hPt: 20,
+    });
+
+    if (spec.showCompassRose !== false) {
+      drawCompassRose(page, x + width - 38, y + height - 50, 14, font);
+    }
+
+    return { height, calloutRects };
+  }
+
+  // Single-state vector map variant
+  const polyNorm = getStatePolygonNormalized(stateName);
+  const stateBoxX = x + 32;
+  const stateBoxY = innerBottom + 10;
+  const stateBoxW = Math.min(265, width * 0.52);
+  const stateBoxH = Math.max(92, innerH - 36);
+
+  const pts = polyNorm.map(([nx, ny]) => ({
+    x: stateBoxX + nx * stateBoxW,
+    y: stateBoxY + ny * stateBoxH,
+  }));
+
+  page.drawRectangle({
+    x: stateBoxX + stateBoxW * 0.12,
+    y: stateBoxY + stateBoxH * 0.21,
+    width: stateBoxW * 0.74,
+    height: stateBoxH * 0.60,
+    color: COLOR_SOFT_CARD,
+  });
+
+  drawDashedPolygon(page, pts, { color: COLOR_INK, thickness: 1.7, dashArray: [6, 3.5] });
+
+  const nameSize = 13.5;
+  const approxNameW = stateName.length * 7.2;
+  page.drawText(stateName, {
+    x: stateBoxX + stateBoxW * 0.48 - approxNameW / 2,
+    y: stateBoxY + stateBoxH * 0.54,
+    size: nameSize,
+    font,
+    color: COLOR_INK,
+  });
+
+  // Circled capital star inside lower-right area of state
+  const starX = stateBoxX + stateBoxW * 0.66;
+  const starY = stateBoxY + stateBoxH * 0.34;
+  page.drawCircle({
+    x: starX,
+    y: starY,
+    size: 8,
+    color: COLOR_WHITE,
+    borderColor: COLOR_INK,
+    borderWidth: 1.2,
+  });
+  drawVectorStar(page, starX, starY, 5.5, 2.3, COLOR_CRIMSON);
+
+  const calloutX = stateBoxX + stateBoxW + 34;
+  const calloutW = Math.max(115, x + width - calloutX - 24);
+
+  // 1. Border callout: T-pointer + downward arrow pointing to dashed border
+  const borderArrowX = stateBoxX + stateBoxW * 0.72;
+  const borderTopY = stateBoxY + stateBoxH * 0.84;
+  const borderLineY = borderTopY + 14;
+  page.drawLine({ start: { x: borderArrowX, y: borderLineY + 6 }, end: { x: calloutX - 6, y: borderLineY + 6 }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: borderArrowX, y: borderLineY + 6 }, end: { x: borderArrowX, y: borderTopY + 2 }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: borderArrowX - 4, y: borderTopY + 8 }, end: { x: borderArrowX, y: borderTopY + 2 }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: borderArrowX + 4, y: borderTopY + 8 }, end: { x: borderArrowX, y: borderTopY + 2 }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: calloutX, y: borderLineY }, end: { x: calloutX + calloutW, y: borderLineY }, thickness: 1.4, color: COLOR_INK });
+  calloutRects.push({
+    key: 'border',
+    label: spec.borderCalloutLabel ?? 'border',
+    xPt: calloutX,
+    yPt: borderLineY + 2,
+    wPt: calloutW,
+    hPt: 22,
+  });
+
+  // 2. Capital callout: horizontal pointer from circled star to solid write-on line
+  const capLineY = starY - 4;
+  page.drawLine({ start: { x: starX + 10, y: starY }, end: { x: calloutX - 6, y: starY }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: starX + 15, y: starY + 3.5 }, end: { x: starX + 10, y: starY }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: starX + 15, y: starY - 3.5 }, end: { x: starX + 10, y: starY }, thickness: 1.2, color: COLOR_INK });
+  page.drawLine({ start: { x: calloutX, y: capLineY }, end: { x: calloutX + calloutW, y: capLineY }, thickness: 1.4, color: COLOR_INK });
+  calloutRects.push({
+    key: 'capital',
+    label: spec.capitalCalloutLabel ?? 'capital',
+    xPt: calloutX,
+    yPt: capLineY + 2,
+    wPt: calloutW,
+    hPt: 22,
+  });
+
+  if (spec.showCompassRose) {
+    drawCompassRose(page, x + width - 34, y + 34, 13, font);
+  }
+
+  return { height, calloutRects };
+}
+
+/**
  * Strict inline SVG sanitizer:
  * Strips `<script>`, `on*`, `javascript:`, `<foreignObject>`, external `href`/`src` URLs,
  * `<style>`, `<iframe>`, `<object>`, `<embed>`, etc., leaving only clean vector primitives.
@@ -979,6 +1557,14 @@ export function drawVisualDiagramSpec(
       const h = 84;
       return drawTenFramePair(page, x, yTop - h, width, spec.firstCount ?? 8, spec.secondCount ?? 5, font);
     }
+    case 'integer_bars': {
+      const h = 84;
+      return drawIntegerBars(page, x, yTop - h, width, spec.firstCount ?? 4, spec.secondCount ?? 6, font);
+    }
+    case 'state_map_callouts': {
+      const h = spec.mapVariant === 'multi_state_region' ? 210 : 185;
+      return drawStateMapCallouts(page, x, yTop - h, width, h, spec, font).height;
+    }
     case 'number_line_hops': {
       const h = 82;
       return drawNumberLineHops(page, x, yTop - h, width, spec, font);
@@ -1147,14 +1733,121 @@ function renderVisualModelSvgMarkup(spec: WorksheetVisualDiagramSpec, x: number,
     return { svg: parts.join('\n'), height: 104 };
   }
 
+  if (spec.kind === 'integer_bars') {
+    const a = clamp(Math.floor(spec.firstCount ?? 4), 1, 10);
+    const b = clamp(Math.floor(spec.secondCount ?? 6), 1, 10);
+    const totalUnits = Math.max(10, a + b);
+    const maxBarW = Math.min(480, w - 80);
+    const unitW = maxBarW / totalUnits;
+    const barH = 26;
+    const sx = x + Math.round((w - unitW * totalUnits) / 2);
+    const topY = y + 30;
+    const botY = y + 66;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="108" rx="8" fill="#F3EDE0" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<text x="${x + 16}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#52525B">${escapeXml(spec.caption ?? `Integer Bars (Make 10): ${a} + ${b}`)}</text>`,
+    ];
+    const barSvg = (bx: number, by: number, units: number, fill: string, label: string) => {
+      const bw = units * unitW;
+      parts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${barH}" fill="${fill}" stroke="#18181B" stroke-width="1.4"/>`);
+      for (let u = 1; u < units; u += 1) {
+        parts.push(`<line x1="${bx + u * unitW}" y1="${by}" x2="${bx + u * unitW}" y2="${by + barH}" stroke="#18181B" stroke-width="0.8"/>`);
+      }
+      parts.push(`<text x="${bx + bw / 2}" y="${by + 18}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="#18181B">${escapeXml(label)}</text>`);
+    };
+    barSvg(sx, topY, 10, '#DCE9FE', '10');
+    barSvg(sx, botY, a, '#D8F5E6', String(a));
+    barSvg(sx + a * unitW, botY, b, '#FEF1CF', String(b));
+    if (a + b < 10) {
+      parts.push(`<rect x="${sx + (a + b) * unitW}" y="${botY}" width="${(10 - (a + b)) * unitW}" height="${barH}" fill="none" stroke="#52525B" stroke-width="1.2" stroke-dasharray="4,3"/>`);
+    }
+    return { svg: parts.join('\n'), height: 108 };
+  }
+
+  if (spec.kind === 'state_map_callouts') {
+    const isMulti = spec.mapVariant === 'multi_state_region';
+    const boxH = isMulti ? 250 : 220;
+    const stateName = spec.stateName || 'Pennsylvania';
+    const title = spec.regionTitle || spec.caption || `${stateName} Map`;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="${boxH}" rx="8" fill="#FFFFFF" stroke="#E5DEC9" stroke-width="1.6"/>`,
+      `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="28" rx="7" fill="#F3EDE0"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="#18181B">${escapeXml(title)}</text>`,
+    ];
+    if (isMulti) {
+      const mx = x + 28;
+      const my = y + 42;
+      const mw = Math.round(w * 0.52);
+      const mh = boxH - 60;
+      parts.push(`<rect x="${mx + mw - 66}" y="${my}" width="66" height="${mh}" fill="#DDEFFC" stroke="#4690CF" stroke-width="1"/>`);
+      parts.push(`<rect x="${mx + 14}" y="${my + 42}" width="${mw - 78}" height="${Math.round(mh * 0.44)}" fill="#F3EDE0" stroke="#18181B" stroke-width="2" stroke-dasharray="6,4"/>`);
+      parts.push(`<rect x="${mx + 18}" y="${my + 6}" width="${mw - 84}" height="34" fill="none" stroke="#52525B" stroke-width="1.3" stroke-dasharray="5,4"/>`);
+      parts.push(`<rect x="${mx + 18}" y="${my + 44 + Math.round(mh * 0.44)}" width="${mw - 84}" height="36" fill="none" stroke="#52525B" stroke-width="1.3" stroke-dasharray="5,4"/>`);
+      parts.push(`<text x="${mx + 56}" y="${my + 86}" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="bold" fill="#18181B">${escapeXml(stateName.toUpperCase())}</text>`);
+      const sx = mx + Math.round(mw * 0.58);
+      const sy = my + 98;
+      parts.push(`<circle cx="${sx}" cy="${sy}" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.5"/>`);
+      parts.push(`<text x="${sx}" y="${sy + 5}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" fill="${CRIMSON_HEX}">*</text>`);
+      const cx = mx + mw + 28;
+      const cw = Math.max(120, x + w - cx - 22);
+      parts.push(`<line x1="${mx + 120}" y1="${my + 42}" x2="${cx - 8}" y2="${my + 26}" stroke="#18181B" stroke-width="1.4"/>`);
+      parts.push(`<rect x="${cx}" y="${my + 10}" width="${cw}" height="28" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`);
+      parts.push(`<line x1="${sx + 12}" y1="${sy}" x2="${cx - 8}" y2="${sy}" stroke="#18181B" stroke-width="1.4"/>`);
+      parts.push(`<rect x="${cx}" y="${sy - 14}" width="${cw}" height="28" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`);
+      parts.push(`<line x1="${mx + mw - 66}" y1="${my + mh - 36}" x2="${cx - 8}" y2="${my + mh - 24}" stroke="${COBALT_HEX}" stroke-width="1.4"/>`);
+      parts.push(`<rect x="${cx}" y="${my + mh - 38}" width="${cw}" height="28" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`);
+      if (spec.showCompassRose !== false) {
+        const rx = x + w - 46;
+        const ry = y + 58;
+        parts.push(`<circle cx="${rx}" cy="${ry}" r="16" fill="#FFFFFF" stroke="#18181B" stroke-width="1.3"/>`);
+        parts.push(`<line x1="${rx}" y1="${ry - 14}" x2="${rx}" y2="${ry + 14}" stroke="#18181B" stroke-width="1.3"/>`);
+        parts.push(`<line x1="${rx - 14}" y1="${ry}" x2="${rx + 14}" y2="${ry}" stroke="#18181B" stroke-width="1.3"/>`);
+        parts.push(`<text x="${rx}" y="${ry - 19}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10" font-weight="bold" fill="${CRIMSON_HEX}">N</text>`);
+      }
+    } else {
+      const polyNorm = getStatePolygonNormalized(stateName);
+      const sx0 = x + 42;
+      const sy0 = y + 54;
+      const sw = Math.min(340, Math.round(w * 0.48));
+      const sh = boxH - 80;
+      const polyStr = polyNorm.map(([nx, ny]) => `${(sx0 + nx * sw).toFixed(1)},${(sy0 + (1 - ny) * sh).toFixed(1)}`).join(' ');
+      parts.push(`<polygon points="${polyStr}" fill="#F3EDE0" stroke="#18181B" stroke-width="2.2" stroke-dasharray="7,4"/>`);
+      parts.push(`<text x="${sx0 + sw * 0.48}" y="${sy0 + sh * 0.48}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="18" font-weight="bold" fill="#18181B">${escapeXml(stateName)}</text>`);
+      const starX = sx0 + sw * 0.66;
+      const starY = sy0 + sh * 0.68;
+      parts.push(`<circle cx="${starX}" cy="${starY}" r="10" fill="#FFFFFF" stroke="#18181B" stroke-width="1.6"/>`);
+      parts.push(`<text x="${starX}" y="${starY + 5}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" fill="${CRIMSON_HEX}">*</text>`);
+      const cx = sx0 + sw + 44;
+      const cw = Math.max(140, x + w - cx - 26);
+      const arrowX = sx0 + sw * 0.72;
+      const topBorderY = sy0 + sh * 0.16;
+      parts.push(`<polyline points="${arrowX},${topBorderY} ${arrowX},${topBorderY - 18} ${cx - 8},${topBorderY - 18}" fill="none" stroke="#18181B" stroke-width="1.5"/>`);
+      parts.push(`<rect x="${cx}" y="${topBorderY - 32}" width="${cw}" height="30" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.6"/>`);
+      parts.push(`<line x1="${starX + 12}" y1="${starY}" x2="${cx - 8}" y2="${starY}" stroke="#18181B" stroke-width="1.5"/>`);
+      parts.push(`<rect x="${cx}" y="${starY - 15}" width="${cw}" height="30" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.6"/>`);
+    }
+    return { svg: parts.join('\n'), height: boxH };
+  }
+
   if (spec.kind === 'word_bank_box') {
     const words = (spec.words ?? []).slice(0, 12);
+    const cols = Math.min(Math.max(3, words.length <= 3 ? words.length : 3), 6);
+    const rows = Math.max(1, Math.ceil(words.length / cols));
+    const cardH = 34 + rows * 32;
+    const cellW = (w - 28 - (cols - 1) * 10) / cols;
     const parts: string[] = [
-      `<rect x="${x}" y="${y}" width="${w}" height="74" rx="8" fill="#F3EDE0" stroke="${AMBER_HEX}" stroke-width="1.6"/>`,
-      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="${AMBER_HEX}">WORD &amp; CHUNK BANK</text>`,
-      `<text x="${x + 14}" y="${y + 48}" font-family="DejaVu Sans, Arial, sans-serif" font-size="15" fill="#18181B">${escapeXml(words.join('   *   '))}</text>`,
+      `<rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="8" fill="#F3EDE0" stroke="${AMBER_HEX}" stroke-width="1.6"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="${AMBER_HEX}">WORD BANK</text>`,
     ];
-    return { svg: parts.join('\n'), height: 74 };
+    words.forEach((word, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const wx = x + 14 + col * (cellW + 10);
+      const wy = y + 28 + row * 30;
+      parts.push(`<rect x="${wx}" y="${wy}" width="${cellW}" height="24" rx="5" fill="#FFFFFF" stroke="#E5DEC9" stroke-width="1.2"/>`);
+      parts.push(`<text x="${wx + cellW / 2}" y="${wy + 16}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="#18181B">${escapeXml(word)}</text>`);
+    });
+    return { svg: parts.join('\n'), height: cardH };
   }
 
   return {
@@ -1175,10 +1868,10 @@ export function renderBlueprintPreviewSvg(
   const width = options.width ?? 816;
   const height = options.height ?? 1056;
   const sectionsOnPage =
-    blueprint.sections.length > 1 && pageIndex > 0
+    blueprint.sections.length > 2 && pageIndex > 0
       ? [blueprint.sections[Math.min(pageIndex, blueprint.sections.length - 1)]]
-      : pageIndex === 0 && blueprint.sections.length > 1
-        ? [blueprint.sections[0]]
+      : blueprint.sections.length === 2 && pageIndex > 0
+        ? [blueprint.sections[1]]
         : blueprint.sections;
 
   const lines: string[] = [
@@ -1231,62 +1924,92 @@ export function renderBlueprintPreviewSvg(
       );
 
     if (isGrid) {
-      const cols = section.items[0].layout === 'vertical_regroup_arithmetic' ? 3 : 2;
-      const colW = (width - 104 - (cols - 1) * 18) / cols;
-      const rowH = section.items[0].layout === 'vertical_regroup_arithmetic' ? 148 : 74;
+      const isVertical = section.items[0].layout === 'vertical_regroup_arithmetic';
+      const cols = isVertical ? (section.items.length >= 7 ? 4 : 3) : 2;
+      const colW = (width - 104 - (cols - 1) * 16) / cols;
+      const hasCarry = section.items.some((it) => it.needsCarryBox !== false && it.fields.some((f) => f.kind === 'carry_box'));
+      const rowH = isVertical ? (hasCarry ? 148 : 118) : 70;
 
       section.items.forEach((item, idx) => {
         const col = idx % cols;
         const row = Math.floor(idx / cols);
-        const ix = 52 + col * (colW + 18);
-        const iy = y + row * (rowH + 14);
-        if (iy + rowH > height - 48) return;
+        const ix = 52 + col * (colW + 16);
+        const iy = y + row * (rowH + 12);
+        if (iy + rowH > height - 44) return;
 
         lines.push(
           `<rect x="${ix}" y="${iy}" width="${colW}" height="${rowH}" rx="8" fill="#FFFFFF" stroke="${PAPER_BORDER_HEX}" stroke-width="1.5"/>`
         );
         lines.push(
-          `<text x="${ix + 12}" y="${iy + 22}" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="${INK_MUTED_HEX}">#${item.number}</text>`
+          `<text x="${ix + 12}" y="${iy + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="${INK_MUTED_HEX}">#${item.number}</text>`
         );
 
         if (item.layout === 'vertical_regroup_arithmetic') {
           const top = String(item.topOperand ?? 27);
           const bot = String(item.bottomOperand ?? 15);
           const op = item.operator ?? '+';
-          if (item.needsCarryBox !== false) {
+          const showCarry = item.needsCarryBox !== false && item.fields.some((f) => f.kind === 'carry_box');
+          const yShift = showCarry ? 0 : -24;
+          if (showCarry) {
             lines.push(
               `<rect x="${ix + colW / 2 - 22}" y="${iy + 16}" width="26" height="24" rx="4" fill="#FEF3C7" stroke="${AMBER_HEX}" stroke-width="1.4" stroke-dasharray="3,2"/>`
             );
           }
           lines.push(
-            `<text x="${ix + colW / 2 + 28}" y="${iy + 64}" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="24" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(top)}</text>`
+            `<text x="${ix + colW / 2 + 28}" y="${iy + 64 + yShift}" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="22" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(top)}</text>`
           );
           lines.push(
-            `<text x="${ix + colW / 2 - 28}" y="${iy + 94}" font-family="DejaVu Sans Mono, monospace" font-size="22" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(op)}</text>`
+            `<text x="${ix + colW / 2 - 28}" y="${iy + 90 + yShift}" font-family="DejaVu Sans Mono, monospace" font-size="20" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(op)}</text>`
           );
           lines.push(
-            `<text x="${ix + colW / 2 + 28}" y="${iy + 94}" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="24" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(bot)}</text>`
+            `<text x="${ix + colW / 2 + 28}" y="${iy + 90 + yShift}" text-anchor="end" font-family="DejaVu Sans Mono, monospace" font-size="22" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(bot)}</text>`
           );
           lines.push(
-            `<line x1="${ix + colW / 2 - 36}" y1="${iy + 104}" x2="${ix + colW / 2 + 34}" y2="${iy + 104}" stroke="${INK_CHARCOAL_HEX}" stroke-width="2.2"/>`
+            `<line x1="${ix + colW / 2 - 34}" y1="${iy + 99 + yShift}" x2="${ix + colW / 2 + 32}" y2="${iy + 99 + yShift}" stroke="${INK_CHARCOAL_HEX}" stroke-width="2"/>`
           );
           lines.push(
-            `<rect x="${ix + colW / 2 - 34}" y="${iy + 112}" width="70" height="28" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`
+            `<rect x="${ix + colW / 2 - 32}" y="${iy + 106 + yShift}" width="66" height="26" rx="5" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.5"/>`
           );
         } else {
           lines.push(
-            `<text x="${ix + 44}" y="${iy + 46}" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(item.promptText.slice(0, 22))}</text>`
+            `<text x="${ix + 40}" y="${iy + 44}" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" font-weight="bold" fill="${INK_CHARCOAL_HEX}">${escapeXml(item.promptText.slice(0, 22))}</text>`
           );
           lines.push(
-            `<rect x="${ix + colW - 88}" y="${iy + 20}" width="72" height="36" rx="6" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.6"/>`
+            `<rect x="${ix + colW - 84}" y="${iy + 18}" width="70" height="34" rx="6" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.6"/>`
           );
         }
       });
 
       const totalRows = Math.ceil(section.items.length / cols);
-      y += totalRows * (rowH + 14) + 18;
+      y += totalRows * (rowH + 12) + 16;
     } else {
       for (const item of section.items) {
+        if (item.layout === 'map_callout_label') {
+          if (y > height - 64) break;
+          lines.push(
+            `<rect x="52" y="${y}" width="${width - 104}" height="32" rx="6" fill="#F3EDE0" stroke="${PAPER_BORDER_HEX}" stroke-width="1"/>`
+          );
+          lines.push(
+            `<text x="66" y="${y + 21}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="${INK_CHARCOAL_HEX}">Map Callout #${item.number}: ${escapeXml(item.promptText.slice(0, 74))}</text>`
+          );
+          y += 38;
+          continue;
+        }
+        if (item.layout === 'inline_sentence_blank') {
+          if (y > height - 80) break;
+          const cardH = 64;
+          lines.push(
+            `<rect x="52" y="${y}" width="${width - 104}" height="${cardH}" rx="7" fill="#FFFFFF" stroke="${PAPER_BORDER_HEX}" stroke-width="1.3"/>`
+          );
+          lines.push(
+            `<text x="68" y="${y + 24}" font-family="DejaVu Sans, Arial, sans-serif" font-size="13.5" fill="${INK_CHARCOAL_HEX}">${item.number}. ${escapeXml(item.promptText.slice(0, 92))}</text>`
+          );
+          lines.push(
+            `<rect x="68" y="${y + 34}" width="170" height="22" rx="4" fill="#EFF6FF" stroke="${COBALT_HEX}" stroke-width="1.4"/>`
+          );
+          y += cardH + 10;
+          continue;
+        }
         if (y > height - 110) break;
         const cardH = item.layout === 'word_problem_choices' ? 164 : 84;
         lines.push(

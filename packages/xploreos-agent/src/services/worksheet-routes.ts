@@ -8,7 +8,11 @@
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { WorksheetGradeBand } from '@xploreos/shared';
+import {
+  normalizeFollowUpMode,
+  type CanonicalFollowUpMode,
+  type WorksheetGradeBand,
+} from '@xploreos/shared';
 import type { SqlDb } from './screen-time.js';
 import type { ChrootedDeskFs } from './desk-fs.js';
 import {
@@ -39,6 +43,30 @@ function parseGradeBand(raw: unknown): WorksheetGradeBand | undefined {
   const s = String(raw ?? '').trim().toUpperCase();
   if (s === 'K' || s === '1' || s === '2' || s === '3') return s;
   return undefined;
+}
+
+function resolveFollowUpMode(rawMode: unknown, commandText = ''): CanonicalFollowUpMode {
+  if (
+    rawMode === 'easier' ||
+    rawMode === 'same_challenge' ||
+    rawMode === 'harder' ||
+    rawMode === 'next_challenge'
+  ) {
+    return normalizeFollowUpMode(rawMode);
+  }
+  const text = String(commandText ?? '').trim();
+  if (text) {
+    if (/\b(easier|simpler|step\s*down|scaffold)\b/i.test(text)) return 'easier';
+    if (/\b(same|like\s+this|twin|reinforce|similar|practice\s+twin)\b/i.test(text)) return 'same_challenge';
+    if (/\b(harder|next|level\s*up|stretch|challenge)\b/i.test(text)) return 'harder';
+  }
+  return 'harder';
+}
+
+function followUpModeDisplayLabel(mode: CanonicalFollowUpMode): string {
+  if (mode === 'easier') return 'Easier · Step Down';
+  if (mode === 'same_challenge') return 'More Like This · Practice Twin';
+  return 'Harder · Level Up';
 }
 
 export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
@@ -316,6 +344,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
           gradeBand: parseGradeBand(body.gradeBand),
           skillTag: typeof body.skillTag === 'string' ? body.skillTag : undefined,
           rewardCoins: body.rewardCoins !== undefined ? Number(body.rewardCoins) : undefined,
+          wordBank: Array.isArray(body.wordBank) ? body.wordBank.map(String) : undefined,
           fields: Array.isArray(body.fields) ? (body.fields as never) : undefined,
           answerKey: Array.isArray(body.answerKey) ? (body.answerKey as never) : undefined,
         });
@@ -424,8 +453,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
       async (req, reply) => {
         if (!allowParent(req, reply)) return;
         const body = bodyOf(req);
-        const mode: 'same_challenge' | 'next_challenge' =
-          body.mode === 'same_challenge' ? 'same_challenge' : 'next_challenge';
+        const mode = resolveFollowUpMode(body.mode);
         try {
           const detail = await worksheetService.generateFollowUpWorksheet(req.params.id, {
             attemptId: typeof body.attemptId === 'string' ? body.attemptId : undefined,
@@ -455,10 +483,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
       }
       const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {};
       const commandText = String(body.commandText ?? body.instruction ?? '').trim();
-      const mode: 'same_challenge' | 'next_challenge' =
-        args.mode === 'same_challenge' || /\bsame\b|reinforce|similar|practice/i.test(commandText)
-          ? 'same_challenge'
-          : 'next_challenge';
+      const mode = resolveFollowUpMode(args.mode ?? body.mode, commandText);
       const parentNote =
         typeof args.parentNote === 'string' && args.parentNote.trim()
           ? args.parentNote.trim()
@@ -489,7 +514,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
           detail,
           ...detail,
           mcpCalls: [`worksheet.generate_followup(mode=${mode})`],
-          summary: `Generated ${mode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge'} PDF: ${detail.worksheet.title}`,
+          summary: `Generated ${followUpModeDisplayLabel(mode)} PDF: ${detail.worksheet.title}`,
         };
       } catch (err) {
         return reply.code(400).send({

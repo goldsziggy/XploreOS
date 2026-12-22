@@ -1,4 +1,4 @@
-import type { GatewayTileId, ThermalProfile } from '@xploreos/shared';
+import type { CanonicalFollowUpMode, GatewayTileId, ThermalProfile } from '@xploreos/shared';
 
 export interface CommandChildInfo {
   id: string;
@@ -88,7 +88,7 @@ export interface WorksheetFollowupCommandResult {
   kind: 'worksheet_followup';
   title: string;
   subtitle: string;
-  mode: 'same_challenge' | 'next_challenge';
+  mode: CanonicalFollowUpMode;
   parentNote: string;
   mcpPreview: string;
   commandText: string;
@@ -668,17 +668,27 @@ export function parseWorksheetFollowupCommand(
   if (!input) return null;
 
   const mentionsWorksheet =
-    /\b(worksheet|math\s+sheet|practice\s+sheet|fillable\s+pdf|follow-?up\s+pdf|challenge\s+pdf|pdf)\b/i.test(
+    /\b(worksheet|math\s+sheet|practice\s+sheet|vocab(?:ulary)?\s+sheet|geography\s+sheet|reading\s+sheet|fillable\s+pdf|follow-?up\s+pdf|challenge\s+pdf|math\s+pdf|pdf|sheet)\b/i.test(
       input
     );
-  const mentionsChallengeMode =
-    /\b(next\s+challenge|same\s+challenge|same\s+level|level\s+up|step\s+up|harder|reinforc(?:e|ing)|more\s+practice|another\s+(?:worksheet|sheet|pdf))\b/i.test(
+  const easierIntent =
+    /\b(easier|simpler|scaffold(?:ed|ing)?|step\s+down|dial\s+back|tone\s+down|gentler|basic\s+version)\b/i.test(
       input
     );
+  const harderIntent =
+    /\b(harder|next\s+challenge|level\s+up|step\s+up|more\s+challenging|tougher|advanced|stretch\s+challenge)\b/i.test(
+      input
+    );
+  const sameIntent =
+    /\b(same\s+challenge|same\s+level|more\s+like\s+this|just\s+like|like\s+this|twin|reinforc(?:e|ing)|review\s+missed|practice\s+missed|similar\s+level|missed\s+sums|more\s+practice|another\s+(?:worksheet|math\s+sheet|practice\s+sheet|sheet|pdf))\b/i.test(
+      input
+    );
+  const standaloneReinforce = /^\s*reinforc(?:e|ing)\s+\S+/i.test(input);
+  const mentionsChallengeMode = easierIntent || harderIntent || sameIntent || standaloneReinforce;
   const mentionsCreateIntent =
     /\b(make|generate|create|build|give|assign|draft|prep|prepare)\b/i.test(input);
 
-  if (!mentionsWorksheet || (!mentionsChallengeMode && !mentionsCreateIntent)) {
+  if (!standaloneReinforce && (!mentionsWorksheet || (!mentionsChallengeMode && !mentionsCreateIntent))) {
     return null;
   }
   // Avoid matching generic "open worksheets" or "import pdf" navigation/curriculum phrases
@@ -687,23 +697,33 @@ export function parseWorksheetFollowupCommand(
   }
 
   const target = matchTargetChild(input, context);
-  const isSameChallenge =
-    /\b(same\s+challenge|same\s+level|reinforc(?:e|ing)|review\s+missed|practice\s+missed|similar\s+level|missed\s+sums)\b/i.test(
-      input
-    ) && !/\b(next\s+challenge|level\s+up|step\s+up|harder)\b/i.test(input);
 
-  const mode: 'same_challenge' | 'next_challenge' = isSameChallenge
-    ? 'same_challenge'
-    : 'next_challenge';
-  const modeLabel = mode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge';
+  let mode: CanonicalFollowUpMode;
+  if (easierIntent && !harderIntent) {
+    mode = 'easier';
+  } else if (harderIntent) {
+    mode = 'harder';
+  } else {
+    mode = 'same_challenge';
+  }
+
+  const modeLabel =
+    mode === 'easier'
+      ? 'Easier'
+      : mode === 'same_challenge'
+        ? 'More Like This'
+        : 'Harder';
+  const subtitle =
+    mode === 'easier'
+      ? 'GrokBot builds a scaffolded, confidence-building fillable worksheet + Answer Key'
+      : mode === 'same_challenge'
+        ? 'GrokBot builds a fresh twin practice fillable worksheet + Answer Key for preview'
+        : 'GrokBot builds a level-up challenge fillable worksheet + Answer Key for preview';
 
   return {
     kind: 'worksheet_followup',
     title: `Generate ${modeLabel} PDF for ${target.displayName}`,
-    subtitle:
-      mode === 'same_challenge'
-        ? 'GrokBot builds a reinforcing fillable worksheet + Answer Key for preview'
-        : 'GrokBot builds a level-up fillable worksheet + Answer Key for preview',
+    subtitle,
     mode,
     parentNote: input,
     mcpPreview: `worksheet.generate_followup(mode="${mode}", child="${target.displayName}")`,

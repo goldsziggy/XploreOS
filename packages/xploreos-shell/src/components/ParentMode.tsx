@@ -8,10 +8,12 @@ import {
   VISUAL_THEMES,
   VISUAL_THEME_META,
   adminUrlFor,
+  normalizeFollowUpMode,
   resolveAvatarGuideId,
   resolveVisualTheme,
   themeCssVars,
   type AgeTheme,
+  type CanonicalFollowUpMode,
   type DeviceControlsState,
   type GatewayTileId,
   type GrokbotAvatarColor,
@@ -855,12 +857,23 @@ const ParentWorksheetsSection: React.FC<{
     try {
       const picked = Array.from(fileList);
       const files = await Promise.all(
-        picked.map(async (file) => ({
-          filename: file.name,
-          mimeType:
-            file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
-          dataBase64: await readFileAsBase64Local(file),
-        }))
+        picked.map(async (file) => {
+          const lower = file.name.toLowerCase();
+          const mimeType =
+            file.type ||
+            (lower.endsWith('.pdf')
+              ? 'application/pdf'
+              : lower.endsWith('.heic')
+                ? 'image/heic'
+                : lower.endsWith('.heif')
+                  ? 'image/heif'
+                  : 'image/jpeg');
+          return {
+            filename: file.name,
+            mimeType,
+            dataBase64: await readFileAsBase64Local(file),
+          };
+        })
       );
       const res = await worksheetParentFetch<WorksheetAdminDetail>(token, '/ingest', 'POST', {
         profileId: childId,
@@ -936,26 +949,37 @@ const ParentWorksheetsSection: React.FC<{
     }
   };
 
+  const formatTierLabel = (mode?: string | null): string => {
+    const canonical = normalizeFollowUpMode(mode);
+    if (canonical === 'easier') return 'Easier · Scaffolded';
+    if (canonical === 'same_challenge') return 'More Like This · Twin';
+    return 'Harder · Level Up';
+  };
+
   const handleGenerateFollowup = async (
-    attempt: WorksheetAttemptSummary,
-    mode: 'same_challenge' | 'next_challenge'
+    worksheetId: string,
+    mode: CanonicalFollowUpMode,
+    attemptId?: string
   ) => {
-    setBusyId(`followup:${attempt.worksheetId}:${mode}`);
+    setBusyId(`followup:${worksheetId}:${mode}`);
     try {
       const res = await worksheetParentFetch<WorksheetAdminDetail>(
         token,
-        `/${encodeURIComponent(attempt.worksheetId)}/generate-followup`,
+        `/${encodeURIComponent(worksheetId)}/generate-followup`,
         'POST',
-        { attemptId: attempt.attemptId, mode }
+        { ...(attemptId ? { attemptId } : {}), mode }
       );
       if (!res.ok || !res.data?.worksheet) {
         onError(res.error ?? 'Could not generate adaptive follow-up PDF.');
         return;
       }
-      setWorksheets((prev) => [res.data!, ...prev]);
+      setWorksheets((prev) => [
+        res.data!,
+        ...prev.filter((w) => w.worksheet.id !== res.data!.worksheet.id),
+      ]);
       openDetail(res.data);
       onStatusNote(
-        `Generated ${mode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge'} PDF blueprint for ${childName}.`
+        `Generated ${formatTierLabel(mode)} PDF blueprint for ${childName}.`
       );
     } finally {
       setBusyId(null);
@@ -1040,7 +1064,7 @@ const ParentWorksheetsSection: React.FC<{
             }}
           >
             <div style={{ fontSize: 12.5, fontWeight: 700 }}>
-              Codex Diff · GrokBot AI Blueprint ({activeDetail.blueprint.challengeMode === 'same_challenge' ? 'Same Challenge' : 'Next Challenge'})
+              Codex Diff · GrokBot AI Blueprint ({formatTierLabel(activeDetail.blueprint.challengeMode)})
             </div>
             <div className="pm-mono" style={{ fontSize: 12, color: 'var(--xplore-text-secondary, #D1D5DB)' }}>
               {ws.fields.length} AcroForm fields · Key stored · ✓ Schema Compiled &amp; Ready
@@ -1048,6 +1072,29 @@ const ParentWorksheetsSection: React.FC<{
             <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
               {activeDetail.blueprint.pedagogicalRationale}
             </div>
+          </div>
+        ) : null}
+
+        {(ws.wordBank?.length ?? activeDetail.blueprint?.wordBank?.length ?? 0) > 0 ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: 12 }}>
+            <span style={{ fontWeight: 700, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+              Word Bank Detected:
+            </span>
+            {(ws.wordBank ?? activeDetail.blueprint?.wordBank ?? []).map((word) => (
+              <span
+                key={word}
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  background: 'rgba(56, 189, 248, 0.14)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  color: '#7DD3FC',
+                  fontWeight: 700,
+                }}
+              >
+                {word}
+              </span>
+            ))}
           </div>
         ) : null}
 
@@ -1150,7 +1197,7 @@ const ParentWorksheetsSection: React.FC<{
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept="image/*,.heic,.heif,application/pdf"
         multiple
         style={{ display: 'none' }}
         onChange={(ev) => void handleUploadFiles(ev.target.files)}
@@ -1258,28 +1305,41 @@ const ParentWorksheetsSection: React.FC<{
 
                   <button
                     type="button"
-                    data-testid={`pm-ws-same-${att.worksheetId}`}
-                    className="xploreos-pill-btn xploreos-pill-amber"
+                    data-testid={`pm-ws-easier-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-green"
                     disabled={busyId !== null}
-                    onClick={() => void handleGenerateFollowup(att, 'same_challenge')}
+                    onClick={() => void handleGenerateFollowup(att.worksheetId, 'easier', att.attemptId)}
                   >
                     <Sparkles size={14} />
-                    {busyId === `followup:${att.worksheetId}:same_challenge`
+                    {busyId === `followup:${att.worksheetId}:easier`
                       ? 'Generating…'
-                      : 'Same Challenge'}
+                      : 'Easier'}
                   </button>
 
                   <button
                     type="button"
-                    data-testid={`pm-ws-next-${att.worksheetId}`}
-                    className="xploreos-pill-btn xploreos-pill-blue"
+                    data-testid={`pm-ws-same-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-amber"
                     disabled={busyId !== null}
-                    onClick={() => void handleGenerateFollowup(att, 'next_challenge')}
+                    onClick={() => void handleGenerateFollowup(att.worksheetId, 'same_challenge', att.attemptId)}
                   >
                     <Sparkles size={14} />
-                    {busyId === `followup:${att.worksheetId}:next_challenge`
+                    {busyId === `followup:${att.worksheetId}:same_challenge`
                       ? 'Generating…'
-                      : 'Next Challenge'}
+                      : 'More Like This'}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid={`pm-ws-harder-${att.worksheetId}`}
+                    className="xploreos-pill-btn xploreos-pill-blue"
+                    disabled={busyId !== null}
+                    onClick={() => void handleGenerateFollowup(att.worksheetId, 'harder', att.attemptId)}
+                  >
+                    <Sparkles size={14} />
+                    {busyId === `followup:${att.worksheetId}:harder`
+                      ? 'Generating…'
+                      : 'Harder'}
                   </button>
                 </div>
               </div>
@@ -1307,38 +1367,93 @@ const ParentWorksheetsSection: React.FC<{
                   key={ws.id}
                   style={{
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    padding: '9px 11px',
+                    flexDirection: 'column',
+                    gap: 8,
+                    padding: '10px 12px',
                     borderRadius: 11,
                     background: 'var(--xplore-surface-input, #171E2B)',
                     border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 700 }}>{ws.title}</div>
-                    <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                      {ws.subject} · Grade {ws.gradeBand} · {ws.fields.length} fields · +{ws.rewardCoins}c · {ws.status}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 700 }}>{ws.title}</div>
+                      <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        {ws.subject} · Grade {ws.gradeBand} · {ws.fields.length} fields · +{ws.rewardCoins}c · {ws.status}
+                        {ws.wordBank && ws.wordBank.length > 0 ? ` · Word Bank: ${ws.wordBank.join(', ')}` : ''}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="xploreos-pill-btn"
+                        onClick={() => openDetail(item)}
+                      >
+                        {ws.status === 'draft_confirm' ? 'Confirm & Assign' : 'Inspect'}
+                      </button>
+                      <button
+                        type="button"
+                        className="pm-icon-btn"
+                        aria-label={`Delete ${ws.title}`}
+                        disabled={busyId === `delete:${ws.id}`}
+                        onClick={() => void handleDelete(ws.id)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
                     </div>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+
+                  {/* 3-Tier Quick-Generate Strip */}
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                      paddingTop: 6,
+                      borderTop: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.08))',
+                    }}
+                  >
+                    <span style={{ fontSize: 11.5, fontWeight: 650, color: 'var(--xplore-text-muted, #9CA3AF)', marginRight: 2 }}>
+                      Generate another version:
+                    </span>
                     <button
                       type="button"
-                      className="xploreos-pill-btn"
-                      onClick={() => openDetail(item)}
+                      data-testid={`pm-ws-row-easier-${ws.id}`}
+                      className="xploreos-pill-btn xploreos-pill-green"
+                      disabled={busyId !== null}
+                      onClick={() => void handleGenerateFollowup(ws.id, 'easier')}
                     >
-                      {ws.status === 'draft_confirm' ? 'Confirm & Assign' : 'Inspect'}
+                      <Sparkles size={13} />
+                      {busyId === `followup:${ws.id}:easier` ? 'Generating…' : 'Easier'}
                     </button>
                     <button
                       type="button"
-                      className="pm-icon-btn"
-                      aria-label={`Delete ${ws.title}`}
-                      disabled={busyId === `delete:${ws.id}`}
-                      onClick={() => void handleDelete(ws.id)}
+                      data-testid={`pm-ws-row-same-${ws.id}`}
+                      className="xploreos-pill-btn xploreos-pill-amber"
+                      disabled={busyId !== null}
+                      onClick={() => void handleGenerateFollowup(ws.id, 'same_challenge')}
                     >
-                      <Trash2 size={14} />
+                      <Sparkles size={13} />
+                      {busyId === `followup:${ws.id}:same_challenge` ? 'Generating…' : 'More Like This'}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid={`pm-ws-row-harder-${ws.id}`}
+                      className="xploreos-pill-btn xploreos-pill-blue"
+                      disabled={busyId !== null}
+                      onClick={() => void handleGenerateFollowup(ws.id, 'harder')}
+                    >
+                      <Sparkles size={13} />
+                      {busyId === `followup:${ws.id}:harder` ? 'Generating…' : 'Harder'}
                     </button>
                   </div>
                 </div>

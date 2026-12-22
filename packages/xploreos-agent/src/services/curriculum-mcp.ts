@@ -47,7 +47,12 @@ import {
   incrementWorksheetHintCounter,
   type WorksheetStoreService,
 } from './worksheet-store.js';
-import type { WorksheetDocument, WorksheetFieldSpec } from '@xploreos/shared';
+import {
+  normalizeFollowUpMode,
+  type CanonicalFollowUpMode,
+  type WorksheetDocument,
+  type WorksheetFieldSpec,
+} from '@xploreos/shared';
 
 export const KID_PARENT_REQUEST_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
@@ -1504,19 +1509,29 @@ export class CurriculumMcpHost {
       case 'pdf.show_scaffold': {
         const { worksheet, field } = this.resolveActiveWorksheetAndField(ctx.profileId, state, args);
         const skill = (worksheet?.skillTag ?? '').toLowerCase();
+        const subjectLow = (worksheet?.subject ?? '').toLowerCase();
+        const hasWordBank = Boolean(worksheet?.wordBank && worksheet.wordBank.length > 0);
         const scaffoldKind =
-          skill.includes('regroup') || field?.kind === 'carry_box'
-            ? 'base_ten_regroup'
-            : skill.includes('phonics') || field?.kind === 'text_line'
+          skill.includes('geo') || skill.includes('map') || subjectLow.includes('geo')
+            ? 'state_map_callouts'
+            : hasWordBank || skill.includes('phonics') || skill.includes('vocab') || field?.kind === 'text_line'
               ? 'word_bank_box'
-              : 'ten_frame_pair';
+              : skill.includes('regroup') || field?.kind === 'carry_box'
+                ? 'base_ten_regroup'
+                : skill.includes('scaffold')
+                  ? 'integer_bars'
+                  : 'ten_frame_pair';
         const promptSummary = field?.promptSummary ?? worksheet?.title ?? 'this problem';
         const spokenHint =
-          scaffoldKind === 'base_ten_regroup'
-            ? `Try the Base-Ten scaffold on ${promptSummary}: add the ones first, and if they reach 10, trade 10 ones for 1 ten!`
-            : scaffoldKind === 'word_bank_box'
-              ? `Look at the Word & Chunk Bank beside ${promptSummary} — say each sound team aloud to hear the match!`
-              : `Picture a Make-10 ten-frame for ${promptSummary} — fill the first ten cleanly, then count the extra dots!`;
+          scaffoldKind === 'state_map_callouts'
+            ? `Trace the arrows and symbols on your map beside ${promptSummary}, then check the Word Bank for the matching geography word!`
+            : scaffoldKind === 'base_ten_regroup'
+              ? `Try the Base-Ten scaffold on ${promptSummary}: add the ones first, and if they reach 10, trade 10 ones for 1 ten!`
+              : scaffoldKind === 'word_bank_box'
+                ? `Look at the Word Bank beside ${promptSummary} — read each choice inside the sentence to hear the best fit!`
+                : scaffoldKind === 'integer_bars'
+                  ? `Picture the colored Integer Bars lined up under the 10-bar for ${promptSummary} — how many units do both bars span together?`
+                  : `Picture a Make-10 ten-frame for ${promptSummary} — fill the first ten cleanly, then count the extra dots!`;
 
         return {
           args: {
@@ -1849,8 +1864,7 @@ export class CurriculumMcpHost {
         if (!this.deps.worksheetService) {
           return { ok: false, error: 'Worksheet service is not mounted on this host' };
         }
-        const mode: 'same_challenge' | 'next_challenge' =
-          args.mode === 'same_challenge' ? 'same_challenge' : 'next_challenge';
+        const mode: CanonicalFollowUpMode = normalizeFollowUpMode(args.mode);
         const parentNote = typeof args.parentNote === 'string' ? args.parentNote : undefined;
         let sourceId = typeof args.worksheetId === 'string' ? args.worksheetId.trim() : '';
         if (!sourceId) {
@@ -1868,24 +1882,47 @@ export class CurriculumMcpHost {
         }
 
         if (!detail) {
-          // If no prior worksheet exists yet, synthesize directly from a Grade 1 math baseline
-          const baselineDoc: WorksheetDocument = {
-            id: 'baseline-seed',
-            childId: profileId,
-            title: 'Addition Bridging Ten',
-            subject: 'math',
-            gradeBand: '1',
-            skillTag: 'addition_bridging_ten',
-            sourceType: 'grokbot_generated',
-            pageCount: 1,
-            deskRelativePath: 'School/Addition_Bridging_Ten.pdf',
-            rewardCoins: 15,
-            status: 'submitted',
-            fields: [],
-            savedValues: {},
-            createdAt: new Date(now).toISOString(),
-            updatedAt: new Date(now).toISOString(),
-          };
+          // If no prior worksheet exists yet, synthesize directly from a matching subject baseline
+          const noteLow = (parentNote ?? '').toLowerCase();
+          const wantsGeoVocab = /\b(geo|geography|map|state|capital|border|vocab|vocabulary|social\s+studies|word\s+bank)\b/.test(
+            noteLow
+          );
+          const baselineDoc: WorksheetDocument = wantsGeoVocab
+            ? {
+                id: 'baseline-geo-seed',
+                childId: profileId,
+                title: 'Pennsylvania Map & Vocabulary',
+                subject: 'geography',
+                gradeBand: '1',
+                skillTag: 'geography_map_vocabulary',
+                sourceType: 'grokbot_generated',
+                pageCount: 1,
+                deskRelativePath: 'School/Pennsylvania_Map_Vocabulary.pdf',
+                rewardCoins: 15,
+                status: 'submitted',
+                fields: [],
+                wordBank: ['border', 'capital', 'state'],
+                savedValues: {},
+                createdAt: new Date(now).toISOString(),
+                updatedAt: new Date(now).toISOString(),
+              }
+            : {
+                id: 'baseline-seed',
+                childId: profileId,
+                title: 'Addition Bridging Ten',
+                subject: 'math',
+                gradeBand: '1',
+                skillTag: 'addition_bridging_ten',
+                sourceType: 'grokbot_generated',
+                pageCount: 1,
+                deskRelativePath: 'School/Addition_Bridging_Ten.pdf',
+                rewardCoins: 15,
+                status: 'submitted',
+                fields: [],
+                savedValues: {},
+                createdAt: new Date(now).toISOString(),
+                updatedAt: new Date(now).toISOString(),
+              };
           const { generateAdaptiveFollowUpBlueprint } = await import('./worksheet-pdf-builder.js');
           const { blueprint, engine } = await generateAdaptiveFollowUpBlueprint({
             sourceWorksheet: baselineDoc,
@@ -1899,10 +1936,16 @@ export class CurriculumMcpHost {
           });
         }
 
+        const modeLabel =
+          mode === 'easier'
+            ? 'Easier'
+            : mode === 'same_challenge'
+              ? 'More Like This'
+              : 'Harder';
         const mcpCalls = [
           `worksheet.generate_followup({ mode: "${mode}", worksheetId: "${detail.worksheet.id}" })`,
         ];
-        const summary = `Drafted ${mode === 'next_challenge' ? 'Next Challenge' : 'Same Challenge'} fillable PDF "${detail.worksheet.title}" (${detail.worksheet.fields.length} fields) ready to review & assign.`;
+        const summary = `Drafted ${modeLabel} fillable PDF "${detail.worksheet.title}" (${detail.worksheet.fields.length} fields) ready to review & assign.`;
         const staged = stageProposal(this.deps.sqlite, {
           profileId,
           toolName,
@@ -2007,14 +2050,19 @@ export class CurriculumMcpHost {
 
     // Fillable worksheet follow-up & assignment commands (must precede generic "pdf" Timberdoodle match!)
     if (
-      /\b(next\s+challenge|same\s+challenge|follow[- ]?up\s+pdf|follow[- ]?up\s+worksheet|another\s+worksheet|reinforce|practice\s+worksheet|worksheet\s+follow[- ]?up)\b/.test(
+      /\b(next\s+challenge|same\s+challenge|more\s+like\s+this|practice\s+twin|step\s*down|level\s*up|follow[- ]?up\s+pdf|follow[- ]?up\s+worksheet|another\s+worksheet|reinforce|practice\s+worksheet|worksheet\s+follow[- ]?up)\b/.test(
         low
-      )
+      ) ||
+      (/\b(easier|simpler|scaffold|harder|stretch|twin|math|geography|vocabulary|map|word\s+bank)\b/.test(low) &&
+        /\b(worksheet|pdf|sheet|practice|follow[- ]?up|challenge)\b/.test(low))
     ) {
-      const mode: 'same_challenge' | 'next_challenge' =
-        /\b(same\s+challenge|reinforce|similar|review\s+missed)\b/.test(low)
+      const mode: CanonicalFollowUpMode = /\b(easier|simpler|step\s*down|scaffold)\b/.test(low)
+        ? 'easier'
+        : /\b(same\s+challenge|more\s+like\s+this|practice\s+twin|twin|reinforce|similar|review\s+missed)\b/.test(
+              low
+            )
           ? 'same_challenge'
-          : 'next_challenge';
+          : 'harder';
       return {
         toolName: 'worksheet.generate_followup',
         args: { mode, parentNote: raw },

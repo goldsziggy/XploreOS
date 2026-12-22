@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { WorksheetAdminDetail } from '@xploreos/shared';
+import type { CanonicalFollowUpMode, WorksheetAdminDetail } from '@xploreos/shared';
 import {
+  BookOpen,
   Camera,
   CheckCircle2,
   FileText,
@@ -14,6 +15,9 @@ import { readFileAsBase64 } from '../utils/curriculum-api';
 import {
   deleteAdminWorksheet,
   fetchAdminWorksheets,
+  formatChallengeTierMeta,
+  generateAdminWorksheetFollowup,
+  inferWorksheetMimeType,
   ingestAdminWorksheet,
   worksheetPrintPdfUrl,
 } from '../utils/worksheets-api';
@@ -55,6 +59,7 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
   const [activeDetail, setActiveDetail] = useState<WorksheetAdminDetail | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [generatingKey, setGeneratingKey] = useState<string | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,7 +99,9 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
     const first = picked[0];
 
     if (previewThumbUrl) URL.revokeObjectURL(previewThumbUrl);
-    if (first.type.startsWith('image/')) {
+    const isHeic =
+      /heic|heif/i.test(first.type) || /\.(heic|heif)$/i.test(first.name);
+    if (first.type.startsWith('image/') && !isHeic) {
       setPreviewThumbUrl(URL.createObjectURL(first));
     } else {
       setPreviewThumbUrl(null);
@@ -110,7 +117,7 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
       const encodedFiles = await Promise.all(
         picked.map(async (file) => ({
           filename: file.name,
-          mimeType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg'),
+          mimeType: inferWorksheetMimeType(file),
           dataBase64: await readFileAsBase64(file),
         }))
       );
@@ -162,9 +169,28 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
     }
   };
 
+  const handleQuickGenerate = async (worksheetId: string, mode: CanonicalFollowUpMode) => {
+    const key = `${worksheetId}:${mode}`;
+    setGeneratingKey(key);
+    try {
+      const created = await generateAdminWorksheetFollowup(worksheetId, { mode });
+      setWorksheets((prev) => [
+        created,
+        ...prev.filter((item) => item.worksheet.id !== created.worksheet.id),
+      ]);
+      setActiveDetail(created);
+      const tier = formatChallengeTierMeta(mode);
+      onToast('success', `Generated ${tier.badge} blueprint: "${created.worksheet.title}".`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not generate worksheet version');
+    } finally {
+      setGeneratingKey(null);
+    }
+  };
+
   // Subview: Confirm Fillable PDF (Mock 25 Right) or Blueprint Preview (Mock 27 Right)
   if (activeDetail) {
-    if (activeDetail.worksheet.sourceType === 'grokbot_generated' && activeDetail.blueprint) {
+    if (activeDetail.worksheet.sourceType === 'grokbot_generated' || activeDetail.blueprint) {
       return (
         <WorksheetBlueprintPreview
           detail={activeDetail}
@@ -213,7 +239,7 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
       <input
         ref={cameraInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         capture="environment"
         className="gw-sr-only"
         data-testid="ws-camera-input"
@@ -222,7 +248,7 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
       <input
         ref={uploadInputRef}
         type="file"
-        accept="image/*,application/pdf"
+        accept="image/*,.heic,.heif,application/pdf"
         multiple
         className="gw-sr-only"
         data-testid="ws-upload-input"
@@ -362,71 +388,124 @@ export const WorksheetIngestTab: React.FC<WorksheetIngestTabProps> = ({
               const ws = item.worksheet;
               const meta = STATUS_META[ws.status] ?? { label: ws.status, pill: 'pill-slate' };
               const isGrokbot = ws.sourceType === 'grokbot_generated';
+              const tierMeta =
+                ws.challengeMode && ws.challengeMode !== 'baseline'
+                  ? formatChallengeTierMeta(ws.challengeMode)
+                  : null;
+              const wordBank = ws.wordBank ?? item.blueprint?.wordBank ?? [];
+              const rowBusy = generatingKey !== null;
               return (
                 <div
                   key={ws.id}
                   className="ws-library-row"
                   data-testid={`ws-library-item-${ws.id}`}
                 >
-                  <div className="ws-library-row-main">
-                    <div className="ws-library-row-top">
-                      <span className="row-primary-text">{ws.title}</span>
-                      <span className={`pill-badge ${meta.pill}`}>{meta.label}</span>
-                    </div>
-                    <div className="ws-library-row-meta">
-                      <span>{ws.subject} · Grade {ws.gradeBand}</span>
-                      <span>· {ws.fields.length} fields</span>
-                      <span>· +{ws.rewardCoins}c</span>
-                      {isGrokbot && (
-                        <span className="ws-inline-ai-tag">
-                          <Sparkles size={11} /> GrokBot
-                        </span>
+                  <div className="ws-library-row-head">
+                    <div className="ws-library-row-main">
+                      <div className="ws-library-row-top">
+                        <span className="row-primary-text">{ws.title}</span>
+                        <span className={`pill-badge ${meta.pill}`}>{meta.label}</span>
+                        {tierMeta && (
+                          <span className={`pill-badge pill-${tierMeta.tone}`}>
+                            {tierMeta.badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="ws-library-row-meta">
+                        <span>{ws.subject} · Grade {ws.gradeBand}</span>
+                        <span>· {ws.fields.length} fields</span>
+                        <span>· +{ws.rewardCoins}c</span>
+                        {isGrokbot && (
+                          <span className="ws-inline-ai-tag">
+                            <Sparkles size={11} /> GrokBot
+                          </span>
+                        )}
+                        {ws.status === 'approved' && (
+                          <span className="ws-inline-ok-tag">
+                            <CheckCircle2 size={11} /> Graded
+                          </span>
+                        )}
+                      </div>
+                      {wordBank.length > 0 && (
+                        <div
+                          className="ws-wordbank-meta-pill"
+                          data-testid={`ws-library-wordbank-${ws.id}`}
+                        >
+                          <BookOpen size={11} />
+                          <span>
+                            Word Bank ({wordBank.length}): {wordBank.join(', ')}
+                          </span>
+                        </div>
                       )}
-                      {ws.status === 'approved' && (
-                        <span className="ws-inline-ok-tag">
-                          <CheckCircle2 size={11} /> Graded
-                        </span>
+                    </div>
+
+                    <div className="ws-library-row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        data-testid={`ws-open-detail-${ws.id}`}
+                        onClick={() => setActiveDetail(item)}
+                      >
+                        {ws.status === 'draft_confirm' ? 'Confirm' : 'Inspect'}
+                      </button>
+                      <a
+                        href={worksheetPrintPdfUrl(ws.id, true)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-ghost btn-xs"
+                        title="Print PDF + Parent Answer Key"
+                      >
+                        <Printer size={13} />
+                      </a>
+                      {confirmDeleteId === ws.id ? (
+                        <button
+                          type="button"
+                          className="btn btn-crimson btn-xs"
+                          disabled={deletingId === ws.id}
+                          onClick={() => void handleDelete(ws.id)}
+                        >
+                          {deletingId === ws.id ? '…' : 'Confirm'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-crimson-ghost btn-xs"
+                          aria-label={`Delete ${ws.title}`}
+                          onClick={() => setConfirmDeleteId(ws.id)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
                       )}
                     </div>
                   </div>
 
-                  <div className="ws-library-row-actions">
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-xs"
-                      data-testid={`ws-open-detail-${ws.id}`}
-                      onClick={() => setActiveDetail(item)}
-                    >
-                      {ws.status === 'draft_confirm' ? 'Confirm' : 'Inspect'}
-                    </button>
-                    <a
-                      href={worksheetPrintPdfUrl(ws.id, true)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-ghost btn-xs"
-                      title="Print PDF + Parent Answer Key"
-                    >
-                      <Printer size={13} />
-                    </a>
-                    {confirmDeleteId === ws.id ? (
-                      <button
-                        type="button"
-                        className="btn btn-crimson btn-xs"
-                        disabled={deletingId === ws.id}
-                        onClick={() => void handleDelete(ws.id)}
-                      >
-                        {deletingId === ws.id ? '…' : 'Confirm'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-crimson-ghost btn-xs"
-                        aria-label={`Delete ${ws.title}`}
-                        onClick={() => setConfirmDeleteId(ws.id)}
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    )}
+                  {/* 3-Tier Quick-Generate Strip (available immediately on every worksheet row) */}
+                  <div
+                    className="ws-library-tier-strip"
+                    data-testid={`ws-library-tier-strip-${ws.id}`}
+                  >
+                    <div className="ws-library-tier-label">
+                      <Sparkles size={11} />
+                      <span>Generate another version:</span>
+                    </div>
+                    <div className="ws-library-tier-grid">
+                      {(['easier', 'same_challenge', 'harder'] as const).map((tierMode) => {
+                        const info = formatChallengeTierMeta(tierMode);
+                        const isThisBusy = generatingKey === `${ws.id}:${tierMode}`;
+                        return (
+                          <button
+                            key={tierMode}
+                            type="button"
+                            className={`ws-tier-btn ws-tier-${info.tone}`}
+                            data-testid={`ws-quick-gen-${ws.id}-${tierMode}`}
+                            disabled={!connected || rowBusy}
+                            onClick={() => void handleQuickGenerate(ws.id, tierMode)}
+                          >
+                            {isThisBusy ? 'Generating…' : info.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               );

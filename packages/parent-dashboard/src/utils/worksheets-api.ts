@@ -1,9 +1,13 @@
-import type {
-  WorksheetAdminDetail,
-  WorksheetAnswerKeyEntry,
-  WorksheetAttemptSummary,
-  WorksheetFieldSpec,
-  WorksheetGradeBand,
+import {
+  normalizeFollowUpMode,
+  type CanonicalFollowUpMode,
+  type WorksheetAdminDetail,
+  type WorksheetAnswerKeyEntry,
+  type WorksheetAttemptSummary,
+  type WorksheetChallengeMode,
+  type WorksheetFieldSpec,
+  type WorksheetFollowUpMode,
+  type WorksheetGradeBand,
 } from '@xploreos/shared';
 import { apiRequest } from '../api';
 
@@ -61,8 +65,54 @@ export interface WorksheetApprovePayload {
 
 export interface WorksheetFollowupPayload {
   attemptId?: string;
-  mode: 'same_challenge' | 'next_challenge';
+  mode: WorksheetFollowUpMode;
   parentNote?: string;
+}
+
+export interface ChallengeTierMeta {
+  canonical: CanonicalFollowUpMode;
+  label: 'Easier' | 'More Like This' | 'Harder';
+  badge: 'Easier · Scaffolded' | 'More Like This · Twin' | 'Harder · Level Up';
+  tone: 'emerald' | 'amber' | 'blue';
+}
+
+export function formatChallengeTierMeta(
+  mode?: WorksheetFollowUpMode | WorksheetChallengeMode | string | null
+): ChallengeTierMeta {
+  const canonical = normalizeFollowUpMode(mode);
+  if (canonical === 'easier') {
+    return {
+      canonical,
+      label: 'Easier',
+      badge: 'Easier · Scaffolded',
+      tone: 'emerald',
+    };
+  }
+  if (canonical === 'same_challenge') {
+    return {
+      canonical,
+      label: 'More Like This',
+      badge: 'More Like This · Twin',
+      tone: 'amber',
+    };
+  }
+  return {
+    canonical,
+    label: 'Harder',
+    badge: 'Harder · Level Up',
+    tone: 'blue',
+  };
+}
+
+export function inferWorksheetMimeType(file: { name: string; type?: string }): string {
+  if (file.type && file.type.trim()) return file.type;
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.heic')) return 'image/heic';
+  if (lower.endsWith('.heif')) return 'image/heif';
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
 }
 
 export async function fetchAdminWorksheets(profileId: string): Promise<WorksheetsListResponse> {
@@ -149,7 +199,7 @@ export async function deleteAdminWorksheet(id: string): Promise<{ ok: boolean }>
  */
 export async function runWorksheetFollowupCommand(params: {
   profileId: string;
-  mode: 'same_challenge' | 'next_challenge';
+  mode: WorksheetFollowUpMode;
   parentNote?: string;
   commandText: string;
 }): Promise<WorksheetAdminDetail> {

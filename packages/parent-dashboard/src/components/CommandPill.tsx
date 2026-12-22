@@ -16,7 +16,7 @@ import {
   publishCurriculumPlan,
   setStagedProposal,
 } from '../utils/curriculum-api';
-import { runWorksheetFollowupCommand } from '../utils/worksheets-api';
+import { formatChallengeTierMeta, runWorksheetFollowupCommand } from '../utils/worksheets-api';
 import { McpActionPreviewCard, useStagedMcpProposal } from './McpActionPreviewCard';
 
 interface CommandPillProps {
@@ -247,41 +247,44 @@ export const CommandPill: React.FC<CommandPillProps> = ({
           />
         )}
 
-        {showOverlay && parsed?.kind === 'worksheet_followup' && (
-          <div className="gw-diff-card" data-testid="command-worksheet-card" role="region" aria-live="polite">
-            <div className="gw-diff-head">
-              <span className="gw-diff-title">{parsed.title}</span>
-              <span className="pill-badge pill-blue">
-                <Sparkles size={11} /> GrokBot PDF
-              </span>
-            </div>
-            <div className="gw-suggestion-sub cur-command-sub">{parsed.subtitle}</div>
-            <code className="cur-mcp-call cur-command-call">
-              <span className="cur-mcp-plus">+</span> mcp: {parsed.mcpPreview}
-            </code>
-            {stageError && (
-              <div className="alert-banner alert-crimson cur-command-error" role="alert">
-                <span>{stageError}</span>
+        {showOverlay && parsed?.kind === 'worksheet_followup' && (() => {
+          const tier = formatChallengeTierMeta(parsed.mode);
+          return (
+            <div className="gw-diff-card" data-testid="command-worksheet-card" role="region" aria-live="polite">
+              <div className="gw-diff-head">
+                <span className="gw-diff-title">{parsed.title}</span>
+                <span className={`pill-badge pill-${tier.tone}`}>
+                  <Sparkles size={11} /> {tier.badge}
+                </span>
               </div>
-            )}
-            <div className="gw-diff-actions">
-              <button type="button" className="btn btn-ghost btn-xs" onClick={reset} disabled={applying}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-emerald btn-xs"
-                data-testid="command-generate-worksheet-btn"
-                disabled={!connected || applying}
-                onMouseDown={(ev) => ev.preventDefault()}
-                onClick={() => void handleApply()}
-              >
-                <Sparkles size={13} />
-                {applying ? 'Generating Blueprint…' : 'Generate Blueprint'}
-              </button>
+              <div className="gw-suggestion-sub cur-command-sub">{parsed.subtitle}</div>
+              <code className="cur-mcp-call cur-command-call">
+                <span className="cur-mcp-plus">+</span> mcp: {parsed.mcpPreview}
+              </code>
+              {stageError && (
+                <div className="alert-banner alert-crimson cur-command-error" role="alert">
+                  <span>{stageError}</span>
+                </div>
+              )}
+              <div className="gw-diff-actions">
+                <button type="button" className="btn btn-ghost btn-xs" onClick={reset} disabled={applying}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-emerald btn-xs"
+                  data-testid="command-generate-worksheet-btn"
+                  disabled={!connected || applying}
+                  onMouseDown={(ev) => ev.preventDefault()}
+                  onClick={() => void handleApply()}
+                >
+                  <Sparkles size={13} />
+                  {applying ? 'Generating Blueprint…' : 'Generate Blueprint'}
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {showOverlay && parsed?.kind === 'curriculum' && (
           <div className="gw-diff-card" data-testid="command-mcp-card" role="region" aria-live="polite">
             <div className="gw-diff-head">

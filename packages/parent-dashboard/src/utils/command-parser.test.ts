@@ -215,16 +215,47 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.ok(wsJump.some((s) => s.tileId === 'today-school' && s.tab === 'worksheets'));
   });
 
-  it('parses natural-language adaptive worksheet follow-up commands for GrokBot Blueprint preview', () => {
-    const nextCmd = parseGatewayCommand(
-      "Make Leo a Next Challenge PDF from today's math sheet",
+  it('parses natural-language adaptive worksheet follow-up commands across all 3 tiers (easier, same_challenge, harder)', () => {
+    // Tier 1: easier
+    const easierGeo = parseGatewayCommand(
+      'Make an easier version of the geography worksheet',
       BASE_CONTEXT
     );
-    assert.ok(nextCmd && nextCmd.kind === 'worksheet_followup');
-    assert.equal(nextCmd.mode, 'next_challenge');
-    assert.equal(nextCmd.profileId, 'child-leo');
-    assert.equal(nextCmd.childName, 'Leo');
-    assert.match(nextCmd.mcpPreview, /worksheet\.generate_followup/);
+    assert.ok(easierGeo && easierGeo.kind === 'worksheet_followup');
+    assert.equal(easierGeo.mode, 'easier');
+    assert.equal(easierGeo.profileId, 'child-leo');
+    assert.match(easierGeo.mcpPreview, /mode="easier"/);
+
+    const easierMath = parseGatewayCommand(
+      'Give Leo a simpler scaffolded math sheet',
+      BASE_CONTEXT
+    );
+    assert.ok(easierMath && easierMath.kind === 'worksheet_followup');
+    assert.equal(easierMath.mode, 'easier');
+    assert.equal(easierMath.childName, 'Leo');
+
+    const stepDown = parseGatewayCommand(
+      'Step down the vocabulary worksheet',
+      BASE_CONTEXT
+    );
+    assert.ok(stepDown && stepDown.kind === 'worksheet_followup');
+    assert.equal(stepDown.mode, 'easier');
+
+    // Tier 2: same_challenge
+    const twinSheet = parseGatewayCommand(
+      'Make another math sheet just like 15D',
+      BASE_CONTEXT
+    );
+    assert.ok(twinSheet && twinSheet.kind === 'worksheet_followup');
+    assert.equal(twinSheet.mode, 'same_challenge');
+
+    const moreLike = parseGatewayCommand('More like this worksheet', BASE_CONTEXT);
+    assert.ok(moreLike && moreLike.kind === 'worksheet_followup');
+    assert.equal(moreLike.mode, 'same_challenge');
+
+    const reinforceShort = parseGatewayCommand('Reinforce 8+7', BASE_CONTEXT);
+    assert.ok(reinforceShort && reinforceShort.kind === 'worksheet_followup');
+    assert.equal(reinforceShort.mode, 'same_challenge');
 
     const sameCmd = parseGatewayCommand(
       'Give Maya another worksheet at the same level reinforcing 8+7',
@@ -234,5 +265,37 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.equal(sameCmd.mode, 'same_challenge');
     assert.equal(sameCmd.profileId, 'child-maya');
     assert.equal(sameCmd.childName, 'Maya');
+
+    // Tier 3: harder (including legacy "next challenge" & "level up" phrasing)
+    const harderVocab = parseGatewayCommand(
+      "Generate a harder version of Leo's vocabulary worksheet",
+      BASE_CONTEXT
+    );
+    assert.ok(harderVocab && harderVocab.kind === 'worksheet_followup');
+    assert.equal(harderVocab.mode, 'harder');
+    assert.equal(harderVocab.profileId, 'child-leo');
+    assert.match(harderVocab.mcpPreview, /mode="harder"/);
+
+    const nextPdf = parseGatewayCommand('Make a next challenge math PDF', BASE_CONTEXT);
+    assert.ok(nextPdf && nextPdf.kind === 'worksheet_followup');
+    assert.equal(nextPdf.mode, 'harder');
+
+    const levelUp = parseGatewayCommand("Level up today's worksheet", BASE_CONTEXT);
+    assert.ok(levelUp && levelUp.kind === 'worksheet_followup');
+    assert.equal(levelUp.mode, 'harder');
+
+    const nextCmd = parseGatewayCommand(
+      "Make Leo a Next Challenge PDF from today's math sheet",
+      BASE_CONTEXT
+    );
+    assert.ok(nextCmd && nextCmd.kind === 'worksheet_followup');
+    assert.equal(nextCmd.mode, 'harder');
+    assert.equal(nextCmd.profileId, 'child-leo');
+    assert.equal(nextCmd.childName, 'Leo');
+    assert.match(nextCmd.mcpPreview, /worksheet\.generate_followup/);
+
+    // Non-create navigation / import phrases must NOT trigger follow-up generation
+    const openWs = parseGatewayCommand('Open worksheets', BASE_CONTEXT);
+    assert.equal(openWs, null);
   });
 });

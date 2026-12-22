@@ -54,7 +54,7 @@ RUN set -eu; \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
       bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc \
-      tesseract tesseract-langpack-eng \
+      tesseract tesseract-langpack-eng libheif libheif-tools poppler-utils \
       libXScrnSaver libsecret-tools squashfs-tools; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \

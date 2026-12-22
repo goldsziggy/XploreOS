@@ -9,6 +9,7 @@ STAGE_TGZ="${1:-/tmp/xploreos-v03-live.tar.gz}"
 INSTALL_ROOT="/opt/xploreos-v03"
 RUNNERS_DIR="/usr/local/libexec/xploreos"
 STT_DIR="/var/lib/xploreos/stt"
+OCR_DIR="/var/lib/xploreos/ocr"
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "ERROR: Must be run with sudo / as root." >&2
@@ -543,8 +544,18 @@ mkdir -p \
   /var/home/kid/profiles/child-explorer/Desk/Trash \
   /var/home/kid/profiles/child-explorer/saves \
   /var/home/kid/.cache/xploreos-shell-chromium \
-  "${STT_DIR}"
+  "${STT_DIR}" \
+  "${OCR_DIR}"
 chown -R "${KID_UID}:${KID_GID}" /var/home/kid/profiles /var/home/kid/.cache/xploreos-shell-chromium
+
+# Stage local offline OCR language data (eng.traineddata.gz + uncompressed eng.traineddata) into /var/lib/xploreos/ocr
+if [[ -d "${INSTALL_ROOT}/agent/assets/ocr" ]]; then
+  cp -a "${INSTALL_ROOT}/agent/assets/ocr/." "${OCR_DIR}/"
+  if [[ -f "${OCR_DIR}/eng.traineddata.gz" && ! -f "${OCR_DIR}/eng.traineddata" ]] && command -v gzip >/dev/null 2>&1; then
+    gzip -dc "${OCR_DIR}/eng.traineddata.gz" > "${OCR_DIR}/eng.traineddata" 2>/dev/null || true
+  fi
+  chmod -R a+rX "${OCR_DIR}"
+fi
 
 # Provision native DuckStation Flatpak for full-speed 60fps hardware-accelerated PS1 & PlayStation Mouse games (best-effort)
 if command -v flatpak >/dev/null 2>&1 && flatpak remotes --columns=name 2>/dev/null | grep -qx 'flathub'; then
@@ -555,16 +566,79 @@ if command -v flatpak >/dev/null 2>&1 && flatpak remotes --columns=name 2>/dev/n
   fi
 fi
 
-# Ensure tesseract + tesseract-langpack-eng are installed for local worksheet OCR (idempotent)
-if ! rpm -q tesseract >/dev/null 2>&1 || ! rpm -q tesseract-langpack-eng >/dev/null 2>&1; then
-  echo "[deploy] Installing tesseract + tesseract-langpack-eng for local worksheet OCR..."
+# Ensure native tesseract + tesseract-langpack-eng + libheif-tools are installed for local worksheet OCR & .HEIC decoding (idempotent)
+if ! tesseract --list-langs >/dev/null 2>&1 || ! heif-convert --version >/dev/null 2>&1; then
+  echo "[deploy] Provisioning tesseract + tesseract-langpack-eng + libheif-tools for local worksheet OCR..."
+  OCR_NATIVE_OK="0"
   if command -v rpm-ostree >/dev/null 2>&1; then
-    rpm-ostree install --idempotent --allow-inactive --apply-live -y tesseract tesseract-langpack-eng 2>/dev/null || \
-      echo "[deploy] WARNING: Could not live-layer tesseract via rpm-ostree; offline OCR will wait for next reboot/image."
+    if rpm-ostree install --idempotent --allow-inactive --apply-live -y tesseract tesseract-langpack-eng libheif libheif-tools 2>/dev/null; then
+      if tesseract --list-langs >/dev/null 2>&1 && heif-convert --version >/dev/null 2>&1; then
+        OCR_NATIVE_OK="1"
+      fi
+    fi
   elif command -v dnf5 >/dev/null 2>&1; then
-    dnf5 install -y --setopt=install_weak_deps=False tesseract tesseract-langpack-eng 2>/dev/null || \
-      echo "[deploy] WARNING: Could not install tesseract via dnf5; skipping."
+    if dnf5 install -y --setopt=install_weak_deps=False tesseract tesseract-langpack-eng libheif libheif-tools 2>/dev/null; then
+      if tesseract --list-langs >/dev/null 2>&1 && heif-convert --version >/dev/null 2>&1; then
+        OCR_NATIVE_OK="1"
+      fi
+    fi
   fi
+
+  # Fallback when rpm-ostree cannot live-layer on read-only /usr (e.g., BLS overlay initrd filename quirk):
+  # Download x86_64/noarch RPMs + deps via dnf5 download, unpack into /var/lib/xploreos/ocr/sysroot, and install /usr/local/bin wrappers.
+  if [[ "${OCR_NATIVE_OK}" != "1" ]] && command -v dnf5 >/dev/null 2>&1 && command -v rpm2cpio >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1; then
+    echo "[deploy] Falling back to userspace x86_64 RPM sysroot for tesseract + libheif-tools -> ${OCR_DIR}/sysroot..."
+    OCR_RPM_TMP="/tmp/xploreos-ocr-rpms"
+    OCR_SYSROOT="${OCR_DIR}/sysroot"
+    rm -rf "${OCR_RPM_TMP}" "${OCR_SYSROOT}"
+    mkdir -p "${OCR_RPM_TMP}" "${OCR_SYSROOT}"
+    if dnf5 download --arch x86_64 --arch noarch --destdir="${OCR_RPM_TMP}" --resolve tesseract.x86_64 tesseract-langpack-eng libheif.x86_64 libheif-tools.x86_64 2>/dev/null; then
+      for rpm_file in "${OCR_RPM_TMP}"/*.x86_64.rpm "${OCR_RPM_TMP}"/*.noarch.rpm; do
+        [[ -f "${rpm_file}" ]] || continue
+        (cd "${OCR_SYSROOT}" && rpm2cpio "${rpm_file}" | cpio -id --quiet 2>/dev/null) || true
+      done
+      chmod -R a+rX "${OCR_SYSROOT}"
+      mkdir -p "${OCR_SYSROOT}/usr/share/tesseract/tessdata/configs"
+      printf 'tessedit_create_tsv 1\n' > "${OCR_SYSROOT}/usr/share/tesseract/tessdata/configs/tsv"
+      chmod 0644 "${OCR_SYSROOT}/usr/share/tesseract/tessdata/configs/tsv"
+      if [[ -x "${OCR_SYSROOT}/usr/bin/tesseract" && ! -x /usr/bin/tesseract ]]; then
+        cat > /usr/local/bin/tesseract <<EOF
+#!/usr/bin/env bash
+export LD_LIBRARY_PATH="${OCR_SYSROOT}/usr/lib64:${OCR_SYSROOT}/usr/lib:/usr/lib64:/usr/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+if [[ -f "${OCR_DIR}/eng.traineddata" ]]; then
+  export TESSDATA_PREFIX="${OCR_DIR}"
+elif [[ -f "${OCR_SYSROOT}/usr/share/tesseract/tessdata/eng.traineddata" ]]; then
+  export TESSDATA_PREFIX="${OCR_SYSROOT}/usr/share/tesseract/tessdata"
+fi
+exec "${OCR_SYSROOT}/usr/bin/tesseract" "\$@"
+EOF
+        chmod 0755 /usr/local/bin/tesseract
+      fi
+      if [[ -x "${OCR_SYSROOT}/usr/bin/heif-convert" && ! -x /usr/bin/heif-convert ]]; then
+        cat > /usr/local/bin/heif-convert <<EOF
+#!/usr/bin/env bash
+export LD_LIBRARY_PATH="${OCR_SYSROOT}/usr/lib64:${OCR_SYSROOT}/usr/lib:/usr/lib64:/usr/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+exec "${OCR_SYSROOT}/usr/bin/heif-convert" "\$@"
+EOF
+        chmod 0755 /usr/local/bin/heif-convert
+      fi
+    else
+      echo "[deploy] WARNING: Could not download OCR/HEIF RPMs via dnf5; local WASM OCR & heic-convert fallback will be used."
+    fi
+    rm -rf "${OCR_RPM_TMP}"
+  fi
+fi
+
+# Verify OCR & HEIF CLI readiness (non-fatal; local WASM fallback remains active if offline)
+if command -v tesseract >/dev/null 2>&1; then
+  echo "[deploy] Verifying tesseract langs:"
+  tesseract --list-langs 2>&1 | head -n 10 || true
+else
+  echo "[deploy] INFO: Native tesseract CLI not found; agent will use local offline tesseract.js WASM (${OCR_DIR})."
+fi
+if command -v heif-convert >/dev/null 2>&1; then
+  echo "[deploy] Verifying heif-convert:"
+  heif-convert --version 2>&1 | head -n 3 || true
 fi
 
 # Provision offline local STT engine (sherpa-onnx-offline static Linux x64 + Moonshine tiny-en int8) if missing
@@ -620,6 +694,8 @@ mkdir -p /etc/systemd/system/xploreos-agent.service.d
 cat > /etc/systemd/system/xploreos-agent.service.d/v03-live.conf <<EOF
 [Service]
 WorkingDirectory=${INSTALL_ROOT}/agent
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=XPLOREOS_OCR_DATA_DIR=${OCR_DIR}
 Environment=XPLOREOS_SHELL_DIST_DIR=${INSTALL_ROOT}/shell-dist
 Environment=XPLOREOS_PARENT_DASHBOARD_DIR=${INSTALL_ROOT}/parent-dashboard/dist
 Environment=XPLOREOS_ASSETS_DIR=${INSTALL_ROOT}/assets

@@ -2628,14 +2628,169 @@ code {
 
 .ws-library-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 10px;
+  flex-direction: column;
+  gap: 10px;
   padding: 11px 12px;
   border-radius: 12px;
   background: var(--gw-surface-inset);
   border: 1px solid var(--gw-border);
+  min-width: 0;
+}
+
+.ws-library-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.ws-wordbank-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+  color: var(--gw-blue);
+  font-size: 0.7rem;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 3-Tier Quick-Generate Strip on Worksheet Library Rows (390px zero horizontal overflow) */
+.ws-library-tier-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gw-border);
+  min-width: 0;
+}
+
+.ws-library-tier-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--gw-ink-muted);
+}
+
+.ws-library-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ws-tier-btn {
+  min-height: 44px;
+  min-width: 0;
+  padding: 6px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 750;
+  line-height: 1.15;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.ws-tier-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ws-tier-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-tier-emerald {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-tier-emerald:hover:not(:disabled) {
+  border-color: var(--gw-emerald);
+}
+
+.ws-tier-amber {
+  background: var(--gw-amber-soft);
+  border-color: var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.ws-tier-amber:hover:not(:disabled) {
+  border-color: var(--gw-amber);
+}
+
+.ws-tier-blue {
+  background: var(--gw-blue-soft);
+  border-color: var(--gw-blue-border);
+  color: var(--gw-blue);
+}
+
+.ws-tier-blue:hover:not(:disabled) {
+  border-color: var(--gw-blue);
+}
+
+/* Word Bank Detected Bar (Confirm Fillable PDF) */
+.ws-wordbank-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border-strong);
+}
+
+.ws-wordbank-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 750;
+  color: var(--gw-ink-secondary);
+  white-space: nowrap;
+}
+
+.ws-wordbank-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-wordbank-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+  color: var(--gw-blue);
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .ws-library-row-main {
@@ -3510,8 +3665,19 @@ code {
   gap: 10px;
 }
 
+.ws-followup-grid.ws-followup-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .ws-followup-grid.ws-followup-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
 .ws-followup-tile {
-  padding: 12px;
+  padding: 11px;
   border-radius: 15px;
   background: var(--gw-surface-inset);
   border: 1px solid var(--gw-border-strong);
@@ -3521,13 +3687,58 @@ code {
   min-width: 0;
 }
 
-.ws-followup-next {
+.ws-followup-tile.is-recommended.is-rec-emerald {
+  border-color: var(--gw-emerald);
+  box-shadow: 0 0 0 2px var(--gw-emerald-border);
+}
+
+.ws-followup-tile.is-recommended.is-rec-amber {
+  border-color: var(--gw-amber);
+  box-shadow: 0 0 0 2px var(--gw-amber-border);
+}
+
+.ws-followup-tile.is-recommended.is-rec-blue {
   border-color: var(--gw-blue);
-  box-shadow: 0 0 0 1px var(--gw-blue-border);
+  box-shadow: 0 0 0 2px var(--gw-blue-border);
+}
+
+.ws-followup-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-followup-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ws-followup-rec-emerald {
+  background: var(--gw-emerald);
+  color: #ffffff;
+}
+
+.ws-followup-rec-amber {
+  background: var(--gw-amber);
+  color: #1a1204;
+}
+
+.ws-followup-rec-blue {
+  background: var(--gw-blue);
+  color: #ffffff;
 }
 
 .ws-followup-tile-title {
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 750;
   color: var(--gw-ink);
 }
@@ -3543,6 +3754,12 @@ code {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ws-followup-pill-emerald {
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
 }
 
 .ws-followup-pill-amber {
@@ -3575,13 +3792,25 @@ code {
   color: var(--gw-ink);
   font-family: inherit;
   font-size: 0.8rem;
-  font-weight: 700;
+  font-weight: 750;
   cursor: pointer;
   touch-action: manipulation;
 }
 
 .ws-followup-gen-btn:hover:not(:disabled) {
   background: var(--gw-surface-hover);
+}
+
+.ws-followup-gen-btn-emerald {
+  border-color: var(--gw-emerald-border);
+  background: var(--gw-emerald-soft);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-followup-gen-btn-amber {
+  border-color: var(--gw-amber-border);
+  background: var(--gw-amber-soft);
+  color: var(--gw-amber-bright);
 }
 
 .ws-followup-gen-btn-blue {
@@ -3633,6 +3862,14 @@ code {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+.ws-codex-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .ws-codex-diff-label {
@@ -3811,23 +4048,185 @@ code {
   background: #334155;
 }
 
+.ws-vec-wordbank-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-vec-wordbank-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #334155;
+}
+
 .ws-vec-wordbank {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid #94a3b8;
+  border: 1.5px solid #94a3b8;
   background: #ffffff;
 }
 
 .ws-vec-word-chip {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0c4a6e;
+}
+
+.ws-vec-integer-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+}
+
+.ws-vec-int-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-vec-int-label {
+  min-width: 28px;
+  font-family: var(--gw-font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #1e293b;
+  text-align: right;
+}
+
+.ws-vec-int-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.ws-vec-int-unit {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+}
+
+.ws-vec-int-unit.tone-a {
+  background: #38bdf8;
+}
+
+.ws-vec-int-unit.tone-b {
+  background: #fbbf24;
+}
+
+.ws-vec-state-map {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+}
+
+.ws-vec-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #0f172a;
+}
+
+.ws-vec-compass-rose {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-family: var(--gw-font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.ws-vec-map-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-vec-map-svg {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  display: block;
+}
+
+.ws-vec-map-callouts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ws-vec-map-callout {
   padding: 2px 8px;
   border-radius: 6px;
-  background: #f1f5f9;
-  font-size: 0.76rem;
+  background: #f8fafc;
+  border: 1px dashed #64748b;
+  font-size: 0.7rem;
   font-weight: 650;
-  color: #0f172a;
+  color: #334155;
+}
+
+.ws-vec-inline-sentence {
+  justify-content: flex-start;
+  line-height: 1.55;
+}
+
+.ws-vec-inline-blank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  padding: 0 8px;
+  margin: 0 3px;
+  border-bottom: 2px solid #0284c7;
+  background: rgba(56, 189, 248, 0.16);
+  border-radius: 4px 4px 0 0;
+  color: #0369a1;
+  font-family: var(--gw-font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.ws-vec-map-label-item {
+  justify-content: flex-start;
+}
+
+.ws-vec-map-label-item .ws-vec-input-box {
+  margin-left: auto;
+}
+
+.ws-vec-map-pin-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.68rem;
+  font-weight: 750;
+  white-space: nowrap;
 }
 
 .ws-vec-fracs {

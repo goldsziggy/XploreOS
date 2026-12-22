@@ -8,6 +8,7 @@ import type {
 } from '@xploreos/shared';
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -358,6 +359,30 @@ export const WorksheetFieldConfirm: React.FC<WorksheetFieldConfirmProps> = ({
   const isAlreadyAssigned =
     ws.status === 'assigned' || ws.status === 'in_progress' || ws.status === 'submitted' || ws.status === 'approved';
 
+  const ocrEngine = detail.ocrEngineUsed;
+  const nonEmptyWarnings = useMemo(
+    () => (detail.warnings ?? []).map((w) => w.trim()).filter(Boolean),
+    [detail.warnings]
+  );
+  const ocrEngineLabel =
+    ocrEngine === 'tesseract_native'
+      ? 'Tesseract OCR'
+      : ocrEngine === 'tesseract_wasm'
+        ? 'Tesseract WASM OCR'
+        : ocrEngine === 'pdf_acroform'
+          ? 'PDF AcroForm'
+          : null;
+  const isFallbackOcr =
+    ocrEngine === 'fallback' || (!ocrEngine && detail.extractionEngine === 'offline_ocr');
+  const statusSummarySuffix = ocrEngineLabel
+    ? answerCount > 0
+      ? `${ocrEngineLabel} + Compass Key Saved`
+      : `${ocrEngineLabel} · Ready to Key`
+    : answerCount > 0
+      ? 'Answer Key Saved'
+      : 'Ready to Key';
+  const wordBank = ws.wordBank ?? detail.blueprint?.wordBank ?? [];
+
   return (
     <section
       className="ws-confirm-view"
@@ -378,26 +403,29 @@ export const WorksheetFieldConfirm: React.FC<WorksheetFieldConfirmProps> = ({
         <h2 className="ws-subview-title">Confirm Fillable PDF</h2>
       </div>
 
-      {/* Status Pill: ✓ N Fillable Fields · Answer Key Saved */}
+      {/* Status Pill: ✓ N Fillable Fields · Tesseract OCR + Compass Key Saved */}
       <div className="ws-status-pill-row">
-        <div className="ws-confirm-pill" data-testid="ws-confirm-summary-pill">
+        <div
+          className="ws-confirm-pill"
+          data-testid="ws-confirm-summary-pill"
+          data-ocr-engine={ocrEngine ?? detail.extractionEngine ?? 'unknown'}
+        >
           <Check size={15} strokeWidth={2.5} />
           <span>
-            {fields.length} Fillable {fields.length === 1 ? 'Field' : 'Fields'}
-            {answerCount > 0 ? ' · Answer Key Saved' : ' · Ready to Key'}
+            {fields.length} Fillable {fields.length === 1 ? 'Field' : 'Fields'} · {statusSummarySuffix}
           </span>
         </div>
-        {detail.extractionEngine === 'offline_ocr' && (
+        {isFallbackOcr && (
           <span className="pill-badge pill-amber" data-testid="ws-offline-ocr-badge">
-            Offline OCR · Verify Boxes
+            Fallback OCR · Verify Boxes
           </span>
         )}
       </div>
 
-      {detail.warnings && detail.warnings.length > 0 && (
-        <div className="alert-banner alert-amber">
+      {nonEmptyWarnings.length > 0 && (
+        <div className="alert-banner alert-amber" data-testid="ws-confirm-warning-banner">
           <AlertTriangle size={14} />
-          <span>{detail.warnings[0]}</span>
+          <span>{nonEmptyWarnings[0]}</span>
         </div>
       )}
 
@@ -480,6 +508,23 @@ export const WorksheetFieldConfirm: React.FC<WorksheetFieldConfirmProps> = ({
           >
             Next <ChevronRight size={14} />
           </button>
+        </div>
+      )}
+
+      {/* Word Bank Detected Chip Row (above worksheet preview) */}
+      {wordBank.length > 0 && (
+        <div className="ws-wordbank-bar" data-testid="ws-confirm-wordbank">
+          <span className="ws-wordbank-label">
+            <BookOpen size={13} />
+            <span>Word Bank Detected:</span>
+          </span>
+          <div className="ws-wordbank-chips">
+            {wordBank.map((word) => (
+              <span key={word} className="ws-wordbank-chip">
+                {word}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 

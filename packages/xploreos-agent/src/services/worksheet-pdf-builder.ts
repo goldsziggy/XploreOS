@@ -12,21 +12,22 @@ import path from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFForm, type PDFPage } from 'pdf-lib';
 import {
   WorksheetBlueprintSchema,
+  normalizeFollowUpMode,
   type AgeTheme,
+  type CanonicalFollowUpMode,
   type WorksheetAnswerKeyEntry,
   type WorksheetAttemptSummary,
   type WorksheetBlueprint,
   type WorksheetBlueprintItem,
-  type WorksheetBlueprintSection,
   type WorksheetChoiceOption,
   type WorksheetDocument,
   type WorksheetFieldSpec,
+  type WorksheetFollowUpMode,
   type WorksheetGradeBand,
 } from '@xploreos/shared';
 import {
   COLOR_AMBER,
   COLOR_COBALT,
-  COLOR_COBALT_SOFT,
   COLOR_INK,
   COLOR_MUTED,
   COLOR_PAPER_BORDER,
@@ -34,9 +35,11 @@ import {
   COLOR_WHITE,
   drawDaylightIvoryPage,
   drawSimpleSanitizedSvg,
+  drawStateMapCallouts,
   drawVisualDiagramSpec,
   renderBlueprintPreviewPng,
   toPdfSafeText,
+  type StateMapCalloutRect,
 } from './worksheet-svg-primitives.js';
 
 export const LETTER_WIDTH_PT = 612;
@@ -297,6 +300,7 @@ export interface CompileBlueprintWorksheetPdfResult {
   pageCount: number;
   fields: WorksheetFieldSpec[];
   answerKey: WorksheetAnswerKeyEntry[];
+  wordBank?: string[];
   previewPngPaths: string[];
 }
 
@@ -464,7 +468,10 @@ export async function compileBlueprintWorksheetPdf(
 
   for (let sIdx = 0; sIdx < bp.sections.length; sIdx += 1) {
     const section = bp.sections[sIdx];
-    const headerEstimate = 24 + (section.visualModel ? 96 : 0) + 120;
+    const isMapVisual = section.visualModel?.kind === 'state_map_callouts';
+    const mapVisualH =
+      section.visualModel?.mapVariant === 'multi_state_region' ? 210 : 185;
+    const headerEstimate = 24 + (isMapVisual ? mapVisualH + 12 : section.visualModel ? 96 : 0) + (isMapVisual ? 12 : 110);
     if (sIdx > 0 && ctx.cursorY - headerEstimate < bottomMargin) {
       ctx = startNewPage(false);
     }
@@ -479,18 +486,34 @@ export async function compileBlueprintWorksheetPdf(
     });
     ctx.cursorY -= 20;
 
-    // Optional visual model
+    // Optional visual model (capture callout rects when rendering vector state/region maps)
+    let sectionCalloutRects: StateMapCalloutRect[] = [];
     if (section.visualModel) {
-      ensureSpace(96);
-      const consumed = drawVisualDiagramSpec(
-        ctx.page,
-        marginX,
-        ctx.cursorY,
-        contentW,
-        section.visualModel,
-        fontRegular
-      );
-      ctx.cursorY -= consumed + 14;
+      if (section.visualModel.kind === 'state_map_callouts') {
+        ensureSpace(mapVisualH + 14);
+        const mapRes = drawStateMapCallouts(
+          ctx.page,
+          marginX,
+          ctx.cursorY - mapVisualH,
+          contentW,
+          mapVisualH,
+          section.visualModel,
+          fontRegular
+        );
+        sectionCalloutRects = mapRes.calloutRects;
+        ctx.cursorY -= mapRes.height + 12;
+      } else {
+        ensureSpace(96);
+        const consumed = drawVisualDiagramSpec(
+          ctx.page,
+          marginX,
+          ctx.cursorY,
+          contentW,
+          section.visualModel,
+          fontRegular
+        );
+        ctx.cursorY -= consumed + 14;
+      }
     }
 
     // Collect answer keys for all items in this section
@@ -504,11 +527,14 @@ export async function compileBlueprintWorksheetPdf(
     const allHorizontal = section.items.every((it) => it.layout === 'horizontal_equation');
 
     if (allVertical) {
-      const cols = 3;
-      const colGap = 14;
+      const cols = section.items.length >= 7 ? 4 : 3;
+      const colGap = cols === 4 ? 10 : 14;
       const cardW = (contentW - colGap * (cols - 1)) / cols;
-      const cardH = 120;
-      const rowGap = 12;
+      const hasAnyCarry = section.items.some(
+        (it) => it.needsCarryBox !== false && it.fields.some((f) => f.kind === 'carry_box')
+      );
+      const cardH = hasAnyCarry ? 120 : 94;
+      const rowGap = 10;
 
       for (let i = 0; i < section.items.length; i += cols) {
         ensureSpace(cardH + rowGap);
@@ -526,9 +552,9 @@ export async function compileBlueprintWorksheetPdf(
             borderWidth: 1,
           });
           ctx.page.drawText(`#${item.number}`, {
-            x: cardX + 9,
-            y: cardY + cardH - 16,
-            size: 9.5,
+            x: cardX + 8,
+            y: cardY + cardH - 15,
+            size: 9,
             font: fontBold,
             color: COLOR_MUTED,
           });
@@ -538,8 +564,8 @@ export async function compileBlueprintWorksheetPdf(
           const op = item.operator ?? '+';
           const centerX = cardX + cardW / 2;
 
-          // Carry box above tens column
-          const carryField = item.fields.find((f) => f.kind === 'carry_box');
+          // Carry box above tens column (only when item needs regrouping)
+          const carryField = item.needsCarryBox === false ? undefined : item.fields.find((f) => f.kind === 'carry_box');
           if (carryField) {
             registerField(ctx.page, ctx.pageIndex, {
               id: carryField.id,
@@ -553,23 +579,30 @@ export async function compileBlueprintWorksheetPdf(
             });
           }
 
-          ctx.page.drawText(topVal.padStart(3, ' '), {
-            x: centerX - 24,
-            y: cardY + 62,
-            size: 18,
+          const digitWidth = Math.max(3, topVal.length, botVal.length);
+          const fontSize = digitWidth >= 4 ? 15 : 17.5;
+          const leftOffset = digitWidth >= 4 ? 28 : 24;
+          const topY = hasAnyCarry ? cardY + 62 : cardY + 58;
+          const botY = hasAnyCarry ? cardY + 41 : cardY + 38;
+          const lineY = hasAnyCarry ? cardY + 35 : cardY + 32;
+
+          ctx.page.drawText(topVal.padStart(digitWidth + 1, ' '), {
+            x: centerX - leftOffset,
+            y: topY,
+            size: fontSize,
             font: fontMono,
             color: COLOR_INK,
           });
-          ctx.page.drawText(`${op}${botVal.padStart(2, ' ')}`, {
-            x: centerX - 24,
-            y: cardY + 41,
-            size: 18,
+          ctx.page.drawText(`${op}${botVal.padStart(digitWidth, ' ')}`, {
+            x: centerX - leftOffset,
+            y: botY,
+            size: fontSize,
             font: fontMono,
             color: COLOR_INK,
           });
           ctx.page.drawLine({
-            start: { x: centerX - 30, y: cardY + 35 },
-            end: { x: centerX + 28, y: cardY + 35 },
+            start: { x: centerX - 30, y: lineY },
+            end: { x: centerX + 30, y: lineY },
             thickness: 1.6,
             color: COLOR_INK,
           });
@@ -580,10 +613,10 @@ export async function compileBlueprintWorksheetPdf(
               id: ansField.id,
               kind: ansField.kind,
               promptSummary: ansField.promptSummary,
-              xPt: centerX - 28,
-              yPt: cardY + 8,
+              xPt: centerX - 29,
+              yPt: cardY + 7,
               wPt: 58,
-              hPt: 23,
+              hPt: 22,
               maxLength: ansField.maxLength ?? 4,
             });
           }
@@ -598,7 +631,7 @@ export async function compileBlueprintWorksheetPdf(
       const cols = 2;
       const colGap = 14;
       const cardW = (contentW - colGap) / cols;
-      const cardH = 54;
+      const cardH = 50;
       const rowGap = 10;
 
       for (let i = 0; i < section.items.length; i += cols) {
@@ -618,31 +651,67 @@ export async function compileBlueprintWorksheetPdf(
           });
           ctx.page.drawText(`${item.number}.`, {
             x: cardX + 10,
-            y: cardY + 21,
+            y: cardY + 19,
             size: 11,
             font: fontBold,
             color: COLOR_MUTED,
           });
-          ctx.page.drawText(toPdfSafeText(item.promptText), {
-            x: cardX + 34,
-            y: cardY + 20,
-            size: 16,
-            font: fontBold,
-            color: COLOR_INK,
-          });
 
           const ansField = item.fields[0];
-          if (ansField) {
+          const safePrompt = toPdfSafeText(item.promptText);
+          const blankMatch = /(___+|\[\s*\])/.exec(safePrompt);
+
+          if (blankMatch && ansField) {
+            const leftPart = safePrompt.slice(0, blankMatch.index).trim();
+            const rightPart = safePrompt.slice(blankMatch.index + blankMatch[0].length).trim();
+            ctx.page.drawText(leftPart, {
+              x: cardX + 32,
+              y: cardY + 18,
+              size: 15.5,
+              font: fontBold,
+              color: COLOR_INK,
+            });
+            const boxX = cardX + 36 + Math.min(90, leftPart.length * 10 + 8);
             registerField(ctx.page, ctx.pageIndex, {
               id: ansField.id,
               kind: ansField.kind,
               promptSummary: ansField.promptSummary,
-              xPt: cardX + cardW - 68,
-              yPt: cardY + 12,
-              wPt: 56,
-              hPt: 30,
-              maxLength: ansField.maxLength ?? 5,
+              xPt: boxX,
+              yPt: cardY + 10,
+              wPt: 46,
+              hPt: 28,
+              maxLength: ansField.maxLength ?? 4,
             });
+            if (rightPart) {
+              ctx.page.drawText(rightPart, {
+                x: boxX + 54,
+                y: cardY + 18,
+                size: 15.5,
+                font: fontBold,
+                color: COLOR_INK,
+              });
+            }
+          } else {
+            ctx.page.drawText(safePrompt, {
+              x: cardX + 34,
+              y: cardY + 18,
+              size: 15.5,
+              font: fontBold,
+              color: COLOR_INK,
+            });
+
+            if (ansField) {
+              registerField(ctx.page, ctx.pageIndex, {
+                id: ansField.id,
+                kind: ansField.kind,
+                promptSummary: ansField.promptSummary,
+                xPt: cardX + cardW - 68,
+                yPt: cardY + 10,
+                wPt: 56,
+                hPt: 28,
+                maxLength: ansField.maxLength ?? 5,
+              });
+            }
           }
         });
         ctx.cursorY -= cardH + rowGap;
@@ -651,8 +720,199 @@ export async function compileBlueprintWorksheetPdf(
       continue;
     }
 
-    // Full-width cards: word_problem_choices, phonics_fill_chunk, short_response_ruled, or mixed items
+    // Full-width & map-callout items
+    let calloutCursor = 0;
+    const usedCalloutKeys = new Set<string>();
     for (const item of section.items) {
+      if (item.layout === 'map_callout_label') {
+        const f = item.fields[0];
+        if (!f) continue;
+
+        const hintLow = `${item.promptText} ${f.promptSummary} ${(item.answerKeys[0]?.acceptedAnswers ?? []).join(' ')}`.toLowerCase();
+        const desiredKey: StateMapCalloutRect['key'] | null =
+          hintLow.includes('border')
+            ? 'border'
+            : hintLow.includes('capital') || hintLow.includes('star')
+              ? 'capital'
+              : hintLow.includes('coast') || hintLow.includes('peninsula') || hintLow.includes('region')
+                ? 'region'
+                : null;
+
+        let rect =
+          (desiredKey
+            ? sectionCalloutRects.find((r) => r.key === desiredKey && !usedCalloutKeys.has(r.key))
+            : undefined) ??
+          sectionCalloutRects.find((r) => !usedCalloutKeys.has(r.key)) ??
+          sectionCalloutRects[calloutCursor];
+        calloutCursor += 1;
+
+        if (rect) {
+          usedCalloutKeys.add(rect.key);
+          // Subtle number tag just left of the map callout input
+          ctx.page.drawText(`${item.number}.`, {
+            x: rect.xPt - 15,
+            y: rect.yPt + 6,
+            size: 9,
+            font: fontBold,
+            color: COLOR_COBALT,
+          });
+          registerField(ctx.page, ctx.pageIndex, {
+            id: f.id,
+            kind: f.kind,
+            promptSummary: f.promptSummary,
+            xPt: rect.xPt,
+            yPt: rect.yPt,
+            wPt: rect.wPt,
+            hPt: rect.hPt,
+            maxLength: f.maxLength ?? 24,
+          });
+        } else {
+          // Graceful fallback if no map diagram preceded this item
+          const cardH = 44;
+          ensureSpace(cardH + 8);
+          const cardY = ctx.cursorY - cardH;
+          ctx.page.drawText(toPdfSafeText(`${item.number}. ${item.promptText}`), {
+            x: marginX + 6,
+            y: cardY + 26,
+            size: 10.5,
+            font: fontBold,
+            color: COLOR_INK,
+          });
+          registerField(ctx.page, ctx.pageIndex, {
+            id: f.id,
+            kind: f.kind,
+            promptSummary: f.promptSummary,
+            xPt: marginX + 6,
+            yPt: cardY + 4,
+            wPt: 180,
+            hPt: 20,
+            maxLength: f.maxLength ?? 24,
+          });
+          ctx.cursorY -= cardH + 8;
+        }
+        continue;
+      }
+
+      if (item.layout === 'inline_sentence_blank') {
+        const safeSentence = toPdfSafeText(item.promptText);
+        const blankMatch = /_{3,}/.exec(safeSentence);
+        const beforeRaw = blankMatch ? safeSentence.slice(0, blankMatch.index).trimEnd() : safeSentence;
+        const afterRaw = blankMatch ? safeSentence.slice(blankMatch.index + blankMatch[0].length).trimStart() : '';
+        const prefixText = `${item.number}. ${beforeRaw}`;
+        const blankW = 104;
+        const approxPrefixW = prefixText.length * 5.6;
+        const fitsInlineOnLine1 = Boolean(blankMatch) && approxPrefixW + blankW + 24 < contentW - 24;
+        const afterLines = afterRaw ? wrapTextLines(afterRaw, fitsInlineOnLine1 ? 78 : 54).slice(0, 2) : [];
+        const cardH = fitsInlineOnLine1
+          ? (afterRaw.length > 34 ? 58 : 44)
+          : 62;
+
+        ensureSpace(cardH + 8);
+        const cardY = ctx.cursorY - cardH;
+        ctx.page.drawRectangle({
+          x: marginX,
+          y: cardY,
+          width: contentW,
+          height: cardH,
+          color: COLOR_WHITE,
+          borderColor: COLOR_PAPER_BORDER,
+          borderWidth: 1,
+        });
+
+        const f = item.fields[0];
+        if (fitsInlineOnLine1 && f) {
+          const line1Y = cardY + cardH - 22;
+          ctx.page.drawText(prefixText, {
+            x: marginX + 12,
+            y: line1Y,
+            size: 10.5,
+            font: fontRegular,
+            color: COLOR_INK,
+          });
+          const bx = marginX + 14 + approxPrefixW + 4;
+          ctx.page.drawLine({
+            start: { x: bx, y: line1Y - 3 },
+            end: { x: bx + blankW, y: line1Y - 3 },
+            thickness: 1.2,
+            color: COLOR_INK,
+          });
+          registerField(ctx.page, ctx.pageIndex, {
+            id: f.id,
+            kind: f.kind,
+            promptSummary: f.promptSummary,
+            xPt: bx,
+            yPt: line1Y - 4,
+            wPt: blankW,
+            hPt: 19,
+            maxLength: f.maxLength ?? 24,
+          });
+
+          const remSpaceChars = Math.max(0, Math.floor((marginX + contentW - 12 - (bx + blankW + 8)) / 5.6));
+          if (afterRaw && remSpaceChars >= afterRaw.length) {
+            ctx.page.drawText(afterRaw, {
+              x: bx + blankW + 6,
+              y: line1Y,
+              size: 10.5,
+              font: fontRegular,
+              color: COLOR_INK,
+            });
+          } else if (afterRaw) {
+            afterLines.forEach((ln, idx) => {
+              ctx.page.drawText(ln, {
+                x: marginX + 24,
+                y: line1Y - 17 - idx * 13,
+                size: 10.5,
+                font: fontRegular,
+                color: COLOR_INK,
+              });
+            });
+          }
+        } else {
+          const topLines = wrapTextLines(prefixText, 82).slice(0, 2);
+          topLines.forEach((ln, idx) => {
+            ctx.page.drawText(ln, {
+              x: marginX + 12,
+              y: cardY + cardH - 18 - idx * 13,
+              size: 10.5,
+              font: fontRegular,
+              color: COLOR_INK,
+            });
+          });
+          const row2Y = cardY + 12;
+          const bx = marginX + 20;
+          ctx.page.drawLine({
+            start: { x: bx, y: row2Y },
+            end: { x: bx + blankW + 16, y: row2Y },
+            thickness: 1.2,
+            color: COLOR_INK,
+          });
+          if (f) {
+            registerField(ctx.page, ctx.pageIndex, {
+              id: f.id,
+              kind: f.kind,
+              promptSummary: f.promptSummary,
+              xPt: bx,
+              yPt: row2Y + 1,
+              wPt: blankW + 16,
+              hPt: 19,
+              maxLength: f.maxLength ?? 24,
+            });
+          }
+          if (afterRaw) {
+            ctx.page.drawText(afterLines[0] ?? afterRaw.slice(0, 56), {
+              x: bx + blankW + 24,
+              y: row2Y + 4,
+              size: 10.5,
+              font: fontRegular,
+              color: COLOR_INK,
+            });
+          }
+        }
+
+        ctx.cursorY -= cardH + 8;
+        continue;
+      }
+
       if (item.layout === 'word_problem_choices') {
         const promptLines = wrapTextLines(`${item.number}. ${item.promptText}`, 76).slice(0, 4);
         const choices = item.choices ?? [];
@@ -859,11 +1119,17 @@ export async function compileBlueprintWorksheetPdf(
     }
   }
 
+  const resolvedWordBank =
+    bp.wordBank && bp.wordBank.length > 0
+      ? bp.wordBank
+      : bp.sections.find((s) => s.visualModel?.kind === 'word_bank_box')?.visualModel?.words;
+
   return {
     pdfBytes,
     pageCount: pages.length,
     fields,
     answerKey,
+    ...(resolvedWordBank && resolvedWordBank.length > 0 ? { wordBank: resolvedWordBank } : {}),
     previewPngPaths,
   };
 }
@@ -1029,7 +1295,7 @@ export interface GenerateAdaptiveFollowUpInput {
   latestAttempt?: WorksheetAttemptSummary | null;
   childName?: string;
   ageTheme?: AgeTheme;
-  mode: 'same_challenge' | 'next_challenge';
+  mode: WorksheetFollowUpMode;
   parentNote?: string;
   grokbotRunner?: (prompt: string) => Promise<string | null>;
 }
@@ -1037,7 +1303,7 @@ export interface GenerateAdaptiveFollowUpInput {
 function extractMissedPairs(missedPrompts: string[]): Array<[number, number]> {
   const pairs: Array<[number, number]> = [];
   for (const p of missedPrompts) {
-    const m = /\b(\d{1,2})\s*\+\s*(\d{1,2})\b/.exec(p);
+    const m = /\b(\d{1,3})\s*\+\s*(\d{1,3})\b/.exec(p);
     if (m) {
       pairs.push([Number(m[1]), Number(m[2])]);
     }
@@ -1045,44 +1311,239 @@ function extractMissedPairs(missedPrompts: string[]): Array<[number, number]> {
   return pairs;
 }
 
-function buildBridgingTenSameChallengeBlueprint(
+function buildMathEasierBlueprint(
+  source: WorksheetDocument,
+  attempt: WorksheetAttemptSummary | null | undefined,
+  parentNote?: string
+): WorksheetBlueprint {
+  const verticalPairs: Array<[number, number]> = [
+    [4, 6],
+    [2, 5],
+    [3, 7],
+    [5, 4],
+    [1, 8],
+    [6, 3],
+  ];
+  const horizontalPairs: Array<[number, number]> = [
+    [4, 5],
+    [2, 6],
+  ];
+
+  const partAItems: WorksheetBlueprintItem[] = verticalPairs.map(([a, b], idx) => {
+    const sum = a + b;
+    const fid = `e${idx + 1}`;
+    return {
+      id: `easy_v_${idx + 1}`,
+      number: idx + 1,
+      layout: 'vertical_regroup_arithmetic',
+      promptText: `${a} + ${b}`,
+      tokens: [String(a), '+', String(b)],
+      topOperand: a,
+      bottomOperand: b,
+      operator: '+',
+      needsCarryBox: false,
+      fields: [
+        {
+          id: fid,
+          kind: 'number_box',
+          promptSummary: `${a} + ${b}`,
+          maxLength: 2,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: fid,
+          acceptedAnswers: [String(sum)],
+          gradingMode: 'exact_number',
+          commonMistakeTag: 'counting_on_within_ten',
+          socraticHintSeeds: [
+            `Picture the ${a}-bar and the ${b}-bar lined up under the 10-bar — how many total units do they span?`,
+            `Start at ${Math.max(a, b)} and count on ${Math.min(a, b)} tiny hops!`,
+            `Does ${a} + ${b} fill the whole 10-bar, or stop just short of 10?`,
+          ],
+        },
+      ],
+    };
+  });
+
+  const partBItems: WorksheetBlueprintItem[] = horizontalPairs.map(([a, b], idx) => {
+    const sum = a + b;
+    const num = verticalPairs.length + idx + 1;
+    const fid = `e${num}`;
+    return {
+      id: `easy_h_${idx + 1}`,
+      number: num,
+      layout: 'horizontal_equation',
+      promptText: `${a} + ${b} =`,
+      tokens: [String(a), '+', String(b), '='],
+      fields: [
+        {
+          id: fid,
+          kind: 'number_box',
+          promptSummary: `${a} + ${b}`,
+          maxLength: 2,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: fid,
+          acceptedAnswers: [String(sum)],
+          gradingMode: 'exact_number',
+          commonMistakeTag: 'counting_on_within_ten',
+          socraticHintSeeds: [
+            `Tap ${a} dots on the ten-frame, then add ${b} more dots — how many dots are filled?`,
+            `Start from the bigger number (${Math.max(a, b)}) and count up ${Math.min(a, b)}!`,
+            `Count how many empty boxes remain in the 10-frame to double-check ${a} + ${b}.`,
+          ],
+        },
+      ],
+    };
+  });
+
+  const prevGrade: WorksheetGradeBand =
+    source.gradeBand === '3' ? '2' : source.gradeBand === '2' ? '1' : source.gradeBand;
+
+  return {
+    title: 'Make-10 & Single-Digit Sums — Scaffold Lab',
+    subtitle: 'Easier · Step Down & Scaffold',
+    subject: source.subject || 'math',
+    gradeBand: prevGrade,
+    skillTag: 'addition_within_ten_scaffold',
+    challengeMode: 'easier',
+    pedagogicalRationale: parentNote
+      ? `Steps down to confidence-building Make-10 and within-10 sums with proportional integer bars. Parent note: ${parentNote}.`
+      : attempt && attempt.missedPromptsSummary.length > 0
+        ? `Steps down after missed items (${attempt.missedPromptsSummary.slice(0, 2).join(', ')}) using Math-U-See integer bar and ten-frame scaffolds.`
+        : 'Builds rock-solid Make-10 and within-10 addition fluency with proportional integer bar scaffolds.',
+    instructions:
+      'Use the colored Integer Bars and Ten-Frame to count on cleanly and build every sum within 10!',
+    rewardCoins: source.rewardCoins || 15,
+    sections: [
+      {
+        heading: 'Part A — Stacked Make-10 & Within-10 Bars',
+        visualModel: {
+          kind: 'integer_bars',
+          firstCount: 4,
+          secondCount: 6,
+          caption: 'Integer Bars (Make 10): 4 + 6 fills the 10-bar cleanly!',
+        },
+        items: partAItems,
+      },
+      {
+        heading: 'Part B — Ten-Frame Warm-Up Equations',
+        visualModel: {
+          kind: 'ten_frame_pair',
+          firstCount: 4,
+          secondCount: 5,
+          caption: 'Count on inside the ten-frame to check each sum!',
+        },
+        items: partBItems,
+      },
+    ],
+  };
+}
+
+function buildMathSameChallengeBlueprint(
   source: WorksheetDocument,
   attempt: WorksheetAttemptSummary | null | undefined,
   parentNote?: string
 ): WorksheetBlueprint {
   const missedPairs = extractMissedPairs(attempt?.missedPromptsSummary ?? []);
-  const canonicalPool: Array<[number, number]> = [
+  // 15D-style balanced twin: Make-10 pairs, round hundreds (100..500), and single-digit teen sums
+  const verticalPool: Array<[number, number]> = [
+    [6, 4],
+    [200, 400],
     [8, 7],
+    [300, 500],
+    [7, 3],
     [9, 6],
-    [8, 6],
-    [9, 7],
-    [7, 8],
-    [6, 9],
+    [100, 400],
     [8, 5],
+    [9, 7],
+    [500, 200],
+  ];
+  const horizontalPool: Array<[number, number]> = [
+    [7, 5],
     [9, 5],
+    [6, 8],
+    [8, 6],
+    [9, 4],
   ];
 
-  // Prioritize missed pairs first, then fill to 6 unique bridging-ten items
-  const chosen: Array<[number, number]> = [];
+  const verticalChosen: Array<[number, number]> = [];
   const seen = new Set<string>();
-  for (const pair of [...missedPairs, ...canonicalPool]) {
+  for (const pair of [...missedPairs, ...verticalPool]) {
     const key = `${pair[0]}+${pair[1]}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    chosen.push(pair);
-    if (chosen.length >= 6) break;
+    verticalChosen.push(pair);
+    if (verticalChosen.length >= 8) break;
   }
 
-  const [leadA, leadB] = chosen[0] ?? [8, 7];
+  const horizontalChosen: Array<[number, number]> = [];
+  for (const pair of [...missedPairs.slice(2), ...horizontalPool]) {
+    const key = `${pair[0]}+${pair[1]}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    horizontalChosen.push(pair);
+    if (horizontalChosen.length >= 3) break;
+  }
 
-  const items: WorksheetBlueprintItem[] = chosen.map(([a, b], idx) => {
+  const partAItems: WorksheetBlueprintItem[] = verticalChosen.map(([a, b], idx) => {
     const sum = a + b;
-    const toTen = Math.max(1, 10 - a);
+    const isHundreds = a >= 100 || b >= 100;
+    const toTen = Math.max(1, 10 - Math.min(9, a));
     const rem = Math.max(0, b - toTen);
     const fid = `f${idx + 1}`;
     return {
-      id: `item_${idx + 1}`,
+      id: `same_v_${idx + 1}`,
       number: idx + 1,
+      layout: 'vertical_regroup_arithmetic',
+      promptText: `${a} + ${b}`,
+      tokens: [String(a), '+', String(b)],
+      topOperand: a,
+      bottomOperand: b,
+      operator: '+',
+      needsCarryBox: false,
+      fields: [
+        {
+          id: fid,
+          kind: 'number_box',
+          promptSummary: `${a} + ${b}`,
+          maxLength: isHundreds ? 4 : 3,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: fid,
+          acceptedAnswers: [String(sum)],
+          gradingMode: 'exact_number',
+          commonMistakeTag: isHundreds ? 'place_value_zeros_hundreds' : 'off_by_one_bridging_ten',
+          socraticHintSeeds: isHundreds
+            ? [
+                `Look at the hundreds digit first: ${Math.floor(a / 100)} hundreds + ${Math.floor(b / 100)} hundreds!`,
+                `Add ${Math.floor(a / 100)} + ${Math.floor(b / 100)}, then keep both zero placeholders for the tens and ones.`,
+                `How many hundreds do ${a} and ${b} make altogether?`,
+              ]
+            : [
+                `Start at ${a} — how many hops fill the first ten?`,
+                `Split ${b} into ${toTen} to make 10, plus ${rem} left over!`,
+                `Once you make 10, add the remaining ${rem} — what total do you land on?`,
+              ],
+        },
+      ],
+    };
+  });
+
+  const partBItems: WorksheetBlueprintItem[] = horizontalChosen.map(([a, b], idx) => {
+    const sum = a + b;
+    const num = verticalChosen.length + idx + 1;
+    const toTen = Math.max(1, 10 - Math.min(9, a));
+    const rem = Math.max(0, b - toTen);
+    const fid = `f${num}`;
+    return {
+      id: `same_h_${idx + 1}`,
+      number: num,
       layout: 'horizontal_equation',
       promptText: `${a} + ${b} =`,
       tokens: [String(a), '+', String(b), '='],
@@ -1101,49 +1562,54 @@ function buildBridgingTenSameChallengeBlueprint(
           gradingMode: 'exact_number',
           commonMistakeTag: 'off_by_one_bridging_ten',
           socraticHintSeeds: [
-            `Start at ${a} on the ten-frame — how many hops fill the first ten?`,
+            `Start at ${a} on the ten-frame — how many hops reach 10?`,
             `Split ${b} into ${toTen} to make 10, plus how many left over?`,
-            `Once you make 10, add the remaining ${rem} — what total do you land on?`,
+            `Add 10 + ${rem} to find the sum cleanly!`,
           ],
         },
       ],
     };
   });
 
+  const [leadA, leadB] = horizontalChosen[0] ?? [8, 7];
   const missedSummary =
     attempt && attempt.missedPromptsSummary.length > 0
-      ? `Reinforces missed bridging-ten sums (${attempt.missedPromptsSummary.slice(0, 3).join(', ')})`
-      : 'Reinforces make-ten bridging addition facts within 20';
+      ? `Matches source vertical + horizontal structure and reinforces missed prompts (${attempt.missedPromptsSummary.slice(0, 3).join(', ')})`
+      : 'Matches source vertical + horizontal addition practice (Make-10, round hundreds, and teen sums)';
 
   return {
-    title: 'Bridging Ten — Make-10 Practice Lab',
-    subtitle: 'Reinforcement Set · Visual Ten-Frames',
+    title: 'Vertical & Horizontal Addition — Practice Twin',
+    subtitle: 'More Like This · Practice Twin',
     subject: source.subject || 'math',
     gradeBand: source.gradeBand,
-    skillTag: 'addition_bridging_ten',
+    skillTag: source.skillTag || 'addition_bridging_ten',
     challengeMode: 'same_challenge',
     pedagogicalRationale: parentNote
       ? `${missedSummary}. Parent note: ${parentNote}.`
-      : `${missedSummary} using ten-frame bridge scaffolding.`,
+      : `${missedSummary}.`,
     instructions:
-      'Use the ten-frames to make 10 first, then add the leftover dots to find each sum!',
+      'Solve the 8 stacked addition problems first (watch for Make-10 and round hundreds!), then finish the 3 horizontal equations below.',
     rewardCoins: source.rewardCoins || 15,
     sections: [
       {
-        heading: 'Part A — Make 10 & Add On',
+        heading: 'Part A — Stacked Addition Practice',
+        items: partAItems,
+      },
+      {
+        heading: 'Part B — Horizontal Make-10 Equations',
         visualModel: {
           kind: 'ten_frame_pair',
           firstCount: Math.min(10, leadA),
           secondCount: Math.min(10, leadB),
-          caption: `Bridge ${leadA} + ${leadB} by filling 10 first`,
+          caption: `Make-10 Bridge Model: ${leadA} + ${leadB}`,
         },
-        items,
+        items: partBItems,
       },
     ],
   };
 }
 
-function buildTwoDigitRegroupingNextChallengeBlueprint(
+function buildTwoDigitRegroupingHarderBlueprint(
   source: WorksheetDocument,
   attempt: WorksheetAttemptSummary | null | undefined,
   parentNote?: string
@@ -1215,13 +1681,72 @@ function buildTwoDigitRegroupingNextChallengeBlueprint(
     };
   });
 
+  const missingAddendItems: WorksheetBlueprintItem[] = [
+    {
+      id: 'ma_1',
+      number: 7,
+      layout: 'horizontal_equation',
+      promptText: '7 + ___ = 15',
+      tokens: ['7', '+', '___', '=', '15'],
+      fields: [
+        {
+          id: 'ma1',
+          kind: 'number_box',
+          promptSummary: '7 + ? = 15',
+          maxLength: 2,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: 'ma1',
+          acceptedAnswers: ['8'],
+          gradingMode: 'exact_number',
+          commonMistakeTag: 'missing_addend_inversion',
+          socraticHintSeeds: [
+            'Start at 7 — how many hops get you to 10, and how many more from 10 to 15?',
+            'Combine your 3 hops to 10 with the 5 hops past 10!',
+            'Check: does 7 plus your mystery number equal 15?',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'ma_2',
+      number: 8,
+      layout: 'horizontal_equation',
+      promptText: '8 + ___ = 17',
+      tokens: ['8', '+', '___', '=', '17'],
+      fields: [
+        {
+          id: 'ma2',
+          kind: 'number_box',
+          promptSummary: '8 + ? = 17',
+          maxLength: 2,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: 'ma2',
+          acceptedAnswers: ['9'],
+          gradingMode: 'exact_number',
+          commonMistakeTag: 'missing_addend_inversion',
+          socraticHintSeeds: [
+            'Start at 8 — how many hops reach 10, then how many more reach 17?',
+            'Add 2 hops to reach 10 and 7 more hops to land on 17!',
+            'Double-check by adding 8 plus your answer.',
+          ],
+        },
+      ],
+    },
+  ];
+
   const pineTreeSvg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><polygon points="32,6 14,34 50,34" fill="#DCE9FE" stroke="#18181B" stroke-width="2"/><polygon points="32,22 10,50 54,50" fill="#DCE9FE" stroke="#18181B" stroke-width="2"/><rect x="28" y="50" width="8" height="10" fill="#D97706" stroke="#18181B" stroke-width="1.5"/></svg>';
 
-  const partBItems: WorksheetBlueprintItem[] = [
+  const partCItems: WorksheetBlueprintItem[] = [
     {
       id: 'wp_1',
-      number: 7,
+      number: 9,
       layout: 'word_problem_choices',
       promptText:
         'Explorer Maya spotted 36 pinecones along the morning trail and 28 more near Whispering Pines Creek. Pick the equation that matches the story, then solve for the total!',
@@ -1284,14 +1809,14 @@ function buildTwoDigitRegroupingNextChallengeBlueprint(
 
   return {
     title: 'Two-Digit Regrouping & Story Sums',
-    subtitle: 'Next Challenge · Number Line Hops + Base-Ten Regrouping',
+    subtitle: 'Harder · Level Up & Stretch',
     subject: 'math',
     gradeBand: nextGrade,
     skillTag: 'two_digit_regrouping',
-    challengeMode: 'next_challenge',
+    challengeMode: 'harder',
     pedagogicalRationale: parentNote
-      ? `${scoreNote} Advances bridging-ten mastery to 2-digit regrouping with visual scaffolds. Parent note: ${parentNote}.`
-      : `${scoreNote} Advances bridging-ten mastery to 2-digit regrouping with carry boxes and a story problem.`,
+      ? `${scoreNote} Advances bridging-ten mastery to 2-digit regrouping, missing-addend puzzles, and a 2-step story problem. Parent note: ${parentNote}.`
+      : `${scoreNote} Advances bridging-ten mastery to 2-digit regrouping with carry boxes, missing addends, and a story problem.`,
     instructions:
       'Add the ones column first. When the ones make 10 or more, write 1 in the amber carry box above the tens!',
     rewardCoins: Math.max(15, source.rewardCoins || 15),
@@ -1309,7 +1834,11 @@ function buildTwoDigitRegroupingNextChallengeBlueprint(
         items: partAItems,
       },
       {
-        heading: 'Part B — Word Problem: The Whispering Pines Trail',
+        heading: 'Part B — Missing-Addend Stretch',
+        items: missingAddendItems,
+      },
+      {
+        heading: 'Part C — Word Problem: The Whispering Pines Trail',
         visualModel: {
           kind: 'number_line_hops',
           min: 30,
@@ -1322,6 +1851,537 @@ function buildTwoDigitRegroupingNextChallengeBlueprint(
           ],
           caption: 'Strategy: Start at 36, hop +20, then hop +8 to reach the flag!',
         },
+        items: partCItems,
+      },
+    ],
+  };
+}
+
+function buildGeographyVocabFollowUpBlueprint(
+  source: WorksheetDocument,
+  mode: CanonicalFollowUpMode,
+  parentNote?: string
+): WorksheetBlueprint {
+  const srcTitleLow = (source.title || '').toLowerCase();
+  const baseSubject = source.subject || 'geography';
+
+  if (mode === 'easier') {
+    const wordBank = ['border', 'capital', 'state'];
+    const sentences = [
+      {
+        id: 'g1',
+        prompt: 'A dashed line on a map shows the ________ between two places. (Clue: edge line)',
+        answer: 'border',
+        hints: [
+          'Check the Word Bank — which word means the outer line separating two states?',
+          'Look at the clue "(edge line)" right after the blank!',
+          'Say the 3 Word Bank choices aloud: border, capital, state — which one is a line?',
+        ] as [string, string, string],
+      },
+      {
+        id: 'g2',
+        prompt: 'The star city where state leaders work is the ________. (Clue: star city)',
+        answer: 'capital',
+        hints: [
+          'Find the word in the Word Bank for the special city marked by a star!',
+          'Read the clue "(star city)" — leaders meet in the state ...?',
+          'Try reading the sentence with "capital" in the blank!',
+        ] as [string, string, string],
+      },
+      {
+        id: 'g3',
+        prompt: 'Pennsylvania is one ________ inside the United States. (Clue: part of a country)',
+        answer: 'state',
+        hints: [
+          'Look at the last unused word in the 3-word Word Bank!',
+          'The United States is made of 50 of these — what is Pennsylvania?',
+          'Match the clue "(part of a country)" to the Word Bank.',
+        ] as [string, string, string],
+      },
+    ];
+
+    const partAItems: WorksheetBlueprintItem[] = sentences.map((s, idx) => ({
+      id: `geo_e_${idx + 1}`,
+      number: idx + 1,
+      layout: 'inline_sentence_blank',
+      promptText: s.prompt,
+      tokens: wordBank,
+      fields: [
+        {
+          id: s.id,
+          kind: 'text_line',
+          promptSummary: s.prompt.slice(0, 64),
+          maxLength: 20,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: s.id,
+          acceptedAnswers: [s.answer],
+          gradingMode: 'normalized_text',
+          commonMistakeTag: 'map_vocabulary_swap',
+          socraticHintSeeds: s.hints,
+        },
+      ],
+    }));
+
+    const partBItems: WorksheetBlueprintItem[] = [
+      {
+        id: 'geo_e_map_1',
+        number: 4,
+        layout: 'map_callout_label',
+        promptText: 'Label the dashed outer line on the state map (border)',
+        tokens: ['border'],
+        fields: [
+          {
+            id: 'm1',
+            kind: 'text_line',
+            promptSummary: 'Map callout: dashed outer line',
+            maxLength: 20,
+          },
+        ],
+        answerKeys: [
+          {
+            fieldId: 'm1',
+            acceptedAnswers: ['border'],
+            gradingMode: 'normalized_text',
+            commonMistakeTag: 'map_symbol_mismatch',
+            socraticHintSeeds: [
+              'Follow the downward arrow to the dashed edge around the state — what is that line called?',
+              'Check your Word Bank: border, capital, or state?',
+              'Sentence #1 described this exact dashed edge line!',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'geo_e_map_2',
+        number: 5,
+        layout: 'map_callout_label',
+        promptText: 'Label the circled star city on the state map (capital)',
+        tokens: ['capital'],
+        fields: [
+          {
+            id: 'm2',
+            kind: 'text_line',
+            promptSummary: 'Map callout: circled star symbol',
+            maxLength: 20,
+          },
+        ],
+        answerKeys: [
+          {
+            fieldId: 'm2',
+            acceptedAnswers: ['capital'],
+            gradingMode: 'normalized_text',
+            commonMistakeTag: 'map_symbol_mismatch',
+            socraticHintSeeds: [
+              'Follow the arrow to the circled star inside the state — what special city gets a star?',
+              'Look back at sentence #2 for the star city word!',
+              'Pick the matching word from the Word Bank above.',
+            ],
+          },
+        ],
+      },
+    ];
+
+    return {
+      title: 'Map Words Made Clear — State, Capital & Border',
+      subtitle: 'Easier · Step Down & Scaffold',
+      subject: baseSubject,
+      gradeBand: source.gradeBand === '3' ? '2' : source.gradeBand,
+      skillTag: 'geography_map_vocabulary_scaffold',
+      challengeMode: 'easier',
+      wordBank,
+      pedagogicalRationale: parentNote
+        ? `Steps down to 3 core geography map vocabulary words with bold clue cues and an enlarged single-state diagram. Parent note: ${parentNote}.`
+        : 'Scaffolds map vocabulary (border, capital, state) with short decodable clue sentences and an enlarged state callout diagram.',
+      instructions:
+        'Use the 3 words in the Word Bank to fill each sentence blank, then label the dashed line and star on the map!',
+      rewardCoins: source.rewardCoins || 15,
+      sections: [
+        {
+          heading: 'Part A — Word Bank & Clue Sentences',
+          visualModel: {
+            kind: 'word_bank_box',
+            words: wordBank,
+          },
+          items: partAItems,
+        },
+        {
+          heading: 'Part B — Label the State Map',
+          visualModel: {
+            kind: 'state_map_callouts',
+            mapVariant: 'single_state',
+            stateName: 'Pennsylvania',
+            regionTitle: 'Pennsylvania State Map · Look for the Dashed Line & Star',
+            borderCalloutLabel: 'border',
+            capitalCalloutLabel: 'capital',
+            showCompassRose: false,
+          },
+          items: partBItems,
+        },
+      ],
+    };
+  }
+
+  if (mode === 'same_challenge') {
+    const freshState = srcTitleLow.includes('ohio') ? 'Virginia' : 'Ohio';
+    const freshCapitalCity = freshState === 'Virginia' ? 'Richmond' : 'Columbus';
+    const freshRegionPhrase = freshState === 'Virginia' ? 'an Atlantic' : 'a Midwestern';
+    const wordBank = ['border', 'capital', 'state'];
+
+    const sentences = [
+      {
+        id: 'g1',
+        prompt: `The dashed outline on the map marks the ________ where ${freshState} meets its neighbors.`,
+        answer: 'border',
+        hints: [
+          'What map word describes the line separating one state from its neighbors?',
+          'Check the 3-word Word Bank at the top of the page!',
+          'Look at the dashed outline around the state below for a visual clue.',
+        ] as [string, string, string],
+      },
+      {
+        id: 'g2',
+        prompt: `A circled star shows that ${freshCapitalCity} is the ________ city of ${freshState}.`,
+        answer: 'capital',
+        hints: [
+          'Which Word Bank term names the city marked with a star on a state map?',
+          `${freshCapitalCity} is where state laws are made — what do we call that city?`,
+          'Try reading the sentence aloud with each Word Bank word.',
+        ] as [string, string, string],
+      },
+      {
+        id: 'g3',
+        prompt: `${freshState} is ${freshRegionPhrase} ________ with its own laws, flag, and map shape.`,
+        answer: 'state',
+        hints: [
+          `What kind of political place is ${freshState} inside the United States?`,
+          'Check which Word Bank word you have not used yet!',
+          'Read the full sentence aloud to check that it sounds natural.',
+        ] as [string, string, string],
+      },
+    ];
+
+    const partAItems: WorksheetBlueprintItem[] = sentences.map((s, idx) => ({
+      id: `geo_s_${idx + 1}`,
+      number: idx + 1,
+      layout: 'inline_sentence_blank',
+      promptText: s.prompt,
+      tokens: wordBank,
+      fields: [
+        {
+          id: s.id,
+          kind: 'text_line',
+          promptSummary: s.prompt.slice(0, 64),
+          maxLength: 20,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: s.id,
+          acceptedAnswers: [s.answer],
+          gradingMode: 'normalized_text',
+          commonMistakeTag: 'map_vocabulary_swap',
+          socraticHintSeeds: s.hints,
+        },
+      ],
+    }));
+
+    const partBItems: WorksheetBlueprintItem[] = [
+      {
+        id: 'geo_s_map_1',
+        number: 4,
+        layout: 'map_callout_label',
+        promptText: `Label the dashed outer edge of ${freshState}`,
+        tokens: ['border'],
+        fields: [
+          {
+            id: 'm1',
+            kind: 'text_line',
+            promptSummary: `${freshState} map callout: border`,
+            maxLength: 20,
+          },
+        ],
+        answerKeys: [
+          {
+            fieldId: 'm1',
+            acceptedAnswers: ['border'],
+            gradingMode: 'normalized_text',
+            commonMistakeTag: 'map_symbol_mismatch',
+            socraticHintSeeds: [
+              'Trace the arrow pointing down to the dashed outline of the state.',
+              'Which Word Bank term means the dividing line between states?',
+              'Check sentence #1 above to match the word!',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'geo_s_map_2',
+        number: 5,
+        layout: 'map_callout_label',
+        promptText: `Label the circled star city inside ${freshState}`,
+        tokens: ['capital'],
+        fields: [
+          {
+            id: 'm2',
+            kind: 'text_line',
+            promptSummary: `${freshState} map callout: capital`,
+            maxLength: 20,
+          },
+        ],
+        answerKeys: [
+          {
+            fieldId: 'm2',
+            acceptedAnswers: ['capital'],
+            gradingMode: 'normalized_text',
+            commonMistakeTag: 'map_symbol_mismatch',
+            socraticHintSeeds: [
+              'Look closely at the circled star symbol inside the map!',
+              'Which Word Bank word names the star city of a state?',
+              'Check sentence #2 above for the exact spelling.',
+            ],
+          },
+        ],
+      },
+    ];
+
+    return {
+      title: `${freshState} Map & Vocabulary — Practice Twin`,
+      subtitle: 'More Like This · Practice Twin',
+      subject: baseSubject,
+      gradeBand: source.gradeBand,
+      skillTag: source.skillTag || 'geography_map_vocabulary',
+      challengeMode: 'same_challenge',
+      wordBank,
+      pedagogicalRationale: parentNote
+        ? `Reinforces map vocabulary on a fresh state (${freshState}) matching source Word Bank + state diagram structure. Parent note: ${parentNote}.`
+        : `Practice twin on a fresh state (${freshState}) with 3 context sentences and 2 vector map callout labels.`,
+      instructions:
+        `Read each sentence and fill in the matching word from the Word Bank, then label the ${freshState} map below.`,
+      rewardCoins: source.rewardCoins || 15,
+      sections: [
+        {
+          heading: 'Part A — Word Bank & Context Sentences',
+          visualModel: {
+            kind: 'word_bank_box',
+            words: wordBank,
+          },
+          items: partAItems,
+        },
+        {
+          heading: `Part B — Label the ${freshState} Map`,
+          visualModel: {
+            kind: 'state_map_callouts',
+            mapVariant: 'single_state',
+            stateName: freshState,
+            regionTitle: `${freshState} State Map · Label Both Map Features`,
+            borderCalloutLabel: 'border',
+            capitalCalloutLabel: 'capital',
+            showCompassRose: false,
+          },
+          items: partBItems,
+        },
+      ],
+    };
+  }
+
+  // Harder · Level Up & Stretch: 6-word bank (with distractor), 4 inference sentences, multi-state region map + Compass Rose
+  const wordBank = ['border', 'capital', 'state', 'coast', 'peninsula', 'region'];
+  const sentences = [
+    {
+      id: 'g1',
+      prompt: 'Drivers cross a ________ when their highway leaves one state and enters a neighboring state.',
+      answer: 'border',
+      hints: [
+        'Think about the line separating two neighboring states on a political map.',
+        'Which word from the 6-word bank names the boundary line between places?',
+        'Eliminate landforms like coast and peninsula — focus on boundary words!',
+      ] as [string, string, string],
+    },
+    {
+      id: 'g2',
+      prompt: 'State representatives meet inside the ________, shown by a circled star on regional maps.',
+      answer: 'capital',
+      hints: [
+        'Which map symbol always points to the seat of state government?',
+        'Scan the 6-word Word Bank for the city where leaders meet.',
+        'Check spelling carefully: c-a-p-i-t-a-l.',
+      ] as [string, string, string],
+    },
+    {
+      id: 'g3',
+      prompt: 'Lighthouses stand along the ________ where land meets the Atlantic Ocean.',
+      answer: 'coast',
+      hints: [
+        'Look at the blue ocean edge on the regional map below!',
+        'Which Word Bank word describes land right beside the ocean?',
+        'Compare "coast" and "peninsula" — which one means the shoreline edge?',
+      ] as [string, string, string],
+    },
+    {
+      id: 'g4',
+      prompt: 'A finger of land surrounded by water on three sides is called a ________.',
+      answer: 'peninsula',
+      hints: [
+        'Picture land jutting out into the ocean with water on three sides!',
+        'Look at the longer geography term in the Word Bank.',
+        'Say "pen-in-su-la" slowly to match it to the Word Bank.',
+      ] as [string, string, string],
+    },
+  ];
+
+  const partAItems: WorksheetBlueprintItem[] = sentences.map((s, idx) => ({
+    id: `geo_h_${idx + 1}`,
+    number: idx + 1,
+    layout: 'inline_sentence_blank',
+    promptText: s.prompt,
+    tokens: wordBank,
+    fields: [
+      {
+        id: s.id,
+        kind: 'text_line',
+        promptSummary: s.prompt.slice(0, 64),
+        maxLength: 24,
+      },
+    ],
+    answerKeys: [
+      {
+        fieldId: s.id,
+        acceptedAnswers: [s.answer],
+        gradingMode: 'normalized_text',
+        commonMistakeTag: 'geography_term_distractor',
+        socraticHintSeeds: s.hints,
+      },
+    ],
+  }));
+
+  const partBItems: WorksheetBlueprintItem[] = [
+    {
+      id: 'geo_h_map_1',
+      number: 5,
+      layout: 'map_callout_label',
+      promptText: 'Label the dashed state boundary between Maryland and Virginia',
+      tokens: ['border'],
+      fields: [
+        {
+          id: 'm1',
+          kind: 'text_line',
+          promptSummary: 'Regional map callout: border',
+          maxLength: 20,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: 'm1',
+          acceptedAnswers: ['border'],
+          gradingMode: 'normalized_text',
+          commonMistakeTag: 'map_symbol_mismatch',
+          socraticHintSeeds: [
+            'Follow the top pointer to the dashed line dividing Maryland and Virginia.',
+            'What geography word means the boundary line between two states?',
+            'Check your Word Bank for the boundary term!',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'geo_h_map_2',
+      number: 6,
+      layout: 'map_callout_label',
+      promptText: 'Label the circled star city inside Virginia',
+      tokens: ['capital'],
+      fields: [
+        {
+          id: 'm2',
+          kind: 'text_line',
+          promptSummary: 'Regional map callout: capital',
+          maxLength: 20,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: 'm2',
+          acceptedAnswers: ['capital'],
+          gradingMode: 'normalized_text',
+          commonMistakeTag: 'map_symbol_mismatch',
+          socraticHintSeeds: [
+            'The middle line points straight to the circled star inside Virginia.',
+            'Which Word Bank term names the star city?',
+            'Match it with sentence #2 above!',
+          ],
+        },
+      ],
+    },
+    {
+      id: 'geo_h_map_3',
+      number: 7,
+      layout: 'map_callout_label',
+      promptText: 'Label the shoreline where Virginia meets the Ocean (coast)',
+      tokens: ['coast', 'peninsula'],
+      fields: [
+        {
+          id: 'm3',
+          kind: 'text_line',
+          promptSummary: 'Regional map callout: coast',
+          maxLength: 20,
+        },
+      ],
+      answerKeys: [
+        {
+          fieldId: 'm3',
+          acceptedAnswers: ['coast', 'peninsula'],
+          gradingMode: 'normalized_text',
+          commonMistakeTag: 'landform_callout_confusion',
+          socraticHintSeeds: [
+            'Look at the blue pointer touching the edge between the land and the ocean!',
+            'Use the Compass Rose — on the East edge, land meets ocean along the ...?',
+            'Check sentences #3 and #4 for the matching coastal Word Bank term.',
+          ],
+        },
+      ],
+    },
+  ];
+
+  const nextGrade: WorksheetGradeBand =
+    source.gradeBand === 'K' ? '1' : source.gradeBand === '1' ? '2' : '3';
+
+  return {
+    title: 'Regional Geography & Map Features — Challenge',
+    subtitle: 'Harder · Level Up & Stretch',
+    subject: baseSubject,
+    gradeBand: nextGrade,
+    skillTag: 'geography_regional_map_analysis',
+    challengeMode: 'harder',
+    wordBank,
+    pedagogicalRationale: parentNote
+      ? `Levels up to a 6-word Word Bank (with distractors), 4 inference clues, and a multi-state coastal region map with Compass Rose. Parent note: ${parentNote}.`
+      : 'Expands map vocabulary to 6 terms (including distractors), multi-clue inference sentences, and a multi-state regional map with Compass Rose.',
+    instructions:
+      'Choose carefully from the 6-word Word Bank (not every word is used!) to complete the sentences and label all 3 regional map features.',
+    rewardCoins: Math.max(20, source.rewardCoins || 15),
+    sections: [
+      {
+        heading: 'Part A — Expanded Word Bank & Inference Clues',
+        visualModel: {
+          kind: 'word_bank_box',
+          words: wordBank,
+        },
+        items: partAItems,
+      },
+      {
+        heading: 'Part B — Multi-State Coastal Region & Compass Rose',
+        visualModel: {
+          kind: 'state_map_callouts',
+          mapVariant: 'multi_state_region',
+          stateName: 'Virginia',
+          regionTitle: 'Mid-Atlantic Coastal Region · Check the Compass Rose (N/S/E/W)',
+          neighborLabels: ['Maryland', 'North Carolina'],
+          borderCalloutLabel: 'border',
+          capitalCalloutLabel: 'capital',
+          showCompassRose: true,
+        },
         items: partBItems,
       },
     ],
@@ -1330,11 +2390,12 @@ function buildTwoDigitRegroupingNextChallengeBlueprint(
 
 function buildPhonicsFollowUpBlueprint(
   source: WorksheetDocument,
-  mode: 'same_challenge' | 'next_challenge',
+  mode: CanonicalFollowUpMode,
   parentNote?: string
 ): WorksheetBlueprint {
-  const isNext = mode === 'next_challenge';
-  const words = isNext
+  const isHarder = mode === 'harder';
+  const isEasier = mode === 'easier';
+  const words = isHarder
     ? [
         { stem: 'r___n (falls from clouds)', answer: 'ai', full: 'rain' },
         { stem: 'n___t (when stars shine)', answer: 'igh', full: 'night' },
@@ -1342,13 +2403,22 @@ function buildPhonicsFollowUpBlueprint(
         { stem: 'l___t (glows from a lantern)', answer: 'igh', full: 'light' },
         { stem: 'sn___l (carries a spiral shell)', answer: 'ai', full: 'snail' },
       ]
-    : [
-        { stem: 'c___t (purrs softly)', answer: 'a', full: 'cat' },
-        { stem: 'd___g (wags its tail)', answer: 'o', full: 'dog' },
-        { stem: 's___n (shines bright yellow)', answer: 'u', full: 'sun' },
-        { stem: 'p___g (rolls in mud)', answer: 'i', full: 'pig' },
-        { stem: 'b___d (cozy place to sleep)', answer: 'e', full: 'bed' },
-      ];
+    : isEasier
+      ? [
+          { stem: 'c___t (short a, like apple)', answer: 'a', full: 'cat' },
+          { stem: 'h___t (short a, worn on your head)', answer: 'a', full: 'hat' },
+          { stem: 'd___g (short o, like octopus)', answer: 'o', full: 'dog' },
+          { stem: 's___n (short u, like umbrella)', answer: 'u', full: 'sun' },
+        ]
+      : [
+          { stem: 'c___t (purrs softly)', answer: 'a', full: 'cat' },
+          { stem: 'd___g (wags its tail)', answer: 'o', full: 'dog' },
+          { stem: 's___n (shines bright yellow)', answer: 'u', full: 'sun' },
+          { stem: 'p___g (rolls in mud)', answer: 'i', full: 'pig' },
+          { stem: 'b___d (cozy place to sleep)', answer: 'e', full: 'bed' },
+        ];
+
+  const wordBank = isHarder ? ['ai', 'igh', 'rain', 'night', 'train', 'light', 'snail'] : ['a', 'e', 'i', 'o', 'u'];
 
   const items: WorksheetBlueprintItem[] = words.map((w, idx) => {
     const fid = `p${idx + 1}`;
@@ -1371,11 +2441,11 @@ function buildPhonicsFollowUpBlueprint(
           fieldId: fid,
           acceptedAnswers: [w.answer, w.full],
           gradingMode: 'normalized_text',
-          commonMistakeTag: isNext ? 'vowel_team_confusion' : 'short_vowel_swap',
+          commonMistakeTag: isHarder ? 'vowel_team_confusion' : 'short_vowel_swap',
           socraticHintSeeds: [
             'Say the clue word out loud slowly — what middle vowel sound do you hear?',
-            'Check the Word & Chunk Bank above — which sound team makes that long sound?',
-            'Try blending the first consonant with a team from the bank to test how it sounds!',
+            'Check the Word & Chunk Bank above — which sound team makes that sound?',
+            'Try blending the first consonant with a choice from the bank to test how it sounds!',
           ],
         },
       ],
@@ -1383,26 +2453,37 @@ function buildPhonicsFollowUpBlueprint(
   });
 
   return {
-    title: isNext ? 'Vowel Team Explorer: ai & igh' : 'CVC Short-Vowel Sound Lab',
-    subtitle: isNext ? 'Next Challenge · Long Vowel Teams' : 'Reinforcement · Short Vowels',
+    title: isHarder
+      ? 'Vowel Team Explorer: ai & igh'
+      : isEasier
+        ? 'Short-Vowel Sound Warm-Up'
+        : 'CVC Short-Vowel Sound Lab',
+    subtitle: isHarder
+      ? 'Harder · Level Up & Stretch'
+      : isEasier
+        ? 'Easier · Step Down & Scaffold'
+        : 'More Like This · Practice Twin',
     subject: 'reading',
-    gradeBand: isNext && source.gradeBand === 'K' ? '1' : source.gradeBand,
-    skillTag: isNext ? 'phonics_vowel_teams_ai_igh' : 'phonics_cvc_short_vowels',
+    gradeBand: isHarder && source.gradeBand === 'K' ? '1' : source.gradeBand,
+    skillTag: isHarder ? 'phonics_vowel_teams_ai_igh' : 'phonics_cvc_short_vowels',
     challengeMode: mode,
+    wordBank,
     pedagogicalRationale: parentNote
       ? `Phonics ${mode} worksheet. Parent note: ${parentNote}.`
-      : isNext
+      : isHarder
         ? 'Advances CVC short-vowel mastery into long-vowel teams (ai, igh).'
-        : 'Reinforces short-vowel CVC decoding and spelling.',
+        : isEasier
+          ? 'Steps down to scaffolded short-vowel CVC words with explicit keyword sound cues.'
+          : 'Reinforces short-vowel CVC decoding and spelling.',
     instructions:
       'Pick the matching sound chunk from the Word Bank and type it cleanly into each blank!',
     rewardCoins: source.rewardCoins || 15,
     sections: [
       {
-        heading: isNext ? 'Part A — Vowel Team Chunks (ai / igh)' : 'Part A — Short Vowel Builder',
+        heading: isHarder ? 'Part A — Vowel Team Chunks (ai / igh)' : 'Part A — Short Vowel Builder',
         visualModel: {
           kind: 'word_bank_box',
-          words: isNext ? ['ai', 'igh', 'rain', 'night', 'train', 'light', 'snail'] : ['a', 'e', 'i', 'o', 'u'],
+          words: wordBank,
         },
         items,
       },
@@ -1413,7 +2494,7 @@ function buildPhonicsFollowUpBlueprint(
             id: 'ph_sent',
             number: words.length + 1,
             layout: 'short_response_ruled',
-            promptText: isNext
+            promptText: isHarder
               ? 'Write one original sentence using at least one "ai" or "igh" word from above:'
               : 'Write one short sentence using your favorite word from above:',
             tokens: [],
@@ -1462,27 +2543,32 @@ function tryParseBlueprintJson(raw: string): WorksheetBlueprint | null {
 }
 
 /**
- * Generates an adaptive `same_challenge` or `next_challenge` `WorksheetBlueprint`.
- * Uses live `grokbotRunner` when online & healthy, with a rich deterministic offline
- * procedural generator fallback so it ALWAYS succeeds cleanly offline or when AI is paused.
+ * Generates an adaptive 3-tier (`easier`, `same_challenge`, `harder`) `WorksheetBlueprint`.
+ * Legacy `next_challenge` is normalized cleanly to `harder`.
+ * Uses live `grokbotRunner` when online & healthy, with rich deterministic offline
+ * procedural generators for Math, Geography/Vocabulary, and Phonics.
  */
 export async function generateAdaptiveFollowUpBlueprint(
   input: GenerateAdaptiveFollowUpInput
 ): Promise<{ blueprint: WorksheetBlueprint; engine: 'grokbot' | 'blueprint' }> {
-  const { sourceWorksheet, latestAttempt, childName, ageTheme, mode, parentNote, grokbotRunner } = input;
+  const { sourceWorksheet, latestAttempt, childName, ageTheme, parentNote, grokbotRunner } = input;
+  const canonicalMode = normalizeFollowUpMode(input.mode);
 
   if (grokbotRunner) {
     const prompt = [
       'Return ONLY valid JSON matching WorksheetBlueprintSchema (no prose, no markdown outside JSON).',
-      `Mode: ${mode}.`,
+      `Mode: ${canonicalMode} (easier = step down & scaffold, same_challenge = practice twin matching source structure, harder = level up & stretch).`,
       `Source worksheet: "${sourceWorksheet.title}" (subject: ${sourceWorksheet.subject}, gradeBand: ${sourceWorksheet.gradeBand}, skillTag: ${sourceWorksheet.skillTag}).`,
+      sourceWorksheet.wordBank && sourceWorksheet.wordBank.length > 0
+        ? `Source Word Bank: ${sourceWorksheet.wordBank.join(', ')}.`
+        : '',
       childName ? `Child first name: ${childName}.` : '',
       ageTheme ? `Age theme: ${ageTheme}.` : '',
       latestAttempt
         ? `Attempt score: ${latestAttempt.correctCount}/${latestAttempt.autoGradableCount}. Missed prompts: ${latestAttempt.missedPromptsSummary.join(', ') || 'none'}. Hints by field: ${JSON.stringify(latestAttempt.hintsByField)}.`
         : 'No attempt yet; base on source worksheet.',
       parentNote ? `Parent instruction: ${parentNote}.` : '',
-      'Include crisp visualModel (ten_frame_pair, number_line_hops, base_ten_regroup, or word_bank_box) and 3-rung socraticHintSeeds per answer key.',
+      'Include crisp visualModel (integer_bars, ten_frame_pair, number_line_hops, base_ten_regroup, word_bank_box, or state_map_callouts) and 3-rung socraticHintSeeds per answer key.',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1492,7 +2578,13 @@ export async function generateAdaptiveFollowUpBlueprint(
       if (raw) {
         const parsed = tryParseBlueprintJson(raw);
         if (parsed) {
-          return { blueprint: parsed, engine: 'grokbot' };
+          return {
+            blueprint: {
+              ...parsed,
+              challengeMode: normalizeFollowUpMode(parsed.challengeMode),
+            },
+            engine: 'grokbot',
+          };
         }
       }
     } catch {
@@ -1502,24 +2594,68 @@ export async function generateAdaptiveFollowUpBlueprint(
 
   const subjectLow = (sourceWorksheet.subject || 'math').toLowerCase();
   const skillLow = (sourceWorksheet.skillTag || '').toLowerCase();
+  const titleLow = (sourceWorksheet.title || '').toLowerCase();
 
-  if (
-    subjectLow.includes('read') ||
-    subjectLow.includes('phon') ||
-    subjectLow.includes('writ') ||
+  const isMathExplicit =
+    subjectLow.includes('math') ||
+    skillLow.includes('addition') ||
+    skillLow.includes('vertical') ||
+    skillLow.includes('regroup') ||
+    skillLow.includes('bridging') ||
+    skillLow.includes('subtract');
+
+  const isPhonicsExplicit =
     skillLow.includes('phonics') ||
     skillLow.includes('cvc') ||
-    skillLow.includes('vowel')
-  ) {
+    skillLow.includes('vowel') ||
+    subjectLow.includes('phon');
+
+  const isGeographyOrVocab =
+    !isMathExplicit &&
+    !isPhonicsExplicit &&
+    (subjectLow.includes('geo') ||
+      subjectLow.includes('social') ||
+      subjectLow.includes('vocab') ||
+      subjectLow.includes('language') ||
+      subjectLow.includes('ela') ||
+      skillLow.includes('geo') ||
+      skillLow.includes('map') ||
+      skillLow.includes('state') ||
+      skillLow.includes('vocab') ||
+      skillLow.includes('word_bank') ||
+      titleLow.includes('map') ||
+      titleLow.includes('geography') ||
+      titleLow.includes('vocabulary') ||
+      (Array.isArray(sourceWorksheet.wordBank) && sourceWorksheet.wordBank.length > 0));
+
+  if (isGeographyOrVocab) {
     return {
-      blueprint: buildPhonicsFollowUpBlueprint(sourceWorksheet, mode, parentNote),
+      blueprint: buildGeographyVocabFollowUpBlueprint(sourceWorksheet, canonicalMode, parentNote),
       engine: 'blueprint',
     };
   }
 
-  if (mode === 'next_challenge') {
+  if (
+    isPhonicsExplicit ||
+    subjectLow.includes('read') ||
+    subjectLow.includes('writ')
+  ) {
     return {
-      blueprint: buildTwoDigitRegroupingNextChallengeBlueprint(
+      blueprint: buildPhonicsFollowUpBlueprint(sourceWorksheet, canonicalMode, parentNote),
+      engine: 'blueprint',
+    };
+  }
+
+  if (canonicalMode === 'easier') {
+    return {
+      blueprint: buildMathEasierBlueprint(sourceWorksheet, latestAttempt, parentNote),
+      engine: 'blueprint',
+    };
+  }
+
+  if (canonicalMode === 'harder') {
+    return {
+      blueprint: buildTwoDigitRegroupingHarderBlueprint(
         sourceWorksheet,
         latestAttempt,
         parentNote
@@ -1529,7 +2665,7 @@ export async function generateAdaptiveFollowUpBlueprint(
   }
 
   return {
-    blueprint: buildBridgingTenSameChallengeBlueprint(sourceWorksheet, latestAttempt, parentNote),
+    blueprint: buildMathSameChallengeBlueprint(sourceWorksheet, latestAttempt, parentNote),
     engine: 'blueprint',
   };
 }

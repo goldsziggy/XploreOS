@@ -16,6 +16,7 @@ import {
   WorksheetBlueprintSchema,
   WorksheetFieldSpecSchema,
   WorksheetGradeBandSchema,
+  normalizeFollowUpMode,
   type AgeTheme,
   type ShellWsEvent,
   type Subject,
@@ -27,7 +28,9 @@ import {
   type WorksheetDocument,
   type WorksheetFieldGradeResult,
   type WorksheetFieldSpec,
+  type WorksheetFollowUpMode,
   type WorksheetGradeBand,
+  type WorksheetOcrEngine,
   type WorksheetSourceType,
   type WorksheetStatus,
 } from '@xploreos/shared';
@@ -71,6 +74,8 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
       scratchwork_json TEXT,
       blueprint_json TEXT,
       extraction_engine TEXT,
+      ocr_engine_used TEXT,
+      word_bank_json TEXT,
       warnings_json TEXT,
       checklist_item_id TEXT,
       storage_dir TEXT NOT NULL,
@@ -120,6 +125,19 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
     );
   `);
 
+  // Safe idempotent column migrations on worksheets (v0.8.1 word_bank_json + ocr_engine_used)
+  try {
+    const wsCols = sqlite.prepare('PRAGMA table_info(worksheets)').all() as Array<{ name: string }>;
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'word_bank_json')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN word_bank_json TEXT;');
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'ocr_engine_used')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN ocr_engine_used TEXT;');
+    }
+  } catch {
+    // Ignore when worksheets table is unavailable
+  }
+
   // Safe idempotent column migration on checklist_day_item
   try {
     const cols = sqlite.prepare('PRAGMA table_info(checklist_day_item)').all() as Array<{ name: string }>;
@@ -150,6 +168,8 @@ interface WorksheetRow {
   scratchwork_json: string | null;
   blueprint_json: string | null;
   extraction_engine: string | null;
+  ocr_engine_used: string | null;
+  word_bank_json: string | null;
   warnings_json: string | null;
   checklist_item_id: string | null;
   storage_dir: string;
@@ -228,6 +248,12 @@ function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): Wo
   const scratchworkDataUrls = row.scratchwork_json
     ? safeJsonParse<Record<string, string> | undefined>(row.scratchwork_json, undefined)
     : undefined;
+  const rawWordBank = row.word_bank_json
+    ? safeJsonParse<string[] | undefined>(row.word_bank_json, undefined)
+    : undefined;
+  const wordBank = Array.isArray(rawWordBank)
+    ? rawWordBank.map((w) => String(w).trim()).filter(Boolean)
+    : undefined;
   const pageCount = Math.max(1, row.page_count || 1);
   const previewPrefix = mode === 'admin' ? `/api/admin/worksheets/${row.id}` : `/api/kid/worksheets/${row.id}`;
   const previewPageUrls = Array.from(
@@ -250,6 +276,7 @@ function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): Wo
     rewardCoins: row.reward_coins,
     status: row.status as WorksheetStatus,
     fields,
+    ...(wordBank && wordBank.length > 0 ? { wordBank } : {}),
     savedValues,
     ...(scratchworkDataUrls ? { scratchworkDataUrls } : {}),
     previewPageUrls,
@@ -404,6 +431,11 @@ function buildAdminDetail(sqlite: SqlDb, row: WorksheetRow): WorksheetAdminDetai
           extractionEngine: row.extraction_engine as WorksheetAdminDetail['extractionEngine'],
         }
       : {}),
+    ...(row.ocr_engine_used
+      ? {
+          ocrEngineUsed: row.ocr_engine_used as WorksheetOcrEngine,
+        }
+      : {}),
     warnings,
   };
 }
@@ -512,6 +544,7 @@ export interface UpdateWorksheetFieldsInput {
   gradeBand?: WorksheetGradeBand;
   skillTag?: string;
   rewardCoins?: number;
+  wordBank?: string[];
   fields?: WorksheetFieldSpec[];
   answerKey?: WorksheetAnswerKeyEntry[];
 }
@@ -625,7 +658,9 @@ export class WorksheetStoreService {
     let pageCount = 1;
     let fields: WorksheetFieldSpec[] = [];
     let answerKey: WorksheetAnswerKeyEntry[] = [];
+    let wordBank: string[] | undefined;
     let extractionEngine: WorksheetAdminDetail['extractionEngine'] = 'offline_ocr';
+    let ocrEngineUsed: WorksheetOcrEngine | undefined;
     let warnings: string[] = [];
     const sourceType: WorksheetSourceType = isPdfUpload ? 'pdf_upload' : 'camera_upload';
 
@@ -635,6 +670,7 @@ export class WorksheetStoreService {
       fields = pdfRes.fields;
       warnings = [...pdfRes.warnings];
       extractionEngine = fields.length > 0 ? 'pdf_acroform' : 'offline_ocr';
+      ocrEngineUsed = fields.length > 0 ? 'pdf_acroform' : undefined;
       await fs.writeFile(pdfPath, pdfRes.sanitizedPdfBytes);
 
       for (let i = 0; i < pdfRes.previewPngBuffers.length; i += 1) {
@@ -650,13 +686,18 @@ export class WorksheetStoreService {
           gradeBandHint: gradeBand,
           grokbotRunner: this.deps.runGrokbotJson,
         });
+        const extMeta = extracted as { wordBank?: string[]; ocrEngineUsed?: WorksheetOcrEngine };
         title = input.title?.trim() || extracted.title;
         subject = input.subject?.trim() || extracted.subject;
         gradeBand = input.gradeBand ?? extracted.gradeBand;
         skillTag = input.skillTag?.trim() || extracted.skillTag;
         fields = extracted.fields;
         answerKey = extracted.answerKey;
+        wordBank = Array.isArray(extMeta.wordBank)
+          ? extMeta.wordBank.map((w) => String(w).trim()).filter(Boolean)
+          : undefined;
         extractionEngine = extracted.extractionEngine;
+        ocrEngineUsed = extMeta.ocrEngineUsed ?? 'fallback';
         warnings.push(...extracted.warnings);
 
         // Compile fillable AcroForm widgets over the rendered page previews
@@ -694,6 +735,7 @@ export class WorksheetStoreService {
         gradeBandHint: input.gradeBand,
         grokbotRunner: this.deps.runGrokbotJson,
       });
+      const extMeta = extracted as { wordBank?: string[]; ocrEngineUsed?: WorksheetOcrEngine };
 
       title = input.title?.trim() || extracted.title;
       subject = input.subject?.trim() || extracted.subject;
@@ -701,7 +743,11 @@ export class WorksheetStoreService {
       skillTag = input.skillTag?.trim() || extracted.skillTag;
       fields = extracted.fields;
       answerKey = extracted.answerKey;
+      wordBank = Array.isArray(extMeta.wordBank)
+        ? extMeta.wordBank.map((w) => String(w).trim()).filter(Boolean)
+        : undefined;
       extractionEngine = extracted.extractionEngine;
+      ocrEngineUsed = extMeta.ocrEngineUsed ?? 'fallback';
       warnings = extracted.warnings;
 
       const compiled = await compileIngestedWorksheetPdf({
@@ -722,9 +768,9 @@ export class WorksheetStoreService {
           id, child_id, title, subject, grade_band, skill_tag, source_type,
           parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
           reward_coins, status, fields_json, saved_values_json, scratchwork_json,
-          blueprint_json, extraction_engine, warnings_json, checklist_item_id,
+          blueprint_json, extraction_engine, ocr_engine_used, word_bank_json, warnings_json, checklist_item_id,
           storage_dir, pdf_path, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'baseline', ?, ?, ?, 'draft_confirm', ?, '{}', NULL, NULL, ?, ?, NULL, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'baseline', ?, ?, ?, 'draft_confirm', ?, '{}', NULL, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -739,6 +785,8 @@ export class WorksheetStoreService {
         rewardCoins,
         JSON.stringify(fields),
         extractionEngine,
+        ocrEngineUsed ?? null,
+        wordBank && wordBank.length > 0 ? JSON.stringify(wordBank) : null,
         JSON.stringify(warnings),
         storageDir,
         pdfPath,
@@ -791,13 +839,21 @@ export class WorksheetStoreService {
         ? `School/${sanitizeWorksheetFilename(title)}`
         : row.desk_relative_path;
 
+    const wordBankJson =
+      patch.wordBank !== undefined
+        ? (() => {
+            const clean = patch.wordBank.map((w) => String(w).trim()).filter(Boolean);
+            return clean.length > 0 ? JSON.stringify(clean) : null;
+          })()
+        : row.word_bank_json;
+
     const nowIso = new Date().toISOString();
 
     this.deps.sqlite
       .prepare(
         `UPDATE worksheets SET
           title = ?, subject = ?, grade_band = ?, skill_tag = ?, reward_coins = ?,
-          desk_relative_path = ?, fields_json = ?, updated_at = ?
+          desk_relative_path = ?, fields_json = ?, word_bank_json = ?, updated_at = ?
          WHERE id = ?`
       )
       .run(
@@ -808,6 +864,7 @@ export class WorksheetStoreService {
         rewardCoins,
         deskRelativePath,
         JSON.stringify(fields),
+        wordBankJson,
         nowIso,
         id
       );
@@ -1281,13 +1338,15 @@ export class WorksheetStoreService {
     sourceId: string,
     input: {
       attemptId?: string;
-      mode: 'same_challenge' | 'next_challenge';
+      mode: WorksheetFollowUpMode;
       parentNote?: string;
       autoAssign?: boolean;
     }
   ): Promise<WorksheetAdminDetail | null> {
     const sourceDetail = getWorksheetAdminDetail(this.deps.sqlite, sourceId);
     if (!sourceDetail) return null;
+
+    const canonicalMode = normalizeFollowUpMode(input.mode);
 
     let attempt: WorksheetAttemptSummary | null = sourceDetail.latestAttempt;
     if (input.attemptId) {
@@ -1304,14 +1363,17 @@ export class WorksheetStoreService {
       latestAttempt: attempt,
       childName: childInfo?.displayName,
       ageTheme: childInfo?.theme ?? 'explorers',
-      mode: input.mode,
+      mode: canonicalMode,
       parentNote: input.parentNote,
       grokbotRunner: this.deps.runGrokbotJson,
     });
 
     return this.createFromBlueprint({
       childId: sourceDetail.worksheet.childId,
-      blueprint,
+      blueprint: {
+        ...blueprint,
+        challengeMode: canonicalMode,
+      },
       parentWorksheetId: sourceId,
       extractionEngine: engine,
       childName: childInfo?.displayName,
@@ -1328,18 +1390,23 @@ export class WorksheetStoreService {
     autoAssign?: boolean;
   }): Promise<WorksheetAdminDetail> {
     const bp = WorksheetBlueprintSchema.parse(input.blueprint);
+    const canonicalMode = normalizeFollowUpMode(bp.challengeMode);
     const id = `ws-${crypto.randomUUID().slice(0, 12)}`;
     const storageDir = path.resolve(this.deps.worksheetsRootDir, id);
     await fs.mkdir(storageDir, { recursive: true });
     const pdfPath = path.join(storageDir, 'worksheet.pdf');
 
     const compiled = await compileBlueprintWorksheetPdf({
-      blueprint: bp,
+      blueprint: {
+        ...bp,
+        challengeMode: canonicalMode,
+      },
       childName: input.childName,
       outputPdfPath: pdfPath,
       pagePreviewDir: storageDir,
     });
 
+    const wordBank = compiled.wordBank ?? bp.wordBank;
     const nowIso = new Date().toISOString();
     const deskRelativePath = `School/${sanitizeWorksheetFilename(bp.title)}`;
 
@@ -1349,9 +1416,9 @@ export class WorksheetStoreService {
           id, child_id, title, subject, grade_band, skill_tag, source_type,
           parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
           reward_coins, status, fields_json, saved_values_json, scratchwork_json,
-          blueprint_json, extraction_engine, warnings_json, checklist_item_id,
+          blueprint_json, extraction_engine, ocr_engine_used, word_bank_json, warnings_json, checklist_item_id,
           storage_dir, pdf_path, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, 'draft_confirm', ?, '{}', NULL, ?, ?, '[]', NULL, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, 'draft_confirm', ?, '{}', NULL, ?, ?, 'fallback', ?, '[]', NULL, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1361,13 +1428,14 @@ export class WorksheetStoreService {
         bp.gradeBand,
         bp.skillTag,
         input.parentWorksheetId ?? null,
-        bp.challengeMode,
+        canonicalMode,
         compiled.pageCount,
         deskRelativePath,
         bp.rewardCoins,
         JSON.stringify(compiled.fields),
-        JSON.stringify(bp),
+        JSON.stringify({ ...bp, challengeMode: canonicalMode }),
         input.extractionEngine ?? 'blueprint',
+        wordBank && wordBank.length > 0 ? JSON.stringify(wordBank) : null,
         storageDir,
         pdfPath,
         nowIso,

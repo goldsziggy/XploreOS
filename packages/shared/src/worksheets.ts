@@ -52,11 +52,34 @@ export type WorksheetSourceType = z.infer<typeof WorksheetSourceTypeSchema>;
 
 export const WORKSHEET_CHALLENGE_MODES = [
   'baseline',
+  'easier',
   'same_challenge',
+  'harder',
   'next_challenge',
 ] as const;
 export const WorksheetChallengeModeSchema = z.enum(WORKSHEET_CHALLENGE_MODES);
 export type WorksheetChallengeMode = z.infer<typeof WorksheetChallengeModeSchema>;
+
+export const WORKSHEET_FOLLOWUP_MODES = ['easier', 'same_challenge', 'harder', 'next_challenge'] as const;
+export const WorksheetFollowUpModeSchema = z.enum(WORKSHEET_FOLLOWUP_MODES);
+export type WorksheetFollowUpMode = z.infer<typeof WorksheetFollowUpModeSchema>;
+
+export type CanonicalFollowUpMode = 'easier' | 'same_challenge' | 'harder';
+
+export function normalizeFollowUpMode(mode: unknown): CanonicalFollowUpMode {
+  if (mode === 'easier') return 'easier';
+  if (mode === 'same_challenge') return 'same_challenge';
+  return 'harder';
+}
+
+export const WORKSHEET_OCR_ENGINES = [
+  'tesseract_native',
+  'tesseract_wasm',
+  'pdf_acroform',
+  'fallback',
+] as const;
+export const WorksheetOcrEngineSchema = z.enum(WORKSHEET_OCR_ENGINES);
+export type WorksheetOcrEngine = z.infer<typeof WorksheetOcrEngineSchema>;
 
 export const WORKSHEET_STATUSES = [
   'draft_confirm',
@@ -87,6 +110,7 @@ export const WorksheetDocumentSchema = z.object({
   rewardCoins: z.number().int().nonnegative().default(15),
   status: WorksheetStatusSchema,
   fields: z.array(WorksheetFieldSpecSchema),
+  wordBank: z.array(z.string()).optional(),
   savedValues: z.record(z.string(), z.string()).default({}),
   scratchworkDataUrls: z.record(z.string(), z.string()).optional(),
   previewPageUrls: z.array(z.string()).optional(),
@@ -163,11 +187,13 @@ export type WorksheetAttemptSummary = z.infer<typeof WorksheetAttemptSummarySche
 
 export const WORKSHEET_VISUAL_DIAGRAM_KINDS = [
   'ten_frame_pair',
+  'integer_bars',
   'number_line_hops',
   'base_ten_regroup',
   'analog_clock',
   'fraction_bars',
   'word_bank_box',
+  'state_map_callouts',
   'sanitized_svg',
 ] as const;
 export const WorksheetVisualDiagramKindSchema = z.enum(WORKSHEET_VISUAL_DIAGRAM_KINDS);
@@ -205,6 +231,14 @@ export const WorksheetVisualDiagramSpecSchema = z.object({
     .optional(),
   // Word bank
   words: z.array(z.string()).optional(),
+  // State / region map callouts (vector polygon + dashed border + capital star + pointer arrows)
+  stateName: z.string().optional(),
+  regionTitle: z.string().optional(),
+  borderCalloutLabel: z.string().optional(),
+  capitalCalloutLabel: z.string().optional(),
+  showCompassRose: z.boolean().optional(),
+  neighborLabels: z.array(z.string()).optional(),
+  mapVariant: z.enum(['single_state', 'multi_state_region']).optional(),
   // Sanitized inline SVG
   svgMarkup: z.string().optional(),
 });
@@ -215,6 +249,8 @@ export const WORKSHEET_BLUEPRINT_ITEM_LAYOUTS = [
   'vertical_regroup_arithmetic',
   'word_problem_choices',
   'phonics_fill_chunk',
+  'inline_sentence_blank',
+  'map_callout_label',
   'short_response_ruled',
 ] as const;
 export const WorksheetBlueprintItemLayoutSchema = z.enum(WORKSHEET_BLUEPRINT_ITEM_LAYOUTS);
@@ -263,9 +299,10 @@ export const WorksheetBlueprintSchema = z.object({
   subject: z.string().min(1),
   gradeBand: WorksheetGradeBandSchema,
   skillTag: z.string().min(1),
-  challengeMode: z.enum(['same_challenge', 'next_challenge']),
+  challengeMode: WorksheetFollowUpModeSchema,
   pedagogicalRationale: z.string(),
   instructions: z.string(),
+  wordBank: z.array(z.string()).optional(),
   rewardCoins: z.number().int().nonnegative().default(15),
   sections: z.array(WorksheetBlueprintSectionSchema).min(1),
 });
@@ -280,6 +317,7 @@ export const WorksheetAdminDetailSchema = z.object({
   latestAttempt: WorksheetAttemptSummarySchema.nullable().default(null),
   blueprint: WorksheetBlueprintSchema.nullable().optional(),
   extractionEngine: z.enum(['grokbot', 'offline_ocr', 'pdf_acroform', 'blueprint']).optional(),
+  ocrEngineUsed: WorksheetOcrEngineSchema.optional(),
   warnings: z.array(z.string()).default([]),
 });
 export type WorksheetAdminDetail = z.infer<typeof WorksheetAdminDetailSchema>;

@@ -49,15 +49,21 @@ try {
   if (Test-Path "packages\xploreos-agent\skill-packs") {
     Copy-Item -Recurse -Force "packages\xploreos-agent\skill-packs" "$stageDir\agent\skill-packs"
   }
+  if (Test-Path "packages\xploreos-agent\assets\ocr") {
+    New-Item -ItemType Directory -Force -Path "$stageDir\agent\assets" | Out-Null
+    Copy-Item -Recurse -Force "packages\xploreos-agent\assets\ocr" "$stageDir\agent\assets\ocr"
+  }
   Copy-Item -Recurse -Force "packages\shared\dist" "$stageDir\shared\dist"
   Copy-Item -Force "packages\shared\package.json" "$stageDir\shared\package.json"
   Copy-Item -Recurse -Force "packages\xploreos-agent\node_modules\grok-bot-cli\dist" "$stageDir\grok-bot-cli\dist"
   Copy-Item -Force "packages\xploreos-agent\node_modules\grok-bot-cli\package.json" "$stageDir\grok-bot-cli\package.json"
-  # Stage pure-JS pdf-lib & its transitive deps so live Fedora Atomic overlays run without bootc rebuild
+  # Stage pure-JS/WASM runtime deps (pdf-lib, tesseract.js, heic-convert, @tesseract.js-data/eng) & transitive deps
   node -e "
     const fs = require('fs'), path = require('path');
     const seen = new Set();
     const outRoot = process.argv[1];
+    const agentNodeModules = path.resolve('packages/xploreos-agent/node_modules');
+    const rootNodeModules = path.resolve('node_modules');
     function copyPkg(pkgDir) {
       const real = fs.realpathSync(pkgDir);
       if (seen.has(real)) return;
@@ -77,12 +83,21 @@ try {
           if (parent === cur) break;
           cur = parent;
         }
+        if (!found) {
+          for (const base of [agentNodeModules, rootNodeModules]) {
+            const cand = path.join(base, ...dep.split('/'));
+            if (fs.existsSync(cand)) { found = cand; break; }
+          }
+        }
         if (found) copyPkg(found);
       }
     }
-    copyPkg(path.resolve('packages/xploreos-agent/node_modules/pdf-lib'));
+    for (const rootPkg of ['pdf-lib', 'tesseract.js', 'heic-convert', '@tesseract.js-data/eng']) {
+      const p = path.join(agentNodeModules, ...rootPkg.split('/'));
+      if (fs.existsSync(p)) copyPkg(p);
+    }
   " "$stageDir\agent-extra-modules"
-  if ($LASTEXITCODE -ne 0) { throw "Failed to stage pdf-lib dependencies" }
+  if ($LASTEXITCODE -ne 0) { throw "Failed to stage pure-JS/WASM agent dependencies" }
   Copy-Item -Recurse -Force "packages\parent-dashboard\dist" "$stageDir\parent-dashboard\dist"
   Copy-Item -Recurse -Force "packages\xploreos-shell\dist\*" "$stageDir\shell-dist\"
   Copy-Item -Recurse -Force "packages\xploreos-shell\public\assets\*" "$stageDir\assets\"

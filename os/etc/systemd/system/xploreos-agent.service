@@ -10,6 +10,8 @@ WorkingDirectory=/usr/lib/xploreos-agent
 EnvironmentFile=-/etc/xploreos/mail.env
 EnvironmentFile=-/etc/xploreos/grokbot.env
 Environment=NODE_ENV=production
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=XPLOREOS_OCR_DATA_DIR=/var/lib/xploreos/ocr
 Environment=XPLOREOS_DB_PATH=/var/lib/xploreos/xploreos.sqlite
 Environment=XPLOREOS_DESK_ROOT=/var/home/kid/Desk
 Environment=XPLOREOS_PROFILES_ROOT=/var/home/kid/profiles
