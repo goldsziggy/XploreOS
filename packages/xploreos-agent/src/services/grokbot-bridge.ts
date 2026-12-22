@@ -2431,6 +2431,122 @@ export class GrokbotBridgeService {
     };
   }
 
+  /**
+   * Sends a structured parent/system prompt (e.g. JSON worksheet blueprint generation) directly
+   * to the live GrokBot agent WITHOUT wrapping it in the young-child chat persona or truncating
+   * at 2,000 characters. Never writes to the child's chat transcript.
+   */
+  async runStructuredParentPrompt(input: {
+    prompt: string;
+    agentId?: string;
+    profileId?: string;
+    timeoutMs?: number;
+  }): Promise<{
+    ok: boolean;
+    rawReply: string;
+    durationMs: number;
+    engineUsed: 'grok-bot-cli' | 'connect-rpc' | 'unavailable';
+    error?: string;
+  }> {
+    const prompt = String(input.prompt ?? '').trim();
+    const startedAt = Date.now();
+    if (!prompt) {
+      return { ok: false, rawReply: '', durationMs: 0, engineUsed: 'unavailable', error: 'Empty prompt' };
+    }
+
+    const cfg = this.requireConfigRow();
+    if (!cfg.enabled || cfg.mode !== 'live') {
+      return {
+        ok: false,
+        rawReply: '',
+        durationMs: 0,
+        engineUsed: 'unavailable',
+        error: `GrokBot disabled or non-live (enabled=${cfg.enabled}, mode=${cfg.mode})`,
+      };
+    }
+
+    const guardrails = parseHardeningBundle(cfg.cloudHardeningJson);
+    const targetProfileId = input.profileId?.trim() || this.activeProfileId;
+    const companion = this.resolveEffectiveCompanion(targetProfileId);
+    const targetAgentId = input.agentId?.trim() || companion.agentId.trim();
+    if (!targetAgentId) {
+      return {
+        ok: false,
+        rawReply: '',
+        durationMs: 0,
+        engineUsed: 'unavailable',
+        error: 'No GrokBot agent assigned',
+      };
+    }
+
+    const timeoutMs = Math.max(8_000, Math.min(90_000, Math.floor(input.timeoutMs ?? 45_000)));
+    const signal = AbortSignal.timeout(timeoutMs);
+    const preferCli =
+      guardrails.engine !== 'connect-rpc' &&
+      this.cliAdapter.isAvailable() &&
+      !this.temporalAgentIds.has(targetAgentId);
+    const canUseConnectRpc = this.hasEffectiveConnectRpcAuth(cfg);
+
+    let rawReply = '';
+    let engineUsed: 'grok-bot-cli' | 'connect-rpc' | 'unavailable' = 'unavailable';
+
+    try {
+      if (preferCli) {
+        try {
+          const res = await this.cliAdapter.sendAndPoll({
+            target: targetAgentId,
+            prompt,
+            signal,
+            timeoutMs,
+            creds: this.buildCliCredentials(),
+          });
+          rawReply = res.text;
+          engineUsed = 'grok-bot-cli';
+        } catch (cliErr) {
+          const errMsg = cliErr instanceof Error ? cliErr.message : String(cliErr);
+          if (/\b409\b|runs on the server/i.test(errMsg)) {
+            this.temporalAgentIds.add(targetAgentId);
+          }
+          if (!canUseConnectRpc) {
+            throw cliErr;
+          }
+          const res = await this.runConnectRpcTurn(cfg, targetAgentId, prompt, () => {}, signal);
+          rawReply = res.text;
+          engineUsed = 'connect-rpc';
+        }
+      } else if (canUseConnectRpc) {
+        const res = await this.runConnectRpcTurn(cfg, targetAgentId, prompt, () => {}, signal);
+        rawReply = res.text;
+        engineUsed = 'connect-rpc';
+      } else {
+        return {
+          ok: false,
+          rawReply: '',
+          durationMs: Math.max(0, Date.now() - startedAt),
+          engineUsed: 'unavailable',
+          error: 'No live GrokBot CLI or Connect-RPC credentials available',
+        };
+      }
+
+      const cleaned = String(rawReply ?? '').trim().slice(0, 32_000);
+      return {
+        ok: cleaned.length > 0,
+        rawReply: cleaned,
+        durationMs: Math.max(0, Date.now() - startedAt),
+        engineUsed,
+        ...(cleaned.length === 0 ? { error: 'Empty reply from live GrokBot' } : {}),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        rawReply: '',
+        durationMs: Math.max(0, Date.now() - startedAt),
+        engineUsed,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   // =========================================================================
   // Media CDR Reconstruction (.webp only, EXIF-stripped, hard drop unsafe)
   // =========================================================================

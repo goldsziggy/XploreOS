@@ -591,11 +591,15 @@ export class CurriculumMcpHost {
     }
 
     const compactTag = built.displayTag ?? `[mcp: ${toolName}]`;
+    const mergedArgs: Record<string, unknown> = { ...built.args, socraticRung };
+    if (toolName === 'writer.insert_margin_seed' && mode === 'live') {
+      mergedArgs.promptQuestion = spokenHint;
+    }
     const command: CanvasMcpCommand = {
       commandId: `cmd-${crypto.randomUUID()}`,
       appSlug,
       toolName,
-      args: { ...built.args, socraticRung },
+      args: mergedArgs,
       spokenHint,
       displayTag: compactTag,
       createdAt: new Date(now).toISOString(),

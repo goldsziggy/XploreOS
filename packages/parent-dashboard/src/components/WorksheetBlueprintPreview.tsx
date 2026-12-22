@@ -479,8 +479,12 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
           >
             {tierMeta.badge}
           </span>
-          <span className="pill-badge pill-blue ws-grokbot-badge">
-            <Sparkles size={11} /> GrokBot AI
+          <span
+            className={`pill-badge ${detail.extractionEngine === 'grokbot' ? 'pill-blue' : 'pill-amber'} ws-grokbot-badge`}
+            data-testid="ws-blueprint-engine-badge"
+          >
+            <Sparkles size={11} />{' '}
+            {detail.extractionEngine === 'grokbot' ? 'GrokBot Live AI' : 'Offline Template'}
           </span>
         </div>
         <div className="ws-blueprint-sub">Generated follow-up for {childName}</div>

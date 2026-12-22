@@ -12,6 +12,7 @@ import path from 'node:path';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFForm, type PDFPage } from 'pdf-lib';
 import {
   WorksheetBlueprintSchema,
+  WorksheetVisualDiagramSpecSchema,
   normalizeFollowUpMode,
   type AgeTheme,
   type CanonicalFollowUpMode,
@@ -2525,21 +2526,427 @@ function buildPhonicsFollowUpBlueprint(
   };
 }
 
-function tryParseBlueprintJson(raw: string): WorksheetBlueprint | null {
+const VALID_GRADE_BANDS = new Set(['K', '1', '2', '3']);
+const VALID_VISUAL_KINDS = new Set([
+  'ten_frame_pair',
+  'integer_bars',
+  'number_line_hops',
+  'base_ten_regroup',
+  'analog_clock',
+  'fraction_bars',
+  'word_bank_box',
+  'state_map_callouts',
+  'sanitized_svg',
+]);
+const VALID_ITEM_LAYOUTS = new Set([
+  'horizontal_equation',
+  'vertical_regroup_arithmetic',
+  'word_problem_choices',
+  'phonics_fill_chunk',
+  'inline_sentence_blank',
+  'map_callout_label',
+  'short_response_ruled',
+]);
+const VALID_FIELD_KINDS = new Set([
+  'number_box',
+  'carry_box',
+  'text_line',
+  'multiline_notes',
+  'choice_bubble',
+]);
+const VALID_GRADING_MODES = new Set([
+  'exact_number',
+  'normalized_text',
+  'choice_id',
+  'parent_rubric',
+]);
+
+function coerceGradeBand(raw: unknown, fallback: WorksheetGradeBand): WorksheetGradeBand {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (VALID_GRADE_BANDS.has(s)) return s as WorksheetGradeBand;
+  if (s.startsWith('K')) return 'K';
+  const m = /[123]/.exec(s);
+  if (m) return m[0] as WorksheetGradeBand;
+  return fallback;
+}
+
+function coerceSocraticHints(
+  raw: unknown,
+  promptSummary: string
+): [string, string, string] {
+  const arr = Array.isArray(raw)
+    ? raw.map((v) => String(v ?? '').trim()).filter(Boolean)
+    : typeof raw === 'string' && raw.trim()
+      ? [raw.trim()]
+      : [];
+  const defaults: [string, string, string] = [
+    `Look closely at "${promptSummary.slice(0, 60)}" — what clue stands out first?`,
+    'Break the problem into one small step and check your work out loud.',
+    'Compare two possible answers and test which one fits best!',
+  ];
+  return [
+    arr[0] || defaults[0],
+    arr[1] || defaults[1],
+    arr[2] || defaults[2],
+  ];
+}
+
+function normalizeLlmBlueprintCandidate(
+  rawObj: unknown,
+  context: {
+    sourceWorksheet: WorksheetDocument;
+    canonicalMode: CanonicalFollowUpMode;
+  }
+): unknown {
+  if (!rawObj || typeof rawObj !== 'object') return rawObj;
+  const obj = rawObj as Record<string, unknown>;
+  const { sourceWorksheet, canonicalMode } = context;
+
+  const rawSections = Array.isArray(obj.sections) ? obj.sections : [];
+  let runningNumber = 1;
+  let runningFieldSeq = 1;
+
+  const normalizedSections = rawSections
+    .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+    .map((sec, sIdx) => {
+      let visualModel: Record<string, unknown> | undefined = undefined;
+      if (sec.visualModel && typeof sec.visualModel === 'object') {
+        const vm = { ...(sec.visualModel as Record<string, unknown>) };
+        if (typeof vm.kind === 'string' && VALID_VISUAL_KINDS.has(vm.kind)) {
+          // Ensure numeric fields on visualModel are clean ints/numbers
+          for (const k of ['firstCount', 'secondCount', 'tensA', 'onesA', 'tensB', 'onesB', 'hour', 'minute']) {
+            if (vm[k] !== undefined) {
+              const n = Math.round(Number(vm[k]));
+              if (Number.isFinite(n)) vm[k] = n;
+              else delete vm[k];
+            }
+          }
+          if (vm.words !== undefined && Array.isArray(vm.words)) {
+            vm.words = vm.words.map((w) => String(w ?? '').trim()).filter(Boolean);
+          }
+          if (vm.neighborLabels !== undefined && Array.isArray(vm.neighborLabels)) {
+            vm.neighborLabels = vm.neighborLabels.map((w) => String(w ?? '').trim()).filter(Boolean);
+          }
+          const vmCheck = WorksheetVisualDiagramSpecSchema.safeParse(vm);
+          if (vmCheck.success) {
+            visualModel = vmCheck.data as Record<string, unknown>;
+          }
+        }
+      }
+
+      const rawItems = Array.isArray(sec.items) ? sec.items : [];
+      const normalizedItems = rawItems
+        .filter((it): it is Record<string, unknown> => Boolean(it && typeof it === 'object'))
+        .map((it, iIdx) => {
+          const itemNumber =
+            typeof it.number === 'number' && Number.isFinite(it.number) && it.number > 0
+              ? Math.floor(it.number)
+              : runningNumber;
+          runningNumber = Math.max(runningNumber + 1, itemNumber + 1);
+
+          const rawLayout = String(it.layout ?? '').trim();
+          const layout = VALID_ITEM_LAYOUTS.has(rawLayout)
+            ? rawLayout
+            : typeof it.topOperand === 'number' && typeof it.bottomOperand === 'number'
+              ? 'vertical_regroup_arithmetic'
+              : Array.isArray(it.choices) && it.choices.length > 0
+                ? 'word_problem_choices'
+                : String(it.promptText ?? '').includes('___')
+                  ? 'inline_sentence_blank'
+                  : 'horizontal_equation';
+
+          const rawOp = String(it.operator ?? '').trim();
+          const operator =
+            rawOp === '+' || rawOp === '-' || rawOp === 'x'
+              ? rawOp
+              : rawOp === '−' || rawOp === '–'
+                ? '-'
+                : rawOp === '×' || rawOp === '*'
+                  ? 'x'
+                  : undefined;
+
+          const promptText =
+            String(it.promptText ?? it.prompt ?? it.question ?? '').trim() ||
+            (typeof it.topOperand === 'number' && typeof it.bottomOperand === 'number'
+              ? `${it.topOperand} ${operator ?? '+'} ${it.bottomOperand}`
+              : `Question ${itemNumber}`);
+
+          const rawFields = Array.isArray(it.fields) ? it.fields : [];
+          const normalizedFields =
+            rawFields.length > 0
+              ? rawFields
+                  .filter((f): f is Record<string, unknown> => Boolean(f && typeof f === 'object'))
+                  .map((f) => {
+                    const fId = String(f.id ?? `q${runningFieldSeq++}`).trim() || `q${runningFieldSeq++}`;
+                    const rawKind = String(f.kind ?? '').trim();
+                    const kind = VALID_FIELD_KINDS.has(rawKind)
+                      ? rawKind
+                      : layout === 'vertical_regroup_arithmetic' || layout === 'horizontal_equation'
+                        ? 'number_box'
+                        : layout === 'word_problem_choices'
+                          ? 'choice_bubble'
+                          : layout === 'short_response_ruled'
+                            ? 'multiline_notes'
+                            : 'text_line';
+                    const promptSummary = String(f.promptSummary ?? promptText).trim() || promptText;
+                    return {
+                      id: fId,
+                      kind,
+                      promptSummary,
+                      ...(typeof f.maxLength === 'number' && f.maxLength > 0
+                        ? { maxLength: Math.floor(f.maxLength) }
+                        : {}),
+                      ...(Array.isArray(f.choiceValues)
+                        ? { choiceValues: f.choiceValues.map((c) => String(c)) }
+                        : {}),
+                    };
+                  })
+              : [
+                  {
+                    id: `q${runningFieldSeq++}`,
+                    kind:
+                      layout === 'vertical_regroup_arithmetic' || layout === 'horizontal_equation'
+                        ? 'number_box'
+                        : layout === 'short_response_ruled'
+                          ? 'multiline_notes'
+                          : 'text_line',
+                    promptSummary: promptText,
+                  },
+                ];
+
+          const rawKeys = Array.isArray(it.answerKeys) ? it.answerKeys : [];
+          const normalizedKeys = normalizedFields.map((nf, fIdx) => {
+            const matched =
+              rawKeys.find(
+                (k): k is Record<string, unknown> =>
+                  Boolean(k && typeof k === 'object' && String((k as Record<string, unknown>).fieldId ?? '').trim() === nf.id)
+              ) ??
+              (rawKeys[fIdx] && typeof rawKeys[fIdx] === 'object'
+                ? (rawKeys[fIdx] as Record<string, unknown>)
+                : undefined);
+
+            const rawAccepted =
+              matched?.acceptedAnswers ??
+              matched?.expectedAnswers ??
+              matched?.answer ??
+              matched?.expectedAnswer ??
+              (fIdx === 0 ? it.answer ?? it.expectedAnswer : undefined);
+            const acceptedAnswers = Array.isArray(rawAccepted)
+              ? rawAccepted.map((v) => String(v ?? '').trim()).filter(Boolean)
+              : rawAccepted !== undefined && rawAccepted !== null && String(rawAccepted).trim()
+                ? [String(rawAccepted).trim()]
+                : [];
+
+            const rawGm = String(matched?.gradingMode ?? '').trim();
+            const gradingMode = VALID_GRADING_MODES.has(rawGm)
+              ? rawGm
+              : nf.kind === 'number_box' || nf.kind === 'carry_box'
+                ? 'exact_number'
+                : nf.kind === 'choice_bubble'
+                  ? 'choice_id'
+                  : nf.kind === 'multiline_notes'
+                    ? 'parent_rubric'
+                    : 'normalized_text';
+
+            return {
+              fieldId: nf.id,
+              acceptedAnswers,
+              gradingMode,
+              ...(typeof matched?.commonMistakeTag === 'string' && matched.commonMistakeTag.trim()
+                ? { commonMistakeTag: matched.commonMistakeTag.trim() }
+                : {}),
+              socraticHintSeeds: coerceSocraticHints(matched?.socraticHintSeeds, nf.promptSummary),
+            };
+          });
+
+          const normalizedChoices = Array.isArray(it.choices)
+            ? it.choices
+                .filter((c): c is Record<string, unknown> => Boolean(c && typeof c === 'object'))
+                .map((c, cIdx) => ({
+                  value: String(c.value ?? String.fromCharCode(65 + cIdx)).trim(),
+                  label: String(c.label ?? c.text ?? c.value ?? `Option ${cIdx + 1}`).trim(),
+                }))
+            : undefined;
+
+          return {
+            id: String(it.id ?? `s${sIdx + 1}_i${iIdx + 1}`).trim() || `s${sIdx + 1}_i${iIdx + 1}`,
+            number: itemNumber,
+            layout,
+            promptText,
+            tokens: Array.isArray(it.tokens) ? it.tokens.map((t) => String(t)) : [],
+            ...(typeof it.topOperand === 'number' && Number.isFinite(it.topOperand)
+              ? { topOperand: Math.round(it.topOperand) }
+              : {}),
+            ...(typeof it.bottomOperand === 'number' && Number.isFinite(it.bottomOperand)
+              ? { bottomOperand: Math.round(it.bottomOperand) }
+              : {}),
+            ...(operator ? { operator } : {}),
+            ...(typeof it.needsCarryBox === 'boolean' ? { needsCarryBox: it.needsCarryBox } : {}),
+            ...(normalizedChoices && normalizedChoices.length > 0 ? { choices: normalizedChoices } : {}),
+            ...(typeof it.equationStem === 'string' && it.equationStem.trim()
+              ? { equationStem: it.equationStem.trim() }
+              : {}),
+            ...(typeof it.unitSuffix === 'string' && it.unitSuffix.trim()
+              ? { unitSuffix: it.unitSuffix.trim() }
+              : {}),
+            fields: normalizedFields,
+            answerKeys: normalizedKeys,
+          };
+        });
+
+      return {
+        heading: String(sec.heading ?? sec.title ?? `Part ${String.fromCharCode(65 + sIdx)}`).trim(),
+        ...(visualModel ? { visualModel } : {}),
+        items: normalizedItems,
+      };
+    })
+    .filter((sec) => sec.items.length > 0);
+
+  const normalizedWordBank = Array.isArray(obj.wordBank)
+    ? obj.wordBank.map((w) => String(w ?? '').trim()).filter(Boolean)
+    : undefined;
+
+  return {
+    title: String(obj.title ?? '').trim() || `${sourceWorksheet.title} — Practice`,
+    subtitle: String(obj.subtitle ?? '').trim(),
+    subject: String(obj.subject ?? sourceWorksheet.subject ?? 'math').trim() || 'math',
+    gradeBand: coerceGradeBand(obj.gradeBand, sourceWorksheet.gradeBand),
+    skillTag: String(obj.skillTag ?? sourceWorksheet.skillTag ?? 'general_practice').trim(),
+    challengeMode: canonicalMode,
+    pedagogicalRationale:
+      String(obj.pedagogicalRationale ?? obj.rationale ?? '').trim() ||
+      `Adaptive ${canonicalMode} worksheet generated by GrokBot for ${sourceWorksheet.title}.`,
+    instructions:
+      String(obj.instructions ?? '').trim() || 'Complete each item carefully and double-check your answers.',
+    ...(normalizedWordBank && normalizedWordBank.length > 0 ? { wordBank: normalizedWordBank } : {}),
+    rewardCoins:
+      typeof obj.rewardCoins === 'number' && Number.isFinite(obj.rewardCoins) && obj.rewardCoins >= 0
+        ? Math.min(50, Math.round(obj.rewardCoins))
+        : canonicalMode === 'harder'
+          ? 20
+          : 15,
+    sections: normalizedSections,
+  };
+}
+
+function tryParseBlueprintJson(
+  raw: string,
+  context?: {
+    sourceWorksheet: WorksheetDocument;
+    canonicalMode: CanonicalFollowUpMode;
+  }
+): { blueprint: WorksheetBlueprint | null; error?: string } {
   const trimmed = raw.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return { blueprint: null, error: 'Empty response' };
   const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(trimmed);
   const candidate = fenced ? fenced[1].trim() : trimmed;
   const start = candidate.indexOf('{');
   const end = candidate.lastIndexOf('}');
-  if (start === -1 || end <= start) return null;
+  if (start === -1 || end <= start) {
+    return { blueprint: null, error: 'No JSON object found in reply' };
+  }
   try {
     const parsed = JSON.parse(candidate.slice(start, end + 1));
-    const validated = WorksheetBlueprintSchema.safeParse(parsed);
-    return validated.success ? validated.data : null;
-  } catch {
-    return null;
+    const normalized = context ? normalizeLlmBlueprintCandidate(parsed, context) : parsed;
+    const validated = WorksheetBlueprintSchema.safeParse(normalized);
+    if (validated.success) {
+      return { blueprint: validated.data };
+    }
+    const issueSummary = validated.error.issues
+      .slice(0, 4)
+      .map((iss) => `${iss.path.join('.')}: ${iss.message}`)
+      .join('; ');
+    return { blueprint: null, error: `Schema validation failed: ${issueSummary}` };
+  } catch (err) {
+    return { blueprint: null, error: err instanceof Error ? err.message : 'JSON.parse failed' };
   }
+}
+
+export function buildFollowUpBlueprintPrompt(
+  input: GenerateAdaptiveFollowUpInput,
+  canonicalMode: CanonicalFollowUpMode
+): string {
+  const { sourceWorksheet, latestAttempt, childName, ageTheme, parentNote } = input;
+  const sourcePrompts = sourceWorksheet.fields
+    .slice(0, 14)
+    .map((f) => `#${f.index} (${f.kind}): ${f.promptSummary}`)
+    .join(' | ');
+
+  const modeGuidance =
+    canonicalMode === 'easier'
+      ? 'EASIER (Step Down & Scaffold): Reduce complexity by one developmental rung, include a helpful visualModel scaffold (e.g. integer_bars, ten_frame_pair, or word_bank_box), and use 5-8 approachable problems.'
+      : canonicalMode === 'harder'
+        ? 'HARDER (Level Up & Stretch): Step up one mastery rung in the same subject strand (e.g. two-digit regrouping with needsCarryBox:true and both carry_box + number_box fields, missing-addend equations, multi-state regional map with showCompassRose:true, or expanded vocabulary with 1 distractor word in wordBank), 6-10 problems.'
+        : 'SAME CHALLENGE (More Like This / Practice Twin): Keep the EXACT same grade level, skill, and layout structure as the source worksheet, but author 100% BRAND-NEW, ORIGINAL problems (never repeat source problems verbatim!).';
+
+  return [
+    'You are an expert K-3 curriculum designer generating a printable, fillable vector worksheet blueprint as strict JSON.',
+    'CRITICAL: Return ONLY a single valid JSON object. No markdown fences, no commentary, no greeting, no emojis outside text.',
+    'Do NOT return a generic canned example — invent fresh, original problems specifically adapted from the source worksheet below.',
+    '',
+    `TARGET MODE: ${modeGuidance}`,
+    `SOURCE WORKSHEET TITLE: "${sourceWorksheet.title}"`,
+    `SUBJECT: ${sourceWorksheet.subject} | GRADE BAND: ${sourceWorksheet.gradeBand} | SKILL TAG: ${sourceWorksheet.skillTag}`,
+    sourceWorksheet.wordBank && sourceWorksheet.wordBank.length > 0
+      ? `SOURCE WORD BANK: ${JSON.stringify(sourceWorksheet.wordBank)}`
+      : '',
+    sourcePrompts ? `SOURCE ITEMS: ${sourcePrompts}` : '',
+    childName ? `CHILD FIRST NAME: ${childName}` : '',
+    ageTheme ? `AGE TIER: ${ageTheme}` : '',
+    latestAttempt
+      ? `RECENT ATTEMPT: ${latestAttempt.correctCount}/${latestAttempt.autoGradableCount} correct. Missed: ${latestAttempt.missedPromptsSummary.join(', ') || 'none'}.`
+      : 'RECENT ATTEMPT: None yet (parent requested an immediate new worksheet version).',
+    parentNote ? `PARENT NOTE: ${parentNote}` : '',
+    '',
+    'REQUIRED JSON SCHEMA:',
+    '{',
+    '  "title": "Short creative worksheet title",',
+    '  "subtitle": "Short subtitle",',
+    '  "subject": "math" | "reading" | "geography" | "science" | "writing",',
+    '  "gradeBand": "K" | "1" | "2" | "3",',
+    '  "skillTag": "snake_case_skill_tag",',
+    `  "challengeMode": "${canonicalMode}",`,
+    '  "pedagogicalRationale": "1 sentence explaining how this worksheet adapts the source for the child",',
+    '  "instructions": "1 short child-friendly direction sentence",',
+    '  "wordBank": ["optional", "array", "for vocab/geography/phonics"],',
+    `  "rewardCoins": ${canonicalMode === 'harder' ? 20 : 15},`,
+    '  "sections": [',
+    '    {',
+    '      "heading": "Part A — Section Heading",',
+    '      "visualModel": {',
+    '        "kind": "ten_frame_pair" | "integer_bars" | "number_line_hops" | "base_ten_regroup" | "analog_clock" | "fraction_bars" | "word_bank_box" | "state_map_callouts",',
+    '        "caption": "Short diagram caption",',
+    '        "// ten_frame_pair or integer_bars": "firstCount (0-20), secondCount (0-20)",',
+    '        "// number_line_hops": "min, max, step, startAt, hops: [{delta, label}]",',
+    '        "// base_ten_regroup": "tensA, onesA, tensB, onesB",',
+    '        "// word_bank_box": "words: [string]",',
+    '        "// state_map_callouts": "stateName, regionTitle, showCompassRose (bool), mapVariant (\'single_state\'|\'multi_state_region\'), neighborLabels: [string]"',
+    '      },',
+    '      "items": [',
+    '        {',
+    '          "id": "s1_i1",',
+    '          "number": 1,',
+    '          "layout": "horizontal_equation" | "vertical_regroup_arithmetic" | "word_problem_choices" | "phonics_fill_chunk" | "inline_sentence_blank" | "map_callout_label" | "short_response_ruled",',
+    '          "promptText": "Problem text (for inline_sentence_blank include _____ where the blank goes; for vertical_regroup_arithmetic include topOperand, bottomOperand, operator, needsCarryBox)",',
+    '          "topOperand": 7,',
+    '          "bottomOperand": 5,',
+    '          "operator": "+" | "-" | "x",',
+    '          "needsCarryBox": false,',
+    '          "fields": [',
+    '            { "id": "q1", "kind": "number_box" | "carry_box" | "text_line" | "multiline_notes" | "choice_bubble", "promptSummary": "Short label for tutor" }',
+    '          ],',
+    '          "answerKeys": [',
+    '            { "fieldId": "q1", "acceptedAnswers": ["12"], "gradingMode": "exact_number" | "normalized_text" | "choice_id" | "parent_rubric", "socraticHintSeeds": ["Hint 1", "Hint 2", "Hint 3"] }',
+    '          ]',
+    '        }',
+    '      ]',
+    '    }',
+    '  ]',
+    '}',
+    'RULES: Every item must have at least 1 field and matching answerKeys. For math vertical_regroup_arithmetic, omit carry_box unless needsCarryBox is true (when true, include a carry_box field first and number_box field second). Verify all arithmetic answers are 100% mathematically correct!',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
 }
 
 /**
@@ -2551,44 +2958,38 @@ function tryParseBlueprintJson(raw: string): WorksheetBlueprint | null {
 export async function generateAdaptiveFollowUpBlueprint(
   input: GenerateAdaptiveFollowUpInput
 ): Promise<{ blueprint: WorksheetBlueprint; engine: 'grokbot' | 'blueprint' }> {
-  const { sourceWorksheet, latestAttempt, childName, ageTheme, parentNote, grokbotRunner } = input;
+  const { sourceWorksheet, latestAttempt, parentNote, grokbotRunner } = input;
   const canonicalMode = normalizeFollowUpMode(input.mode);
 
   if (grokbotRunner) {
-    const prompt = [
-      'Return ONLY valid JSON matching WorksheetBlueprintSchema (no prose, no markdown outside JSON).',
-      `Mode: ${canonicalMode} (easier = step down & scaffold, same_challenge = practice twin matching source structure, harder = level up & stretch).`,
-      `Source worksheet: "${sourceWorksheet.title}" (subject: ${sourceWorksheet.subject}, gradeBand: ${sourceWorksheet.gradeBand}, skillTag: ${sourceWorksheet.skillTag}).`,
-      sourceWorksheet.wordBank && sourceWorksheet.wordBank.length > 0
-        ? `Source Word Bank: ${sourceWorksheet.wordBank.join(', ')}.`
-        : '',
-      childName ? `Child first name: ${childName}.` : '',
-      ageTheme ? `Age theme: ${ageTheme}.` : '',
-      latestAttempt
-        ? `Attempt score: ${latestAttempt.correctCount}/${latestAttempt.autoGradableCount}. Missed prompts: ${latestAttempt.missedPromptsSummary.join(', ') || 'none'}. Hints by field: ${JSON.stringify(latestAttempt.hintsByField)}.`
-        : 'No attempt yet; base on source worksheet.',
-      parentNote ? `Parent instruction: ${parentNote}.` : '',
-      'Include crisp visualModel (integer_bars, ten_frame_pair, number_line_hops, base_ten_regroup, word_bank_box, or state_map_callouts) and 3-rung socraticHintSeeds per answer key.',
-    ]
-      .filter(Boolean)
-      .join('\n');
+    const prompt = buildFollowUpBlueprintPrompt(input, canonicalMode);
 
     try {
       const raw = await grokbotRunner(prompt);
       if (raw) {
-        const parsed = tryParseBlueprintJson(raw);
-        if (parsed) {
+        const parsed = tryParseBlueprintJson(raw, { sourceWorksheet, canonicalMode });
+        if (parsed.blueprint) {
+          console.info(
+            `[worksheet-grokbot] Generated live GrokBot blueprint "${parsed.blueprint.title}" (mode=${canonicalMode}, sections=${parsed.blueprint.sections.length})`
+          );
           return {
             blueprint: {
-              ...parsed,
-              challengeMode: normalizeFollowUpMode(parsed.challengeMode),
+              ...parsed.blueprint,
+              challengeMode: normalizeFollowUpMode(parsed.blueprint.challengeMode),
             },
             engine: 'grokbot',
           };
         }
+        console.warn(
+          `[worksheet-grokbot] Falling back to offline template (parse error: ${parsed.error}; rawPreview=${raw.slice(0, 180).replace(/\s+/g, ' ')})`
+        );
+      } else {
+        console.warn('[worksheet-grokbot] Falling back to offline template (grokbotRunner returned null/empty)');
       }
-    } catch {
-      // Fall through cleanly to deterministic procedural generator
+    } catch (err) {
+      console.warn(
+        `[worksheet-grokbot] Falling back to offline template (runner threw: ${err instanceof Error ? err.message : String(err)})`
+      );
     }
   }
 

@@ -81,7 +81,7 @@ const FALLBACK_WORD_BANK = ['suddenly', 'whispered', 'glowing'];
 function extractMarginSeed(cmd: CanvasMcpCommand): MarginSeedCardData {
   const args = cmd.args && typeof cmd.args === 'object' ? cmd.args : {};
   const questionCandidate =
-    [args.question, args.curiosityQuestion, args.prompt, args.seed, args.note, cmd.spokenHint].find(
+    [args.promptQuestion, args.question, args.curiosityQuestion, args.prompt, args.seed, args.note, cmd.spokenHint].find(
       (v) => typeof v === 'string' && v.trim().length > 0
     ) as string | undefined;
   const rawBank =
@@ -456,6 +456,7 @@ export const StoryWriter: React.FC<{
     try {
       const res = await askKidMcpCoPilot({
         appSlug: 'story-writer',
+        prompt: 'Give me a fresh story seed idea and spelling helper words',
         nudge: true,
         hintAttemptCount: attempt,
         state: {

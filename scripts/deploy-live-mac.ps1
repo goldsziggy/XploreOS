@@ -53,6 +53,9 @@ try {
     New-Item -ItemType Directory -Force -Path "$stageDir\agent\assets" | Out-Null
     Copy-Item -Recurse -Force "packages\xploreos-agent\assets\ocr" "$stageDir\agent\assets\ocr"
   }
+  if (Test-Path "packages\xploreos-agent\scripts") {
+    Copy-Item -Recurse -Force "packages\xploreos-agent\scripts" "$stageDir\agent\scripts"
+  }
   Copy-Item -Recurse -Force "packages\shared\dist" "$stageDir\shared\dist"
   Copy-Item -Force "packages\shared\package.json" "$stageDir\shared\package.json"
   Copy-Item -Recurse -Force "packages\xploreos-agent\node_modules\grok-bot-cli\dist" "$stageDir\grok-bot-cli\dist"

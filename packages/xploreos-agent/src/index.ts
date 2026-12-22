@@ -1800,16 +1800,16 @@ const worksheetService = new WorksheetStoreService({
       return { awarded: coins, balance };
     }),
   runGrokbotJson: async (prompt) => {
-    const cfg = grokbotBridge.getPublicConfig();
-    if (!cfg.enabled || cfg.mode !== 'live' || cfg.connectionStatus !== 'connected') {
+    const res = await grokbotBridge.runStructuredParentPrompt({
+      profileId: sessionChildId,
+      prompt,
+      timeoutMs: 45_000,
+    });
+    if (!res.ok) {
+      console.warn(`[worksheet-grokbot] runStructuredParentPrompt failed (${res.engineUsed}, ${res.durationMs}ms): ${res.error ?? 'unknown'}`);
       return null;
     }
-    const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000));
-    const call = grokbotBridge
-      .sendParentTestPrompt({ profileId: sessionChildId, prompt })
-      .then((res) => (res.ok && res.reply ? res.reply : null))
-      .catch(() => null);
-    return Promise.race([call, timer]);
+    return res.rawReply;
   },
 });
 
@@ -1849,7 +1849,7 @@ const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
     ]
       .filter(Boolean)
       .join(' ');
-    const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000));
+    const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), 14_000));
     const call = grokbotBridge
       .sendParentTestPrompt({ profileId, prompt: socraticPrompt, hintAttemptCount })
       .then((res) => (res.ok && res.reply ? res.reply : null))

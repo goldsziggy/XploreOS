@@ -687,3 +687,83 @@ test('v0.8.1 3-tier Geography/Vocabulary engine + store/routes/MCP: wordBank pre
     await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
 });
+
+test('v0.8.1 live GrokBot JSON blueprint normalizer parses fenced & relaxed LLM JSON into engine=grokbot', async () => {
+  const source: WorksheetDocument = {
+    id: 'ws-live-norm',
+    childId: 'child-explorer',
+    title: 'Math-U-See 15D',
+    subject: 'math',
+    gradeBand: '1',
+    skillTag: 'addition_15d',
+    sourceType: 'camera_upload',
+    pageCount: 1,
+    deskRelativePath: 'School/15D.pdf',
+    rewardCoins: 15,
+    status: 'submitted',
+    fields: [],
+    savedValues: {},
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+
+  // Simulated real LLM output with markdown fences, missing optional ids/tokens/gradingMode,
+  // scalar numeric answer, and 1 hint seed (should normalize cleanly instead of falling back!)
+  const simulatedLlmReply = [
+    'Here is your worksheet JSON:',
+    '```json',
+    JSON.stringify({
+      title: 'Starlight Harbor Sums — Custom GrokBot Edition',
+      subject: 'math',
+      gradeBand: '1st',
+      skillTag: 'bridging_ten_custom',
+      challengeMode: 'same_challenge',
+      pedagogicalRationale: 'Original GrokBot practice twin targeting 8+7 and round hundreds.',
+      instructions: 'Add carefully and write each sum in the box!',
+      sections: [
+        {
+          heading: 'Part A — Harbor Vertical Sums',
+          visualModel: { kind: 'ten_frame_pair', firstCount: 8, secondCount: 5, caption: 'Bridge to 10' },
+          items: [
+            {
+              layout: 'vertical_regroup_arithmetic',
+              promptText: '8 + 5',
+              topOperand: 8,
+              bottomOperand: 5,
+              operator: '+',
+              needsCarryBox: false,
+              fields: [{ kind: 'number_box', promptSummary: '8 + 5' }],
+              answerKeys: [{ answer: 13, socraticHintSeeds: ['How many does 8 need to make 10?'] }],
+            },
+            {
+              layout: 'horizontal_equation',
+              promptText: '300 + 400 = ____',
+              fields: [{ kind: 'number_box', promptSummary: '300 + 400' }],
+              answerKeys: [{ expectedAnswer: '700' }],
+            },
+          ],
+        },
+      ],
+    }),
+    '```',
+  ].join('\n');
+
+  const res = await generateAdaptiveFollowUpBlueprint({
+    sourceWorksheet: source,
+    mode: 'same_challenge',
+    childName: 'Leo',
+    grokbotRunner: async () => simulatedLlmReply,
+  });
+
+  assert.equal(res.engine, 'grokbot');
+  assert.equal(res.blueprint.title, 'Starlight Harbor Sums — Custom GrokBot Edition');
+  assert.equal(res.blueprint.gradeBand, '1');
+  assert.equal(res.blueprint.sections[0].items.length, 2);
+  assert.deepEqual(res.blueprint.sections[0].items[0].answerKeys[0].acceptedAnswers, ['13']);
+  assert.equal(res.blueprint.sections[0].items[0].answerKeys[0].socraticHintSeeds?.length, 3);
+  assert.deepEqual(res.blueprint.sections[0].items[1].answerKeys[0].acceptedAnswers, ['700']);
+
+  const compiled = await compileBlueprintWorksheetPdf({ blueprint: res.blueprint, childName: 'Leo' });
+  assert.equal(compiled.fields.length, 2);
+  assert.equal(compiled.answerKey.length, 2);
+});

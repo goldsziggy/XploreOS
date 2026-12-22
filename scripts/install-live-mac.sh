@@ -814,6 +814,14 @@ echo "[deploy] Checking gbot doctor..."
 /usr/local/bin/gbot doctor --json || true
 echo "[deploy] Checking gbot bots list..."
 /usr/local/bin/gbot bots list --json || true
+if [[ "${2:-}" == "--verify-live-worksheet" || "${XPLOREOS_VERIFY_LIVE_WORKSHEET:-0}" == "1" ]]; then
+  if [[ -f "${INSTALL_ROOT}/agent/scripts/verify-live-grokbot-worksheet.mjs" ]]; then
+    echo "[deploy] Running live GrokBot worksheet blueprint verification..."
+    XDG_CONFIG_HOME="/var/lib/xploreos/grokbot-profile" \
+      XPLOREOS_GROKBOT_PROFILE_DIR="/var/lib/xploreos/grokbot-profile" \
+      /usr/bin/node "${INSTALL_ROOT}/agent/scripts/verify-live-grokbot-worksheet.mjs"
+  fi
+fi
 echo "[deploy] Verifying UID kid WAN air-gap..."
 su -s /bin/sh kid -c 'curl -fsS --connect-timeout 2 -m 3 https://1.1.1.1 >/dev/null 2>&1' && echo '[deploy] WARN: kid WAN reachable!' || echo '[deploy] OK: UID kid WAN blocked by nftables'
 echo "[deploy] DONE"
