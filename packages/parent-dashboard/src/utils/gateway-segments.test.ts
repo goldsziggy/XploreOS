@@ -53,7 +53,8 @@ describe('XploreOS v0.9 Parent Gateway <= 3 fixed segments invariant', () => {
     assert.equal(askPivots.includes('guardrails'), false);
 
     const schoolPivots = GATEWAY_TILE_META['today-school'].pivots.map((p) => p.id);
-    assert.deepEqual(schoolPivots, ['today', 'worksheet_lab', 'plan_records']);
+    assert.deepEqual(schoolPivots, ['today', 'catalog_compass', 'worksheet_lab']);
+    assert.equal(GATEWAY_TILE_META['today-school'].title, 'Education & Today');
 
     const macPivots = GATEWAY_TILE_META['mac-tailscale'].pivots.map((p) => p.id);
     assert.deepEqual(macPivots, ['hardware_fans', 'remote_access', 'logs_cli']);
@@ -82,11 +83,15 @@ describe('XploreOS v0.9 Parent Gateway <= 3 fixed segments invariant', () => {
     });
     assert.deepEqual(parseGatewayHash('#tile=today-school&tab=store'), {
       tileId: 'today-school',
-      tab: 'plan_records',
+      tab: 'catalog_compass',
     });
     assert.deepEqual(parseGatewayHash('#tile=today-school&tab=records'), {
       tileId: 'today-school',
-      tab: 'plan_records',
+      tab: 'catalog_compass',
+    });
+    assert.deepEqual(parseGatewayHash('#tile=today-school&tab=plan_records'), {
+      tileId: 'today-school',
+      tab: 'catalog_compass',
     });
 
     assert.deepEqual(parseGatewayHash('#tile=ask-compass&tab=terminal'), {

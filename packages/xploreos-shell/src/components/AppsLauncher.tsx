@@ -4,6 +4,7 @@ import {
   ArrowRight,
   FileText,
   Gamepad2,
+  GraduationCap,
   PackageOpen,
   Presentation,
   Sparkles,
@@ -24,6 +25,7 @@ export interface AppsLauncherProps {
   onLaunch: (app: AppManifest) => void;
   onOpenOfficeApp?: (appId: OfficeAppId) => void;
   onOpenGamesLibrary?: () => void;
+  onOpenEducationCenter?: () => void;
 }
 
 const FILTER_TABS: Array<{ id: AppsFilter; label: string }> = [
@@ -204,6 +206,7 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
   onLaunch,
   onOpenOfficeApp,
   onOpenGamesLibrary,
+  onOpenEducationCenter,
 }) => {
   // Keep Play games inside the dedicated 3D Games Library so the App Store focuses cleanly on Apps, Office & Learning.
   const playApps = apps.filter((app) => app.economyTier === 'play');
@@ -595,6 +598,114 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                     alignContent: 'start',
                   }}
                 >
+                  {onOpenEducationCenter && (filter === 'all' || filter === 'learn') && (
+                    <button
+                      type="button"
+                      data-testid="launchpad-card-education-center"
+                      className="xploreos-app-card"
+                      onMouseEnter={() => uiSfx.hoverPop()}
+                      onClick={() => {
+                        uiSfx.clickThunk();
+                        onOpenEducationCenter();
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '100%',
+                          aspectRatio: '16 / 10',
+                          flexShrink: 0,
+                          background: 'linear-gradient(135deg, #0F3D3E 0%, #115E59 55%, #0D9488 100%)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          position: 'relative',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 58,
+                            height: 58,
+                            borderRadius: 16,
+                            background: 'rgba(15, 23, 42, 0.45)',
+                            border: '1.5px solid rgba(153, 246, 228, 0.55)',
+                            color: '#99F6E4',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <GraduationCap size={30} strokeWidth={1.9} />
+                        </div>
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            letterSpacing: '0.04em',
+                            textTransform: 'uppercase',
+                            background: 'rgba(15, 23, 42, 0.72)',
+                            color: '#CCFBF1',
+                          }}
+                        >
+                          School
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          padding: '11px 10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 8,
+                          flex: 1,
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center', width: '100%' }}>
+                          <div
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 700,
+                              color: 'var(--xplore-text-primary)',
+                              lineHeight: 1.25,
+                              textAlign: 'center',
+                            }}
+                          >
+                            Education Center
+                          </div>
+                          <div
+                            style={{
+                              fontSize: 11,
+                              fontWeight: 500,
+                              color: 'var(--xplore-text-muted)',
+                              lineHeight: 1.3,
+                              textAlign: 'center',
+                            }}
+                          >
+                            Grades, subjects, worksheets &amp; Compass practice
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '3px 11px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            background: 'rgba(16, 185, 129, 0.14)',
+                            border: '1px solid var(--xplore-semantic-ok)',
+                            color: 'var(--xplore-semantic-ok)',
+                          }}
+                        >
+                          Grades · Practice
+                        </span>
+                      </div>
+                    </button>
+                  )}
                   {filteredCatalogApps.map((card) => {
                     const coverSrc = resolveLoopbackUrl(card.iconUrl || '/assets/icon-launchpad.jpg');
                     const earn = card.earnCoinsPer15Min || 15;

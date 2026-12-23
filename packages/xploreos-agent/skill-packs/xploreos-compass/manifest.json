@@ -57,6 +57,15 @@
       "plane": "mcp:parent_store",
       "locked": false,
       "defaultEnabled": true
+    },
+    {
+      "id": "07-education-center-practice",
+      "filename": "07-education-center-practice.md",
+      "title": "Education Center & Honors Practice Guardrails",
+      "summary": "Enforces the 4-layer Compass directive hierarchy (System Honors Pedagogy -> Immutable Parent Subject Curation -> Error Telemetry -> Sanitized Kid Flavor Twist) and offline practice compilation.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
     }
   ]
 }

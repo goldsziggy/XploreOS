@@ -1,6 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import type { ScheduleMutationDiff } from '@xploreos/shared';
-import { ArrowRight, Check, X, Zap } from 'lucide-react';
+import { ArrowRight, Check, Mic, X, Zap } from 'lucide-react';
 import {
   getStagedProposal,
   normalizeMcpCall,
@@ -67,6 +67,91 @@ export const McpActionPreviewCard: React.FC<McpActionPreviewCardProps> = ({
   const weeks = proposal.affectedWeeks ?? [];
   const courses = proposal.coursesAffected ?? [];
   const target = childName?.trim() || 'your explorer';
+  const rawDiffLines = proposal.details?.diffLines;
+  const diffLines = Array.isArray(rawDiffLines)
+    ? rawDiffLines.map((line) => String(line)).filter(Boolean)
+    : [];
+  const isEducationCuration =
+    proposal.actionKind === 'education_curation' || diffLines.length > 0;
+  const triggeredQuote =
+    typeof proposal.details?.commandText === 'string' && proposal.details.commandText.trim()
+      ? proposal.details.commandText.trim()
+      : proposal.summary;
+
+  if (isEducationCuration) {
+    return (
+      <section
+        className={`cur-mcp-card edu-mcp-diff-sheet ${variant === 'dock' ? 'is-dock' : ''}`}
+        data-testid="mcp-diff-card"
+        role="region"
+        aria-live="polite"
+        aria-label="Compass MCP action preview"
+      >
+        <div className="edu-mcp-handle" aria-hidden="true" />
+        <div className="cur-mcp-head edu-mcp-head">
+          <span className="cur-mcp-kicker">
+            <img
+              src="/assets/branding/xploreos-compass-ring.svg"
+              alt=""
+              width={16}
+              height={16}
+              aria-hidden="true"
+              className="cur-mcp-compass-icon"
+            />
+            <span aria-hidden="true">🧭</span>
+            COMPASS MCP ACTION PREVIEW
+          </span>
+          <span className="edu-mcp-live-dot" aria-label="Ready to apply" />
+        </div>
+
+        <div className="edu-mcp-trigger-quote" data-testid="mcp-diff-quote">
+          <Mic size={14} className="edu-mcp-trigger-icon" />
+          <span>Triggered by: &ldquo;{triggeredQuote}&rdquo;</span>
+        </div>
+
+        <div className="edu-mcp-diff-block" data-testid="mcp-diff-lines">
+          {diffLines.length > 0 ? (
+            diffLines.map((line, idx) => (
+              <div key={`${line}-${idx}`} className="edu-mcp-diff-line">
+                {line}
+              </div>
+            ))
+          ) : (
+            <div className="edu-mcp-diff-line">[+] {proposal.summary}</div>
+          )}
+        </div>
+
+        {error && (
+          <div className="alert-banner alert-crimson" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="cur-mcp-actions edu-mcp-actions-pair">
+          <button
+            type="button"
+            className="ts09-tactile-btn ts09-btn-emerald edu-mcp-apply-btn"
+            data-testid="mcp-apply-changes-btn"
+            disabled={!pending || busy || !connected}
+            onClick={onApply}
+          >
+            <Check size={15} />
+            <span>{busy ? 'Applying…' : 'Apply Changes'}</span>
+          </button>
+          <button
+            type="button"
+            className="ts09-tactile-btn ts09-btn-surface edu-mcp-cancel-btn"
+            data-testid="mcp-cancel-btn"
+            disabled={busy}
+            onClick={onCancel}
+          >
+            <X size={15} />
+            <span>Cancel</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section

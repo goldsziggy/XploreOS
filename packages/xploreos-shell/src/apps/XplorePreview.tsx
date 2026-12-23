@@ -34,7 +34,16 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
-import { AGENT_HTTP, agentFetch, speakText, startDictation, stopAllSpeech, stopDictation } from '../utils/api';
+import {
+  AGENT_HTTP,
+  agentFetch,
+  speakText,
+  startDictation,
+  stopAllSpeech,
+  stopDictation,
+  submitWorksheet,
+  type WorksheetPracticeResult,
+} from '../utils/api';
 import { askKidMcpCoPilot, postKidCanvasState } from '../utils/curriculum-api';
 import { uiSfx } from '../utils/sound-fx';
 import '../styles/xplore-preview.css';
@@ -92,6 +101,7 @@ export interface XplorePreviewProps {
   mcpLive?: boolean;
   onTitleChange?: (title: string) => void;
   onOpenFinder?: (folder?: 'School' | 'My Stories') => void;
+  onOpenEducationCenter?: (opts?: { focusPractice?: boolean; refresh?: boolean }) => void;
   onWorksheetUpdated?: () => void;
   onCoinsUpdated?: (newBalance: number, delta: number, note?: string) => void;
   onClose?: () => void;
@@ -603,6 +613,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     mcpLive = false,
     onTitleChange,
     onOpenFinder,
+    onOpenEducationCenter,
     onWorksheetUpdated,
     onCoinsUpdated,
     onClose,
@@ -638,6 +649,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     const [saving, setSaving] = useState<boolean>(false);
     const [submitting, setSubmitting] = useState<boolean>(false);
     const [submittedBadge, setSubmittedBadge] = useState<boolean>(false);
+    const [practiceScorecard, setPracticeScorecard] = useState<WorksheetPracticeResult | null>(null);
     const [toastMsg, setToastMsg] = useState<string | null>(null);
 
     // Compass Co-Pilot & Voice state
@@ -766,11 +778,21 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       }
     }, [dictation, localTalking]);
 
-    // Update MacWindow title
+    // Update MacWindow title (Mock 38: append `(Kid Practice)` when origin === 'kid_practice')
     useEffect(() => {
-      const base = docFilename || (worksheet?.deskRelativePath ? worksheet.deskRelativePath.split('/').pop() : '') || worksheet?.title || '';
-      onTitleChange?.(base ? `${base} — XplorePreview` : 'XplorePreview');
-    }, [docFilename, worksheet?.deskRelativePath, worksheet?.title, onTitleChange]);
+      const base =
+        docFilename ||
+        (worksheet?.deskRelativePath ? worksheet.deskRelativePath.split('/').pop() : '') ||
+        worksheet?.title ||
+        '';
+      const suffix =
+        worksheet?.origin === 'kid_practice'
+          ? ' (Kid Practice)'
+          : worksheet?.origin === 'subject_shelf'
+            ? ' (Practice Shelf)'
+            : '';
+      onTitleChange?.(base ? `${base} — XplorePreview${suffix}` : `XplorePreview${suffix}`);
+    }, [docFilename, worksheet?.deskRelativePath, worksheet?.origin, worksheet?.title, onTitleChange]);
 
     // Measure stage width for Fit zoom
     useEffect(() => {
@@ -836,6 +858,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       setValues(linkedWorksheet?.savedValues ? { ...linkedWorksheet.savedValues } : {});
       setScratchByPage(linkedWorksheet?.scratchworkDataUrls ? { ...linkedWorksheet.scratchworkDataUrls } : {});
       setSubmittedBadge(linkedWorksheet?.status === 'submitted' || linkedWorksheet?.status === 'approved');
+      setPracticeScorecard(null);
       setUndoStack([]);
       setPulsingField(null);
       setScaffoldCard(null);
@@ -1165,9 +1188,10 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     const handleTurnIn = useCallback(async () => {
       const ws = worksheetRef.current;
       if (!ws || submitting) {
-        if (!ws) onNotify('Open an assigned worksheet from Today or School to turn it in.');
+        if (!ws) onNotify('Open an assigned worksheet from Today, Education Center, or School to turn it in.');
         return;
       }
+      const isPracticeOrigin = ws.origin === 'kid_practice' || ws.origin === 'subject_shelf';
       setSubmitting(true);
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
@@ -1179,26 +1203,69 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       }
       const elapsedSeconds = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
       try {
-        const res = await agentFetch(`${AGENT_HTTP}/api/kid/worksheets/${encodeURIComponent(ws.id)}/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            savedValues: valuesRef.current,
-            scratchworkDataUrls: scratchRef.current,
-            elapsedSeconds,
-          }),
+        const json = await submitWorksheet(ws.id, {
+          savedValues: valuesRef.current,
+          scratchworkDataUrls: scratchRef.current,
+          elapsedSeconds,
         });
-        if (res.ok) {
-          const json = (await res.json()) as {
-            ok?: boolean;
-            worksheet?: WorksheetDocument;
-            stagedForReview?: boolean;
-            rewardCoins?: number;
-            balance?: number;
-          };
+        if (json.ok) {
           if (json.worksheet) setWorksheet(json.worksheet);
           setSubmittedBadge(true);
           dirtyRef.current = false;
+
+          if (ws.origin === 'kid_practice' || json.practiceResult) {
+            const totalCount =
+              json.practiceResult?.totalCount ?? Math.max(1, allFieldsRef.current.length);
+            const filledNow = allFieldsRef.current.filter(
+              (f) => (valuesRef.current[f.id] ?? '').trim().length > 0
+            ).length;
+            const correctCount = json.practiceResult?.correctCount ?? filledNow;
+            const scorePct =
+              json.practiceResult?.scorePct ??
+              Math.round((correctCount / Math.max(1, totalCount)) * 100);
+            const bonusCoinsGranted =
+              json.practiceResult?.bonusCoinsGranted ??
+              (ws.rewardCoins > 0 ? ws.rewardCoins : 0);
+            const balance = json.practiceResult?.balance ?? json.balance;
+            const practiceQuota = json.practiceResult?.practiceQuota ?? {
+              dateKey: new Date().toISOString().slice(0, 10),
+              bonusEarnedCount: bonusCoinsGranted > 0 ? 1 : 2,
+              dailyBonusMaxCount: 2,
+              bonusCoinsPerSheet: 5,
+              remainingBonusSheets: bonusCoinsGranted > 0 ? 1 : 0,
+            };
+
+            setPracticeScorecard({
+              correctCount,
+              totalCount,
+              scorePct,
+              bonusCoinsGranted,
+              balance,
+              practiceQuota,
+            });
+
+            if (bonusCoinsGranted > 0) {
+              uiSfx.coinMintFanfare();
+              showLocalToast(`Practice complete! +${bonusCoinsGranted} Bonus Coins`, 3400);
+              if (typeof balance === 'number') {
+                onCoinsUpdated?.(balance, bonusCoinsGranted, `${ws.title} Practice`);
+              }
+            } else {
+              uiSfx.windowSnap();
+              showLocalToast(`Practice complete! ${correctCount}/${totalCount} Correct`, 3200);
+            }
+            onWorksheetUpdated?.();
+            return;
+          }
+
+          if (isPracticeOrigin) {
+            uiSfx.windowSnap();
+            showLocalToast('Practice sheet finished! Nice work!', 3000);
+            onNotify(`Finished ${ws.title}!`);
+            onWorksheetUpdated?.();
+            return;
+          }
+
           uiSfx.coinMintFanfare();
           const reward = json.rewardCoins ?? ws.rewardCoins ?? 15;
           showLocalToast(`Turned in! +${reward} Coins on review`, 3400);
@@ -1215,7 +1282,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
         setSubmitting(false);
       }
       uiSfx.lockedRattle();
-      onNotify('Could not turn in right now — your answers are saved safely!');
+      onNotify('Could not finish right now — your answers are saved safely!');
     }, [onCoinsUpdated, onNotify, onWorksheetUpdated, showLocalToast, submitting]);
 
     // ---------------- Field Value Mutations & Undo ----------------
@@ -1913,6 +1980,8 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
 
     const zoomDisplayPct = Math.round(effectiveScale * 100);
     const rewardCoins = worksheet?.rewardCoins ?? 15;
+    const isKidPractice = worksheet?.origin === 'kid_practice';
+    const isSubjectShelf = worksheet?.origin === 'subject_shelf';
     const isMathWorksheet = (worksheet?.subject ?? 'math').toLowerCase() === 'math';
 
     return (
@@ -2080,21 +2149,48 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
               <span>{saving ? 'Saving…' : 'Save'}</span>
             </button>
 
+            {isKidPractice && (
+              <span className="xpv-origin-pill" data-testid="preview-kid-practice-badge">
+                Kid Practice
+              </span>
+            )}
+            {isSubjectShelf && (
+              <span className="xpv-origin-pill" data-testid="preview-practice-shelf-badge">
+                Practice Shelf
+              </span>
+            )}
+
             {worksheet && (
               <button
                 type="button"
                 data-testid="preview-turn-in-btn"
-                className={`xpv-btn ${submittedBadge ? 'is-submitted' : 'is-turnin'}`}
+                className={`xpv-btn ${submittedBadge ? 'is-submitted' : isKidPractice ? 'is-practice-finish' : 'is-turnin'}`}
                 disabled={submitting}
                 onClick={() => void handleTurnIn()}
               >
                 <CheckCircle2 size={15} />
                 <span>
-                  {submitting
-                    ? 'Turning In…'
-                    : submittedBadge
-                      ? 'Turned In ✓'
-                      : `Turn In · +${rewardCoins} Coins`}
+                  {isKidPractice
+                    ? submitting
+                      ? 'Finishing…'
+                      : submittedBadge
+                        ? 'Practice Done ✓'
+                        : rewardCoins > 0
+                          ? `Finish Practice · +${rewardCoins} Bonus Coins`
+                          : 'Finish Practice · Just for Fun'
+                    : isSubjectShelf
+                      ? submitting
+                        ? 'Finishing…'
+                        : submittedBadge
+                          ? 'Practice Done ✓'
+                          : rewardCoins > 0
+                            ? `Finish Practice · +${rewardCoins} Coins`
+                            : 'Finish Practice'
+                      : submitting
+                        ? 'Turning In…'
+                        : submittedBadge
+                          ? 'Turned In ✓'
+                          : `Turn In · +${rewardCoins} Coins`}
                 </span>
               </button>
             )}
@@ -2204,6 +2300,77 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
             <div className="xpv-toast" role="status" data-testid="preview-toast">
               <Sparkles size={14} />
               <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {/* Celebratory Kid Practice Instant Scorecard Modal */}
+          {practiceScorecard && (
+            <div
+              className="xpv-scorecard-backdrop"
+              data-testid="preview-practice-scorecard"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Practice Complete Scorecard"
+            >
+              <div className="xpv-scorecard-modal">
+                <button
+                  type="button"
+                  className="xpv-scorecard-close"
+                  aria-label="Close scorecard"
+                  onClick={() => {
+                    uiSfx.clickThunk();
+                    setPracticeScorecard(null);
+                  }}
+                >
+                  <X size={15} />
+                </button>
+
+                <div className="xpv-scorecard-badge">
+                  <Sparkles size={22} />
+                </div>
+
+                <h3 className="xpv-scorecard-heading" data-testid="preview-scorecard-score">
+                  {practiceScorecard.correctCount}/{practiceScorecard.totalCount} Correct!
+                </h3>
+                <div className="xpv-scorecard-pct">{practiceScorecard.scorePct}% Score</div>
+
+                <div
+                  className={`xpv-scorecard-reward ${practiceScorecard.bonusCoinsGranted > 0 ? 'has-coins' : ''}`}
+                  data-testid="preview-scorecard-coins"
+                >
+                  {practiceScorecard.bonusCoinsGranted > 0
+                    ? `+${practiceScorecard.bonusCoinsGranted} Bonus Coins added to Piggy Bank!`
+                    : `Great practice! (${practiceScorecard.practiceQuota.dailyBonusMaxCount}/${practiceScorecard.practiceQuota.dailyBonusMaxCount} daily bonus already earned today)`}
+                </div>
+
+                <div className="xpv-scorecard-actions">
+                  <button
+                    type="button"
+                    data-testid="preview-scorecard-make-another"
+                    className="xpv-btn is-practice-finish"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setPracticeScorecard(null);
+                      onOpenEducationCenter?.({ focusPractice: true, refresh: true });
+                    }}
+                  >
+                    <Sparkles size={14} />
+                    <span>Make Another Practice</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="preview-scorecard-back-edu"
+                    className="xpv-btn"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setPracticeScorecard(null);
+                      onOpenEducationCenter?.({ focusPractice: false, refresh: true });
+                    }}
+                  >
+                    <span>Back to Education Center</span>
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 

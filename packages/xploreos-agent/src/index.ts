@@ -101,6 +101,8 @@ import { ensureHomeschoolSchema, readTodayChecklistSummary, type ChecklistPay } 
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
 import { ensureWorksheetSchema, WorksheetStoreService } from './services/worksheet-store.js';
 import { registerWorksheetRoutes } from './services/worksheet-routes.js';
+import { ensureEducationCenterSchema } from './services/education-catalog.js';
+import { registerEducationRoutes } from './services/education-routes.js';
 import {
   applyProposal,
   buildPlan,
@@ -120,7 +122,11 @@ import {
   type CustomCourseInput,
 } from './services/curriculum-store.js';
 import { importBundledFixturePdf, importTimberdoodlePdf } from './services/curriculum-pdf-importer.js';
-import { CurriculumMcpHost, KID_TUTOR_TOOLS } from './services/curriculum-mcp.js';
+import {
+  CurriculumMcpHost,
+  KID_TUTOR_TOOLS,
+  applyStagedProposal,
+} from './services/curriculum-mcp.js';
 import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
@@ -374,6 +380,7 @@ ensureHomeschoolSchema(sqlite);
 ensureCurriculumSchema(sqlite);
 ensureCompassConfigSchema(sqlite);
 ensureWorksheetSchema(sqlite);
+ensureEducationCenterSchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -614,6 +621,7 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'MCP_PROPOSAL_UPDATED',
   'WORKSHEET_UPDATED',
   'WORKSHEET_PROGRESS',
+  'EDUCATION_CENTER_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -5038,9 +5046,40 @@ registerWorksheetRoutes({
   sqlite,
   deskFs,
   worksheetService,
+  curriculumMcp,
   sessionChild: () => sessionChildId,
   isChild: (id) => isChildId(sqlite, id),
   requireParent,
+});
+
+registerEducationRoutes({
+  kid: kidServer,
+  admin: adminServer,
+  sqlite,
+  worksheetService,
+  sessionChild: () => sessionChildId,
+  isChild: (id) => isChildId(sqlite, id),
+  requireParent,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getChildDisplayName: (childId) => getChild(sqlite, childId)?.displayName,
+  isAiLive: () => curriculumMcp.isMcpLive(),
+  recordCompassAuditEntry: (profileId, text) => {
+    db.insert(schema.grokbotMessages)
+      .values({
+        id: `edu-audit-${crypto.randomUUID()}`,
+        remoteEntryId: null,
+        threadId: grokbotBridge.getActiveThreadId(profileId),
+        role: 'bot',
+        textSanitized: text.slice(0, 600),
+        attachmentsJson: '[]',
+        suggestedRepliesJson: '[]',
+        status: 'complete',
+        coinsAwarded: 0,
+        createdAt: new Date(),
+        profileId,
+      })
+      .run();
+  },
 });
 
 // ===========================================================================
@@ -5334,7 +5373,7 @@ function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, pa
     }
   );
 
-  server.post(`${prefix}/curriculum/mcp/propose`, async (req, reply) => {
+  const handleCurriculumPropose = async (req: FastifyRequest, reply: FastifyReply) => {
     if (!allowParent(req, reply)) return;
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     const profileId = resolveCurriculumProfile(body.profileId);
@@ -5363,36 +5402,53 @@ function mountParentCurriculumRoutes(server: FastifyInstance, prefix: string, pa
       ...(res.data ? { data: res.data } : {}),
       ...worksheetExtras,
     };
-  });
+  };
+
+  server.post(`${prefix}/curriculum/mcp/propose`, handleCurriculumPropose);
+  server.post(`${prefix}/curriculum/propose`, handleCurriculumPropose);
+
+  const handleCurriculumApply = async (
+    req: FastifyRequest<{ Params: { proposalId: string } }>,
+    reply: FastifyReply
+  ) => {
+    if (!allowParent(req, reply)) return;
+    const res = applyStagedProposal(sqlite, req.params.proposalId, {
+      broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+    });
+    if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
+    return { ok: true, proposal: res.proposal, plan: res.plan };
+  };
 
   server.post<{ Params: { proposalId: string } }>(
     `${prefix}/curriculum/mcp/proposals/:proposalId/apply`,
-    async (req, reply) => {
-      if (!allowParent(req, reply)) return;
-      const res = applyProposal(sqlite, req.params.proposalId);
-      if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
-      broadcastCurriculumChanged(res.proposal.profileId);
-      bridge.broadcastShellEvent({
-        type: 'MCP_PROPOSAL_UPDATED',
-        profileId: res.proposal.profileId,
-        proposal: null,
-      });
-      return { ok: true, proposal: res.proposal, plan: res.plan };
-    }
+    handleCurriculumApply
   );
+  server.post<{ Params: { proposalId: string } }>(
+    `${prefix}/curriculum/proposals/:proposalId/apply`,
+    handleCurriculumApply
+  );
+
+  const handleCurriculumCancel = async (
+    req: FastifyRequest<{ Params: { proposalId: string } }>,
+    reply: FastifyReply
+  ) => {
+    if (!allowParent(req, reply)) return;
+    const pid = proposalProfile(sqlite, req.params.proposalId);
+    const res = cancelProposal(sqlite, req.params.proposalId);
+    if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
+    if (pid) {
+      bridge.broadcastShellEvent({ type: 'MCP_PROPOSAL_UPDATED', profileId: pid, proposal: null });
+    }
+    return { ok: true, proposal: res.proposal };
+  };
 
   server.post<{ Params: { proposalId: string } }>(
     `${prefix}/curriculum/mcp/proposals/:proposalId/cancel`,
-    async (req, reply) => {
-      if (!allowParent(req, reply)) return;
-      const pid = proposalProfile(sqlite, req.params.proposalId);
-      const res = cancelProposal(sqlite, req.params.proposalId);
-      if (!res.ok) return reply.code(res.code ?? 400).send({ ok: false, error: res.error });
-      if (pid) {
-        bridge.broadcastShellEvent({ type: 'MCP_PROPOSAL_UPDATED', profileId: pid, proposal: null });
-      }
-      return { ok: true, proposal: res.proposal };
-    }
+    handleCurriculumCancel
+  );
+  server.post<{ Params: { proposalId: string } }>(
+    `${prefix}/curriculum/proposals/:proposalId/cancel`,
+    handleCurriculumCancel
   );
 }
 

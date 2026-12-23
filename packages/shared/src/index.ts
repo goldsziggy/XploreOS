@@ -572,6 +572,12 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('WORKSHEET_PROGRESS'),
     progress: ActiveWorksheetProgressEventSchema,
   }),
+  z.object({
+    type: z.literal('EDUCATION_CENTER_UPDATED'),
+    profileId: z.string(),
+    gradeBand: z.string().optional(),
+    subject: z.string().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -826,4 +832,5 @@ export * from './curriculum.js';
 export * from './compass.js';
 export * from './ui-contracts.js';
 export * from './worksheets.js';
+export * from './education-center.js';
 export * from './gateway.js';

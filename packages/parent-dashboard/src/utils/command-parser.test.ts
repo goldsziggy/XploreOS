@@ -208,11 +208,32 @@ describe('command-parser natural-language diffs & jump suggestions', () => {
     assert.deepEqual(extractWeekNumbers('no week numbers here'), []);
 
     const storeJump = getJumpSuggestions('curriculum store');
-    assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'plan_records'));
+    assert.ok(storeJump.some((s) => s.tileId === 'today-school' && s.tab === 'catalog_compass'));
     const pacingJump = getJumpSuggestions('pacing');
-    assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'plan_records'));
+    assert.ok(pacingJump.some((s) => s.tileId === 'today-school' && s.tab === 'catalog_compass'));
     const wsJump = getJumpSuggestions('worksheet');
     assert.ok(wsJump.some((s) => s.tileId === 'today-school' && s.tab === 'worksheet_lab'));
+  });
+
+  it('parses Education Center curation & Compass rule commands (Mock 36 Right)', () => {
+    const unlockSci = parseGatewayCommand(
+      'Unlock Grade 2 Science for Leo and tell Compass to add diagram labels',
+      BASE_CONTEXT
+    );
+    assert.ok(unlockSci && unlockSci.kind === 'education_curation');
+    assert.equal(unlockSci.profileId, 'child-leo');
+    assert.equal(unlockSci.childName, 'Leo');
+    assert.equal(unlockSci.toolName, 'education.curate');
+
+    const enableSci = parseGatewayCommand('enable grade 2 science', BASE_CONTEXT);
+    assert.ok(enableSci && enableSci.kind === 'education_curation');
+
+    const tellCompass = parseGatewayCommand(
+      'tell compass to use ten-frames for Maya',
+      BASE_CONTEXT
+    );
+    assert.ok(tellCompass && tellCompass.kind === 'education_curation');
+    assert.equal(tellCompass.profileId, 'child-maya');
   });
 
   it('parses prompt-to-worksheet generation commands for Mock 29 fast-track', () => {

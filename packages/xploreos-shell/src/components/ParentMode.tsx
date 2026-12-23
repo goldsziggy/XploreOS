@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AGE_THEMES,
+  COMPASS_QUICK_RULES_META,
+  COMPASS_QUICK_RULE_IDS,
+  EDUCATION_GRADE_BANDS,
+  EDUCATION_GRADE_LABELS,
+  EDUCATION_SUBJECT_META,
   GATEWAY_SEGMENT_CONFIG,
   MAX_GATEWAY_SEGMENTS_PER_TILE,
   PROFILE_AVATARS,
@@ -9,6 +14,7 @@ import {
   VISUAL_THEME_META,
   WORKSHEET_LENGTH_CHOICES,
   adminUrlFor,
+  normalizeEducationSubjectSlug,
   normalizeFollowUpMode,
   normalizeGatewaySegment,
   resolveAvatarGuideId,
@@ -16,11 +22,17 @@ import {
   themeCssVars,
   toCanonicalTileKey,
   type AddGameWizardStep,
+  type AdminEducationCenterState,
   type AgeTheme,
   type CanonicalFollowUpMode,
   type ChildAcademicPlan,
+  type ChildGradeCuration,
   type CompassAiConfig,
+  type CompassQuickRuleId,
+  type CompassSamplePreviewResult,
   type DeviceControlsState,
+  type EducationGradeBand,
+  type EducationSubjectSlug,
   type GamepadsState,
   type GatewayCanonicalTileKey,
   type GatewayTileId,
@@ -33,6 +45,7 @@ import {
   type MailContact,
   type SkillPackManifest,
   type SkillPackModuleSpec,
+  type SubjectCompassCuration,
   type SystemTelemetry,
   type ThermalProfile,
   type ThermalTelemetry,
@@ -87,6 +100,7 @@ import {
   ShieldCheck,
   ShieldOff,
   Sparkles,
+  Star,
   Sun,
   Terminal,
   Thermometer,
@@ -426,6 +440,58 @@ async function worksheetParentFetch<T>(
     return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
   }
 }
+
+async function educationParentFetch<T>(
+  token: string,
+  subpath: string,
+  method: 'GET' | 'POST' | 'PUT',
+  body?: unknown
+): Promise<{ ok: boolean; status?: number; data?: T; error?: string }> {
+  const headers: Record<string, string> = {
+    'x-parent-token': token,
+    Authorization: `Bearer ${token}`,
+  };
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/parent/education-center${subpath}`, {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    let parsed: Record<string, unknown> = {};
+    if (text) {
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch {
+        parsed = { message: text };
+      }
+    }
+    if (!res.ok || parsed.ok === false) {
+      const msg =
+        typeof parsed.error === 'string' && parsed.error.trim()
+          ? parsed.error
+          : typeof parsed.message === 'string' && parsed.message.trim()
+            ? parsed.message
+            : `HTTP ${res.status}`;
+      return { ok: false, status: res.status, error: msg };
+    }
+    return { ok: true, status: res.status, data: parsed as unknown as T };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
+
+const PM_DISPLAY_SUBJECTS: readonly EducationSubjectSlug[] = [
+  'math',
+  'reading_ela',
+  'science',
+  'history_geo',
+  'writing',
+  'logic_coding',
+];
 
 function extractWorksheetDetail(raw: unknown): WorksheetAdminDetail | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -1156,6 +1222,8 @@ const WorksheetLabStudio: React.FC<{
         onStatusNote(`Opened printable PDF + Answer Key for "${wsDetail.worksheet.title}".`);
       } else if (target === 'assign_today') {
         onStatusNote(`Assigned "${titleDraft.trim() || wsDetail.worksheet.title}" to ${childName}'s Today Desk (+${rewardDraft} Coins).`);
+      } else if (target === 'pin_practice_shelf') {
+        onStatusNote(`Pinned "${titleDraft.trim() || wsDetail.worksheet.title}" to ${childName}'s Practice Shelf!`);
       } else if (target === 'queue_tomorrow') {
         onStatusNote(`Queued "${wsDetail.worksheet.title}" for Tomorrow.`);
       } else {
@@ -1448,8 +1516,21 @@ const WorksheetLabStudio: React.FC<{
             >
               ✓ {activeDetail.worksheet.fields.length} Fillable Boxes · Key Stored
             </span>
-            <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-              {activeDetail.worksheet.subject} · Grade {activeDetail.worksheet.gradeBand}
+            <span
+              style={{
+                ...tonePillStyle('ok'),
+                padding: '4px 11px',
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              ✨ {EDUCATION_GRADE_LABELS[activeDetail.worksheet.gradeBand] ?? `Grade ${activeDetail.worksheet.gradeBand}`} ·{' '}
+              {EDUCATION_SUBJECT_META[normalizeEducationSubjectSlug(activeDetail.worksheet.subject)]?.label ??
+                activeDetail.worksheet.subject}
+              {activeDetail.worksheet.appliedCompassRulesSummary?.length
+                ? ` · ${activeDetail.worksheet.appliedCompassRulesSummary.length} Compass Rules Applied`
+                : ''}
             </span>
           </div>
 
@@ -1571,14 +1652,42 @@ const WorksheetLabStudio: React.FC<{
             </button>
           </div>
 
+          <div className="pm-bento-2">
+            <button
+              type="button"
+              data-testid="pm-ws-step2-assign-today"
+              disabled={busyAction !== null}
+              className="xploreos-pill-btn xploreos-pill-green"
+              style={{ width: '100%', justifyContent: 'center', fontSize: 14, fontWeight: 700, minHeight: 44 }}
+              onClick={() => void handleDeliver('assign_today', activeDetail)}
+            >
+              <Coins size={15} />
+              {busyAction === `deliver:assign_today:${activeDetail.worksheet.id}`
+                ? 'Assigning…'
+                : `Assign to Today · +${rewardDraft} Coins`}
+            </button>
+            <button
+              type="button"
+              data-testid="pm-ws-step2-pin-shelf"
+              disabled={busyAction !== null}
+              className="xploreos-pill-btn"
+              style={{ width: '100%', justifyContent: 'center', fontSize: 14, fontWeight: 700, minHeight: 44 }}
+              onClick={() => void handleDeliver('pin_practice_shelf', activeDetail)}
+            >
+              <Star size={15} />
+              {busyAction === `deliver:pin_practice_shelf:${activeDetail.worksheet.id}`
+                ? 'Pinning…'
+                : 'Pin to Practice Shelf'}
+            </button>
+          </div>
           <button
             type="button"
             data-testid="pm-ws-next-deliver"
-            className="xploreos-pill-btn xploreos-pill-green"
-            style={{ width: '100%', justifyContent: 'center', fontSize: 14.5, fontWeight: 700, minHeight: 44 }}
+            className="xploreos-pill-btn"
+            style={{ width: '100%', justifyContent: 'center', fontSize: 13.5, fontWeight: 700, minHeight: 40 }}
             onClick={() => setStep(3)}
           >
-            Next: Deliver →
+            More Delivery Options &amp; Saved Shelf →
           </button>
         </div>
       ) : null}
@@ -1589,19 +1698,34 @@ const WorksheetLabStudio: React.FC<{
           {activeDetail ? (
             <div className="pm-subcard" style={{ gap: 10 }}>
               <div className="pm-section-kicker">Delivery Options · {titleDraft || activeDetail.worksheet.title}</div>
-              <button
-                type="button"
-                data-testid="pm-ws-deliver-today"
-                disabled={busyAction !== null}
-                className="xploreos-pill-btn xploreos-pill-green"
-                style={{ width: '100%', justifyContent: 'center', fontWeight: 700, minHeight: 44 }}
-                onClick={() => void handleDeliver('assign_today', activeDetail)}
-              >
-                <Coins size={15} />
-                {busyAction === `deliver:assign_today:${activeDetail.worksheet.id}`
-                  ? 'Assigning…'
-                  : `Assign to Today · +${rewardDraft} Coins`}
-              </button>
+              <div className="pm-bento-2">
+                <button
+                  type="button"
+                  data-testid="pm-ws-deliver-today"
+                  disabled={busyAction !== null}
+                  className="xploreos-pill-btn xploreos-pill-green"
+                  style={{ width: '100%', justifyContent: 'center', fontWeight: 700, minHeight: 44 }}
+                  onClick={() => void handleDeliver('assign_today', activeDetail)}
+                >
+                  <Coins size={15} />
+                  {busyAction === `deliver:assign_today:${activeDetail.worksheet.id}`
+                    ? 'Assigning…'
+                    : `Assign to Today · +${rewardDraft} Coins`}
+                </button>
+                <button
+                  type="button"
+                  data-testid="pm-ws-deliver-pin-shelf"
+                  disabled={busyAction !== null}
+                  className="xploreos-pill-btn"
+                  style={{ width: '100%', justifyContent: 'center', fontWeight: 700, minHeight: 44 }}
+                  onClick={() => void handleDeliver('pin_practice_shelf', activeDetail)}
+                >
+                  <Star size={15} />
+                  {busyAction === `deliver:pin_practice_shelf:${activeDetail.worksheet.id}`
+                    ? 'Pinning…'
+                    : 'Pin to Practice Shelf'}
+                </button>
+              </div>
 
               <div className="pm-bento-3">
                 <button
@@ -1801,6 +1925,16 @@ export const ParentMode: React.FC<{
   });
   const [showVerseDrawer, setShowVerseDrawer] = useState(false);
 
+  // Education Center curation state (v0.9 Catalog & Compass)
+  const [eduState, setEduState] = useState<AdminEducationCenterState | null>(null);
+  const [eduSelectedGrade, setEduSelectedGrade] = useState<EducationGradeBand>('1');
+  const [eduSelectedSubject, setEduSelectedSubject] = useState<EducationSubjectSlug>('math');
+  const [eduQuickRulesDraft, setEduQuickRulesDraft] = useState<CompassQuickRuleId[]>([]);
+  const [eduNoteDraft, setEduNoteDraft] = useState('');
+  const [eduSamplePreview, setEduSamplePreview] = useState<CompassSamplePreviewResult | null>(null);
+  const [eduBusy, setEduBusy] = useState<string | null>(null);
+  const [showLegacyPlanRecords, setShowLegacyPlanRecords] = useState(false);
+
   // Screen Time slider draft
   const [dailyMinutesDraft, setDailyMinutesDraft] = useState<number | null>(null);
   const sliderSaveTimerRef = useRef<number | null>(null);
@@ -1910,7 +2044,7 @@ export const ParentMode: React.FC<{
   const loadChildSchoolBundle = useCallback(
     async (profileId: string) => {
       if (!profileId) return;
-      const [wsRes, revRes, dayRes, skillRes, planRes] = await Promise.all([
+      const [wsRes, revRes, dayRes, skillRes, planRes, eduRes] = await Promise.all([
         worksheetParentFetch<{
           worksheets?: WorksheetAdminDetail[];
           attempts?: WorksheetAttemptSummary[];
@@ -1919,7 +2053,25 @@ export const ParentMode: React.FC<{
         parentJson(token, `/api/kid/parent/homeschool/${encodeURIComponent(profileId)}/day`, 'GET'),
         parentJson(token, `/api/kid/parent/skills/${encodeURIComponent(profileId)}`, 'GET'),
         fetchParentCurriculumPlan(token, profileId),
+        educationParentFetch<AdminEducationCenterState & { state?: AdminEducationCenterState }>(
+          token,
+          `/${encodeURIComponent(profileId)}`,
+          'GET'
+        ),
       ]);
+
+      if (eduRes.ok && eduRes.data) {
+        const nextEdu = eduRes.data.state ?? eduRes.data;
+        setEduState(nextEdu);
+        const primary =
+          nextEdu.grades?.find((g) => g.enabled && g.isPrimary)?.gradeBand ??
+          nextEdu.grades?.find((g) => g.enabled)?.gradeBand;
+        if (primary) {
+          setEduSelectedGrade((prev) =>
+            nextEdu.grades?.some((g) => g.gradeBand === prev && g.enabled) ? prev : primary
+          );
+        }
+      }
 
       if (wsRes.ok) {
         setWorksheets(Array.isArray(wsRes.data?.worksheets) ? wsRes.data.worksheets : []);
@@ -2615,8 +2767,8 @@ export const ParentMode: React.FC<{
     {
       key: 'today_school',
       id: 'today-school',
-      title: 'Today & School',
-      subtitle: 'Guided review, Worksheet Lab & 41-week plan',
+      title: 'Education & Today',
+      subtitle: 'Review, Catalog & Compass, Worksheets',
       badgeText:
         pendingReviewTotal > 0
           ? `${pendingReviewTotal} review`
@@ -3649,6 +3801,101 @@ export const ParentMode: React.FC<{
                     </div>
                   )}
 
+                  {/* Kid Self-Practice with Compass Feed (Mock 36 Left) */}
+                  <div data-testid="pm-kid-practice-feed" className="pm-subcard" style={{ gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <span className="pm-section-kicker">Kid Self-Practice with Compass</span>
+                      <span
+                        style={{
+                          ...tonePillStyle('warn'),
+                          padding: '2px 9px',
+                          borderRadius: 999,
+                          fontSize: 11.5,
+                          fontWeight: 750,
+                        }}
+                      >
+                        ★ {eduState?.practiceQuota?.bonusEarnedCount ?? 0}/
+                        {eduState?.practiceQuota?.dailyBonusMaxCount ?? 2} Bonus Today
+                      </span>
+                    </div>
+                    {!eduState?.recentPracticeFeed || eduState.recentPracticeFeed.length === 0 ? (
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        Self-practice sheets {child.displayName} generates with Compass will appear here.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {eduState.recentPracticeFeed.slice(0, 4).map((item) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 12,
+                              background: 'var(--xplore-surface-input, #171E2B)',
+                              border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                              display: 'grid',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ fontSize: 13.5, fontWeight: 750 }}>
+                              {child.displayName} generated: {item.title}
+                            </div>
+                            <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                              ★{' '}
+                              {typeof item.correctCount === 'number' && typeof item.totalCount === 'number'
+                                ? `${item.correctCount}/${item.totalCount} Correct`
+                                : 'In Progress'}{' '}
+                              · +{item.bonusCoinsGranted} Bonus Coins ({item.dailyBonusIndex ?? 0}/
+                              {item.dailyBonusMax ?? 2} Today)
+                            </div>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="xploreos-pill-btn"
+                                style={{ fontSize: 12, minHeight: 38 }}
+                                onClick={() => {
+                                  const match = worksheets.find((w) => w.worksheet.id === item.worksheetId);
+                                  if (match) setLabSeedDetail(match);
+                                  setPivotTab('worksheet_lab');
+                                }}
+                              >
+                                <FileText size={13} />
+                                Inspect PDF
+                              </button>
+                              <button
+                                type="button"
+                                data-testid={`pm-save-practice-${item.worksheetId}`}
+                                disabled={Boolean(item.savedToShelf) || eduBusy !== null}
+                                className={`xploreos-pill-btn ${item.savedToShelf ? 'xploreos-pill-green' : ''}`}
+                                style={{ fontSize: 12, minHeight: 38 }}
+                                onClick={() => {
+                                  setEduBusy(`save:${item.worksheetId}`);
+                                  void educationParentFetch<{ state?: AdminEducationCenterState }>(
+                                    token,
+                                    `/${encodeURIComponent(child.id)}/practice-ledger/${encodeURIComponent(item.worksheetId)}/save-to-shelf`,
+                                    'POST',
+                                    {}
+                                  )
+                                    .then((res) => {
+                                      if (res.ok && res.data?.state) {
+                                        setEduState(res.data.state);
+                                        setStatusNote(`Saved "${item.title}" to Practice Shelf.`);
+                                      } else {
+                                        setError(res.error ?? 'Could not save to shelf.');
+                                      }
+                                    })
+                                    .finally(() => setEduBusy(null));
+                                }}
+                              >
+                                <Bookmark size={13} />
+                                {item.savedToShelf ? '✓ Saved to Shelf' : 'Save to Shelf'}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Active Desk Queue (Mock 31 bottom) */}
                   <div data-testid="pm-today-desk-queue" className="pm-subcard" style={{ gap: 10 }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -3773,7 +4020,663 @@ export const ParentMode: React.FC<{
                     ) : null}
                   </div>
                 </div>
-              ) : currentSegment === 'worksheet_lab' ? (
+              ) : currentSegment === 'catalog_compass' ? (
+                /* Segment 2: Catalog & Compass (Mock 35 Left) */
+                (() => {
+                  const gradeRows: ChildGradeCuration[] = EDUCATION_GRADE_BANDS.map((band) => {
+                    const found = eduState?.grades?.find((g) => g.gradeBand === band);
+                    return (
+                      found ?? {
+                        childId: child.id,
+                        gradeBand: band,
+                        enabled: band === '1',
+                        isPrimary: band === '1',
+                        labelTag: band === '1' ? 'Core' : 'Stretch',
+                      }
+                    );
+                  });
+                  const enabledGradeRows = gradeRows.filter((g) => g.enabled);
+                  const activeGradeBand: EducationGradeBand = gradeRows.some(
+                    (g) => g.gradeBand === eduSelectedGrade && g.enabled
+                  )
+                    ? eduSelectedGrade
+                    : enabledGradeRows[0]?.gradeBand ?? '1';
+                  const gradeCurations = eduState?.curationsByGrade?.[activeGradeBand] ?? [];
+                  const activeSubjCuration: SubjectCompassCuration =
+                    gradeCurations.find((c) => c.subject === eduSelectedSubject) ?? {
+                      childId: child.id,
+                      gradeBand: activeGradeBand,
+                      subject: eduSelectedSubject,
+                      enabled:
+                        eduSelectedSubject === 'math' ||
+                        eduSelectedSubject === 'reading_ela' ||
+                        eduSelectedSubject === 'science',
+                      allowKidPractice:
+                        eduSelectedSubject === 'math' || eduSelectedSubject === 'reading_ela',
+                      quickRules: [],
+                      compassInstructions: '',
+                      allowedSkillChips: [],
+                      rigorTier: 'honors',
+                      oerSpineId: '',
+                      updatedAt: '',
+                    };
+                  const currentQuickRules =
+                    eduQuickRulesDraft.length > 0 || eduBusy === 'rules-dirty'
+                      ? eduQuickRulesDraft
+                      : activeSubjCuration.quickRules;
+
+                  const saveGradeCuration = async (nextGrades: ChildGradeCuration[], note: string) => {
+                    setEduBusy('grades');
+                    try {
+                      const res = await educationParentFetch<
+                        AdminEducationCenterState & { state?: AdminEducationCenterState }
+                      >(token, `/${encodeURIComponent(child.id)}/grades`, 'PUT', {
+                        grades: nextGrades.map((g) => ({
+                          gradeBand: g.gradeBand,
+                          enabled: g.enabled,
+                          isPrimary: g.isPrimary,
+                          labelTag: g.labelTag,
+                        })),
+                      });
+                      if (res.ok && res.data) {
+                        setEduState(res.data.state ?? res.data);
+                        setStatusNote(note);
+                        onChanged();
+                      } else {
+                        setError(res.error ?? 'Could not update grades.');
+                      }
+                    } finally {
+                      setEduBusy(null);
+                    }
+                  };
+
+                  const saveSubjectPatch = async (
+                    patch: {
+                      enabled?: boolean;
+                      allowKidPractice?: boolean;
+                      quickRules?: CompassQuickRuleId[];
+                      compassInstructions?: string;
+                    },
+                    note: string
+                  ) => {
+                    setEduBusy('subject');
+                    try {
+                      const res = await educationParentFetch<{
+                        curation?: SubjectCompassCuration;
+                        state?: AdminEducationCenterState;
+                      }>(
+                        token,
+                        `/${encodeURIComponent(child.id)}/subjects/${encodeURIComponent(activeGradeBand)}/${encodeURIComponent(eduSelectedSubject)}`,
+                        'PUT',
+                        patch
+                      );
+                      if (res.ok && res.data?.state) {
+                        setEduState(res.data.state);
+                        setStatusNote(note);
+                        onChanged();
+                      } else {
+                        setError(res.error ?? 'Could not update subject rules.');
+                      }
+                    } finally {
+                      setEduBusy(null);
+                    }
+                  };
+
+                  return (
+                    <div data-testid="pm-catalog-compass" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      {/* Enabled Grades Row */}
+                      <div className="pm-subcard" style={{ gap: 10 }}>
+                        <div className="pm-section-kicker">
+                          Enabled Grades for {child.displayName}
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {gradeRows.map((g) => {
+                            const label = EDUCATION_GRADE_LABELS[g.gradeBand];
+                            return (
+                              <div key={g.gradeBand} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <button
+                                  type="button"
+                                  data-testid={`pm-grade-pill-${g.gradeBand}`}
+                                  disabled={eduBusy !== null}
+                                  className={`xploreos-pill-btn ${
+                                    g.enabled && g.isPrimary
+                                      ? 'xploreos-pill-green'
+                                      : g.enabled
+                                        ? 'xploreos-pill-blue'
+                                        : ''
+                                  }`}
+                                  style={{ minHeight: 42, fontWeight: 700 }}
+                                  onClick={() => {
+                                    if (g.enabled && enabledGradeRows.length <= 1) return;
+                                    const nextEnabled = !g.enabled;
+                                    const next = gradeRows.map((row) =>
+                                      row.gradeBand === g.gradeBand
+                                        ? {
+                                            ...row,
+                                            enabled: nextEnabled,
+                                            isPrimary: nextEnabled ? row.isPrimary : false,
+                                            labelTag: (nextEnabled ? 'Stretch' : row.labelTag) as ChildGradeCuration['labelTag'],
+                                          }
+                                        : row
+                                    );
+                                    if (!next.some((r) => r.enabled && r.isPrimary)) {
+                                      const first = next.find((r) => r.enabled);
+                                      if (first) {
+                                        first.isPrimary = true;
+                                        first.labelTag = 'Core';
+                                      }
+                                    }
+                                    if (nextEnabled) setEduSelectedGrade(g.gradeBand);
+                                    void saveGradeCuration(
+                                      next,
+                                      `${label} ${nextEnabled ? 'enabled' : 'disabled'} for ${child.displayName}.`
+                                    );
+                                  }}
+                                >
+                                  {label}
+                                  {g.enabled && g.isPrimary ? ' ★' : g.enabled ? ` ${g.labelTag ?? 'Stretch'}` : ''}
+                                </button>
+                                {g.enabled && !g.isPrimary ? (
+                                  <button
+                                    type="button"
+                                    className="pm-icon-btn"
+                                    title={`Set ${label} as Primary`}
+                                    aria-label={`Set ${label} as Primary`}
+                                    onClick={() => {
+                                      const next = gradeRows.map((row) => ({
+                                        ...row,
+                                        enabled: row.gradeBand === g.gradeBand ? true : row.enabled,
+                                        isPrimary: row.gradeBand === g.gradeBand,
+                                        labelTag: (row.gradeBand === g.gradeBand
+                                          ? 'Core'
+                                          : row.enabled
+                                            ? 'Stretch'
+                                            : row.labelTag) as ChildGradeCuration['labelTag'],
+                                      }));
+                                      setEduSelectedGrade(g.gradeBand);
+                                      void saveGradeCuration(next, `${label} set as Primary Grade.`);
+                                    }}
+                                  >
+                                    <Star size={13} color="#F59E0B" />
+                                  </button>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {enabledGradeRows.length > 1 ? (
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                              Configure grade:
+                            </span>
+                            {enabledGradeRows.map((g) => (
+                              <button
+                                key={g.gradeBand}
+                                type="button"
+                                className={`xploreos-pill-btn ${activeGradeBand === g.gradeBand ? 'xploreos-pill-green' : ''}`}
+                                style={{ minHeight: 32, padding: '4px 10px', fontSize: 12 }}
+                                onClick={() => {
+                                  setEduSelectedGrade(g.gradeBand);
+                                  setEduSamplePreview(null);
+                                }}
+                              >
+                                {EDUCATION_GRADE_LABELS[g.gradeBand]}
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {/* 2-Column Subject Grid + Expanded Compass Rules */}
+                      <div className="pm-subcard" style={{ gap: 12 }}>
+                        <div className="pm-section-kicker">
+                          {EDUCATION_GRADE_LABELS[activeGradeBand]} Subjects
+                        </div>
+                        <div className="pm-box-grid-2">
+                          {PM_DISPLAY_SUBJECTS.map((slug) => {
+                            const cur = gradeCurations.find((c) => c.subject === slug);
+                            const isOn = cur ? cur.enabled : slug === 'math' || slug === 'reading_ela' || slug === 'science';
+                            const ruleCount = cur?.quickRules.length ?? 0;
+                            const isSelected = eduSelectedSubject === slug;
+                            return (
+                              <button
+                                key={slug}
+                                type="button"
+                                data-testid={`pm-subject-card-${slug}`}
+                                className={`pm-box-btn ${isSelected ? 'active-ok' : ''}`}
+                                onClick={() => {
+                                  setEduSelectedSubject(slug);
+                                  setEduQuickRulesDraft(cur?.quickRules ?? []);
+                                  setEduNoteDraft(cur?.compassInstructions ?? '');
+                                  setEduSamplePreview(null);
+                                }}
+                              >
+                                <div style={{ fontSize: 14, fontWeight: 750 }}>
+                                  {EDUCATION_SUBJECT_META[slug].label}
+                                </div>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  <span
+                                    style={{
+                                      ...tonePillStyle(isOn ? 'ok' : 'neutral'),
+                                      padding: '2px 8px',
+                                      borderRadius: 999,
+                                      fontSize: 11,
+                                      fontWeight: 750,
+                                    }}
+                                  >
+                                    {isOn
+                                      ? ruleCount > 0
+                                        ? `ON · ${ruleCount} Rules`
+                                        : 'ON'
+                                      : 'OFF'}
+                                  </span>
+                                  {isOn && cur?.allowKidPractice ? (
+                                    <span
+                                      style={{
+                                        ...tonePillStyle('neutral'),
+                                        padding: '2px 7px',
+                                        borderRadius: 999,
+                                        fontSize: 10.5,
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      Kid Practice
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Expanded Subject Compass Rules Drawer */}
+                        <div
+                          style={{
+                            padding: 14,
+                            borderRadius: 14,
+                            background: 'var(--xplore-surface-input, #171E2B)',
+                            border: '1px solid var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.35))',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 11,
+                          }}
+                        >
+                          <div style={{ fontSize: 14.5, fontWeight: 780 }}>
+                            ▾ {EDUCATION_GRADE_LABELS[activeGradeBand]} ·{' '}
+                            {EDUCATION_SUBJECT_META[eduSelectedSubject].label} — Compass Instructions
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                            <span style={{ fontSize: 13, fontWeight: 650 }}>Subject Enabled</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={activeSubjCuration.enabled}
+                              className={`pm-switch ${activeSubjCuration.enabled ? 'on' : ''}`}
+                              disabled={eduBusy !== null}
+                              onClick={() =>
+                                void saveSubjectPatch(
+                                  { enabled: !activeSubjCuration.enabled },
+                                  `${EDUCATION_SUBJECT_META[eduSelectedSubject].label} ${
+                                    !activeSubjCuration.enabled ? 'enabled' : 'disabled'
+                                  }.`
+                                )
+                              }
+                            >
+                              <span className="pm-switch-knob" />
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                            <span style={{ fontSize: 13, fontWeight: 650 }}>Allow Kid Self-Practice</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              data-testid="pm-allow-kid-practice-toggle"
+                              aria-checked={activeSubjCuration.allowKidPractice}
+                              className={`pm-switch ${activeSubjCuration.allowKidPractice ? 'on' : ''}`}
+                              disabled={eduBusy !== null}
+                              onClick={() =>
+                                void saveSubjectPatch(
+                                  { allowKidPractice: !activeSubjCuration.allowKidPractice },
+                                  `Kid Self-Practice ${
+                                    !activeSubjCuration.allowKidPractice ? 'allowed' : 'paused'
+                                  }.`
+                                )
+                              }
+                            >
+                              <span className="pm-switch-knob" />
+                            </button>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            {COMPASS_QUICK_RULE_IDS.map((ruleId) => {
+                              const active = currentQuickRules.includes(ruleId);
+                              return (
+                                <button
+                                  key={ruleId}
+                                  type="button"
+                                  className={`xploreos-pill-btn ${active ? 'xploreos-pill-green' : ''}`}
+                                  style={{ minHeight: 36, padding: '5px 11px', fontSize: 12 }}
+                                  onClick={() => {
+                                    const next = active
+                                      ? currentQuickRules.filter((r) => r !== ruleId)
+                                      : [...currentQuickRules, ruleId];
+                                    setEduQuickRulesDraft(next);
+                                    void saveSubjectPatch({ quickRules: next }, 'Updated Compass quick rules.');
+                                  }}
+                                >
+                                  {active ? '✓ ' : ''}
+                                  {COMPASS_QUICK_RULES_META[ruleId].label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <textarea
+                            rows={2}
+                            className="pm-input"
+                            value={eduNoteDraft || activeSubjCuration.compassInstructions}
+                            onChange={(ev) => setEduNoteDraft(ev.target.value)}
+                            placeholder="Use Math-U-See integer bars. Focus on bridging-10 sums and train or dino stories."
+                            style={{ resize: 'vertical' }}
+                          />
+
+                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            <button
+                              type="button"
+                              disabled={eduBusy !== null}
+                              className="xploreos-pill-btn"
+                              onClick={() =>
+                                void saveSubjectPatch(
+                                  {
+                                    quickRules: currentQuickRules,
+                                    compassInstructions: (eduNoteDraft || activeSubjCuration.compassInstructions).trim(),
+                                  },
+                                  `Saved ${EDUCATION_SUBJECT_META[eduSelectedSubject].label} Compass instructions.`
+                                )
+                              }
+                            >
+                              <Check size={14} />
+                              Save Rules
+                            </button>
+                            <button
+                              type="button"
+                              disabled={eduBusy !== null}
+                              className="xploreos-pill-btn"
+                              onClick={() => {
+                                setEduBusy('preview');
+                                void educationParentFetch<{ preview?: CompassSamplePreviewResult }>(
+                                  token,
+                                  `/${encodeURIComponent(child.id)}/preview-sample`,
+                                  'POST',
+                                  {
+                                    gradeBand: activeGradeBand,
+                                    subject: eduSelectedSubject,
+                                    quickRules: currentQuickRules,
+                                    compassInstructions: (eduNoteDraft || activeSubjCuration.compassInstructions).trim(),
+                                  }
+                                )
+                                  .then((res) => {
+                                    if (res.ok && res.data?.preview) {
+                                      setEduSamplePreview(res.data.preview);
+                                    } else {
+                                      setError(res.error ?? 'Could not preview sample.');
+                                    }
+                                  })
+                                  .finally(() => setEduBusy(null));
+                              }}
+                            >
+                              <Sparkles size={14} />
+                              {eduBusy === 'preview' ? 'Previewing…' : 'Preview Sample'}
+                            </button>
+                            <button
+                              type="button"
+                              className="xploreos-pill-btn xploreos-pill-green"
+                              onClick={() => {
+                                setLabSeedPrompt(
+                                  `${EDUCATION_GRADE_LABELS[activeGradeBand]} ${EDUCATION_SUBJECT_META[eduSelectedSubject].label} worksheet for ${child.displayName}`
+                                );
+                                setPivotTab('worksheet_lab');
+                              }}
+                            >
+                              <Zap size={14} />
+                              Generate Sheet
+                            </button>
+                          </div>
+
+                          {eduSamplePreview ? (
+                            <div
+                              style={{
+                                padding: 10,
+                                borderRadius: 10,
+                                background: 'var(--xplore-box-bg, #1D2534)',
+                                border: '1px solid var(--xplore-pill-ok-border, rgba(16, 185, 129, 0.35))',
+                                display: 'grid',
+                                gap: 5,
+                                fontSize: 12.5,
+                              }}
+                            >
+                              <strong>Sample: {eduSamplePreview.promptText}</strong>
+                              {eduSamplePreview.socraticHintRung1 ? (
+                                <span style={{ color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                  Hint: {eduSamplePreview.socraticHintRung1}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      {/* Honors Starter OER Quick-Shelf */}
+                      <div className="pm-subcard" style={{ gap: 10 }}>
+                        <div className="pm-section-kicker">Honors Starter OER Packs (Grades 1–2)</div>
+                        {!eduState?.starterOerCatalog || eduState.starterOerCatalog.length === 0 ? (
+                          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                            Starter OER worksheets load automatically from the Education Center daemon.
+                          </div>
+                        ) : (
+                          <div className="pm-bento-2">
+                            {eduState.starterOerCatalog.map((item) => (
+                              <div
+                                key={item.id}
+                                style={{
+                                  padding: 12,
+                                  borderRadius: 12,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                  display: 'grid',
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                                  <span className="pm-mono" style={{ fontSize: 11.5, fontWeight: 750, color: '#10B981' }}>
+                                    {item.code}
+                                  </span>
+                                  <span style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                    {EDUCATION_GRADE_LABELS[item.gradeBand]} · {EDUCATION_SUBJECT_META[item.subject]?.shortLabel}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: 13.5, fontWeight: 750 }}>{item.title}</div>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    disabled={eduBusy !== null}
+                                    className="xploreos-pill-btn xploreos-pill-green"
+                                    style={{ fontSize: 11.5, minHeight: 36, flex: 1, justifyContent: 'center' }}
+                                    onClick={() => {
+                                      setEduBusy(`oer:${item.code}`);
+                                      void educationParentFetch<{ state?: AdminEducationCenterState }>(
+                                        token,
+                                        `/${encodeURIComponent(child.id)}/seed-starter`,
+                                        'POST',
+                                        { blueprintCode: item.code, delivery: 'assign_today' }
+                                      )
+                                        .then((res) => {
+                                          if (res.ok) {
+                                            if (res.data?.state) setEduState(res.data.state);
+                                            setStatusNote(`Assigned ${item.code} to Today (+15c)!`);
+                                            void loadChildSchoolBundle(child.id);
+                                            onChanged();
+                                          } else {
+                                            setError(res.error ?? `Could not assign ${item.code}.`);
+                                          }
+                                        })
+                                        .finally(() => setEduBusy(null));
+                                    }}
+                                  >
+                                    Assign · +15c
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={eduBusy !== null}
+                                    className="xploreos-pill-btn"
+                                    style={{ fontSize: 11.5, minHeight: 36, flex: 1, justifyContent: 'center' }}
+                                    onClick={() => {
+                                      setEduBusy(`oer:${item.code}`);
+                                      void educationParentFetch<{ state?: AdminEducationCenterState }>(
+                                        token,
+                                        `/${encodeURIComponent(child.id)}/seed-starter`,
+                                        'POST',
+                                        { blueprintCode: item.code, delivery: 'pin_practice_shelf' }
+                                      )
+                                        .then((res) => {
+                                          if (res.ok) {
+                                            if (res.data?.state) setEduState(res.data.state);
+                                            setStatusNote(`Pinned ${item.code} to Practice Shelf!`);
+                                            void loadChildSchoolBundle(child.id);
+                                            onChanged();
+                                          } else {
+                                            setError(res.error ?? `Could not pin ${item.code}.`);
+                                          }
+                                        })
+                                        .finally(() => setEduBusy(null));
+                                    }}
+                                  >
+                                    ★ Pin Shelf
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Collapsible 41-Week Plan, Store & Records */}
+                      <div className="pm-subcard" style={{ gap: 10 }}>
+                        <button
+                          type="button"
+                          className="xploreos-pill-btn"
+                          style={{ width: '100%', justifyContent: 'space-between', fontWeight: 700 }}
+                          onClick={() => setShowLegacyPlanRecords((v) => !v)}
+                        >
+                          <span>41-Week Plan, Course Store &amp; Records</span>
+                          <span>{showLegacyPlanRecords ? '▲ Hide' : '▼ Expand'}</span>
+                        </button>
+
+                        {showLegacyPlanRecords ? (
+                          <div data-testid="pm-plan-records" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                              <div>
+                                <div style={{ fontSize: 15, fontWeight: 750 }}>
+                                  {currentAcademicWeek
+                                    ? `Week ${currentAcademicWeek.weekNumber} (${currentAcademicWeek.plannedTasks ?? 0} tasks)`
+                                    : '41-Week Academic Year Ready'}
+                                </div>
+                                <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                  {curriculumPlan?.enrollments?.length ?? 0} enrolled courses
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <span style={{ fontSize: 13, fontWeight: 650 }}>Vacation Break Week</span>
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  data-testid="pm-vacation-break-toggle"
+                                  aria-checked={Boolean(currentAcademicWeek?.isBreakWeek)}
+                                  className={`pm-switch ${currentAcademicWeek?.isBreakWeek ? 'on' : ''}`}
+                                  onClick={() => {
+                                    const wk = currentAcademicWeek?.weekNumber ?? 1;
+                                    const nextBreak = !currentAcademicWeek?.isBreakWeek;
+                                    void toggleParentCurriculumBreakWeek(token, wk, {
+                                      profileId: child.id,
+                                      isBreakWeek: nextBreak,
+                                    }).then((res) => {
+                                      if (res.ok && res.plan) {
+                                        setCurriculumPlan(res.plan);
+                                        setStatusNote(
+                                          nextBreak
+                                            ? `Week ${wk} marked as Vacation Break Week — schedule shifted smoothly.`
+                                            : `Week ${wk} resumed as an active school week.`
+                                        );
+                                      } else {
+                                        setError(res.error ?? 'Could not toggle break week.');
+                                      }
+                                    });
+                                  }}
+                                >
+                                  <span className="pm-switch-knob" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                data-testid="pm-open-curriculum-store-btn"
+                                className={`xploreos-pill-btn ${curriculumDrawerView === 'store' ? 'xploreos-pill-green' : ''}`}
+                                onClick={() => setCurriculumDrawerView((v) => (v === 'store' ? 'closed' : 'store'))}
+                              >
+                                <BookOpenCheck size={14} />
+                                {curriculumDrawerView === 'store' ? 'Hide Curriculum Store' : 'Browse Curriculum Store / Import PDF'}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="pm-open-pacing-drawer-btn"
+                                className={`xploreos-pill-btn ${curriculumDrawerView === 'pacing' ? 'xploreos-pill-blue' : ''}`}
+                                onClick={() => setCurriculumDrawerView((v) => (v === 'pacing' ? 'closed' : 'pacing'))}
+                              >
+                                <Calendar size={14} />
+                                {curriculumDrawerView === 'pacing' ? 'Hide 41-Week Calendar' : 'Open Full 41-Week Pacing'}
+                              </button>
+                              <button
+                                type="button"
+                                data-testid="pm-print-transcript-btn"
+                                className="xploreos-pill-btn xploreos-pill-green"
+                                onClick={() => {
+                                  window.print();
+                                  setStatusNote(`Opened Official Transcript Print dialog for ${child.displayName}.`);
+                                }}
+                              >
+                                <Printer size={14} />
+                                Print Official PDF
+                              </button>
+                            </div>
+
+                            {curriculumDrawerView !== 'closed' ? (
+                              <ParentCurriculumSection
+                                token={token}
+                                childId={child.id}
+                                childName={child.displayName}
+                                view={curriculumDrawerView}
+                              />
+                            ) : null}
+
+                            <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                              Weak Keys:{' '}
+                              <span className="pm-mono" style={{ color: 'var(--xplore-semantic-warn, #F59E0B)' }}>
+                                {typingSkills.weakKeys.length > 0 ? typingSkills.weakKeys.slice(0, 6).join(', ') : 'None flagged'}
+                              </span>
+                              {typingSkills.accuracyPercent !== null ? ` · ${typingSkills.accuracyPercent}% Accuracy` : ''}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                /* Segment 3: Worksheets */
                 <WorksheetLabStudio
                   token={token}
                   childId={child.id}
@@ -3791,163 +4694,6 @@ export const ParentMode: React.FC<{
                     onChanged();
                   }}
                 />
-              ) : (
-                /* Segment 3: Plan & Records (Mock 31 right) */
-                <div data-testid="pm-plan-records" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                  {/* 41-Week Pacing + Vacation Break Week + Curriculum Store Drawer */}
-                  <div className="pm-subcard" style={{ gap: 12 }}>
-                    <div className="pm-section-kicker">41-Week Pacing</div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-                      <div>
-                        <div style={{ fontSize: 16, fontWeight: 750 }}>
-                          {currentAcademicWeek
-                            ? `Week ${currentAcademicWeek.weekNumber} (${currentAcademicWeek.plannedTasks ?? 0} tasks)`
-                            : '41-Week Academic Year Ready'}
-                        </div>
-                        <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                          {curriculumPlan?.enrollments?.length ?? 0} enrolled courses
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: 13, fontWeight: 650 }}>Vacation Break Week</span>
-                        <button
-                          type="button"
-                          role="switch"
-                          data-testid="pm-vacation-break-toggle"
-                          aria-checked={Boolean(currentAcademicWeek?.isBreakWeek)}
-                          className={`pm-switch ${currentAcademicWeek?.isBreakWeek ? 'on' : ''}`}
-                          onClick={() => {
-                            const wk = currentAcademicWeek?.weekNumber ?? 1;
-                            const nextBreak = !currentAcademicWeek?.isBreakWeek;
-                            void toggleParentCurriculumBreakWeek(token, wk, {
-                              profileId: child.id,
-                              isBreakWeek: nextBreak,
-                            }).then((res) => {
-                              if (res.ok && res.plan) {
-                                setCurriculumPlan(res.plan);
-                                setStatusNote(
-                                  nextBreak
-                                    ? `Week ${wk} marked as Vacation Break Week — schedule shifted smoothly.`
-                                    : `Week ${wk} resumed as an active school week.`
-                                );
-                              } else {
-                                setError(res.error ?? 'Could not toggle break week.');
-                              }
-                            });
-                          }}
-                        >
-                          <span className="pm-switch-knob" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="pm-progress-track">
-                      <div
-                        className="pm-progress-fill"
-                        style={{
-                          width: `${Math.min(100, Math.round(((currentAcademicWeek?.weekNumber ?? 1) / 41) * 100))}%`,
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        data-testid="pm-open-curriculum-store-btn"
-                        className={`xploreos-pill-btn ${curriculumDrawerView === 'store' ? 'xploreos-pill-green' : ''}`}
-                        onClick={() => setCurriculumDrawerView((v) => (v === 'store' ? 'closed' : 'store'))}
-                      >
-                        <BookOpenCheck size={14} />
-                        {curriculumDrawerView === 'store' ? 'Hide Curriculum Store' : 'Browse Curriculum Store / Import PDF'}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="pm-open-pacing-drawer-btn"
-                        className={`xploreos-pill-btn ${curriculumDrawerView === 'pacing' ? 'xploreos-pill-blue' : ''}`}
-                        onClick={() => setCurriculumDrawerView((v) => (v === 'pacing' ? 'closed' : 'pacing'))}
-                      >
-                        <Calendar size={14} />
-                        {curriculumDrawerView === 'pacing' ? 'Hide 41-Week Calendar' : 'Open Full 41-Week Pacing'}
-                      </button>
-                    </div>
-
-                    {curriculumDrawerView !== 'closed' ? (
-                      <div style={{ paddingTop: 10, borderTop: '1px solid var(--xplore-border-hairline, rgba(255,255,255,0.1))' }}>
-                        <ParentCurriculumSection
-                          token={token}
-                          childId={child.id}
-                          childName={child.displayName}
-                          view={curriculumDrawerView}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {/* Typing & Weak Keys + Verses */}
-                  <div className="pm-bento-2">
-                    <div className="pm-subcard" style={{ gap: 10 }}>
-                      <div className="pm-section-kicker">Typing &amp; Weak Keys</div>
-                      <div style={{ fontSize: 14, fontWeight: 700 }}>
-                        Weak Keys:{' '}
-                        <span className="pm-mono" style={{ color: 'var(--xplore-semantic-warn, #F59E0B)' }}>
-                          {typingSkills.weakKeys.length > 0 ? typingSkills.weakKeys.slice(0, 6).join(', ') : 'None flagged'}
-                        </span>
-                        {typingSkills.accuracyPercent !== null ? ` · ${typingSkills.accuracyPercent}% Accuracy` : ''}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                        {typingSkills.wpm !== null
-                          ? `Current speed: ${typingSkills.wpm} WPM across ${typingSkills.sessionsCount} sessions.`
-                          : 'Keyboard Meadow sessions automatically populate weak-key sparks in Worksheet Lab.'}
-                      </div>
-                      <button
-                        type="button"
-                        className="xploreos-pill-btn"
-                        style={{ alignSelf: 'flex-start', fontSize: 12 }}
-                        onClick={() => setShowVerseDrawer((v) => !v)}
-                      >
-                        {showVerseDrawer ? 'Hide Verse Editor' : 'Memory Verses & Recitals'}
-                      </button>
-                    </div>
-
-                    {/* Homeschool Transcripts */}
-                    <div className="pm-subcard" style={{ gap: 10 }}>
-                      <div className="pm-section-kicker">Homeschool Transcripts</div>
-                      <div style={{ fontSize: 13, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                        Export attendance days, completed lessons, and graded worksheets for state homeschool portfolios.
-                      </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          data-testid="pm-print-transcript-btn"
-                          className="xploreos-pill-btn xploreos-pill-green"
-                          onClick={() => {
-                            window.print();
-                            setStatusNote(`Opened Official Transcript Print dialog for ${child.displayName}.`);
-                          }}
-                        >
-                          <Printer size={14} />
-                          Print Official PDF
-                        </button>
-                        <a
-                          href={`${AGENT_HTTP}/api/kid/parent/homeschool/${encodeURIComponent(child.id)}/records.csv?token=${encodeURIComponent(token)}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="xploreos-pill-btn"
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <FileText size={14} />
-                          Download CSV
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-
-                  {showVerseDrawer ? (
-                    <div className="pm-subcard pm-learning-host">
-                      <LearningDesk token={token} childId={child.id} />
-                    </div>
-                  ) : null}
-                </div>
               )
             ) : null}
 

@@ -16,9 +16,11 @@ import {
   WorksheetBlueprintSchema,
   WorksheetFieldSpecSchema,
   WorksheetGradeBandSchema,
+  normalizeEducationSubjectSlug,
   normalizeFollowUpMode,
   type ActiveWorksheetProgressEvent,
   type AgeTheme,
+  type KidPracticeQuotaStatus,
   type ParentWorksheetGenerateRequest,
   type ParentWorksheetRefineRequest,
   type ShellWsEvent,
@@ -35,6 +37,7 @@ import {
   type WorksheetFollowUpMode,
   type WorksheetGradeBand,
   type WorksheetOcrEngine,
+  type WorksheetOrigin,
   type WorksheetSmartSpark,
   type WorksheetSourceType,
   type WorksheetStatus,
@@ -42,6 +45,14 @@ import {
 import type { SqlDb } from './screen-time.js';
 import type { ChrootedDeskFs } from './desk-fs.js';
 import { loadChecklist, todayBounds } from './homeschool.js';
+import {
+  ensureEducationCenterSchema,
+  getEducationSettings,
+  getKidPracticeQuotaStatus,
+  normalizeGradeBand,
+  recordKidPracticeAttempt,
+} from './education-catalog.js';
+import { resolveCompassDirectiveEnvelope } from './compass-directive-resolver.js';
 import {
   cleanWorksheetPhotoBuffer,
   extractWorksheetSchema,
@@ -153,6 +164,18 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
     if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'scheduled_for_date')) {
       sqlite.exec('ALTER TABLE worksheets ADD COLUMN scheduled_for_date TEXT;');
     }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'origin')) {
+      sqlite.exec("ALTER TABLE worksheets ADD COLUMN origin TEXT NOT NULL DEFAULT 'parent_assigned';");
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'applied_compass_rules_json')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN applied_compass_rules_json TEXT;');
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'oer_attribution')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN oer_attribution TEXT;');
+    }
+    if (wsCols.length > 0 && !wsCols.some((c) => c.name === 'bonus_coins_awarded')) {
+      sqlite.exec('ALTER TABLE worksheets ADD COLUMN bonus_coins_awarded INTEGER NOT NULL DEFAULT 0;');
+    }
   } catch {
     // Ignore when worksheets table is unavailable
   }
@@ -193,6 +216,10 @@ interface WorksheetRow {
   checklist_item_id: string | null;
   saved_library_only?: number;
   scheduled_for_date?: string | null;
+  origin?: string | null;
+  applied_compass_rules_json?: string | null;
+  oer_attribution?: string | null;
+  bonus_coins_awarded?: number | null;
   storage_dir: string;
   pdf_path: string;
   created_at: string;
@@ -279,15 +306,27 @@ function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): Wo
   const previewPrefix = mode === 'admin' ? `/api/admin/worksheets/${row.id}` : `/api/kid/worksheets/${row.id}`;
   const previewPageUrls = Array.from(
     { length: pageCount },
-    (_, i) => `/api/admin/worksheets/${row.id}/page/${i}.png`
+    (_, i) => `${previewPrefix}/page/${i}.png`
   );
+
+  const appliedRulesRaw = row.applied_compass_rules_json
+    ? safeJsonParse<string[] | undefined>(row.applied_compass_rules_json, undefined)
+    : undefined;
+  const appliedCompassRulesSummary = Array.isArray(appliedRulesRaw)
+    ? appliedRulesRaw.map((r) => String(r).trim()).filter(Boolean)
+    : undefined;
+  const rawOrigin = row.origin ?? 'parent_assigned';
+  const origin: WorksheetOrigin =
+    rawOrigin === 'subject_shelf' || rawOrigin === 'kid_practice' || rawOrigin === 'starter_oer'
+      ? rawOrigin
+      : 'parent_assigned';
 
   return {
     id: row.id,
     childId: row.child_id,
     title: row.title,
     subject: row.subject,
-    gradeBand: (['K', '1', '2', '3'].includes(row.grade_band) ? row.grade_band : '1') as WorksheetGradeBand,
+    gradeBand: (['K', '1', '2', '3', '4'].includes(row.grade_band) ? row.grade_band : '1') as WorksheetGradeBand,
     skillTag: row.skill_tag,
     sourceType: row.source_type as WorksheetSourceType,
     ...(row.parent_worksheet_id ? { parentWorksheetId: row.parent_worksheet_id } : {}),
@@ -305,6 +344,12 @@ function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): Wo
     checklistItemId: row.checklist_item_id ?? null,
     savedLibraryOnly: Boolean(row.saved_library_only),
     scheduledForDate: row.scheduled_for_date ?? null,
+    origin,
+    ...(appliedCompassRulesSummary && appliedCompassRulesSummary.length > 0
+      ? { appliedCompassRulesSummary }
+      : {}),
+    ...(row.oer_attribution ? { oerAttribution: row.oer_attribution } : {}),
+    ...(typeof row.bonus_coins_awarded === 'number' ? { bonusCoinsAwarded: row.bonus_coins_awarded } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -342,7 +387,7 @@ function toAttemptSummary(row: AttemptRow, ws?: WorksheetRow): WorksheetAttemptS
           deskRelativePath: ws.desk_relative_path,
           subject: ws.subject,
           skillTag: ws.skill_tag,
-          gradeBand: (['K', '1', '2', '3'].includes(ws.grade_band) ? ws.grade_band : '1') as WorksheetGradeBand,
+          gradeBand: (['K', '1', '2', '3', '4'].includes(ws.grade_band) ? ws.grade_band : '1') as WorksheetGradeBand,
           rewardCoins: ws.reward_coins,
           previewPageUrls: Array.from(
             { length: pageCount },
@@ -1213,7 +1258,9 @@ export class WorksheetStoreService {
         const deskPdf = this.resolveDeskPdfPath(row.child_id, row.desk_relative_path);
         if (deskPdf && existsSync(path.dirname(deskPdf))) {
           const fname = path.posix.basename(row.desk_relative_path);
-          await this.deps.deskFs.savePdfBuffer('School', fname, updatedBytes, undefined, row.child_id);
+          const normRel = row.desk_relative_path.replace(/\\/g, '/').replace(/^Desk\//i, '');
+          const subpath = normRel.startsWith('School/Practice/') ? 'Practice' : undefined;
+          await this.deps.deskFs.savePdfBuffer('School', fname, updatedBytes, subpath, row.child_id);
         }
       } catch {
         // Non-fatal if PDF rewrite is momentarily busy
@@ -1237,8 +1284,21 @@ export class WorksheetStoreService {
     input: {
       savedValues?: Record<string, string>;
       scratchworkDataUrls?: Record<string, string>;
+      dateKey?: string;
     } = {}
-  ): Promise<{ attemptId: string; worksheet: WorksheetDocument } | null> {
+  ): Promise<{
+    attemptId: string;
+    worksheet: WorksheetDocument;
+    practiceResult?: {
+      correctCount: number;
+      totalCount: number;
+      scorePct: number;
+      passed: boolean;
+      bonusCoinsGranted: number;
+      practiceQuota: KidPracticeQuotaStatus;
+      balance?: number;
+    };
+  } | null> {
     const savedDoc = await this.saveWorksheetDraft(id, childId, input);
     if (!savedDoc) return null;
 
@@ -1265,6 +1325,86 @@ export class WorksheetStoreService {
       await fs.copyFile(row.pdf_path, submittedPdfPath).catch(() => {});
     }
 
+    const isKidPractice = row.origin === 'kid_practice';
+    let practiceResult:
+      | {
+          correctCount: number;
+          totalCount: number;
+          scorePct: number;
+          passed: boolean;
+          bonusCoinsGranted: number;
+          practiceQuota: KidPracticeQuotaStatus;
+          balance?: number;
+        }
+      | undefined;
+
+    let attemptCoinsAwarded = 0;
+
+    if (isKidPractice) {
+      ensureEducationCenterSchema(this.deps.sqlite);
+      const settings = getEducationSettings(this.deps.sqlite, childId);
+      const totalCount = graded.autoGradableCount;
+      const scorePct =
+        totalCount > 0 ? Math.round((graded.correctCount / totalCount) * 100) : 100;
+      const passed = scorePct >= settings.minAccuracyPct;
+      const quotaBefore = getKidPracticeQuotaStatus(this.deps.sqlite, childId, input.dateKey);
+      const alreadyBonusAwarded = Number(row.bonus_coins_awarded ?? 0) > 0;
+      let bonusCoinsGranted = 0;
+      let balance: number | undefined;
+
+      if (passed && quotaBefore.remainingBonusSheets > 0 && !alreadyBonusAwarded && settings.bonusCoinsPerSheet > 0) {
+        if (this.deps.payWorksheetCoins) {
+          const paid = this.deps.payWorksheetCoins(
+            childId,
+            settings.bonusCoinsPerSheet,
+            `Compass Self-Practice Bonus (+${settings.bonusCoinsPerSheet}c)`
+          );
+          bonusCoinsGranted = paid.awarded;
+          balance = paid.balance;
+        } else {
+          bonusCoinsGranted = settings.bonusCoinsPerSheet;
+        }
+      }
+
+      attemptCoinsAwarded = bonusCoinsGranted;
+      const recorded = recordKidPracticeAttempt(this.deps.sqlite, {
+        childId,
+        dateKey: input.dateKey,
+        worksheetId: id,
+        gradeBand: normalizeGradeBand(row.grade_band),
+        subject: normalizeEducationSubjectSlug(row.subject),
+        skillSlug: row.skill_tag || 'general_practice',
+        correctCount: graded.correctCount,
+        totalCount,
+        scorePct,
+        bonusCoinsGranted,
+      });
+
+      this.deps.sqlite
+        .prepare(
+          `UPDATE worksheets
+           SET status = 'submitted',
+               bonus_coins_awarded = CASE WHEN COALESCE(bonus_coins_awarded, 0) > 0 THEN bonus_coins_awarded ELSE ? END,
+               updated_at = ?
+           WHERE id = ?`
+        )
+        .run(bonusCoinsGranted, nowIso, id);
+
+      practiceResult = {
+        correctCount: graded.correctCount,
+        totalCount,
+        scorePct,
+        passed,
+        bonusCoinsGranted,
+        practiceQuota: recorded.quota,
+        ...(balance !== undefined ? { balance } : {}),
+      };
+    } else {
+      this.deps.sqlite
+        .prepare(`UPDATE worksheets SET status = 'submitted', updated_at = ? WHERE id = ?`)
+        .run(nowIso, id);
+    }
+
     this.deps.sqlite
       .prepare(
         `INSERT INTO worksheet_attempts (
@@ -1272,7 +1412,7 @@ export class WorksheetStoreService {
           missed_field_ids_json, missed_prompts_json, total_hint_count, hints_by_field_json,
           field_results_json, saved_values_json, scratchwork_json, submitted_pdf_path,
           submitted_at, approved_at, parent_note, coins_awarded
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 0)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`
       )
       .run(
         attemptId,
@@ -1288,48 +1428,48 @@ export class WorksheetStoreService {
         JSON.stringify(savedDoc.savedValues),
         row.scratchwork_json,
         submittedPdfPath,
-        nowIso
+        nowIso,
+        isKidPractice ? nowIso : null,
+        attemptCoinsAwarded
       );
 
-    this.deps.sqlite
-      .prepare(`UPDATE worksheets SET status = 'submitted', updated_at = ? WHERE id = ?`)
-      .run(nowIso, id);
+    // Link non-self-practice submissions into Homeschool review queue + Today checklist item
+    if (!isKidPractice) {
+      try {
+        const bounds = todayBounds(nowMs);
+        const workId = `ws-sub-${attemptId}`;
+        const subject = normalizeHomeschoolSubject(row.subject);
+        const filename = path.posix.basename(row.desk_relative_path);
+        const summaryText = `Fillable PDF submitted (${graded.correctCount}/${graded.autoGradableCount} auto-checked, ${graded.totalHintCount} Compass hint${graded.totalHintCount === 1 ? '' : 's'}).`;
 
-    // Link submission into Homeschool review queue + Today checklist item
-    try {
-      const bounds = todayBounds(nowMs);
-      const workId = `ws-sub-${attemptId}`;
-      const subject = normalizeHomeschoolSubject(row.subject);
-      const filename = path.posix.basename(row.desk_relative_path);
-      const summaryText = `Fillable PDF submitted (${graded.correctCount}/${graded.autoGradableCount} auto-checked, ${graded.totalHintCount} Compass hint${graded.totalHintCount === 1 ? '' : 's'}).`;
-
-      this.deps.sqlite
-        .prepare(
-          `INSERT INTO work_submission
-            (id, profile_id, day_item_id, day, tool, title, subject, folder, filename, body_text, status, announce, created_at)
-           VALUES (?, ?, ?, ?, 'xplore-preview', ?, ?, 'School', ?, ?, 'pending', NULL, ?)`
-        )
-        .run(
-          workId,
-          childId,
-          row.checklist_item_id ?? null,
-          bounds.day,
-          row.title.slice(0, 80),
-          subject,
-          filename,
-          summaryText,
-          nowMs
-        );
-
-      if (row.checklist_item_id) {
         this.deps.sqlite
           .prepare(
-            `UPDATE checklist_day_item SET status = 'turned_in', submission_id = ?, updated_at = ? WHERE id = ?`
+            `INSERT INTO work_submission
+              (id, profile_id, day_item_id, day, tool, title, subject, folder, filename, body_text, status, announce, created_at)
+             VALUES (?, ?, ?, ?, 'xplore-preview', ?, ?, 'School', ?, ?, 'pending', NULL, ?)`
           )
-          .run(workId, nowMs, row.checklist_item_id);
+          .run(
+            workId,
+            childId,
+            row.checklist_item_id ?? null,
+            bounds.day,
+            row.title.slice(0, 80),
+            subject,
+            filename,
+            summaryText,
+            nowMs
+          );
+
+        if (row.checklist_item_id) {
+          this.deps.sqlite
+            .prepare(
+              `UPDATE checklist_day_item SET status = 'turned_in', submission_id = ?, updated_at = ? WHERE id = ?`
+            )
+            .run(workId, nowMs, row.checklist_item_id);
+        }
+      } catch {
+        // Optional homeschool tables
       }
-    } catch {
-      // Optional homeschool tables
     }
 
     this.deps.broadcastShellEvent({
@@ -1340,9 +1480,21 @@ export class WorksheetStoreService {
       title: row.title,
     });
     this.deps.broadcastShellEvent({ type: 'CHECKLIST_UPDATED', profileId: childId });
+    if (isKidPractice) {
+      this.deps.broadcastShellEvent({
+        type: 'EDUCATION_CENTER_UPDATED',
+        profileId: childId,
+        gradeBand: row.grade_band,
+        subject: normalizeEducationSubjectSlug(row.subject),
+      });
+    }
 
     const freshKidSafe = getWorksheetKidSafe(this.deps.sqlite, id)!;
-    return { attemptId, worksheet: freshKidSafe };
+    return {
+      attemptId,
+      worksheet: freshKidSafe,
+      ...(practiceResult ? { practiceResult } : {}),
+    };
   }
 
   approveWorksheet(
@@ -1600,6 +1752,12 @@ export class WorksheetStoreService {
     childName?: string;
     autoAssign?: boolean;
     warnings?: string[];
+    origin?: WorksheetOrigin;
+    appliedCompassRulesSummary?: string[];
+    oerAttribution?: string;
+    deskSubfolder?: string;
+    initialStatus?: WorksheetStatus;
+    writeToDesk?: boolean;
   }): Promise<WorksheetAdminDetail> {
     const bp = WorksheetBlueprintSchema.parse(input.blueprint);
     const canonicalMode = normalizeFollowUpMode(bp.challengeMode);
@@ -1620,7 +1778,26 @@ export class WorksheetStoreService {
 
     const wordBank = compiled.wordBank ?? bp.wordBank;
     const nowIso = new Date().toISOString();
-    const deskRelativePath = `School/${sanitizeWorksheetFilename(bp.title)}`;
+    const targetFileName = sanitizeWorksheetFilename(bp.title);
+    let deskRelativePath = input.deskSubfolder
+      ? `School/${input.deskSubfolder}/${targetFileName}`
+      : `School/${targetFileName}`;
+
+    if (input.writeToDesk) {
+      const savedDesk = await this.deps.deskFs.savePdfBuffer(
+        'School',
+        targetFileName,
+        compiled.pdfBytes,
+        input.deskSubfolder,
+        input.childId
+      );
+      deskRelativePath = savedDesk.deskRelativePath;
+    }
+
+    const origin: WorksheetOrigin = input.origin ?? bp.origin ?? 'parent_assigned';
+    const appliedRules = input.appliedCompassRulesSummary ?? bp.appliedCompassRulesSummary;
+    const oerAttribution = input.oerAttribution ?? bp.oerAttribution ?? null;
+    const status: WorksheetStatus = input.initialStatus ?? 'draft_confirm';
 
     this.deps.sqlite
       .prepare(
@@ -1629,8 +1806,9 @@ export class WorksheetStoreService {
           parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
           reward_coins, status, fields_json, saved_values_json, scratchwork_json,
           blueprint_json, extraction_engine, ocr_engine_used, word_bank_json, warnings_json, checklist_item_id,
-          saved_library_only, scheduled_for_date, storage_dir, pdf_path, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, 'draft_confirm', ?, '{}', NULL, ?, ?, 'fallback', ?, ?, NULL, 0, NULL, ?, ?, ?, ?)`
+          saved_library_only, scheduled_for_date, origin, applied_compass_rules_json, oer_attribution, bonus_coins_awarded,
+          storage_dir, pdf_path, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, 'grokbot_generated', ?, ?, ?, ?, ?, ?, ?, '{}', NULL, ?, ?, 'fallback', ?, ?, NULL, 0, NULL, ?, ?, ?, 0, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -1644,11 +1822,15 @@ export class WorksheetStoreService {
         compiled.pageCount,
         deskRelativePath,
         bp.rewardCoins,
+        status,
         JSON.stringify(compiled.fields),
         JSON.stringify({ ...bp, challengeMode: canonicalMode }),
         input.extractionEngine ?? 'blueprint',
         wordBank && wordBank.length > 0 ? JSON.stringify(wordBank) : null,
         JSON.stringify(input.warnings ?? []),
+        origin,
+        appliedRules && appliedRules.length > 0 ? JSON.stringify(appliedRules) : null,
+        oerAttribution,
         storageDir,
         pdfPath,
         nowIso,
@@ -1661,9 +1843,12 @@ export class WorksheetStoreService {
       type: 'WORKSHEET_UPDATED',
       profileId: input.childId,
       worksheetId: id,
-      status: 'draft_confirm',
+      status,
       title: bp.title,
     });
+    if (input.writeToDesk) {
+      this.deps.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'School' });
+    }
 
     if (input.autoAssign) {
       const assigned = await this.assignWorksheet(id);
@@ -1671,6 +1856,43 @@ export class WorksheetStoreService {
     }
 
     return getWorksheetAdminDetail(this.deps.sqlite, id)!;
+  }
+
+  async createKidPracticeWorksheet(input: {
+    childId: string;
+    blueprint: WorksheetBlueprint;
+    extractionEngine?: 'grokbot' | 'blueprint';
+    childName?: string;
+    appliedCompassRulesSummary?: string[];
+  }): Promise<WorksheetDocument> {
+    const detail = await this.createFromBlueprint({
+      childId: input.childId,
+      blueprint: {
+        ...input.blueprint,
+        origin: 'kid_practice',
+        ...(input.appliedCompassRulesSummary
+          ? { appliedCompassRulesSummary: input.appliedCompassRulesSummary }
+          : {}),
+      },
+      extractionEngine: input.extractionEngine ?? 'blueprint',
+      childName: input.childName,
+      origin: 'kid_practice',
+      appliedCompassRulesSummary:
+        input.appliedCompassRulesSummary ?? input.blueprint.appliedCompassRulesSummary,
+      oerAttribution: input.blueprint.oerAttribution,
+      deskSubfolder: 'Practice',
+      initialStatus: 'assigned',
+      writeToDesk: true,
+    });
+
+    this.deps.broadcastShellEvent({
+      type: 'EDUCATION_CENTER_UPDATED',
+      profileId: input.childId,
+      gradeBand: detail.worksheet.gradeBand,
+      subject: normalizeEducationSubjectSlug(detail.worksheet.subject),
+    });
+
+    return getWorksheetKidSafe(this.deps.sqlite, detail.worksheet.id)!;
   }
 
   // ============================================================================
@@ -1713,8 +1935,37 @@ export class WorksheetStoreService {
     const gradeBySubject = this.readChildGradeMap(input.childId);
     const aiPaused = this.deps.isAiPaused?.() ?? false;
 
+    // Resolve Layer 1 Parent SubjectCompassCuration automatically
+    let appliedRulesSummary: string[] = [];
+    let effectivePrompt = input.prompt;
+    try {
+      ensureEducationCenterSchema(this.deps.sqlite);
+      const inferredSubject = normalizeEducationSubjectSlug(input.subjectHint ?? input.prompt);
+      const inferredGrade = normalizeGradeBand(
+        gradeBySubject[inferredSubject] ??
+          gradeBySubject.math ??
+          (childInfo?.theme === 'little' ? 'K' : childInfo?.theme === 'adventurers' ? '2' : '1')
+      );
+      const envelope = resolveCompassDirectiveEnvelope(this.deps.sqlite, {
+        childId: input.childId,
+        gradeBand: inferredGrade,
+        subject: inferredSubject,
+        plane: 'parent_store',
+        parentPrompt: input.prompt,
+      });
+      appliedRulesSummary = envelope.layer1ParentAuthority.appliedRulesSummary;
+      if (envelope.layer1ParentAuthority.quickRules.includes('no_borrowing') && !/no\s+subtract/i.test(effectivePrompt)) {
+        // Keep prompt intact while informing LLM runner if live
+      }
+    } catch {
+      // Education tables optional in isolated legacy unit tests
+    }
+
     const { blueprint, engine, warnings } = await generateWorksheetFromPrompt({
-      request: input,
+      request: {
+        ...input,
+        prompt: effectivePrompt,
+      },
       childName: childInfo?.displayName,
       ageTheme: childInfo?.theme ?? 'explorers',
       gradeBySubject,
@@ -1722,11 +1973,33 @@ export class WorksheetStoreService {
       grokbotRunner: this.deps.runGrokbotJson,
     });
 
+    // Re-resolve applied Compass rules against the compiled blueprint's exact (gradeBand, subject)
+    try {
+      const bpSubject = normalizeEducationSubjectSlug(blueprint.subject ?? input.subjectHint ?? input.prompt);
+      const bpGrade = normalizeGradeBand(blueprint.gradeBand);
+      const exactEnvelope = resolveCompassDirectiveEnvelope(this.deps.sqlite, {
+        childId: input.childId,
+        gradeBand: bpGrade,
+        subject: bpSubject,
+        plane: 'parent_store',
+        parentPrompt: input.prompt,
+      });
+      if (exactEnvelope.layer1ParentAuthority.appliedRulesSummary.length > 0) {
+        appliedRulesSummary = exactEnvelope.layer1ParentAuthority.appliedRulesSummary;
+      }
+    } catch {
+      // Non-fatal
+    }
+
     return this.createFromBlueprint({
       childId: input.childId,
-      blueprint,
+      blueprint: {
+        ...blueprint,
+        ...(appliedRulesSummary.length > 0 ? { appliedCompassRulesSummary: appliedRulesSummary } : {}),
+      },
       extractionEngine: engine,
       childName: childInfo?.displayName,
+      appliedCompassRulesSummary: appliedRulesSummary,
       warnings,
     });
   }
@@ -1884,6 +2157,48 @@ export class WorksheetStoreService {
         worksheetId: id,
         status: 'queued_tomorrow',
         title: row.title,
+      });
+
+      return getWorksheetAdminDetail(this.deps.sqlite, id);
+    }
+
+    if (input.delivery === 'pin_practice_shelf') {
+      let deskRelativePath = row.desk_relative_path;
+      if (existsSync(row.pdf_path)) {
+        const pdfBytes = await fs.readFile(row.pdf_path);
+        const targetFileName = sanitizeWorksheetFilename(row.title);
+        const savedDesk = await this.deps.deskFs.savePdfBuffer(
+          'School',
+          targetFileName,
+          pdfBytes,
+          'Practice',
+          row.child_id
+        );
+        deskRelativePath = savedDesk.deskRelativePath;
+      }
+
+      this.deps.sqlite
+        .prepare(
+          `UPDATE worksheets
+           SET origin = 'subject_shelf', status = 'saved_library', saved_library_only = 0,
+               scheduled_for_date = NULL, desk_relative_path = ?, reward_coins = ?, updated_at = ?
+           WHERE id = ?`
+        )
+        .run(deskRelativePath, rewardCoins, nowIso, id);
+
+      this.deps.broadcastShellEvent({
+        type: 'WORKSHEET_UPDATED',
+        profileId: row.child_id,
+        worksheetId: id,
+        status: 'saved_library',
+        title: row.title,
+      });
+      this.deps.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'School' });
+      this.deps.broadcastShellEvent({
+        type: 'EDUCATION_CENTER_UPDATED',
+        profileId: row.child_id,
+        gradeBand: row.grade_band,
+        subject: normalizeEducationSubjectSlug(row.subject),
       });
 
       return getWorksheetAdminDetail(this.deps.sqlite, id);

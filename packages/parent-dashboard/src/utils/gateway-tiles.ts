@@ -43,8 +43,8 @@ export function formatShortSkillPackVersion(version?: string | null): string {
 export const GATEWAY_TILE_META: Record<GatewayTileId, GatewayTileMeta> = {
   'today-school': {
     id: 'today-school',
-    title: 'Today & School',
-    shortTitle: 'School',
+    title: 'Education & Today',
+    shortTitle: 'Education',
     accent: 'amber',
     shortcut: '1',
     pivots: GATEWAY_SEGMENT_CONFIG.today_school.segments,

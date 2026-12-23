@@ -38,6 +38,7 @@ import {
   drawSimpleSanitizedSvg,
   drawStateMapCallouts,
   drawVisualDiagramSpec,
+  estimateVisualDiagramHeight,
   renderBlueprintPreviewPng,
   toPdfSafeText,
   type StateMapCalloutRect,
@@ -408,6 +409,16 @@ export async function compileBlueprintWorksheetPdf(
         });
       });
 
+      if (bp.oerAttribution) {
+        page.drawText(toPdfSafeText(bp.oerAttribution).slice(0, 108), {
+          x: marginX,
+          y: 25,
+          size: 7.5,
+          font: fontRegular,
+          color: COLOR_MUTED,
+        });
+      }
+
       return { page, pageIndex, cursorY: bannerY - 16 };
     }
 
@@ -472,7 +483,8 @@ export async function compileBlueprintWorksheetPdf(
     const isMapVisual = section.visualModel?.kind === 'state_map_callouts';
     const mapVisualH =
       section.visualModel?.mapVariant === 'multi_state_region' ? 210 : 185;
-    const headerEstimate = 24 + (isMapVisual ? mapVisualH + 12 : section.visualModel ? 96 : 0) + (isMapVisual ? 12 : 110);
+    const diagramEstH = estimateVisualDiagramHeight(section.visualModel);
+    const headerEstimate = 24 + (diagramEstH > 0 ? diagramEstH + 14 : 0) + (isMapVisual ? 12 : 90);
     if (sIdx > 0 && ctx.cursorY - headerEstimate < bottomMargin) {
       ctx = startNewPage(false);
     }
@@ -504,7 +516,7 @@ export async function compileBlueprintWorksheetPdf(
         sectionCalloutRects = mapRes.calloutRects;
         ctx.cursorY -= mapRes.height + 12;
       } else {
-        ensureSpace(96);
+        ensureSpace(diagramEstH + 14);
         const consumed = drawVisualDiagramSpec(
           ctx.page,
           marginX,
@@ -665,32 +677,47 @@ export async function compileBlueprintWorksheetPdf(
           if (blankMatch && ansField) {
             const leftPart = safePrompt.slice(0, blankMatch.index).trim();
             const rightPart = safePrompt.slice(blankMatch.index + blankMatch[0].length).trim();
+            const boxW = 46;
+            const availW = cardW - 44 - boxW - (rightPart ? 14 : 6);
+            let fontSize = 14.5;
+            while (
+              fontSize > 9.5 &&
+              fontBold.widthOfTextAtSize(leftPart, fontSize) +
+                fontBold.widthOfTextAtSize(rightPart, fontSize) >
+                availW
+            ) {
+              fontSize -= 0.75;
+            }
+            const leftW = fontBold.widthOfTextAtSize(leftPart, fontSize);
             ctx.page.drawText(leftPart, {
-              x: cardX + 32,
-              y: cardY + 18,
-              size: 15.5,
+              x: cardX + 30,
+              y: cardY + 19,
+              size: fontSize,
               font: fontBold,
               color: COLOR_INK,
             });
-            const boxX = cardX + 36 + Math.min(90, leftPart.length * 10 + 8);
+            const boxX = Math.min(cardX + cardW - boxW - 10, cardX + 34 + leftW + 4);
             registerField(ctx.page, ctx.pageIndex, {
               id: ansField.id,
               kind: ansField.kind,
               promptSummary: ansField.promptSummary,
               xPt: boxX,
-              yPt: cardY + 10,
-              wPt: 46,
-              hPt: 28,
+              yPt: cardY + 11,
+              wPt: boxW,
+              hPt: 26,
               maxLength: ansField.maxLength ?? 4,
             });
             if (rightPart) {
-              ctx.page.drawText(rightPart, {
-                x: boxX + 54,
-                y: cardY + 18,
-                size: 15.5,
-                font: fontBold,
-                color: COLOR_INK,
-              });
+              const rightX = boxX + boxW + 6;
+              if (rightX + 12 < cardX + cardW) {
+                ctx.page.drawText(rightPart, {
+                  x: rightX,
+                  y: cardY + 19,
+                  size: fontSize,
+                  font: fontBold,
+                  color: COLOR_INK,
+                });
+              }
             }
           } else {
             const maxPromptW = Math.max(80, cardW - 110);

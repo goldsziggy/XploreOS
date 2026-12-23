@@ -608,6 +608,44 @@ export function getSmartSparksForChild(sqlite: SqlDb, childId: string): Workshee
         subjectHint: 'reading',
       },
     ],
+    '4': [
+      {
+        id: 'spark-default-4-regroup',
+        label: '🧱 Multi-Digit Regrouping & Bar Models',
+        category: 'active_curriculum',
+        promptText: 'Create a 10-problem Grade 4 multi-digit addition and comparison bar model worksheet.',
+        defaultLength: 10,
+        recommendedVisualModel: 'base_ten',
+        subjectHint: 'math',
+      },
+      {
+        id: 'spark-default-4-numline',
+        label: '🦘 Number-Line Fractions & Jumps',
+        category: 'missed_items',
+        promptText: 'Create a 10-problem Grade 4 number-line mental math hops worksheet.',
+        defaultLength: 10,
+        recommendedVisualModel: 'number_line',
+        subjectHint: 'math',
+      },
+      {
+        id: 'spark-default-4-geo',
+        label: '🗺️ Regional Scale Map & Compass',
+        category: 'active_curriculum',
+        promptText: 'Create a 5-item Grade 4 multi-state geography map and vocabulary worksheet with compass rose.',
+        defaultLength: 5,
+        recommendedVisualModel: 'state_map',
+        subjectHint: 'geography',
+      },
+      {
+        id: 'spark-default-4-spelling',
+        label: '🔤 Morphology & Word Sums',
+        category: 'weak_keys',
+        promptText: 'Create a 10-item Grade 4 morphological word-chunk spelling worksheet with a Word Bank.',
+        defaultLength: 10,
+        recommendedVisualModel: 'word_bank',
+        subjectHint: 'reading',
+      },
+    ],
   };
 
   for (const fallback of defaultsByGrade[gradeBand]) {

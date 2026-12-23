@@ -21,10 +21,13 @@ import type {
   SystemTelemetry,
   UnifiedWindowEntry,
   VisualTheme,
+  WorksheetDocument,
 } from '@xploreos/shared';
 import {
   COMPASS_DEFAULT_MODULE_IDS,
   DEFAULT_VISUAL_THEME,
+  EDUCATION_GRADE_LABELS,
+  EDUCATION_SUBJECT_META,
   SHELL_APP_SLUGS,
   VISUAL_THEME_META,
   isVisualTheme,
@@ -35,6 +38,7 @@ import {
   AppWindow,
   BookOpen,
   Camera,
+  Check,
   CheckCircle2,
   Compass,
   FilePlus2,
@@ -43,6 +47,7 @@ import {
   FolderOpen,
   FolderPlus,
   Gamepad2,
+  GraduationCap,
   Hand,
   LayoutGrid,
   Lock,
@@ -57,6 +62,7 @@ import {
   Pencil,
   Play,
   Presentation,
+  RefreshCw,
   Save,
   Search,
   Sparkles,
@@ -71,6 +77,7 @@ import {
 import './styles/tactile.css';
 import './styles/themes.css';
 import './styles/xplore-preview.css';
+import './styles/education-center.css';
 import { MacWindow } from './components/MacWindow';
 import { TactileDesktopIcon, TactileDockIcon, type DesktopIconKind } from './components/TactileIcon';
 import { XploreLogo } from './components/XploreLogo';
@@ -90,6 +97,11 @@ import type { GameLaunchOptions } from './apps/GameOpenBox';
 import type { ActiveWritingPrompt, ExternalStoryDoc, OfficeFileActionCommand } from './apps/StoryWriter';
 import { parseSlideDeckJson, type ExternalSlideDeck } from './apps/SlideStudio';
 import type { PreviewDictationEvent, PreviewMenuCommand, XplorePreviewTarget } from './apps/XplorePreview';
+import type {
+  EducationCenterDictationEvent,
+  EducationCenterMenuCommand,
+  EducationCenterNavState,
+} from './apps/EducationCenter';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
 import {
   AGENT_HTTP,
@@ -154,6 +166,7 @@ type CurriculumWindowId = BuiltinCurriculumAppSlug;
 
 type AppWindowId =
   | 'finder'
+  | 'education-center'
   | 'apps'
   | 'games'
   | 'writer'
@@ -225,6 +238,9 @@ function createPreloadableLazy<T extends React.ComponentType<any>>(
 }
 
 const lazyFinder = createPreloadableLazy(() => import('./apps/XploreFinder').then((m) => ({ default: m.XploreFinder })));
+const lazyEducationCenter = createPreloadableLazy(() =>
+  import('./apps/EducationCenter').then((m) => ({ default: m.EducationCenter }))
+);
 const lazyWriter = createPreloadableLazy(() => import('./apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
 const lazySlideStudio = createPreloadableLazy(() => import('./apps/SlideStudio').then((m) => ({ default: m.SlideStudio })));
 const lazyPreview = createPreloadableLazy(() => import('./apps/XplorePreview').then((m) => ({ default: m.XplorePreview })));
@@ -274,6 +290,7 @@ const CURRICULUM_WINDOWS: Record<
 };
 
 export const preloadFinder = lazyFinder.preload;
+export const preloadEducationCenter = lazyEducationCenter.preload;
 export const preloadWriter = lazyWriter.preload;
 export const preloadSlideStudio = lazySlideStudio.preload;
 export const preloadPreview = lazyPreview.preload;
@@ -287,6 +304,7 @@ const preloadPersonalize = lazyPersonalize.preload;
 const preloadParentMode = lazyParentMode.preload;
 
 const XploreFinder = lazyFinder.Component;
+const EducationCenter = lazyEducationCenter.Component;
 const StoryWriter = lazyWriter.Component;
 const SlideStudio = lazySlideStudio.Component;
 const XplorePreview = lazyPreview.Component;
@@ -445,6 +463,30 @@ const FinderDockSvg: React.FC = () => (
   </svg>
 );
 
+/** Graduation-cap + compass star emblem for Education Center Dock tile (Mock 37) */
+const EducationCenterDockSvg: React.FC = () => (
+  <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+    <path
+      d="M13 4.2L22.2 8.7L13 13.2L3.8 8.7L13 4.2Z"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M7.2 10.8V16.1C7.2 17.8 9.8 19.3 13 19.3C16.2 19.3 18.8 17.8 18.8 16.1V10.8"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M21.4 9.5V15.4" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
+    <path
+      d="M13 14.7L13.9 16.5L15.7 17.4L13.9 18.3L13 20.1L12.1 18.3L10.3 17.4L12.1 16.5L13 14.7Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
 export const App: React.FC = () => {
   // Core Piggy Bank & System State
   const [coins, setCoins] = useState<number>(42);
@@ -568,6 +610,7 @@ export const App: React.FC = () => {
   const [showSystemMenu, setShowSystemMenu] = useState<boolean>(false);
   const [showFileMenu, setShowFileMenu] = useState<boolean>(false);
   const [activePreviewMenu, setActivePreviewMenu] = useState<'view' | 'markup' | 'help' | null>(null);
+  const [activeEducationMenu, setActiveEducationMenu] = useState<'grade' | 'subject' | 'practice' | 'help' | null>(null);
   const [writerFileAction, setWriterFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [slidesFileAction, setSlidesFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [previewTarget, setPreviewTarget] = useState<XplorePreviewTarget | null>(null);
@@ -575,22 +618,35 @@ export const App: React.FC = () => {
   const [previewMenuCommand, setPreviewMenuCommand] = useState<PreviewMenuCommand | null>(null);
   const [previewDictationEvent, setPreviewDictationEvent] = useState<PreviewDictationEvent | null>(null);
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState<number>(0);
+  const [educationCenterRefreshNonce, setEducationCenterRefreshNonce] = useState<number>(0);
+  const [educationCenterWindowTitle, setEducationCenterWindowTitle] = useState<string>('Education Center');
+  const [educationCenterMenuCommand, setEducationCenterMenuCommand] = useState<EducationCenterMenuCommand | null>(null);
+  const [educationCenterNavState, setEducationCenterNavState] = useState<EducationCenterNavState>({
+    activeGrades: [],
+    enabledSubjects: [],
+    selectedGrade: null,
+    selectedSubject: null,
+  });
+  const [educationCenterDictationEvent, setEducationCenterDictationEvent] =
+    useState<EducationCenterDictationEvent | null>(null);
   const [sleepCurtain, setSleepCurtain] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!showFileMenu && !showSystemMenu && !activePreviewMenu) return;
+    if (!showFileMenu && !showSystemMenu && !activePreviewMenu && !activeEducationMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && target.closest('.xploreos-menubar')) return;
       setShowFileMenu(false);
       setShowSystemMenu(false);
       setActivePreviewMenu(null);
+      setActiveEducationMenu(null);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowFileMenu(false);
         setShowSystemMenu(false);
         setActivePreviewMenu(null);
+        setActiveEducationMenu(null);
       }
     };
     window.addEventListener('pointerdown', onPointerDown);
@@ -599,7 +655,7 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [activePreviewMenu, showFileMenu, showSystemMenu]);
+  }, [activeEducationMenu, activePreviewMenu, showFileMenu, showSystemMenu]);
 
   // Unified Cmd+Tab Switcher State
   const [cmdTabOpen, setCmdTabOpen] = useState<boolean>(false);
@@ -785,6 +841,7 @@ export const App: React.FC = () => {
     // 4. Primary text input of the frontmost open window
     const windowSelectors: Record<string, string> = {
       grokbot: '[data-testid="grokbot-input"]',
+      'education-center': '[data-testid="edu-twist-input"]',
       games: '[data-testid="games-search-input"]',
       writer: '[data-testid="story-writer-body"], [data-testid="story-writer"] textarea',
       mail: '[data-testid="mail-note-input"], [data-testid="clubhouse-mail"] textarea, [data-testid="clubhouse-mail"] input[type="text"]',
@@ -830,6 +887,24 @@ export const App: React.FC = () => {
           Boolean(activeOuterEl.closest('[data-window-id="xplore-preview"]')))
       ) {
         setPreviewDictationEvent({ text: clean, transcriptId, nonce: Date.now() });
+        setUninsertedTranscript(null);
+        if (uninsertedTimerRef.current !== null) {
+          window.clearTimeout(uninsertedTimerRef.current);
+          uninsertedTimerRef.current = null;
+        }
+        return true;
+      }
+
+      // Route Right Cmd voice dictation into Education Center Fun Twist input cleanly
+      if (
+        !showSpotlightRef.current &&
+        focusedWindowRef.current === 'education-center' &&
+        (!preferredTarget || Boolean(preferredTarget.closest('[data-window-id="education-center"]'))) &&
+        (!activeOuterEl ||
+          !isEditableElement(activeOuterEl) ||
+          Boolean(activeOuterEl.closest('[data-window-id="education-center"]')))
+      ) {
+        setEducationCenterDictationEvent({ text: clean, transcriptId, nonce: Date.now() });
         setUninsertedTranscript(null);
         if (uninsertedTimerRef.current !== null) {
           window.clearTimeout(uninsertedTimerRef.current);
@@ -958,6 +1033,7 @@ export const App: React.FC = () => {
       window.innerWidth <= 1366 &&
       (id === 'writer' ||
         id === 'xplore-preview' ||
+        id === 'education-center' ||
         id === 'finder' ||
         id === 'active-game' ||
         id === 'games' ||
@@ -1035,6 +1111,47 @@ export const App: React.FC = () => {
   const handleOpenGamesLibrary = useCallback(() => {
     openOrFocus('games');
   }, [openOrFocus]);
+
+  const handleOpenEducationCenter = useCallback(
+    (opts?: { focusPractice?: boolean; refresh?: boolean }) => {
+      preloadEducationCenter();
+      if (opts?.refresh) {
+        setEducationCenterRefreshNonce((n) => n + 1);
+      }
+      openOrFocus('education-center');
+      if (opts?.focusPractice) {
+        setEducationCenterMenuCommand({ action: 'focus-practice', nonce: Date.now() });
+      }
+    },
+    [openOrFocus]
+  );
+
+  const handleOpenEducationWorksheet = useCallback(
+    (ws: WorksheetDocument) => {
+      preloadPreview();
+      setPreviewTarget({
+        worksheetId: ws.id,
+        deskPath: ws.deskRelativePath,
+        title: ws.title,
+        nonce: Date.now(),
+      });
+      openOrFocus('xplore-preview');
+    },
+    [openOrFocus]
+  );
+
+  const handleOpenEducationWorksheetById = useCallback(
+    (worksheetId: string, title?: string) => {
+      preloadPreview();
+      setPreviewTarget({
+        worksheetId,
+        title,
+        nonce: Date.now(),
+      });
+      openOrFocus('xplore-preview');
+    },
+    [openOrFocus]
+  );
 
   const handleSlideDeckSave = useCallback(
     async (folder: 'My Stories' | 'School', filename: string, deckJson: string) => {
@@ -1965,6 +2082,7 @@ export const App: React.FC = () => {
             const signedIn = activeChildRef.current;
             if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
               setChecklistRefreshNonce((n) => n + 1);
+              setEducationCenterRefreshNonce((n) => n + 1);
             }
             break;
           }
@@ -1972,6 +2090,15 @@ export const App: React.FC = () => {
             const signedIn = activeChildRef.current;
             if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
               setCurriculumRefreshNonce((n) => n + 1);
+              setEducationCenterRefreshNonce((n) => n + 1);
+            }
+            break;
+          }
+          case 'EDUCATION_CENTER_UPDATED': {
+            const signedIn = activeChildRef.current;
+            if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
+              setEducationCenterRefreshNonce((n) => n + 1);
+              setChecklistRefreshNonce((n) => n + 1);
             }
             break;
           }
@@ -1989,6 +2116,7 @@ export const App: React.FC = () => {
               setChecklistRefreshNonce((n) => n + 1);
               setFilesRefreshNonce((n) => n + 1);
               setPreviewRefreshNonce((n) => n + 1);
+              setEducationCenterRefreshNonce((n) => n + 1);
               void refreshDeskList();
               if (msg.status === 'assigned' && msg.title) {
                 showToast(`New worksheet ready: ${msg.title}`, 3800);
@@ -2629,6 +2757,7 @@ export const App: React.FC = () => {
   const switcherEntries: SwitcherEntry[] = useMemo(() => {
     const labelFor = (id: AppWindowId): string => {
       if (id === 'finder') return `Finder`;
+      if (id === 'education-center') return 'Education Center';
       if (id === 'apps') return 'Apps';
       if (id === 'games') return 'Games';
       if (id === 'writer') return 'Xplore Docs';
@@ -3095,6 +3224,18 @@ export const App: React.FC = () => {
       allowed: shellAllowed(SHELL_APP_SLUGS.finder),
     },
     {
+      id: 'education-center',
+      label: 'Education Center',
+      testId: 'dock-icon-education-center',
+      icon: <EducationCenterDockSvg />,
+      running: openWindows.includes('education-center'),
+      minimized: minimizedWindows.includes('education-center'),
+      extraClassName: 'edu-tile',
+      onPreload: preloadEducationCenter,
+      onClick: () => handleDockToggle('education-center'),
+      allowed: true,
+    },
+    {
       id: 'apps',
       label: 'Apps',
       testId: 'dock-icon-launchpad',
@@ -3201,8 +3342,10 @@ export const App: React.FC = () => {
   }
 
   const activeMenuTitle =
-    focusedWindow === 'apps'
-      ? 'Apps'
+    focusedWindow === 'education-center'
+      ? 'Education Center'
+      : focusedWindow === 'apps'
+        ? 'Apps'
       : focusedWindow === 'games'
         ? 'Games'
         : focusedWindow === 'active-game' && activeGame
@@ -3422,7 +3565,29 @@ export const App: React.FC = () => {
     height: Math.min(540, safeAvailH),
   };
   const slidesSpawn = spawnCentered(880, 610, 10);
-  const previewSpawn = spawnCentered(960, 660, 8);
+  const educationCenterSafeLeft = Math.max(296, safeLeftMin);
+  const educationCenterW = Math.min(960, Math.max(560, vpW - 312 - 16));
+  const educationCenterSpawn = {
+    left: Math.max(educationCenterSafeLeft, Math.min(312, vpW - educationCenterW - 16)),
+    top: Math.max(54, safeMenuH + 14),
+    width: educationCenterW,
+    height: Math.min(660, safeAvailH),
+  };
+  const basePreviewSpawn = spawnCentered(960, 660, 8);
+  const previewSpawn = openWindows.includes('education-center')
+    ? {
+        left: Math.max(
+          safeLeftMin,
+          Math.min(vpW - basePreviewSpawn.width - 16, educationCenterSpawn.left + 44)
+        ),
+        top: Math.max(
+          safeMenuH + 8,
+          Math.min(vpH - safeDockReserve - basePreviewSpawn.height - 6, educationCenterSpawn.top + 38)
+        ),
+        width: basePreviewSpawn.width,
+        height: basePreviewSpawn.height,
+      }
+    : basePreviewSpawn;
   const finderW = Math.min(520, safeAvailW);
   const finderSpawn = {
     left: Math.max(safeLeftMin, vpW - safeRightGutter - finderW),
@@ -3556,6 +3721,7 @@ export const App: React.FC = () => {
               setShowControlCenter(false);
               setShowFileMenu(false);
               setActivePreviewMenu(null);
+              setActiveEducationMenu(null);
               setShowSystemMenu((s) => !s);
             }}
           >
@@ -3695,6 +3861,7 @@ export const App: React.FC = () => {
               setShowSystemMenu(false);
               setShowControlCenter(false);
               setActivePreviewMenu(null);
+              setActiveEducationMenu(null);
               setShowFileMenu((s) => !s);
             }}
           >
@@ -3811,6 +3978,43 @@ export const App: React.FC = () => {
                 </>
               )}
 
+              {focusedWindow === 'education-center' && (
+                <>
+                  <div className="xploreos-context-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-edu-refresh"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      setEducationCenterMenuCommand({ action: 'refresh', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <RefreshCw size={14} /> Refresh Schoolwork
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="menubar-edu-close"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setShowFileMenu(false);
+                      closeWindow('education-center');
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <X size={14} /> Close Window
+                    </span>
+                    <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘W</span>
+                  </button>
+                </>
+              )}
+
               {focusedWindow === 'xplore-preview' && (
                 <>
                   <div className="xploreos-context-divider" />
@@ -3867,7 +4071,256 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {focusedWindow === 'xplore-preview' ? (
+        {focusedWindow === 'education-center' ? (
+          <>
+            {/* Grade Dropdown (ONLY Parent-Enabled Grades) */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-edu-grade-btn"
+                className={`xploreos-menu-item ${activeEducationMenu === 'grade' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActiveEducationMenu((m) => (m === 'grade' ? null : 'grade'));
+                }}
+              >
+                Grade
+              </button>
+              {activeEducationMenu === 'grade' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-edu-grade-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 214 }}
+                >
+                  {educationCenterNavState.activeGrades.length === 0 ? (
+                    <div className="xploreos-context-item" style={{ opacity: 0.65, cursor: 'default' }}>
+                      Loading grades…
+                    </div>
+                  ) : (
+                    educationCenterNavState.activeGrades.map((grade, idx) => {
+                      const active = educationCenterNavState.selectedGrade === grade.gradeBand;
+                      const label = EDUCATION_GRADE_LABELS[grade.gradeBand] ?? `Grade ${grade.gradeBand}`;
+                      return (
+                        <button
+                          key={grade.gradeBand}
+                          type="button"
+                          role="menuitem"
+                          data-testid={`menubar-edu-grade-${grade.gradeBand}`}
+                          className="xploreos-context-item"
+                          onClick={() => {
+                            uiSfx.clickThunk();
+                            setActiveEducationMenu(null);
+                            setEducationCenterMenuCommand({
+                              action: 'select-grade',
+                              gradeBand: grade.gradeBand,
+                              nonce: Date.now(),
+                            });
+                          }}
+                        >
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ width: 14, display: 'inline-grid', placeItems: 'center' }}>
+                              {active ? <Check size={13} color="var(--xplore-semantic-ok)" /> : null}
+                            </span>
+                            <span>
+                              {label}
+                              {grade.labelTag && grade.labelTag !== 'Core' ? ` · ${grade.labelTag}` : ''}
+                            </span>
+                          </span>
+                          <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>
+                            ⌘{idx + 1}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Subject Dropdown (Enabled Subjects in Selected Grade) */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-edu-subject-btn"
+                className={`xploreos-menu-item ${activeEducationMenu === 'subject' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActiveEducationMenu((m) => (m === 'subject' ? null : 'subject'));
+                }}
+              >
+                Subject
+              </button>
+              {activeEducationMenu === 'subject' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-edu-subject-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 224 }}
+                >
+                  {educationCenterNavState.enabledSubjects.map((slug) => {
+                    const active = educationCenterNavState.selectedSubject === slug;
+                    return (
+                      <button
+                        key={slug}
+                        type="button"
+                        role="menuitem"
+                        data-testid={`menubar-edu-subject-${slug}`}
+                        className="xploreos-context-item"
+                        onClick={() => {
+                          uiSfx.clickThunk();
+                          setActiveEducationMenu(null);
+                          setEducationCenterMenuCommand({
+                            action: 'select-subject',
+                            subject: slug,
+                            nonce: Date.now(),
+                          });
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ width: 14, display: 'inline-grid', placeItems: 'center' }}>
+                            {active ? <Check size={13} color="var(--xplore-semantic-ok)" /> : null}
+                          </span>
+                          <span>{EDUCATION_SUBJECT_META[slug].kidLabel}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Practice Dropdown */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-edu-practice-btn"
+                className={`xploreos-menu-item ${activeEducationMenu === 'practice' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActiveEducationMenu((m) => (m === 'practice' ? null : 'practice'));
+                }}
+              >
+                Practice
+              </button>
+              {activeEducationMenu === 'practice' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-edu-practice-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 244 }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActiveEducationMenu(null);
+                      setEducationCenterMenuCommand({ action: 'focus-practice', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Compass size={14} color="var(--xplore-accent-cyan)" /> Build Practice with {aiDisplayName}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActiveEducationMenu(null);
+                      setEducationCenterMenuCommand({ action: 'refresh', nonce: Date.now() });
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <RefreshCw size={14} /> Refresh Schoolwork
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Read Aloud */}
+            <button
+              type="button"
+              data-testid="menubar-edu-read-aloud"
+              className="xploreos-menu-item"
+              onClick={() => {
+                uiSfx.clickThunk();
+                setShowFileMenu(false);
+                setActiveEducationMenu(null);
+                setEducationCenterMenuCommand({ action: 'read-aloud', nonce: Date.now() });
+              }}
+            >
+              Read Aloud
+            </button>
+
+            {/* Help Dropdown */}
+            <div style={{ position: 'relative' }}>
+              <button
+                type="button"
+                data-testid="menubar-edu-help-btn"
+                className={`xploreos-menu-item ${activeEducationMenu === 'help' ? 'open' : ''}`}
+                onClick={() => {
+                  uiSfx.clickThunk();
+                  setShowFileMenu(false);
+                  setShowSystemMenu(false);
+                  setActiveEducationMenu((m) => (m === 'help' ? null : 'help'));
+                }}
+              >
+                Help
+              </button>
+              {activeEducationMenu === 'help' && (
+                <div
+                  role="menu"
+                  data-testid="menubar-edu-help-dropdown"
+                  className="xploreos-context-menu xploreos-save-sheet"
+                  style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, width: 252 }}
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActiveEducationMenu(null);
+                      const msg =
+                        'Tip: Pick a skill, hold Right Command to speak a fun twist, and click Make My Practice!';
+                      showToast(msg, 4000);
+                      void speakText(msg);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Mic size={14} color="var(--xplore-accent-cyan)" /> Voice Twist Guide (Right ⌘)
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="xploreos-context-item"
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      setActiveEducationMenu(null);
+                      openOrFocus('grokbot');
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                      <Sparkles size={14} color="var(--xplore-semantic-warn)" /> Open Ask {aiDisplayName}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        ) : focusedWindow === 'xplore-preview' ? (
           <>
             <button
               type="button"
@@ -4438,6 +4891,7 @@ export const App: React.FC = () => {
         onLaunchAssignment={handleLaunchAssignment}
         onLaunchItem={handleLaunchChecklistItem}
         onCurriculumChange={handleCurriculumChange}
+        onOpenEducationCenter={() => handleOpenEducationCenter({ refresh: true })}
       />
 
       {/* Right-Aligned 4 Spatial Desktop Icons (Mock 14) */}
@@ -4537,6 +4991,7 @@ export const App: React.FC = () => {
               onLaunch={launchApp}
               onOpenOfficeApp={handleOpenOfficeApp}
               onOpenGamesLibrary={handleOpenGamesLibrary}
+              onOpenEducationCenter={() => handleOpenEducationCenter({ refresh: true })}
             />
           </Suspense>
         </MacWindow>
@@ -4704,6 +5159,56 @@ export const App: React.FC = () => {
         </MacWindow>
       )}
 
+      {/* Kid Desktop Education Center Window (Mocks 37 & 38) */}
+      {openWindows.includes('education-center') && (
+        <MacWindow
+          windowId="education-center"
+          title={educationCenterWindowTitle}
+          focused={focusedWindow === 'education-center'}
+          minimized={minimizedWindows.includes('education-center')}
+          zIndex={zIndexFor('education-center')}
+          left={educationCenterSpawn.left}
+          top={educationCenterSpawn.top}
+          width={educationCenterSpawn.width}
+          height={educationCenterSpawn.height}
+          minWidth={620}
+          minHeight={460}
+          safeLeftMin={educationCenterSafeLeft}
+          safeRightGutter={16}
+          noPadding
+          onFocus={() => focusWindow('education-center')}
+          onClose={() => closeWindow('education-center')}
+          onMinimize={() => minimizeWindow('education-center')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <EducationCenter
+              theme={ageTheme}
+              visualTheme={visualTheme}
+              aiDisplayName={aiDisplayName}
+              focused={focusedWindow === 'education-center' && !showSpotlight}
+              refreshNonce={educationCenterRefreshNonce}
+              menuCommand={educationCenterMenuCommand}
+              dictation={dictation}
+              dictationEvent={educationCenterDictationEvent}
+              onTitleChange={setEducationCenterWindowTitle}
+              onNavStateChange={setEducationCenterNavState}
+              onOpenWorksheet={handleOpenEducationWorksheet}
+              onOpenWorksheetById={handleOpenEducationWorksheetById}
+              onLaunchApp={(target, title, enrollmentId) => {
+                if (enrollmentId) {
+                  setCurriculumEnrollments((prev) =>
+                    prev[target] === enrollmentId ? prev : { ...prev, [target]: enrollmentId }
+                  );
+                }
+                openCurriculumTarget(target, title);
+              }}
+              onNotify={handleStoryNotify}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+
       {/* XplorePreview Desktop PDF Reader & Fillable Worksheet Studio (Mocks 26 & 28) */}
       {openWindows.includes('xplore-preview') && (
         <MacWindow
@@ -4741,9 +5246,11 @@ export const App: React.FC = () => {
               mcpLive={mcpLive}
               onTitleChange={setPreviewWindowTitle}
               onOpenFinder={(folder) => openFinderAt(folder ?? 'School')}
+              onOpenEducationCenter={handleOpenEducationCenter}
               onWorksheetUpdated={() => {
                 setChecklistRefreshNonce((n) => n + 1);
                 setFilesRefreshNonce((n) => n + 1);
+                setEducationCenterRefreshNonce((n) => n + 1);
                 void refreshDeskList();
               }}
               onCoinsUpdated={handleCurriculumCoins}
@@ -5149,6 +5656,23 @@ export const App: React.FC = () => {
             APPS
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 14 }}>
+            {(!spotlightQuery.trim() ||
+              'education center school grades subjects practice'.includes(spotlightQuery.trim().toLowerCase())) && (
+              <button
+                type="button"
+                className="xploreos-context-item"
+                onClick={() => {
+                  setShowSpotlight(false);
+                  handleOpenEducationCenter({ refresh: true });
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <GraduationCap size={14} color="var(--xplore-semantic-ok)" />
+                  Education Center
+                </span>
+                <span style={{ fontSize: 11.5, color: 'var(--xplore-semantic-ok)' }}>School · Practice</span>
+              </button>
+            )}
             {spotlightResults.matchedApps.map((g) => {
               const isLocked = g.economyTier === 'play' && !freeExploreMode && !unlockedSlugs.includes(g.slug);
               return (
@@ -5334,6 +5858,8 @@ export const App: React.FC = () => {
           const testId = (e.target as HTMLElement)?.dataset?.testid;
           if (testId === 'dock-icon-finder' || testId === 'dock-icon-paint' || testId === 'dock-icon-trash') {
             preloadFinder();
+          } else if (testId === 'dock-icon-education-center') {
+            preloadEducationCenter();
           } else if (testId === 'dock-icon-launchpad') {
             preloadApps();
           } else if (testId === 'dock-icon-writer') {

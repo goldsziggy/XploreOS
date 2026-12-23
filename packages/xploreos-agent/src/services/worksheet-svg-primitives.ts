@@ -115,6 +115,10 @@ export function toPdfSafeText(input: string): string {
     .replace(/\u00D7/g, 'x')
     .replace(/\u2212/g, '-')
     .replace(/\u2022/g, '*')
+    .replace(/\u2605/g, '*')
+    .replace(/\u2192/g, '->')
+    .replace(/\u2264/g, '<=')
+    .replace(/\u2265/g, '>=')
     .replace(/[^\x20-\x7E]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -1540,6 +1544,643 @@ export function drawSimpleSanitizedSvg(
   return drawn;
 }
 
+// ============================================================================
+// v0.9 Honors Vector Primitives (Elkonin, Balance Scale, Tape, Word Sum, Grid)
+// ============================================================================
+
+function drawMiniHeartBadge(page: PDFPage, cx: number, cy: number): void {
+  page.drawCircle({ x: cx - 2.3, y: cy + 1.5, size: 2.5, color: COLOR_CRIMSON });
+  page.drawCircle({ x: cx + 2.3, y: cy + 1.5, size: 2.5, color: COLOR_CRIMSON });
+  page.drawLine({
+    start: { x: cx - 4.4, y: cy + 0.5 },
+    end: { x: cx, y: cy - 4.2 },
+    thickness: 2.2,
+    color: COLOR_CRIMSON,
+  });
+  page.drawLine({
+    start: { x: cx + 4.4, y: cy + 0.5 },
+    end: { x: cx, y: cy - 4.2 },
+    thickness: 2.2,
+    color: COLOR_CRIMSON,
+  });
+  page.drawCircle({ x: cx, y: cy - 0.5, size: 2.3, color: COLOR_CRIMSON });
+}
+
+/**
+ * Draws Science-of-Reading phoneme-grapheme Elkonin sound boxes with optional
+ * crimson Heart Word icons above irregular graphemes.
+ */
+export function drawElkoninSoundBoxes(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): number {
+  const words =
+    spec.elkoninWords && spec.elkoninWords.length > 0
+      ? spec.elkoninWords.slice(0, 4)
+      : [
+          { label: 'ship (3 sounds)', boxCount: 3, filledSounds: ['sh', 'i', 'p'] },
+          { label: 'said (Heart Word)', boxCount: 3, filledSounds: ['s', 'ai', 'd'], heartIndices: [1] },
+        ];
+  const cols = words.length >= 2 ? 2 : 1;
+  const rows = Math.ceil(words.length / cols);
+  const rowH = 44;
+  const cardHeight = 24 + rows * rowH + 8;
+
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_SOFT_CARD,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1,
+  });
+
+  page.drawText(toPdfSafeText(spec.caption ?? 'Elkonin Sound Boxes (1 sound per box; heart = tricky part)'), {
+    x: x + 12,
+    y: y + cardHeight - 14,
+    size: 8.5,
+    font,
+    color: COLOR_MUTED,
+  });
+
+  const colW = (width - 24 - (cols - 1) * 14) / cols;
+  words.forEach((w, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cellX = x + 12 + col * (colW + 14);
+    const cellTopY = y + cardHeight - 24 - row * rowH;
+
+    page.drawText(toPdfSafeText(w.label), {
+      x: cellX,
+      y: cellTopY - 10,
+      size: 8.5,
+      font,
+      color: COLOR_INK,
+    });
+
+    const boxCount = clamp(Math.floor(w.boxCount || 3), 2, 8);
+    const boxW = Math.min(28, (colW - 6) / boxCount);
+    const boxH = 21;
+    const boxY = cellTopY - 36;
+    const heartSet = new Set(w.heartIndices ?? []);
+
+    for (let b = 0; b < boxCount; b += 1) {
+      const bx = cellX + b * (boxW + 2);
+      const isHeart = heartSet.has(b);
+      page.drawRectangle({
+        x: bx,
+        y: boxY,
+        width: boxW,
+        height: boxH,
+        color: isHeart ? COLOR_CRIMSON_SOFT : COLOR_WHITE,
+        borderColor: isHeart ? COLOR_CRIMSON : COLOR_INK,
+        borderWidth: isHeart ? 1.3 : 1,
+      });
+      if (isHeart) {
+        drawMiniHeartBadge(page, bx + boxW / 2, boxY + boxH + 4);
+      }
+      const sound = w.filledSounds?.[b];
+      if (sound) {
+        const clean = toPdfSafeText(sound);
+        page.drawText(clean, {
+          x: bx + boxW / 2 - clean.length * 2.8,
+          y: boxY + 6.5,
+          size: 9.5,
+          font,
+          color: isHeart ? COLOR_CRIMSON : COLOR_COBALT,
+        });
+      }
+    }
+  });
+
+  return cardHeight;
+}
+
+/**
+ * Draws a fulcrum balance-scale equivalence model (`9 + 4  =  10 + [ ]`).
+ */
+export function drawBalanceScaleEquation(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): number {
+  const cardHeight = 90;
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_SOFT_CARD,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1,
+  });
+
+  page.drawText(toPdfSafeText(spec.caption ?? 'Balance Scale Equivalence — Both trays must equal the same value!'), {
+    x: x + 12,
+    y: y + cardHeight - 14,
+    size: 8.5,
+    font,
+    color: COLOR_MUTED,
+  });
+
+  const cx = x + width / 2;
+  const baseY = y + 12;
+  const fulcrumTopY = y + 36;
+  const beamY = fulcrumTopY;
+  const beamHalfW = Math.min(148, width * 0.34);
+
+  // Fulcrum triangle
+  page.drawLine({ start: { x: cx - 18, y: baseY }, end: { x: cx + 18, y: baseY }, thickness: 1.8, color: COLOR_INK });
+  page.drawLine({ start: { x: cx - 14, y: baseY }, end: { x: cx, y: fulcrumTopY }, thickness: 1.6, color: COLOR_INK });
+  page.drawLine({ start: { x: cx + 14, y: baseY }, end: { x: cx, y: fulcrumTopY }, thickness: 1.6, color: COLOR_INK });
+
+  // Horizontal balance beam
+  page.drawLine({
+    start: { x: cx - beamHalfW, y: beamY },
+    end: { x: cx + beamHalfW, y: beamY },
+    thickness: 2.2,
+    color: COLOR_INK,
+  });
+
+  // Central "=" badge
+  page.drawCircle({
+    x: cx,
+    y: beamY,
+    size: 10,
+    color: COLOR_AMBER_SOFT,
+    borderColor: COLOR_AMBER,
+    borderWidth: 1.2,
+  });
+  page.drawText('=', {
+    x: cx - 3.5,
+    y: beamY - 4,
+    size: 12,
+    font,
+    color: COLOR_INK,
+  });
+
+  // Left & Right trays
+  const trayW = 112;
+  const trayH = 24;
+  const trayY = beamY + 8;
+  const leftX = cx - beamHalfW - trayW / 2 + 26;
+  const rightX = cx + beamHalfW - trayW / 2 - 26;
+
+  // Stems
+  page.drawLine({ start: { x: leftX + trayW / 2, y: beamY }, end: { x: leftX + trayW / 2, y: trayY }, thickness: 1.4, color: COLOR_INK });
+  page.drawLine({ start: { x: rightX + trayW / 2, y: beamY }, end: { x: rightX + trayW / 2, y: trayY }, thickness: 1.4, color: COLOR_INK });
+
+  const leftText = toPdfSafeText(spec.balanceLeft || '9 + 4');
+  const rightText = toPdfSafeText(spec.balanceRight || '10 + [ ]');
+
+  page.drawRectangle({
+    x: leftX,
+    y: trayY,
+    width: trayW,
+    height: trayH,
+    color: COLOR_COBALT_SOFT,
+    borderColor: COLOR_COBALT,
+    borderWidth: 1.2,
+  });
+  page.drawText(leftText, {
+    x: leftX + trayW / 2 - leftText.length * 3.3,
+    y: trayY + 7.5,
+    size: 11,
+    font,
+    color: COLOR_INK,
+  });
+
+  page.drawRectangle({
+    x: rightX,
+    y: trayY,
+    width: trayW,
+    height: trayH,
+    color: COLOR_EMERALD_SOFT,
+    borderColor: COLOR_EMERALD,
+    borderWidth: 1.2,
+  });
+  page.drawText(rightText, {
+    x: rightX + trayW / 2 - rightText.length * 3.3,
+    y: trayY + 7.5,
+    size: 11,
+    font,
+    color: COLOR_INK,
+  });
+
+  return cardHeight;
+}
+
+/**
+ * Draws a Singapore-style Comparison Tape / Bar Diagram with top bar, bottom bar,
+ * and dashed difference bracket.
+ */
+export function drawComparisonTapeDiagram(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): number {
+  const cardHeight = 92;
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_SOFT_CARD,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1,
+  });
+
+  page.drawText(toPdfSafeText(spec.caption ?? 'Comparison Tape Diagram (Bar Model)'), {
+    x: x + 12,
+    y: y + cardHeight - 14,
+    size: 8.5,
+    font,
+    color: COLOR_MUTED,
+  });
+
+  const labelW = 104;
+  const barX = x + 14 + labelW;
+  const fullBarW = Math.max(140, width - labelW - 36);
+  const shortBarW = Math.round(fullBarW * 0.66);
+  const diffW = fullBarW - shortBarW;
+  const barH = 21;
+  const topBarY = y + 46;
+  const botBarY = y + 16;
+
+  const topLabel = toPdfSafeText(spec.tapeTopLabel || 'Group A');
+  const topVal = toPdfSafeText(spec.tapeTopValue || '64');
+  const botLabel = toPdfSafeText(spec.tapeBottomLabel || 'Group B');
+  const botVal = toPdfSafeText(spec.tapeBottomValue || '?');
+  const diffLabel = toPdfSafeText(spec.tapeDiffLabel || '18 fewer');
+
+  page.drawText(topLabel.slice(0, 18), {
+    x: x + 12,
+    y: topBarY + 6,
+    size: 9,
+    font,
+    color: COLOR_INK,
+  });
+  page.drawRectangle({
+    x: barX,
+    y: topBarY,
+    width: fullBarW,
+    height: barH,
+    color: COLOR_COBALT_SOFT,
+    borderColor: COLOR_COBALT,
+    borderWidth: 1.2,
+  });
+  page.drawText(topVal, {
+    x: barX + fullBarW / 2 - topVal.length * 3,
+    y: topBarY + 6,
+    size: 10.5,
+    font,
+    color: COLOR_INK,
+  });
+
+  page.drawText(botLabel.slice(0, 18), {
+    x: x + 12,
+    y: botBarY + 6,
+    size: 9,
+    font,
+    color: COLOR_INK,
+  });
+  page.drawRectangle({
+    x: barX,
+    y: botBarY,
+    width: shortBarW,
+    height: barH,
+    color: COLOR_EMERALD_SOFT,
+    borderColor: COLOR_EMERALD,
+    borderWidth: 1.2,
+  });
+  page.drawText(botVal, {
+    x: barX + shortBarW / 2 - botVal.length * 3,
+    y: botBarY + 6,
+    size: 10.5,
+    font,
+    color: COLOR_INK,
+  });
+
+  // Dashed difference gap box aligned with top bar
+  const diffX = barX + shortBarW;
+  page.drawLine({ start: { x: diffX, y: botBarY }, end: { x: diffX + diffW, y: botBarY }, thickness: 1, color: COLOR_AMBER, dashArray: [3, 2] });
+  page.drawLine({ start: { x: diffX, y: botBarY + barH }, end: { x: diffX + diffW, y: botBarY + barH }, thickness: 1, color: COLOR_AMBER, dashArray: [3, 2] });
+  page.drawLine({ start: { x: diffX + diffW, y: botBarY }, end: { x: diffX + diffW, y: botBarY + barH }, thickness: 1, color: COLOR_AMBER, dashArray: [3, 2] });
+  page.drawText(diffLabel, {
+    x: diffX + diffW / 2 - diffLabel.length * 2.6,
+    y: botBarY + 6.5,
+    size: 9,
+    font,
+    color: COLOR_AMBER,
+  });
+
+  return cardHeight;
+}
+
+/**
+ * Draws morphological / syllable word-sum frames (`[ re ] + [ view ] + [ ing ] -> ____`).
+ */
+export function drawSyllableWordSum(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): number {
+  const sums =
+    spec.wordSums && spec.wordSums.length > 0
+      ? spec.wordSums.slice(0, 3)
+      : [
+          { parts: ['re', 'view', 'ing'], resultHint: 'look again' },
+          { parts: ['un', 'lock', 'able'], resultHint: 'can open' },
+        ];
+  const rowH = 26;
+  const cardHeight = 24 + sums.length * rowH + 6;
+
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_SOFT_CARD,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1,
+  });
+
+  page.drawText(toPdfSafeText(spec.caption ?? 'Morphological Word Sums (Prefix + Base + Suffix)'), {
+    x: x + 12,
+    y: y + cardHeight - 14,
+    size: 8.5,
+    font,
+    color: COLOR_MUTED,
+  });
+
+  sums.forEach((ws, idx) => {
+    const ry = y + cardHeight - 24 - (idx + 1) * rowH + 5;
+    let cx = x + 16;
+    ws.parts.slice(0, 4).forEach((part, pIdx) => {
+      const clean = toPdfSafeText(part);
+      const pw = Math.max(40, clean.length * 6.5 + 16);
+      const fill = pIdx === 0 ? COLOR_COBALT_SOFT : pIdx === ws.parts.length - 1 ? COLOR_AMBER_SOFT : COLOR_WHITE;
+      page.drawRectangle({
+        x: cx,
+        y: ry,
+        width: pw,
+        height: 19,
+        color: fill,
+        borderColor: COLOR_INK,
+        borderWidth: 0.9,
+      });
+      page.drawText(clean, {
+        x: cx + pw / 2 - clean.length * 2.8,
+        y: ry + 5.5,
+        size: 9.5,
+        font,
+        color: COLOR_INK,
+      });
+      cx += pw + 5;
+      if (pIdx < ws.parts.length - 1) {
+        page.drawText('+', { x: cx, y: ry + 5, size: 11, font, color: COLOR_MUTED });
+        cx += 12;
+      }
+    });
+
+    // Arrow
+    const arrowY = ry + 9.5;
+    page.drawLine({ start: { x: cx + 4, y: arrowY }, end: { x: cx + 24, y: arrowY }, thickness: 1.3, color: COLOR_COBALT });
+    page.drawLine({ start: { x: cx + 19, y: arrowY + 3.5 }, end: { x: cx + 24, y: arrowY }, thickness: 1.3, color: COLOR_COBALT });
+    page.drawLine({ start: { x: cx + 19, y: arrowY - 3.5 }, end: { x: cx + 24, y: arrowY }, thickness: 1.3, color: COLOR_COBALT });
+    cx += 32;
+
+    const hintW = Math.max(70, x + width - cx - 16);
+    page.drawRectangle({
+      x: cx,
+      y: ry,
+      width: Math.min(160, hintW),
+      height: 19,
+      color: COLOR_WHITE,
+      borderColor: COLOR_COBALT,
+      borderWidth: 0.9,
+    });
+    if (ws.resultHint) {
+      page.drawText(toPdfSafeText(`(${ws.resultHint})`).slice(0, 24), {
+        x: cx + 6,
+        y: ry + 5.5,
+        size: 8,
+        font,
+        color: COLOR_MUTED,
+      });
+    }
+  });
+
+  return cardHeight;
+}
+
+/**
+ * Draws a coordinate map grid with labeled markers (`start`, `goal`, `river`, `city`, `gate`),
+ * N/E/S/W compass rose, and optional bar scale.
+ */
+export function drawMapGridCompass(
+  page: PDFPage,
+  x: number,
+  y: number,
+  width: number,
+  spec: WorksheetVisualDiagramSpec,
+  font: PDFFont
+): number {
+  const cols = clamp(Math.floor(spec.gridCols ?? 5), 3, 8);
+  const rows = clamp(Math.floor(spec.gridRows ?? 4), 3, 8);
+  const cardHeight = 128;
+
+  page.drawRectangle({
+    x,
+    y,
+    width,
+    height: cardHeight,
+    color: COLOR_WHITE,
+    borderColor: COLOR_PAPER_BORDER,
+    borderWidth: 1.2,
+  });
+
+  // Top bar
+  page.drawRectangle({
+    x: x + 1,
+    y: y + cardHeight - 20,
+    width: width - 2,
+    height: 19,
+    color: COLOR_SOFT_CARD,
+  });
+  page.drawText(toPdfSafeText(spec.gridTitle ?? spec.caption ?? 'Coordinate Map Grid'), {
+    x: x + 12,
+    y: y + cardHeight - 14,
+    size: 9,
+    font,
+    color: COLOR_INK,
+  });
+
+  const gridAreaW = Math.min(340, width - 120);
+  const gridAreaH = cardHeight - 40;
+  const cellW = gridAreaW / cols;
+  const cellH = gridAreaH / rows;
+  const gx = x + 22;
+  const gy = y + 14;
+
+  // Grid cells
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const cx = gx + c * cellW;
+      const cy = gy + (rows - 1 - r) * cellH;
+      page.drawRectangle({
+        x: cx,
+        y: cy,
+        width: cellW,
+        height: cellH,
+        color: COLOR_IVORY,
+        borderColor: COLOR_PAPER_BORDER,
+        borderWidth: 0.8,
+      });
+    }
+  }
+
+  // Column letters & Row numbers
+  for (let c = 0; c < cols; c += 1) {
+    const colLbl = String.fromCharCode(65 + c);
+    page.drawText(colLbl, {
+      x: gx + c * cellW + cellW / 2 - 2.5,
+      y: gy - 10,
+      size: 7.5,
+      font,
+      color: COLOR_MUTED,
+    });
+  }
+  for (let r = 0; r < rows; r += 1) {
+    page.drawText(String(r + 1), {
+      x: gx - 12,
+      y: gy + (rows - 1 - r) * cellH + cellH / 2 - 3,
+      size: 7.5,
+      font,
+      color: COLOR_MUTED,
+    });
+  }
+
+  // Markers
+  for (const mk of spec.gridMarkers ?? []) {
+    const mc = clamp(mk.col, 0, cols - 1);
+    const mr = clamp(mk.row, 0, rows - 1);
+    const mx = gx + mc * cellW + cellW / 2;
+    const my = gy + (rows - 1 - mr) * cellH + cellH / 2;
+    const tone =
+      mk.kind === 'start'
+        ? COLOR_EMERALD
+        : mk.kind === 'goal'
+          ? COLOR_CRIMSON
+          : mk.kind === 'river'
+            ? COLOR_WATER_STROKE
+            : mk.kind === 'gate'
+              ? COLOR_AMBER
+              : COLOR_COBALT;
+    page.drawCircle({ x: mx, y: my + 3, size: 4.5, color: tone });
+    const lbl = toPdfSafeText(mk.label).slice(0, 12);
+    page.drawText(lbl, {
+      x: mx - lbl.length * 2.1,
+      y: my - 9,
+      size: 7,
+      font,
+      color: COLOR_INK,
+    });
+  }
+
+  // Compass rose on right
+  const roseX = x + width - 48;
+  const roseY = y + cardHeight - 54;
+  drawCompassRose(page, roseX, roseY, 15, font);
+
+  // Optional bar scale below compass rose
+  if (spec.gridScaleLabel) {
+    const sx = gx + gridAreaW + 16;
+    const sy = y + 24;
+    const barW = Math.min(72, x + width - sx - 12);
+    if (barW >= 32) {
+      page.drawRectangle({ x: sx, y: sy, width: barW / 2, height: 5, color: COLOR_INK });
+      page.drawRectangle({
+        x: sx + barW / 2,
+        y: sy,
+        width: barW / 2,
+        height: 5,
+        color: COLOR_WHITE,
+        borderColor: COLOR_INK,
+        borderWidth: 0.8,
+      });
+      page.drawText(toPdfSafeText(spec.gridScaleLabel).slice(0, 24), {
+        x: sx - 4,
+        y: sy - 11,
+        size: 7.2,
+        font,
+        color: COLOR_MUTED,
+      });
+    }
+  }
+
+  return cardHeight;
+}
+
+/**
+ * Estimates vertical height (in PDF points) required for a `WorksheetVisualDiagramSpec`
+ * so `compileBlueprintWorksheetPdf` can paginate cleanly with zero overlaps.
+ */
+export function estimateVisualDiagramHeight(spec?: WorksheetVisualDiagramSpec): number {
+  if (!spec) return 0;
+  switch (spec.kind) {
+    case 'ten_frame_pair':
+      return 84;
+    case 'integer_bars':
+      return 84;
+    case 'state_map_callouts':
+      return spec.mapVariant === 'multi_state_region' ? 210 : 185;
+    case 'number_line_hops':
+      return 82;
+    case 'base_ten_regroup':
+      return 86;
+    case 'analog_clock':
+      return 86;
+    case 'fraction_bars': {
+      const len = Math.min(4, Math.max(1, spec.bars?.length ?? 2));
+      return 20 + len * 28;
+    }
+    case 'word_bank_box':
+      return 56;
+    case 'elkonin_sound_boxes': {
+      const wordsLen = Math.min(4, Math.max(1, spec.elkoninWords?.length ?? 2));
+      const rows = Math.ceil(wordsLen / (wordsLen >= 2 ? 2 : 1));
+      return 24 + rows * 44 + 8;
+    }
+    case 'balance_scale_equation':
+      return 90;
+    case 'comparison_tape_diagram':
+      return 92;
+    case 'syllable_word_sum': {
+      const len = Math.min(3, Math.max(1, spec.wordSums?.length ?? 2));
+      return 24 + len * 26 + 6;
+    }
+    case 'map_grid_compass':
+      return 128;
+    case 'sanitized_svg':
+      return 76;
+  }
+}
+
 /**
  * Dispatcher for `WorksheetVisualDiagramSpec` onto a `pdf-lib` page.
  * Returns the vertical height consumed in PDF points.
@@ -1608,6 +2249,26 @@ export function drawVisualDiagramSpec(
       const h = 56;
       return drawWordBankBox(page, x, yTop - h, width, spec.words ?? [], font);
     }
+    case 'elkonin_sound_boxes': {
+      const h = estimateVisualDiagramHeight(spec);
+      return drawElkoninSoundBoxes(page, x, yTop - h, width, spec, font);
+    }
+    case 'balance_scale_equation': {
+      const h = 90;
+      return drawBalanceScaleEquation(page, x, yTop - h, width, spec, font);
+    }
+    case 'comparison_tape_diagram': {
+      const h = 92;
+      return drawComparisonTapeDiagram(page, x, yTop - h, width, spec, font);
+    }
+    case 'syllable_word_sum': {
+      const h = estimateVisualDiagramHeight(spec);
+      return drawSyllableWordSum(page, x, yTop - h, width, spec, font);
+    }
+    case 'map_grid_compass': {
+      const h = 128;
+      return drawMapGridCompass(page, x, yTop - h, width, spec, font);
+    }
     case 'sanitized_svg': {
       const h = 76;
       page.drawRectangle({
@@ -1619,8 +2280,17 @@ export function drawVisualDiagramSpec(
         borderColor: COLOR_PAPER_BORDER,
         borderWidth: 1,
       });
+      if (spec.caption) {
+        page.drawText(toPdfSafeText(spec.caption).slice(0, 96), {
+          x: x + 12,
+          y: yTop - 13,
+          size: 8,
+          font,
+          color: COLOR_MUTED,
+        });
+      }
       if (spec.svgMarkup) {
-        drawSimpleSanitizedSvg(page, x + width / 2 - 32, yTop - h + 6, 64, 64, spec.svgMarkup);
+        drawSimpleSanitizedSvg(page, x + width / 2 - 90, yTop - h + 6, 180, 52, spec.svgMarkup);
       }
       return h;
     }
@@ -1848,6 +2518,142 @@ function renderVisualModelSvgMarkup(spec: WorksheetVisualDiagramSpec, x: number,
       parts.push(`<text x="${wx + cellW / 2}" y="${wy + 16}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="#18181B">${escapeXml(word)}</text>`);
     });
     return { svg: parts.join('\n'), height: cardH };
+  }
+
+  if (spec.kind === 'elkonin_sound_boxes') {
+    const words = (spec.elkoninWords ?? [{ label: 'ship', boxCount: 3, filledSounds: ['sh', 'i', 'p'] }]).slice(0, 4);
+    const cols = words.length >= 2 ? 2 : 1;
+    const rows = Math.ceil(words.length / cols);
+    const cardH = 34 + rows * 56;
+    const colW = (w - 36) / cols;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="8" fill="#F3EDE0" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#52525B">${escapeXml(spec.caption ?? 'Elkonin Sound Boxes')}</text>`,
+    ];
+    words.forEach((word, idx) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const wx = x + 14 + col * (colW + 10);
+      const wy = y + 32 + row * 54;
+      parts.push(`<text x="${wx}" y="${wy + 11}" font-family="DejaVu Sans, Arial, sans-serif" font-size="11.5" font-weight="bold" fill="#18181B">${escapeXml(word.label)}</text>`);
+      const heartSet = new Set(word.heartIndices ?? []);
+      const bw = Math.min(38, (colW - 16) / Math.max(2, word.boxCount));
+      for (let b = 0; b < word.boxCount; b += 1) {
+        const bx = wx + b * (bw + 4);
+        const by = wy + 18;
+        const isHeart = heartSet.has(b);
+        parts.push(`<rect x="${bx}" y="${by}" width="${bw}" height="28" rx="4" fill="${isHeart ? '#FEE2E2' : '#FFFFFF'}" stroke="${isHeart ? CRIMSON_HEX : '#18181B'}" stroke-width="1.5"/>`);
+        if (isHeart) {
+          parts.push(`<circle cx="${bx + bw / 2}" cy="${by - 4}" r="4" fill="${CRIMSON_HEX}"/>`);
+        }
+        const snd = word.filledSounds?.[b];
+        if (snd) {
+          parts.push(`<text x="${bx + bw / 2}" y="${by + 19}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13" font-weight="bold" fill="${isHeart ? CRIMSON_HEX : COBALT_HEX}">${escapeXml(snd)}</text>`);
+        }
+      }
+    });
+    return { svg: parts.join('\n'), height: cardH };
+  }
+
+  if (spec.kind === 'balance_scale_equation') {
+    const cx = x + w / 2;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="108" rx="8" fill="#F3EDE0" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#52525B">${escapeXml(spec.caption ?? 'Balance Scale Equivalence')}</text>`,
+      `<polygon points="${cx},${y + 62} ${cx - 20},${y + 96} ${cx + 20},${y + 96}" fill="#E5DEC9" stroke="#18181B" stroke-width="1.8"/>`,
+      `<line x1="${cx - 190}" y1="${y + 62}" x2="${cx + 190}" y2="${y + 62}" stroke="#18181B" stroke-width="3"/>`,
+      `<circle cx="${cx}" cy="${y + 62}" r="13" fill="#FEF1CF" stroke="${AMBER_HEX}" stroke-width="1.6"/>`,
+      `<text x="${cx}" y="${y + 67}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="bold" fill="#18181B">=</text>`,
+      `<rect x="${cx - 220}" y="${y + 30}" width="140" height="28" rx="6" fill="#DCE9FE" stroke="${COBALT_HEX}" stroke-width="1.6"/>`,
+      `<text x="${cx - 150}" y="${y + 49}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="bold" fill="#18181B">${escapeXml(spec.balanceLeft ?? '9 + 4')}</text>`,
+      `<rect x="${cx + 80}" y="${y + 30}" width="140" height="28" rx="6" fill="#D8F5E6" stroke="#0F9165" stroke-width="1.6"/>`,
+      `<text x="${cx + 150}" y="${y + 49}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="bold" fill="#18181B">${escapeXml(spec.balanceRight ?? '10 + [ ]')}</text>`,
+    ];
+    return { svg: parts.join('\n'), height: 108 };
+  }
+
+  if (spec.kind === 'comparison_tape_diagram') {
+    const barX = x + 144;
+    const fullW = Math.max(180, w - 170);
+    const shortW = Math.round(fullW * 0.66);
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="110" rx="8" fill="#F3EDE0" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#52525B">${escapeXml(spec.caption ?? 'Comparison Tape Diagram')}</text>`,
+      `<text x="${x + 14}" y="${y + 52}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#18181B">${escapeXml(spec.tapeTopLabel ?? 'Group A')}</text>`,
+      `<rect x="${barX}" y="${y + 32}" width="${fullW}" height="28" rx="4" fill="#DCE9FE" stroke="${COBALT_HEX}" stroke-width="1.5"/>`,
+      `<text x="${barX + fullW / 2}" y="${y + 51}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13.5" font-weight="bold" fill="#18181B">${escapeXml(spec.tapeTopValue ?? '64')}</text>`,
+      `<text x="${x + 14}" y="${y + 88}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#18181B">${escapeXml(spec.tapeBottomLabel ?? 'Group B')}</text>`,
+      `<rect x="${barX}" y="${y + 68}" width="${shortW}" height="28" rx="4" fill="#D8F5E6" stroke="#0F9165" stroke-width="1.5"/>`,
+      `<text x="${barX + shortW / 2}" y="${y + 87}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="13.5" font-weight="bold" fill="#18181B">${escapeXml(spec.tapeBottomValue ?? '?')}</text>`,
+      `<rect x="${barX + shortW}" y="${y + 68}" width="${fullW - shortW}" height="28" rx="4" fill="none" stroke="${AMBER_HEX}" stroke-width="1.5" stroke-dasharray="5,3"/>`,
+      `<text x="${barX + shortW + (fullW - shortW) / 2}" y="${y + 87}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" font-weight="bold" fill="${AMBER_HEX}">${escapeXml(spec.tapeDiffLabel ?? 'difference')}</text>`,
+    ];
+    return { svg: parts.join('\n'), height: 110 };
+  }
+
+  if (spec.kind === 'syllable_word_sum') {
+    const sums = (spec.wordSums ?? [{ parts: ['re', 'view', 'ing'] }]).slice(0, 3);
+    const cardH = 32 + sums.length * 34;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="${cardH}" rx="8" fill="#F3EDE0" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<text x="${x + 14}" y="${y + 20}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12" fill="#52525B">${escapeXml(spec.caption ?? 'Morphological Word Sums')}</text>`,
+    ];
+    sums.forEach((ws, idx) => {
+      const ry = y + 30 + idx * 32;
+      let cx = x + 18;
+      ws.parts.forEach((p, pIdx) => {
+        const pw = Math.max(54, p.length * 9 + 18);
+        parts.push(`<rect x="${cx}" y="${ry}" width="${pw}" height="24" rx="4" fill="${pIdx === 0 ? '#DCE9FE' : '#FFFFFF'}" stroke="#18181B" stroke-width="1.2"/>`);
+        parts.push(`<text x="${cx + pw / 2}" y="${ry + 16}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#18181B">${escapeXml(p)}</text>`);
+        cx += pw + 6;
+        if (pIdx < ws.parts.length - 1) {
+          parts.push(`<text x="${cx + 4}" y="${ry + 17}" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="bold" fill="#52525B">+</text>`);
+          cx += 18;
+        }
+      });
+      parts.push(`<text x="${cx + 8}" y="${ry + 17}" font-family="DejaVu Sans, Arial, sans-serif" font-size="14" font-weight="bold" fill="${COBALT_HEX}">-&gt;</text>`);
+      parts.push(`<rect x="${cx + 34}" y="${ry}" width="150" height="24" rx="4" fill="#FFFFFF" stroke="${COBALT_HEX}" stroke-width="1.2"/>`);
+    });
+    return { svg: parts.join('\n'), height: cardH };
+  }
+
+  if (spec.kind === 'map_grid_compass') {
+    const cols = clamp(spec.gridCols ?? 5, 3, 8);
+    const rows = clamp(spec.gridRows ?? 4, 3, 8);
+    const boxH = 156;
+    const gx = x + 28;
+    const gy = y + 36;
+    const gw = Math.min(440, w - 150);
+    const gh = boxH - 54;
+    const cw = gw / cols;
+    const ch = gh / rows;
+    const parts: string[] = [
+      `<rect x="${x}" y="${y}" width="${w}" height="${boxH}" rx="8" fill="#FFFFFF" stroke="#E5DEC9" stroke-width="1.5"/>`,
+      `<rect x="${x + 1}" y="${y + 1}" width="${w - 2}" height="26" rx="7" fill="#F3EDE0"/>`,
+      `<text x="${x + 14}" y="${y + 18}" font-family="DejaVu Sans, Arial, sans-serif" font-size="12.5" font-weight="bold" fill="#18181B">${escapeXml(spec.gridTitle ?? spec.caption ?? 'Coordinate Map Grid')}</text>`,
+    ];
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        parts.push(`<rect x="${gx + c * cw}" y="${gy + r * ch}" width="${cw}" height="${ch}" fill="#FAF7F0" stroke="#E5DEC9" stroke-width="1"/>`);
+      }
+    }
+    for (const mk of spec.gridMarkers ?? []) {
+      const mx = gx + clamp(mk.col, 0, cols - 1) * cw + cw / 2;
+      const my = gy + clamp(mk.row, 0, rows - 1) * ch + ch / 2;
+      const fill = mk.kind === 'goal' ? CRIMSON_HEX : mk.kind === 'start' ? '#0F9165' : COBALT_HEX;
+      parts.push(`<circle cx="${mx}" cy="${my - 3}" r="5.5" fill="${fill}"/>`);
+      parts.push(`<text x="${mx}" y="${my + 12}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#18181B">${escapeXml(mk.label)}</text>`);
+    }
+    const rx = x + w - 58;
+    const ry = y + 72;
+    parts.push(`<circle cx="${rx}" cy="${ry}" r="18" fill="#FFFFFF" stroke="#18181B" stroke-width="1.3"/>`);
+    parts.push(`<line x1="${rx}" y1="${ry - 16}" x2="${rx}" y2="${ry + 16}" stroke="#18181B" stroke-width="1.3"/>`);
+    parts.push(`<line x1="${rx - 16}" y1="${ry}" x2="${rx + 16}" y2="${ry}" stroke="#18181B" stroke-width="1.3"/>`);
+    parts.push(`<text x="${rx}" y="${ry - 21}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="10.5" font-weight="bold" fill="${CRIMSON_HEX}">N</text>`);
+    if (spec.gridScaleLabel) {
+      parts.push(`<text x="${rx}" y="${y + boxH - 16}" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-size="9.5" fill="#52525B">${escapeXml(spec.gridScaleLabel)}</text>`);
+    }
+    return { svg: parts.join('\n'), height: boxH };
   }
 
   return {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
   ActiveWorksheetProgressEvent,
+  AdminEducationCenterState,
   TodaySchoolSegment,
   WorksheetAdminDetail,
   WorksheetAttemptSummary,
@@ -20,20 +21,23 @@ import {
   Minimize2,
   Plus,
   RefreshCw,
+  Sparkles,
   Star,
   TrendingUp,
   Zap,
 } from 'lucide-react';
-import { apiRequest } from '../api';
+import { apiRequest, saveKidPracticeToShelf } from '../api';
 import {
   approveAdminWorksheet,
   deliverAdminWorksheet,
+  fetchAdminWorksheetDetail,
   fetchAdminWorksheets,
   formatWorksheetFilename,
   generateAdminWorksheetFollowup,
   withDashboardToken,
   worksheetPageImageUrl,
 } from '../utils/worksheets-api';
+import { KidSelfPracticeFeedCard } from './KidSelfPracticeFeedCard';
 import type { ToastSender } from './PiggyBankCard';
 
 interface HomeschoolWorkRow {
@@ -90,6 +94,8 @@ export interface TodayGuidedDeckProps {
   childName: string;
   connected: boolean;
   liveWorksheetProgress?: Record<string, ActiveWorksheetProgressEvent>;
+  educationState?: AdminEducationCenterState | null;
+  onEducationStateChange?: (next: AdminEducationCenterState) => void;
   onSelectSegment: (segment: TodaySchoolSegment) => void;
   onOpenWorksheetInLab?: (detail: WorksheetAdminDetail) => void;
   onPendingReviewCountChange?: (count: number) => void;
@@ -115,6 +121,8 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
   childName,
   connected,
   liveWorksheetProgress,
+  educationState,
+  onEducationStateChange,
   onSelectSegment,
   onOpenWorksheetInLab,
   onPendingReviewCountChange,
@@ -395,6 +403,78 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
       onToast('error', err instanceof Error ? err.message : 'Could not confirm task');
     } finally {
       setApproving(false);
+    }
+  };
+
+  const handleInlineQuickFollowup = async (
+    detail: WorksheetAdminDetail,
+    attempt: WorksheetAttemptSummary | null,
+    missedList: string[],
+    kind: 'reinforce' | 'levelup'
+  ) => {
+    const ws = detail.worksheet;
+    setFollowupBusy(kind);
+    try {
+      const mode = kind === 'reinforce' ? 'same_challenge' : 'harder';
+      const parentNote =
+        kind === 'reinforce' && missedList.length > 0
+          ? `Reinforce missed items: ${missedList.join(', ')}`
+          : kind === 'levelup'
+            ? `Level up from ${ws.title}`
+            : undefined;
+      const created = await generateAdminWorksheetFollowup(ws.id, {
+        attemptId: attempt?.attemptId,
+        mode,
+        parentNote,
+      });
+      setWorksheets((prev) => [
+        created,
+        ...prev.filter((item) => item.worksheet.id !== created.worksheet.id),
+      ]);
+      onToast(
+        'success',
+        kind === 'reinforce'
+          ? `Built Reinforce follow-up "${created.worksheet.title}" — opening preview.`
+          : `Built Level Up follow-up "${created.worksheet.title}" — opening preview.`
+      );
+      if (onOpenWorksheetInLab) {
+        onOpenWorksheetInLab(created);
+      }
+      void onRefresh();
+    } catch (err) {
+      onToast(
+        'error',
+        err instanceof Error ? err.message : 'Could not build follow-up worksheet'
+      );
+    } finally {
+      setFollowupBusy(null);
+    }
+  };
+
+  const handleInspectPracticePdf = async (worksheetId: string) => {
+    try {
+      const detail = await fetchAdminWorksheetDetail(worksheetId);
+      if (onOpenWorksheetInLab) {
+        onOpenWorksheetInLab(detail);
+      } else {
+        onSelectSegment('worksheet_lab');
+      }
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not open practice PDF');
+    }
+  };
+
+  const handleSavePracticeToShelf = async (worksheetId: string) => {
+    if (!profileId) return;
+    try {
+      const res = await saveKidPracticeToShelf(profileId, worksheetId);
+      if (res.state && onEducationStateChange) {
+        onEducationStateChange(res.state);
+      }
+      onToast('success', `Saved practice sheet to ${childName}'s Practice Shelf!`);
+      void onRefresh();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not save to shelf');
     }
   };
 
@@ -804,6 +884,40 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
                     : `Approve & Grant +${rewardCoins} Coins`}
                 </span>
               </button>
+
+              {/* Inline 1-Tap Reinforce & Level Up Chips (Mock 36 Left) */}
+              <div className="edu-review-followup-chips">
+                <button
+                  type="button"
+                  className="edu-review-chip edu-review-chip-amber"
+                  data-testid="today-inline-reinforce-chip"
+                  disabled={!connected || followupBusy !== null}
+                  onClick={() =>
+                    void handleInlineQuickFollowup(detail, attempt, missedList, 'reinforce')
+                  }
+                >
+                  <Sparkles size={14} />
+                  <span>
+                    {followupBusy === 'reinforce'
+                      ? 'Building…'
+                      : missedList.length > 0
+                        ? `Reinforce ${missedList[0]}`
+                        : 'Reinforce'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="edu-review-chip edu-review-chip-blue"
+                  data-testid="today-inline-levelup-chip"
+                  disabled={!connected || followupBusy !== null}
+                  onClick={() =>
+                    void handleInlineQuickFollowup(detail, attempt, missedList, 'levelup')
+                  }
+                >
+                  <TrendingUp size={14} />
+                  <span>{followupBusy === 'levelup' ? 'Building…' : 'Level Up'}</span>
+                </button>
+              </div>
             </article>
           );
         })()
@@ -902,6 +1016,18 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
           </div>
         </article>
       )}
+
+      {/* =====================================================================
+          MIDDLE: KID SELF-PRACTICE WITH COMPASS (Mock 36 Left)
+         ===================================================================== */}
+      <KidSelfPracticeFeedCard
+        childName={childName}
+        items={educationState?.recentPracticeFeed ?? []}
+        quota={educationState?.practiceQuota}
+        connected={connected}
+        onInspectPdf={handleInspectPracticePdf}
+        onSaveToShelf={handleSavePracticeToShelf}
+      />
 
       {/* =====================================================================
           BOTTOM: ACTIVE DESK QUEUE · X of Y Done (Mock 31 Left & Center)

@@ -38,9 +38,18 @@ export const WorksheetFieldSpecSchema = z.object({
 });
 export type WorksheetFieldSpec = z.infer<typeof WorksheetFieldSpecSchema>;
 
-export const WORKSHEET_GRADE_BANDS = ['K', '1', '2', '3'] as const;
+export const WORKSHEET_GRADE_BANDS = ['K', '1', '2', '3', '4'] as const;
 export const WorksheetGradeBandSchema = z.enum(WORKSHEET_GRADE_BANDS);
 export type WorksheetGradeBand = z.infer<typeof WorksheetGradeBandSchema>;
+
+export const WORKSHEET_ORIGINS = [
+  'parent_assigned',
+  'subject_shelf',
+  'kid_practice',
+  'starter_oer',
+] as const;
+export const WorksheetOriginSchema = z.enum(WORKSHEET_ORIGINS);
+export type WorksheetOrigin = z.infer<typeof WorksheetOriginSchema>;
 
 export const WORKSHEET_SOURCE_TYPES = [
   'camera_upload',
@@ -159,6 +168,7 @@ export const WORKSHEET_DELIVERY_TARGETS = [
   'queue_tomorrow',
   'print_only',
   'save_library',
+  'pin_practice_shelf',
 ] as const;
 export const WorksheetDeliveryTargetSchema = z.enum(WORKSHEET_DELIVERY_TARGETS);
 export type WorksheetDeliveryTarget = z.infer<typeof WorksheetDeliveryTargetSchema>;
@@ -207,6 +217,10 @@ export const WorksheetDocumentSchema = z.object({
   checklistItemId: z.string().nullable().optional(),
   savedLibraryOnly: z.boolean().optional(),
   scheduledForDate: z.string().nullable().optional(),
+  origin: WorksheetOriginSchema.default('parent_assigned'),
+  appliedCompassRulesSummary: z.array(z.string()).optional(),
+  oerAttribution: z.string().optional(),
+  bonusCoinsAwarded: z.number().int().nonnegative().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -285,6 +299,11 @@ export const WORKSHEET_VISUAL_DIAGRAM_KINDS = [
   'fraction_bars',
   'word_bank_box',
   'state_map_callouts',
+  'elkonin_sound_boxes',
+  'balance_scale_equation',
+  'comparison_tape_diagram',
+  'syllable_word_sum',
+  'map_grid_compass',
   'sanitized_svg',
 ] as const;
 export const WorksheetVisualDiagramKindSchema = z.enum(WORKSHEET_VISUAL_DIAGRAM_KINDS);
@@ -332,6 +351,50 @@ export const WorksheetVisualDiagramSpecSchema = z.object({
   mapVariant: z.enum(['single_state', 'multi_state_region']).optional(),
   // Sanitized inline SVG
   svgMarkup: z.string().optional(),
+  // Elkonin sound boxes (phoneme-grapheme mapping)
+  elkoninWords: z
+    .array(
+      z.object({
+        label: z.string(),
+        boxCount: z.number().int().min(2).max(8),
+        filledSounds: z.array(z.string()).optional(),
+        heartIndices: z.array(z.number().int().nonnegative()).optional(),
+      }),
+    )
+    .optional(),
+  // Balance-scale equivalence equation
+  balanceLeft: z.string().optional(),
+  balanceRight: z.string().optional(),
+  // Comparison tape / Singapore bar diagram
+  tapeTopLabel: z.string().optional(),
+  tapeTopValue: z.string().optional(),
+  tapeBottomLabel: z.string().optional(),
+  tapeBottomValue: z.string().optional(),
+  tapeDiffLabel: z.string().optional(),
+  // Syllable / morphological word sum frames
+  wordSums: z
+    .array(
+      z.object({
+        parts: z.array(z.string()).min(2),
+        resultHint: z.string().optional(),
+      }),
+    )
+    .optional(),
+  // Map grid + compass rose / Boolean gate grid
+  gridCols: z.number().int().min(3).max(8).optional(),
+  gridRows: z.number().int().min(3).max(8).optional(),
+  gridTitle: z.string().optional(),
+  gridScaleLabel: z.string().optional(),
+  gridMarkers: z
+    .array(
+      z.object({
+        col: z.number().int().nonnegative(),
+        row: z.number().int().nonnegative(),
+        label: z.string(),
+        kind: z.enum(['start', 'goal', 'river', 'city', 'gate']).optional(),
+      }),
+    )
+    .optional(),
 });
 export type WorksheetVisualDiagramSpec = z.infer<typeof WorksheetVisualDiagramSpecSchema>;
 
@@ -395,6 +458,10 @@ export const WorksheetBlueprintSchema = z.object({
   instructions: z.string(),
   wordBank: z.array(z.string()).optional(),
   rewardCoins: z.number().int().nonnegative().default(15),
+  origin: WorksheetOriginSchema.optional(),
+  appliedCompassRulesSummary: z.array(z.string()).optional(),
+  oerAttribution: z.string().optional(),
+  bonusCoinsAwarded: z.number().int().nonnegative().optional(),
   sections: z.array(WorksheetBlueprintSectionSchema).min(1),
 });
 export type WorksheetBlueprint = z.infer<typeof WorksheetBlueprintSchema>;

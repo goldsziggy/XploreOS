@@ -1,12 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type { GatewayTileId, WorksheetAdminDetail } from '@xploreos/shared';
 import { ArrowRight, Check, Mic, Search, Sparkles, X, Zap } from 'lucide-react';
+import { publishEducationCenterState } from '../api';
 import {
   formatVisualModelLabel,
   getJumpSuggestions,
   parseGatewayCommand,
   type CommandContext,
   type CurriculumCommandResult,
+  type EducationCurationCommandResult,
   type ParsedCommandAction,
   type WorksheetFollowupCommandResult,
   type WorksheetGenerateCommandResult,
@@ -80,6 +82,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     () =>
       parsed?.kind === 'mutation' ||
       parsed?.kind === 'curriculum' ||
+      parsed?.kind === 'education_curation' ||
       parsed?.kind === 'worksheet_followup' ||
       parsed?.kind === 'worksheet_generate'
         ? []
@@ -120,6 +123,32 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     }
   };
 
+  const stageEducationCuration = async (cmd: EducationCurationCommandResult) => {
+    const profileId = cmd.profileId ?? context.activeChildId;
+    if (!profileId) {
+      setStageError('Select an explorer profile first.');
+      return;
+    }
+    setApplying(true);
+    setStageError(null);
+    try {
+      const res = await proposeCurriculumMcp({
+        profileId,
+        commandText: cmd.commandText,
+        toolName: cmd.toolName,
+        args: { commandText: cmd.commandText },
+      });
+      if (!res.proposal) throw new Error('Compass could not stage that curation diff');
+      setProposalError(null);
+      setStagedProposal(res.proposal, 'command');
+      reset();
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : 'Could not stage MCP curation diff');
+    } finally {
+      setApplying(false);
+    }
+  };
+
   const handleApplyProposal = async () => {
     const proposal = staged.proposal;
     if (!proposal) return;
@@ -128,6 +157,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     try {
       const res = await applyCurriculumProposal(proposal.proposalId);
       publishCurriculumPlan(proposal.profileId, res.plan);
+      publishEducationCenterState(proposal.profileId, null);
       setStagedProposal(null);
     } catch (err) {
       setProposalError(err instanceof Error ? err.message : 'Could not apply changes');
@@ -220,6 +250,10 @@ export const CommandPill: React.FC<CommandPillProps> = ({
     }
     if (parsed.kind === 'curriculum') {
       await stageCurriculum(parsed);
+      return;
+    }
+    if (parsed.kind === 'education_curation') {
+      await stageEducationCuration(parsed);
       return;
     }
     if (parsed.kind === 'worksheet_followup') {
@@ -370,6 +404,46 @@ export const CommandPill: React.FC<CommandPillProps> = ({
             </div>
           );
         })()}
+        {showOverlay && parsed?.kind === 'education_curation' && (
+          <div
+            className="gw-diff-card"
+            data-testid="command-education-curation-card"
+            role="region"
+            aria-live="polite"
+          >
+            <div className="gw-diff-head">
+              <span className="gw-diff-title">{parsed.title}</span>
+              <span className="pill-badge pill-emerald">
+                <Sparkles size={11} /> Compass MCP
+              </span>
+            </div>
+            <div className="gw-suggestion-sub cur-command-sub">{parsed.subtitle}</div>
+            <code className="cur-mcp-call cur-command-call">
+              <span className="cur-mcp-plus">+</span> mcp: {parsed.mcpPreview}
+            </code>
+            {stageError && (
+              <div className="alert-banner alert-crimson cur-command-error" role="alert">
+                <span>{stageError}</span>
+              </div>
+            )}
+            <div className="gw-diff-actions">
+              <button type="button" className="btn btn-ghost btn-xs" onClick={reset} disabled={applying}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-emerald btn-xs"
+                data-testid="command-stage-curation-btn"
+                disabled={!connected || applying}
+                onMouseDown={(ev) => ev.preventDefault()}
+                onClick={() => void handleApply()}
+              >
+                <Sparkles size={13} />
+                {applying ? 'Staging Diff…' : 'Preview MCP Diff'}
+              </button>
+            </div>
+          </div>
+        )}
         {showOverlay && parsed?.kind === 'curriculum' && (
           <div className="gw-diff-card" data-testid="command-mcp-card" role="region" aria-live="polite">
             <div className="gw-diff-head">

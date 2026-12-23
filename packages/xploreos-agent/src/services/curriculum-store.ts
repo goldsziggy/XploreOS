@@ -14,6 +14,7 @@ import {
   type CatalogKitTemplate,
   type ChildAcademicPlan,
   type ChildCourseEnrollment,
+  type CompassQuickRuleId,
   type CurriculumDeliveryMode,
   type CurriculumPacingModel,
   type CurriculumSubject,
@@ -21,6 +22,8 @@ import {
   type CurriculumWeekday,
   type DailyAssignmentStatus,
   type DailyBatchedAssignment,
+  type EducationGradeBand,
+  type EducationSubjectSlug,
   type McpAuditEntry,
   type McpPlane,
   type ScheduleMutationDiff,
@@ -28,6 +31,12 @@ import {
 } from '@xploreos/shared';
 import type { SqlDb } from './screen-time.js';
 import { ensureHomeschoolSchema } from './homeschool.js';
+import {
+  ensureChildEducationSeeded,
+  getSubjectCuration,
+  updateChildGrades,
+  updateSubjectCuration,
+} from './education-catalog.js';
 import {
   addDays,
   balanceDayOffsets,
@@ -1441,6 +1450,32 @@ export function getCompletion(sqlite: SqlDb, id: string): CompletionRow | undefi
 // Staged MCP proposals (Plane B) — never mutate until the parent applies
 // ===========================================================================
 
+export type EducationCurationMutation =
+  | {
+      kind: 'set_grade_enabled';
+      gradeBand: EducationGradeBand;
+      enabled: boolean;
+      isPrimary?: boolean;
+      labelTag?: 'Core' | 'Stretch' | 'Review' | null;
+    }
+  | {
+      kind: 'update_subject_curation';
+      gradeBand: EducationGradeBand;
+      subject: EducationSubjectSlug;
+      enabled?: boolean;
+      allowKidPractice?: boolean;
+      addQuickRules?: CompassQuickRuleId[];
+      removeQuickRules?: CompassQuickRuleId[];
+      quickRules?: CompassQuickRuleId[];
+      compassInstructions?: string;
+      appendInstruction?: string;
+      rigorTier?: 'core' | 'honors';
+    }
+  | {
+      kind: 'set_global_compass_notes';
+      globalCompassNotes: string;
+    };
+
 export type CurriculumAction =
   | { kind: 'set_break'; weekNumber: number; isBreakWeek: boolean; reason?: string | null }
   | { kind: 'enroll'; courseId?: string | null; customCourse?: CustomCourseInput | null; weeklyPace?: number; weekdays?: string[]; rewardCoins?: number }
@@ -1457,6 +1492,7 @@ export type CurriculumAction =
       weeks: Array<{ weekNumber: number; plannedTasks: number; isBreakWeek: boolean }>;
       courses: Array<{ courseId?: string | null; customCourse?: CustomCourseInput | null; weeklyPace: number; weekdays: string[] }>;
     }
+  | { kind: 'education_curation'; mutations: EducationCurationMutation[] }
   | { kind: 'noop' };
 
 export function applyActions(sqlite: SqlDb, profileId: string, actions: CurriculumAction[], now = Date.now()): { ok: true } | { ok: false; error: string } {
@@ -1525,6 +1561,55 @@ function applyOne(sqlite: SqlDb, profileId: string, action: CurriculumAction, no
       const update = sqlite.prepare('UPDATE child_course_enrollments SET day_offset = ? WHERE id = ?');
       for (const [id, offset] of offsets) update.run(offset, id);
       applyImportedCalendar(sqlite, profileId, { startDate: action.startDate, endDate: action.endDate, weeks: action.weeks, kitId: action.kitId }, now);
+      return { ok: true };
+    }
+    case 'education_curation': {
+      ensureChildEducationSeeded(sqlite, profileId);
+      for (const mut of action.mutations) {
+        if (mut.kind === 'set_grade_enabled') {
+          updateChildGrades(sqlite, profileId, {
+            grades: [
+              {
+                gradeBand: mut.gradeBand,
+                enabled: mut.enabled,
+                ...(mut.isPrimary !== undefined ? { isPrimary: mut.isPrimary } : {}),
+                ...(mut.labelTag !== undefined ? { labelTag: mut.labelTag } : {}),
+              },
+            ],
+          });
+        } else if (mut.kind === 'set_global_compass_notes') {
+          updateChildGrades(sqlite, profileId, {
+            globalCompassNotes: mut.globalCompassNotes,
+          });
+        } else if (mut.kind === 'update_subject_curation') {
+          const cur = getSubjectCuration(sqlite, profileId, mut.gradeBand, mut.subject);
+          let nextRules = mut.quickRules ? [...mut.quickRules] : [...cur.quickRules];
+          if (mut.addQuickRules) {
+            for (const r of mut.addQuickRules) {
+              if (!nextRules.includes(r)) nextRules.push(r);
+            }
+          }
+          if (mut.removeQuickRules) {
+            const rem = new Set(mut.removeQuickRules);
+            nextRules = nextRules.filter((r) => !rem.has(r));
+          }
+          let nextInstr = cur.compassInstructions;
+          if (mut.compassInstructions !== undefined) {
+            nextInstr = mut.compassInstructions;
+          } else if (mut.appendInstruction) {
+            nextInstr = nextInstr
+              ? `${nextInstr}; ${mut.appendInstruction}`.slice(0, 600)
+              : mut.appendInstruction.slice(0, 600);
+          }
+          updateSubjectCuration(sqlite, profileId, mut.gradeBand, mut.subject, {
+            ...(mut.enabled !== undefined ? { enabled: mut.enabled } : {}),
+            ...(mut.allowKidPractice !== undefined ? { allowKidPractice: mut.allowKidPractice } : {}),
+            quickRules: nextRules,
+            compassInstructions: nextInstr,
+            ...(mut.rigorTier ? { rigorTier: mut.rigorTier } : {}),
+          });
+        }
+      }
       return { ok: true };
     }
     case 'noop':

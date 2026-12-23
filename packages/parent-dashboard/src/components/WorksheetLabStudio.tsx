@@ -1,12 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type {
-  WorksheetAdminDetail,
-  WorksheetLabCreationDoor,
-  WorksheetLabStep,
-  WorksheetLengthChoice,
-  WorksheetRefineQuickChip,
-  WorksheetSmartSpark,
-  WorksheetVisualScaffoldChoice,
+import {
+  EDUCATION_GRADE_LABELS,
+  EDUCATION_SUBJECT_META,
+  normalizeEducationSubjectSlug,
+  type AdminEducationCenterState,
+  type WorksheetAdminDetail,
+  type WorksheetDeliveryTarget,
+  type WorksheetLabCreationDoor,
+  type WorksheetLabStep,
+  type WorksheetLengthChoice,
+  type WorksheetRefineQuickChip,
+  type WorksheetSmartSpark,
+  type WorksheetVisualScaffoldChoice,
 } from '@xploreos/shared';
 import {
   ArrowRight,
@@ -26,7 +31,9 @@ import {
   Send,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Upload,
+  X,
   Zap,
 } from 'lucide-react';
 import type { DashboardChild } from '../api';
@@ -45,6 +52,7 @@ import {
   worksheetPrintPdfUrl,
 } from '../utils/worksheets-api';
 import type { ToastSender } from './PiggyBankCard';
+import type { ScopedWorksheetTarget } from './SubjectCompassRulesEditor';
 import { WorksheetFieldConfirm } from './WorksheetFieldConfirm';
 
 interface SpeechRecognitionInstance {
@@ -95,6 +103,9 @@ export interface WorksheetLabStudioProps {
   connected: boolean;
   fastTrackDraft?: WorksheetAdminDetail | null;
   prefillPrompt?: string | null;
+  scopedTarget?: ScopedWorksheetTarget | null;
+  educationState?: AdminEducationCenterState | null;
+  onClearScopedTarget?: () => void;
   onConsumeFastTrackDraft?: () => void;
   onConsumePrefillPrompt?: () => void;
   onDeliveredToToday?: () => void;
@@ -109,6 +120,9 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
   connected,
   fastTrackDraft,
   prefillPrompt,
+  scopedTarget,
+  educationState,
+  onClearScopedTarget,
   onConsumeFastTrackDraft,
   onConsumePrefillPrompt,
   onDeliveredToToday,
@@ -259,6 +273,7 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
         sparkId: selectedSparkId,
         length,
         visualModel,
+        ...(scopedTarget ? { subjectHint: scopedTarget.subject } : {}),
         rewardCoins: 15,
       });
       setActiveDetail(created);
@@ -369,7 +384,7 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
 
   const handleDeliver = async (
     targetDetail: WorksheetAdminDetail,
-    delivery: 'assign_today' | 'queue_tomorrow' | 'print_only' | 'save_library'
+    delivery: WorksheetDeliveryTarget
   ) => {
     const ws = targetDetail.worksheet;
     const key = `${ws.id}:${delivery}`;
@@ -398,6 +413,12 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
         );
         void onRefresh();
         onDeliveredToToday?.();
+      } else if (delivery === 'pin_practice_shelf') {
+        onToast(
+          'success',
+          `Pinned "${ws.title}" to ${childName}'s Practice Shelf!`
+        );
+        void onRefresh();
       } else if (delivery === 'queue_tomorrow') {
         onToast('success', `Queued "${ws.title}" for tomorrow!`);
         void onRefresh();
@@ -501,15 +522,43 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
           </span>
         </div>
 
-        {/* Centered Emerald Fillable Boxes Badge (Mock 29 Right & Mock 30 Center) */}
-        <div className="ts09-preview-badge-wrap">
-          <span className="ts09-preview-emerald-badge" data-testid="wl-preview-badge">
-            <Check size={14} strokeWidth={2.6} />
-            <span>
-              {ws.fields.length} Fillable {ws.fields.length === 1 ? 'Box' : 'Boxes'} · Key Stored
-            </span>
-          </span>
-        </div>
+        {/* Centered Emerald Compass Rules + Fillable Boxes Badges (Mock 35 Right) */}
+        {(() => {
+          const subjectSlug = normalizeEducationSubjectSlug(ws.subject);
+          const gradeLabel = EDUCATION_GRADE_LABELS[ws.gradeBand] ?? `Grade ${ws.gradeBand}`;
+          const subjLabel = EDUCATION_SUBJECT_META[subjectSlug]?.label ?? ws.subject;
+          const matchingCuration = educationState?.curationsByGrade?.[ws.gradeBand]?.find(
+            (c) => c.subject === subjectSlug
+          );
+          const rulesCount =
+            ws.appliedCompassRulesSummary?.length ??
+            activeDetail.blueprint?.appliedCompassRulesSummary?.length ??
+            matchingCuration?.quickRules.length ??
+            scopedTarget?.quickRules.length ??
+            0;
+
+          return (
+            <div className="ts09-preview-badge-wrap edu-preview-badges-stack">
+              <span
+                className="edu-compass-rules-applied-badge"
+                data-testid="wl-compass-rules-badge"
+              >
+                <Sparkles size={13} />
+                <span>
+                  {gradeLabel} · {subjLabel} · {rulesCount} Compass{' '}
+                  {rulesCount === 1 ? 'Rule' : 'Rules'} Applied
+                </span>
+              </span>
+              <span className="ts09-preview-emerald-badge" data-testid="wl-preview-badge">
+                <Check size={14} strokeWidth={2.6} />
+                <span>
+                  {ws.fields.length} Fillable {ws.fields.length === 1 ? 'Box' : 'Boxes'} · Key
+                  Stored
+                </span>
+              </span>
+            </div>
+          );
+        })()}
 
         <div className="ts09-step2-grid">
           {/* Daylight Ivory Preview Frame */}
@@ -707,47 +756,62 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
               )}
             </div>
 
-            {/* Footer CTA: Fast-Track Direct Assign (Mock 29) + Next: Deliver (Mock 30) */}
+            {/* Footer CTA: Assign to Today + Pin to Practice Shelf + Print PDF + Key (Mock 35 Right) */}
             <div className="ts09-step2-footer">
-              {isFastTrack ? (
-                <>
-                  <button
-                    type="button"
-                    className="ts09-tactile-btn ts09-btn-emerald ts09-cta-lg"
-                    data-testid="wl-fasttrack-assign-btn"
-                    disabled={!connected || refining || delivering !== null}
-                    onClick={() => void handleDeliver(activeDetail, 'assign_today')}
-                  >
-                    <Coins size={17} />
-                    <span>
-                      {delivering === `${ws.id}:assign_today`
-                        ? 'Assigning to Today…'
-                        : `Assign to Today · +${rewardCoins} Coins`}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="ts09-tactile-btn ts09-btn-surface"
-                    data-testid="wl-next-deliver-btn"
-                    disabled={refining}
-                    onClick={() => setStep(3)}
-                  >
-                    <span>Next: Deliver &amp; Saved Shelf</span>
-                    <ArrowRight size={16} />
-                  </button>
-                </>
-              ) : (
+              <div className="edu-deliver-pair-row">
                 <button
                   type="button"
                   className="ts09-tactile-btn ts09-btn-emerald ts09-cta-lg"
+                  data-testid="deliver-assign-today-btn"
+                  disabled={!connected || refining || delivering !== null}
+                  onClick={() => void handleDeliver(activeDetail, 'assign_today')}
+                >
+                  <Coins size={17} />
+                  <span>
+                    {delivering === `${ws.id}:assign_today`
+                      ? 'Assigning…'
+                      : `Assign to Today · +${rewardCoins} Coins`}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-surface ts09-cta-lg"
+                  data-testid="deliver-pin-shelf-btn"
+                  disabled={!connected || refining || delivering !== null}
+                  onClick={() => void handleDeliver(activeDetail, 'pin_practice_shelf')}
+                >
+                  <Star size={16} />
+                  <span>
+                    {delivering === `${ws.id}:pin_practice_shelf`
+                      ? 'Pinning…'
+                      : 'Pin to Practice Shelf'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="edu-deliver-secondary-row">
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-outline"
+                  data-testid="deliver-print-pdf-btn"
+                  disabled={!connected || refining || delivering !== null}
+                  onClick={() => void handleDeliver(activeDetail, 'print_only')}
+                >
+                  <Printer size={16} />
+                  <span>Print PDF + Key</span>
+                </button>
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-surface"
                   data-testid="wl-next-deliver-btn"
                   disabled={refining}
                   onClick={() => setStep(3)}
                 >
-                  <span>Next: Deliver</span>
-                  <ArrowRight size={17} />
+                  <span>More Delivery &amp; Shelf</span>
+                  <ArrowRight size={16} />
                 </button>
-              )}
+              </div>
             </div>
           </div>
         </div>
@@ -799,7 +863,7 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
               <button
                 type="button"
                 className="ts09-tactile-btn ts09-btn-emerald ts09-deliver-btn"
-                data-testid="wl-deliver-assign-today"
+                data-testid="deliver-assign-today-btn"
                 disabled={!connected || delivering !== null}
                 onClick={() => void handleDeliver(activeDetail, 'assign_today')}
               >
@@ -808,6 +872,21 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
                   {delivering === `${ws.id}:assign_today`
                     ? 'Assigning to Today…'
                     : `Assign to Today · +${rewardCoins} Coins`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="ts09-tactile-btn ts09-btn-surface ts09-deliver-btn"
+                data-testid="deliver-pin-shelf-btn"
+                disabled={!connected || delivering !== null}
+                onClick={() => void handleDeliver(activeDetail, 'pin_practice_shelf')}
+              >
+                <Star size={18} />
+                <span>
+                  {delivering === `${ws.id}:pin_practice_shelf`
+                    ? 'Pinning to Practice Shelf…'
+                    : 'Pin to Practice Shelf'}
                 </span>
               </button>
 
@@ -1035,7 +1114,7 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
         </button>
       </div>
 
-      {/* Two Top Creation Doors (Mock 30 Left) */}
+      {/* Two Top Creation Doors (Mock 30 Left & Mock 35 Right) */}
       <div className="ts09-doors-grid">
         <button
           type="button"
@@ -1061,10 +1140,35 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
           <span className="ts09-door-icon">
             <Camera size={22} />
           </span>
-          <strong className="ts09-door-title">Snap or Upload Paper</strong>
+          <strong className="ts09-door-title">Snap or Pick Sheet</strong>
           <span className="ts09-door-sub">Photo or PDF upload</span>
         </button>
       </div>
+
+      {/* Active Scoped Grade/Subject Compass Rules Banner (Mock 35 Right) */}
+      {scopedTarget && (
+        <div className="edu-scoped-rules-banner" data-testid="wl-scoped-compass-banner">
+          <div className="edu-scoped-rules-copy">
+            <Sparkles size={14} />
+            <span>
+              {EDUCATION_GRADE_LABELS[scopedTarget.gradeBand]} ·{' '}
+              {EDUCATION_SUBJECT_META[scopedTarget.subject]?.label ?? scopedTarget.subject} ·{' '}
+              {scopedTarget.quickRules.length} Compass{' '}
+              {scopedTarget.quickRules.length === 1 ? 'Rule' : 'Rules'} Applied
+            </span>
+          </div>
+          {onClearScopedTarget && (
+            <button
+              type="button"
+              className="edu-scoped-clear-btn"
+              aria-label="Clear scoped Compass rules"
+              onClick={onClearScopedTarget}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
 
       {door === 'generate' ? (
         <form

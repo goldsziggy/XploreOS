@@ -26,6 +26,7 @@ import type { SqlDb } from './screen-time.js';
 import {
   FIRST_GRADE_KIT_ID,
   analyzeTelemetry,
+  applyProposal,
   findCatalogCourseByTitle,
   findEnrollmentByTitle,
   getToday,
@@ -35,7 +36,16 @@ import {
   recordProgress,
   stageProposal,
   type CurriculumAction,
+  type EducationCurationMutation,
 } from './curriculum-store.js';
+import {
+  ensureChildEducationSeeded,
+  getAdminEducationCenterState,
+  getStarterOerBlueprintByCode,
+  getSubjectCuration,
+  normalizeGradeBand,
+} from './education-catalog.js';
+import { buildDeterministicPracticeBlueprint } from './compass-directive-resolver.js';
 import { importBundledFixturePdf, importTimberdoodlePdf } from './curriculum-pdf-importer.js';
 import { parseWhenText } from './curriculum-scheduler.js';
 import { loadChecklist } from './homeschool.js';
@@ -49,11 +59,17 @@ import {
   type WorksheetStoreService,
 } from './worksheet-store.js';
 import {
+  COMPASS_QUICK_RULE_IDS,
+  COMPASS_QUICK_RULES_META,
   WorksheetDeliveryTargetSchema,
   WorksheetRefineQuickChipSchema,
   WorksheetVisualScaffoldChoiceSchema,
+  normalizeEducationSubjectSlug,
   normalizeFollowUpMode,
   type CanonicalFollowUpMode,
+  type CompassQuickRuleId,
+  type EducationGradeBand,
+  type EducationSubjectSlug,
   type WorksheetDocument,
   type WorksheetFieldSpec,
   type WorksheetLengthChoice,
@@ -98,6 +114,9 @@ export const KID_TUTOR_TOOLS = [
   'pdf.get_active_field',
   'pdf.pulse_field',
   'pdf.show_scaffold',
+  // Education Center Self-Directed Practice (Plane A — Zero Answer Keys)
+  'edu.list_curated_skills',
+  'edu.generate_practice_sheet',
 ] as const;
 export type KidTutorToolName = (typeof KID_TUTOR_TOOLS)[number];
 const KID_TUTOR_TOOL_SET = new Set<string>(KID_TUTOR_TOOLS);
@@ -118,6 +137,11 @@ export const PARENT_STORE_TOOLS = [
   'worksheet.generate_from_prompt',
   'worksheet.refine_blueprint',
   'worksheet.deliver',
+  // Education Center Parent Curation (Admin Plane B Only)
+  'education.set_grade_enabled',
+  'education.update_subject_curation',
+  'education.set_compass_instructions',
+  'education.assign_starter_oer',
 ] as const;
 export type ParentStoreToolName = (typeof PARENT_STORE_TOOLS)[number];
 const PARENT_STORE_TOOL_SET = new Set<string>(PARENT_STORE_TOOLS);
@@ -1557,6 +1581,71 @@ export class CurriculumMcpHost {
           displayTag: field ? `[mcp: pdf.show_scaffold #${field.index}]` : '[mcp: pdf.show_scaffold]',
         };
       }
+
+      case 'edu.list_curated_skills': {
+        ensureChildEducationSeeded(this.deps.sqlite, ctx.profileId);
+        const gradeBand = normalizeGradeBand(args.gradeBand ?? state.gradeBand ?? '1');
+        const subject = normalizeEducationSubjectSlug(args.subject ?? state.subject ?? 'math');
+        const cur = getSubjectCuration(this.deps.sqlite, ctx.profileId, gradeBand, subject);
+        const labels = cur.allowedSkillChips.map((s) => s.label).slice(0, 4);
+        const spokenHint = cur.enabled
+          ? `Ready for Grade ${gradeBand} ${subject.replace('_', ' ')}! Pick a skill to explore: ${labels.join(', ')}.`
+          : `Grade ${gradeBand} ${subject.replace('_', ' ')} is currently resting on your parent's shelf — pick an unlocked subject instead!`;
+        return {
+          args: {
+            gradeBand,
+            subject,
+            enabled: cur.enabled,
+            allowKidPractice: cur.allowKidPractice,
+            allowedSkillChips: cur.allowedSkillChips,
+            quickRules: cur.quickRules,
+          },
+          spokenHint,
+          displayTag: `[mcp: edu.list_curated_skills -> G${gradeBand}/${subject}]`,
+        };
+      }
+
+      case 'edu.generate_practice_sheet': {
+        ensureChildEducationSeeded(this.deps.sqlite, ctx.profileId);
+        const gradeBand = normalizeGradeBand(args.gradeBand ?? state.gradeBand ?? '1');
+        const subject = normalizeEducationSubjectSlug(args.subject ?? state.subject ?? 'math');
+        const cur = getSubjectCuration(this.deps.sqlite, ctx.profileId, gradeBand, subject);
+        if (!cur.enabled || !cur.allowKidPractice) {
+          return {
+            args: { gradeBand, subject, blocked: true },
+            spokenHint: `Self-practice for Grade ${gradeBand} ${subject.replace('_', ' ')} is currently paused by your parent.`,
+            displayTag: `[mcp: edu.generate_practice_sheet blocked]`,
+          };
+        }
+        const skillSlug =
+          typeof args.skillSlug === 'string' && args.skillSlug.trim()
+            ? args.skillSlug.trim()
+            : cur.allowedSkillChips[0]?.slug ?? `${subject}_practice`;
+        const itemCount: 5 | 10 = Number(args.itemCount ?? args.count) === 10 ? 10 : 5;
+        const funTwist = typeof args.funTwist === 'string' ? args.funTwist : typeof args.themeTwist === 'string' ? args.themeTwist : undefined;
+        const { blueprint, envelope } = buildDeterministicPracticeBlueprint(this.deps.sqlite, {
+          childId: ctx.profileId,
+          gradeBand,
+          subject,
+          skillSlug,
+          funTwist,
+          itemCount,
+        });
+        // STRICTLY ZERO answer keys returned to kid plane!
+        return {
+          args: {
+            gradeBand,
+            subject,
+            skillSlug,
+            itemCount,
+            title: blueprint.title,
+            sanitizedFunTwist: envelope.layer3PlaneRequest.sanitizedFunTwist,
+            appliedCompassRulesSummary: envelope.layer1ParentAuthority.appliedRulesSummary,
+          },
+          spokenHint: `I built your ${itemCount}-question "${blueprint.title}" practice sheet following your parent's Compass rules. Tap Open to try it!`,
+          displayTag: `[mcp: edu.generate_practice -> G${gradeBand}/${subject} · ${skillSlug}]`,
+        };
+      }
     }
   }
 
@@ -1567,9 +1656,18 @@ export class CurriculumMcpHost {
   async invokeParentStore(input: ParentProposeInput): Promise<ParentProposeResult> {
     const now = input.now ?? Date.now();
     const { profileId } = input;
-    const resolved = input.toolName
-      ? { toolName: input.toolName.trim(), args: input.args ?? {} }
-      : this.parseNaturalCommand(profileId, String(input.commandText ?? ''));
+    const requestedTool = input.toolName?.trim() ?? '';
+    const resolved =
+      requestedTool && requestedTool !== 'education.curate'
+        ? { toolName: requestedTool, args: input.args ?? {} }
+        : this.parseNaturalCommand(
+            profileId,
+            String(
+              input.commandText ??
+                (input.args && typeof input.args.prompt === 'string' ? input.args.prompt : '') ??
+                (input.args && typeof input.args.instruction === 'string' ? input.args.instruction : '')
+            )
+          );
 
     if (!PARENT_STORE_TOOL_SET.has(resolved.toolName)) {
       this.logAudit({
@@ -1916,6 +2014,7 @@ export class CurriculumMcpHost {
                 fields: [],
                 wordBank: ['border', 'capital', 'state'],
                 savedValues: {},
+                origin: 'parent_assigned',
                 createdAt: new Date(now).toISOString(),
                 updatedAt: new Date(now).toISOString(),
               }
@@ -1933,6 +2032,7 @@ export class CurriculumMcpHost {
                 status: 'submitted',
                 fields: [],
                 savedValues: {},
+                origin: 'parent_assigned',
                 createdAt: new Date(now).toISOString(),
                 updatedAt: new Date(now).toISOString(),
               };
@@ -2204,6 +2304,225 @@ export class CurriculumMcpHost {
           data: { worksheetDetail: detail, summary, mcpCalls },
         };
       }
+
+      // ---------------------------------------------------------------------
+      // Education Center Parent Curation Tools (`mcp:parent_store` ONLY)
+      // ---------------------------------------------------------------------
+      case 'education.set_grade_enabled': {
+        ensureChildEducationSeeded(this.deps.sqlite, profileId);
+        const gradeBand = normalizeGradeBand(args.gradeBand ?? '1');
+        const enabled = args.enabled !== false;
+        const isPrimary = typeof args.isPrimary === 'boolean' ? args.isPrimary : undefined;
+        const labelTag =
+          args.labelTag === 'Core' || args.labelTag === 'Stretch' || args.labelTag === 'Review'
+            ? args.labelTag
+            : undefined;
+        const currentState = getAdminEducationCenterState(this.deps.sqlite, profileId);
+        const prev = currentState.grades.find((g) => g.gradeBand === gradeBand);
+        const beforeStr = prev?.enabled ? 'ON' : 'OFF';
+        const afterStr = enabled ? 'ON' : 'OFF';
+        const diffLines = [`[${enabled ? '+' : '-'}] grade_${gradeBand}: ${beforeStr} -> ${afterStr}`];
+        const mutations: EducationCurationMutation[] = [
+          {
+            kind: 'set_grade_enabled',
+            gradeBand,
+            enabled,
+            ...(isPrimary !== undefined ? { isPrimary } : {}),
+            ...(labelTag !== undefined ? { labelTag } : {}),
+          },
+        ];
+        const mcpCalls = [`education.set_grade_enabled({ gradeBand: "${gradeBand}", enabled: ${enabled} })`];
+        const summary = `${enabled ? 'Unlock' : 'Lock'} Grade ${gradeBand} in Education Center.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'education_curation',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'education_curation', mutations }],
+          details: { diffLines, mutations },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
+        return { ok: true, proposal: staged.proposal, data: { diffLines, mutations, summary, mcpCalls } };
+      }
+
+      case 'education.update_subject_curation': {
+        ensureChildEducationSeeded(this.deps.sqlite, profileId);
+        const gradeBand = normalizeGradeBand(args.gradeBand ?? '1');
+        const subject = normalizeEducationSubjectSlug(args.subject ?? 'math');
+        const before = getSubjectCuration(this.deps.sqlite, profileId, gradeBand, subject);
+        const enabled = typeof args.enabled === 'boolean' ? args.enabled : undefined;
+        const allowKidPractice =
+          typeof args.allowKidPractice === 'boolean' ? args.allowKidPractice : undefined;
+        const addQuickRules = Array.isArray(args.addQuickRules)
+          ? (args.addQuickRules.filter((r) =>
+              (COMPASS_QUICK_RULE_IDS as readonly string[]).includes(String(r))
+            ) as CompassQuickRuleId[])
+          : undefined;
+        const quickRules = Array.isArray(args.quickRules)
+          ? (args.quickRules.filter((r) =>
+              (COMPASS_QUICK_RULE_IDS as readonly string[]).includes(String(r))
+            ) as CompassQuickRuleId[])
+          : undefined;
+        const compassInstructions =
+          typeof args.compassInstructions === 'string' ? args.compassInstructions.trim() : undefined;
+        const appendInstruction =
+          typeof args.appendInstruction === 'string' ? args.appendInstruction.trim() : undefined;
+        const rigorTier =
+          args.rigorTier === 'core' || args.rigorTier === 'honors' ? args.rigorTier : undefined;
+
+        const diffLines: string[] = [];
+        if (enabled !== undefined) {
+          diffLines.push(
+            `[${enabled ? '+' : '-'}] grade_${gradeBand}.${subject}: ${before.enabled ? 'ON' : 'OFF'} -> ${enabled ? 'ON' : 'OFF'}`
+          );
+        }
+        if (allowKidPractice !== undefined) {
+          diffLines.push(
+            `[${allowKidPractice ? '+' : '-'}] kid_practice: ${allowKidPractice ? 'ALLOWED' : 'LOCKED'}`
+          );
+        }
+        for (const r of addQuickRules ?? []) {
+          const meta = COMPASS_QUICK_RULES_META[r];
+          diffLines.push(`[+] compass_rule: + ${meta?.label ?? r}`);
+        }
+        if (appendInstruction) {
+          diffLines.push(`[+] compass_rule: + ${appendInstruction}`);
+        } else if (compassInstructions !== undefined && compassInstructions !== before.compassInstructions) {
+          diffLines.push(`[+] compass_rule: ${compassInstructions}`);
+        }
+        if (diffLines.length === 0) {
+          diffLines.push(`[~] grade_${gradeBand}.${subject}: updated curation`);
+        }
+
+        const mutations: EducationCurationMutation[] = [
+          {
+            kind: 'update_subject_curation',
+            gradeBand,
+            subject,
+            ...(enabled !== undefined ? { enabled } : {}),
+            ...(allowKidPractice !== undefined ? { allowKidPractice } : {}),
+            ...(addQuickRules && addQuickRules.length > 0 ? { addQuickRules } : {}),
+            ...(quickRules ? { quickRules } : {}),
+            ...(compassInstructions !== undefined ? { compassInstructions } : {}),
+            ...(appendInstruction ? { appendInstruction } : {}),
+            ...(rigorTier ? { rigorTier } : {}),
+          },
+        ];
+
+        const mcpCalls = [
+          `education.update_subject_curation({ gradeBand: "${gradeBand}", subject: "${subject}" })`,
+        ];
+        const summary = `Update Grade ${gradeBand} ${subject.replace('_', ' ')} curation (${diffLines.join(' · ')}).`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'education_curation',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'education_curation', mutations }],
+          details: { diffLines, mutations },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
+        return { ok: true, proposal: staged.proposal, data: { diffLines, mutations, summary, mcpCalls } };
+      }
+
+      case 'education.set_compass_instructions': {
+        ensureChildEducationSeeded(this.deps.sqlite, profileId);
+        const instruction = String(args.compassInstructions ?? args.instruction ?? '').trim();
+        if (!instruction) {
+          return { ok: false, error: 'Provide compassInstructions text to update Compass rules' };
+        }
+        const gradeBand = args.gradeBand ? normalizeGradeBand(args.gradeBand) : undefined;
+        const subject = args.subject ? normalizeEducationSubjectSlug(args.subject) : undefined;
+        const mutations: EducationCurationMutation[] =
+          gradeBand && subject
+            ? [
+                {
+                  kind: 'update_subject_curation',
+                  gradeBand,
+                  subject,
+                  compassInstructions: instruction,
+                },
+              ]
+            : [{ kind: 'set_global_compass_notes', globalCompassNotes: instruction }];
+        const diffLines =
+          gradeBand && subject
+            ? [`[+] grade_${gradeBand}.${subject} compass_rule: + ${instruction}`]
+            : [`[+] global_compass_notes: + ${instruction}`];
+        const mcpCalls = [
+          `education.set_compass_instructions(${JSON.stringify({ gradeBand, subject, instruction })})`,
+        ];
+        const summary =
+          gradeBand && subject
+            ? `Set Grade ${gradeBand} ${subject} Compass instructions.`
+            : 'Update global Compass parent instructions.';
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'education_curation',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'education_curation', mutations }],
+          details: { diffLines, mutations },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
+        return { ok: true, proposal: staged.proposal, data: { diffLines, mutations, summary, mcpCalls } };
+      }
+
+      case 'education.assign_starter_oer': {
+        if (!this.deps.worksheetService) {
+          return { ok: false, error: 'Worksheet service is not mounted on this host' };
+        }
+        const code = String(args.code ?? args.blueprintId ?? 'G1-M1').trim();
+        const hit = getStarterOerBlueprintByCode(this.deps.sqlite, code);
+        if (!hit) {
+          return { ok: false, error: `Starter OER blueprint "${code}" not found` };
+        }
+        const delivery = args.delivery === 'pin_practice_shelf' ? 'pin_practice_shelf' : 'assign_today';
+        const created = await this.deps.worksheetService.createFromBlueprint({
+          childId: profileId,
+          blueprint: hit.blueprint,
+          extractionEngine: 'blueprint',
+          origin: delivery === 'pin_practice_shelf' ? 'subject_shelf' : 'starter_oer',
+          oerAttribution: hit.summary.oerAttribution,
+        });
+        const detail =
+          (await this.deps.worksheetService.deliverWorksheet(created.worksheet.id, {
+            childId: profileId,
+            delivery,
+          })) ?? created;
+        const diffLines = [
+          `[+] starter_oer(${hit.summary.code}): ${hit.summary.title} -> ${delivery}`,
+        ];
+        const mcpCalls = [
+          `education.assign_starter_oer({ code: "${hit.summary.code}", delivery: "${delivery}" })`,
+        ];
+        const summary = `Assigned Honors OER "${hit.summary.title}" (${hit.summary.code}) via ${delivery}.`;
+        const staged = stageProposal(this.deps.sqlite, {
+          profileId,
+          toolName,
+          actionKind: 'education_assign_oer',
+          mcpCalls,
+          summary,
+          actions: [{ kind: 'noop' }],
+          details: { diffLines, worksheetId: detail.worksheet.id, code: hit.summary.code, delivery },
+          now,
+        });
+        if (!staged.ok) return staged;
+        this.recordAndNotifyParent(profileId, toolName, `[mcp: ${toolName}]`, summary, args, staged.proposal, now);
+        return {
+          ok: true,
+          proposal: staged.proposal,
+          data: { worksheetDetail: detail, diffLines, summary, mcpCalls },
+        };
+      }
     }
   }
 
@@ -2240,6 +2559,12 @@ export class CurriculumMcpHost {
   ): { toolName: string; args: Record<string, unknown> } {
     const raw = commandText.trim();
     const low = raw.toLowerCase();
+
+    // Education Center curation commands (e.g. "Unlock Grade 2 Science for Leo and tell Compass to add diagram labels")
+    const eduParsed = parseEducationCurationCommand(raw);
+    if (eduParsed) {
+      return eduParsed;
+    }
 
     // Fillable worksheet follow-up, prompt generation & delivery commands (must precede generic "pdf" Timberdoodle match!)
     if (
@@ -2363,4 +2688,191 @@ export class CurriculumMcpHost {
     }
     return { toolName: 'schedule.balance_days', args: {} };
   }
+}
+
+// ===========================================================================
+// Natural-Language Education Center Curation Parser & Staged Apply Helpers
+// ===========================================================================
+
+function detectGradeBandInText(low: string): EducationGradeBand | null {
+  if (/\b(grade\s*k|kindergarten|k\s+level)\b/.test(low)) return 'K';
+  if (/\b(grade\s*1|1st\s+grade|first\s+grade)\b/.test(low)) return '1';
+  if (/\b(grade\s*2|2nd\s+grade|second\s+grade)\b/.test(low)) return '2';
+  if (/\b(grade\s*3|3rd\s+grade|third\s+grade)\b/.test(low)) return '3';
+  if (/\b(grade\s*4|4th\s+grade|fourth\s+grade)\b/.test(low)) return '4';
+  return null;
+}
+
+function detectSubjectInText(low: string): EducationSubjectSlug | null {
+  if (/\b(science|lab|biology|physics|earth\s+science|erosion|light|sound)\b/.test(low)) return 'science';
+  if (/\b(history|geography|maps?|social\s+studies)\b/.test(low)) return 'history_geo';
+  if (/\b(logic|coding|computer\s+science|boolean|ai\s+literacy)\b/.test(low)) return 'logic_coding';
+  if (/\b(reading|phonics|ela|literacy|elkonin|decodable)\b/.test(low)) return 'reading_ela';
+  if (/\b(writing|grammar|spelling|sentences)\b/.test(low)) return 'writing';
+  if (/\b(math|arithmetic|addition|subtraction|regrouping|place\s+value)\b/.test(low)) return 'math';
+  return null;
+}
+
+function detectQuickRulesInText(low: string): CompassQuickRuleId[] {
+  const rules: CompassQuickRuleId[] = [];
+  if (/\b(diagram\s*labels?|simple\s+diagrams?|svg\s+diagrams?|add\s+diagrams?)\b/.test(low)) {
+    rules.push('svg_diagrams');
+  }
+  if (/\b(ten[- ]?frames?)\b/.test(low)) rules.push('ten_frames');
+  if (/\b(integer\s+bars?|math[- ]?u[- ]?see)\b/.test(low)) rules.push('integer_bars');
+  if (/\b(no\s+borrowing|without\s+borrowing|no\s+regrouping)\b/.test(low)) rules.push('no_borrowing');
+  if (/\b(mixed\s*=|relational\s+equals?|vary\s+equals?)\b/.test(low)) rules.push('mixed_equals_sign');
+  if (/\b(decodable\s+only|science\s+of\s+reading|no\s+picture\s+guessing)\b/.test(low)) rules.push('decodable_only');
+  if (/\b(elkonin|sound\s+boxes?)\b/.test(low)) rules.push('elkonin_boxes');
+  if (/\b(short\s+stories|under\s+15\s+words?|short\s+sentences?)\b/.test(low)) rules.push('short_stories_15w');
+  if (/\b(honors\s+stretch|honors\s+star|stretch\s+problem)\b/.test(low)) rules.push('honors_stretch_star');
+  return rules;
+}
+
+export function isEducationCurationCommand(text: string): boolean {
+  const low = String(text ?? '').trim().toLowerCase();
+  if (!low) return false;
+  if (/\b(g[12]-[mesh]1)\b/i.test(low) && /\b(assign|pin|starter|oer)\b/.test(low)) return true;
+  const hasGradeOrSubj = detectGradeBandInText(low) !== null || detectSubjectInText(low) !== null;
+  const hasToggleVerb = /\b(unlock|lock|enable|disable|turn\s+on|turn\s+off|allow\s+practice|pause\s+practice)\b/.test(low);
+  const hasCompassRule =
+    /\b(tell\s+compass|compass\s+(?:instructions?|rules?|to\s+add|to\s+use|should)|add\s+diagram\s+labels?|diagram\s+labels?|quick\s+rules?)\b/.test(
+      low
+    );
+  return (hasToggleVerb && hasGradeOrSubj) || (hasCompassRule && (hasGradeOrSubj || /\bcompass\b/.test(low)));
+}
+
+export function parseEducationCurationCommand(
+  commandText: string
+): { toolName: ParentStoreToolName; args: Record<string, unknown> } | null {
+  const raw = String(commandText ?? '').trim();
+  const low = raw.toLowerCase();
+  if (!isEducationCurationCommand(raw)) return null;
+
+  // Check starter OER assignment code like G1-M1, G2-S1
+  const codeMatch = /\b(G[12]-[MESH]1)\b/i.exec(raw);
+  if (codeMatch && /\b(assign|pin|starter|oer|send)\b/.test(low)) {
+    return {
+      toolName: 'education.assign_starter_oer',
+      args: {
+        code: codeMatch[1].toUpperCase(),
+        delivery: /\b(shelf|pin)\b/.test(low) ? 'pin_practice_shelf' : 'assign_today',
+      },
+    };
+  }
+
+  const gradeBand = detectGradeBandInText(low);
+  const subject = detectSubjectInText(low);
+  const wantsEnable = /\b(unlock|enable|turn\s+on|open|activate)\b/.test(low);
+  const wantsDisable = /\b(lock|disable|turn\s+off|hide|pause)\b/.test(low) && !wantsEnable;
+  const quickRules = detectQuickRulesInText(low);
+
+  // Extract explicit "tell Compass to ..." clause
+  const compassClauseMatch =
+    /\b(?:tell\s+compass\s+to|compass\s+(?:should|to)|instructions?\s*[:\-])\s+(.+)$/i.exec(raw);
+  let extractedInstruction = compassClauseMatch ? compassClauseMatch[1].trim().replace(/[.]+$/, '') : '';
+  if (extractedInstruction) {
+    extractedInstruction =
+      extractedInstruction.charAt(0).toUpperCase() + extractedInstruction.slice(1);
+  }
+  const hasDiagramLabels = /\bdiagram\s*labels?\b/i.test(raw);
+
+  if (subject) {
+    const targetGrade: EducationGradeBand = gradeBand ?? '1';
+    const allowKidPractice = wantsDisable
+      ? false
+      : /\b(no\s+kid\s+practice|disallow\s+practice)\b/.test(low)
+        ? false
+        : true;
+    const args: Record<string, unknown> = {
+      gradeBand: targetGrade,
+      subject,
+      ...(wantsEnable ? { enabled: true, allowKidPractice } : {}),
+      ...(wantsDisable ? { enabled: false, allowKidPractice: false } : {}),
+      ...(quickRules.length > 0 ? { addQuickRules: quickRules } : {}),
+    };
+    if (hasDiagramLabels) {
+      args.appendInstruction = 'Simple diagram labels';
+      if (!quickRules.includes('svg_diagrams')) {
+        args.addQuickRules = [...quickRules, 'svg_diagrams'];
+      }
+    } else if (extractedInstruction) {
+      args.appendInstruction = extractedInstruction;
+    }
+    return {
+      toolName: 'education.update_subject_curation',
+      args,
+    };
+  }
+
+  if (gradeBand && (wantsEnable || wantsDisable)) {
+    return {
+      toolName: 'education.set_grade_enabled',
+      args: {
+        gradeBand,
+        enabled: !wantsDisable,
+      },
+    };
+  }
+
+  if (extractedInstruction) {
+    return {
+      toolName: 'education.set_compass_instructions',
+      args: {
+        ...(gradeBand ? { gradeBand } : {}),
+        compassInstructions: extractedInstruction,
+      },
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Convenience helper to stage a parent curriculum or Education Center curation mutation.
+ */
+export async function proposeParentCurriculumMutation(
+  hostOrDeps: CurriculumMcpHost | CurriculumMcpDeps,
+  input: ParentProposeInput
+): Promise<ParentProposeResult> {
+  const host =
+    hostOrDeps instanceof CurriculumMcpHost ? hostOrDeps : new CurriculumMcpHost(hostOrDeps);
+  return host.invokeParentStore(input);
+}
+
+/**
+ * Applies a staged MCP proposal (including `education_curation` mutations) and broadcasts
+ * `CURRICULUM_UPDATED`, `MCP_PROPOSAL_UPDATED`, and `EDUCATION_CENTER_UPDATED` when relevant.
+ */
+export function applyStagedProposal(
+  sqlite: SqlDb,
+  proposalId: string,
+  options: {
+    broadcastShellEvent?: (event: ShellWsEvent) => void;
+    now?: number;
+  } = {}
+): ReturnType<typeof applyProposal> {
+  const res = applyProposal(sqlite, proposalId, options.now);
+  if (!res.ok) return res;
+
+  options.broadcastShellEvent?.({
+    type: 'CURRICULUM_UPDATED',
+    profileId: res.proposal.profileId,
+  });
+  options.broadcastShellEvent?.({
+    type: 'MCP_PROPOSAL_UPDATED',
+    profileId: res.proposal.profileId,
+    proposal: null,
+  });
+
+  if (
+    res.proposal.actionKind === 'education_curation' ||
+    res.proposal.actionKind === 'education_assign_oer'
+  ) {
+    options.broadcastShellEvent?.({
+      type: 'EDUCATION_CENTER_UPDATED',
+      profileId: res.proposal.profileId,
+    });
+  }
+  return res;
 }

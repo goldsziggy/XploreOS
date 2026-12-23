@@ -115,6 +115,17 @@ export interface WorksheetGenerateCommandResult {
   commandText: string;
 }
 
+export interface EducationCurationCommandResult {
+  kind: 'education_curation';
+  title: string;
+  subtitle: string;
+  toolName: 'education.curate';
+  mcpPreview: string;
+  commandText: string;
+  profileId?: string;
+  childName: string;
+}
+
 export type ParsedCommandResult =
   | {
       kind: 'mutation';
@@ -131,6 +142,7 @@ export type ParsedCommandResult =
       openGrokbotAuth?: boolean;
     }
   | CurriculumCommandResult
+  | EducationCurationCommandResult
   | WorksheetFollowupCommandResult
   | WorksheetGenerateCommandResult;
 
@@ -172,11 +184,11 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   },
   {
     id: 'today-school',
-    label: 'Today & School',
-    subtitle: 'Guided review deck & active desk queue',
+    label: 'Education & Today',
+    subtitle: 'Guided review deck, kid self-practice & active desk queue',
     tileId: 'today-school',
     tab: 'today',
-    keywords: ['school', 'homeschool', 'today', 'checklist', 'review', 'queue', 'verse'],
+    keywords: ['school', 'homeschool', 'education', 'today', 'checklist', 'review', 'queue', 'verse'],
   },
   {
     id: 'worksheets',
@@ -188,18 +200,18 @@ export const JUMP_SUGGESTIONS: readonly JumpSuggestion[] = [
   },
   {
     id: 'curriculum-store',
-    label: 'Curriculum Store & Plan Records',
-    subtitle: 'Year kits, courses, PDF import, typing & transcripts',
+    label: 'Catalog & Compass Rules',
+    subtitle: 'Enabled grades, subject Compass rules, OER starter packs & 41-week store',
     tileId: 'today-school',
-    tab: 'plan_records',
-    keywords: ['curriculum', 'store', 'kit', 'kits', 'course', 'courses', 'enroll', 'pdf', 'import', 'workbook', 'book', 'records', 'transcript', 'typing'],
+    tab: 'catalog_compass',
+    keywords: ['catalog', 'compass rules', 'grades', 'subjects', 'oer', 'curriculum', 'store', 'kit', 'kits', 'course', 'courses', 'enroll', 'pdf', 'import', 'workbook', 'book', 'records', 'transcript', 'typing'],
   },
   {
     id: 'weekly-pacing',
     label: '41-Week Pacing & Records',
     subtitle: 'Weekly schedule, vacation breaks, task load & Friday projects',
     tileId: 'today-school',
-    tab: 'plan_records',
+    tab: 'catalog_compass',
     keywords: ['pacing', 'weeks', 'week', 'vacation', 'break', 'balance', 'load', 'calendar', 'curriculum', 'friday', 'project'],
   },
   {
@@ -327,6 +339,10 @@ export function parseGatewayCommand(
   // 1b2. Prompt-to-Worksheet Fast-Track ("Make Leo a 10-question dinosaur bridging-ten worksheet")
   const worksheetGenerate = parseWorksheetGenerateCommand(input, context);
   if (worksheetGenerate) return worksheetGenerate;
+
+  // 1b3. Education Center Grade/Subject Curation & Compass Rules ("Unlock Grade 2 Science for Leo and tell Compass to add diagram labels")
+  const educationCuration = parseEducationCurationCommand(input, context);
+  if (educationCuration) return educationCuration;
 
   // 1c. Curriculum Store & 41-Week Pacing (Plane B `mcp:parent_store` staged proposals)
   const curriculum = parseCurriculumCommand(input, context);
@@ -838,6 +854,54 @@ export function parseWorksheetGenerateCommand(
     visualModel,
     mcpPreview: `worksheet.generate_from_prompt(child="${target.displayName}", length=${length}, visual="${visualModel}")`,
     commandText: input,
+  };
+}
+
+export function parseEducationCurationCommand(
+  rawInput: string,
+  context: CommandContext
+): EducationCurationCommandResult | null {
+  const input = rawInput.trim();
+  if (!input) return null;
+
+  // Do not hijack enroll-in-kit or pause/resume Ask Compass global toggles
+  if (/\b(enroll|enrol|sign\s*up|register)\b/i.test(input)) return null;
+
+  const mentionsGrade = /\b(?:grade\s*[k1-4]|kindergarten|1st\s*grade|2nd\s*grade|3rd\s*grade|4th\s*grade|first\s*grade|second\s*grade|third\s*grade|fourth\s*grade)\b/i.test(
+    input
+  );
+  const mentionsSubject =
+    /\b(math|reading|ela|phonics|writing|science|history|geography|maps|logic|coding)\b/i.test(
+      input
+    );
+  const mentionsCurationVerb =
+    /\b(unlock|enable|disable|turn\s+on|turn\s+off|lock|allow\s+kid\s+practice|kid\s+practice|self-?practice|stretch|primary\s+grade)\b/i.test(
+      input
+    );
+  const mentionsCompassRuleIntent =
+    /\b(tell\s+compass\s+to|ask\s+compass\s+to|compass\s+rule|compass\s+instruction|add\s+(?:simple\s+)?diagram|ten[\s-]*frames?|integer\s+bars?|no\s+borrowing|elkonin|decodable|mixed\s*=\s*sign|honors\s+stretch)\b/i.test(
+      input
+    );
+
+  const isMatch =
+    mentionsCompassRuleIntent ||
+    (mentionsCurationVerb && (mentionsGrade || mentionsSubject)) ||
+    (/\b(allow|disable|turn\s+on|turn\s+off)\b/i.test(input) && /\bpractice\b/i.test(input));
+
+  if (!isMatch) return null;
+
+  const target = matchTargetChild(input, context);
+  const concise = input.length > 72 ? `${input.slice(0, 69)}…` : input;
+
+  return {
+    kind: 'education_curation',
+    title: `Update Education & Compass Rules (${target.displayName})`,
+    subtitle: 'Compass stages a reviewable diff for grades, subjects & pedagogical rules',
+    toolName: 'education.curate',
+    mcpPreview: `education.curate(child="${target.displayName}", prompt="${concise.replace(/"/g, "'")}")`,
+    commandText: input,
+    profileId: target.id,
+    childName: target.displayName,
   };
 }
 

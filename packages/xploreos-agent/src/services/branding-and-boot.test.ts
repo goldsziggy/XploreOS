@@ -75,13 +75,13 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     }
   });
 
-  it('ships xploreos-compass manifest and all 6 curated Markdown skill modules', () => {
+  it('ships xploreos-compass manifest and all 7 curated Markdown skill modules', () => {
     const packDir = 'packages/xploreos-agent/skill-packs/xploreos-compass';
     assertNonEmptyFile(path.join(packDir, 'manifest.json'));
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, packDir, 'manifest.json'), 'utf8'));
     assert.equal(manifest.id, 'xploreos-compass');
     assert.equal(manifest.version, '1.0.0');
-    assert.equal(manifest.modules.length, 6);
+    assert.equal(manifest.modules.length, 7);
     for (const mod of manifest.modules) {
       assertNonEmptyFile(path.join(packDir, mod.filename));
     }

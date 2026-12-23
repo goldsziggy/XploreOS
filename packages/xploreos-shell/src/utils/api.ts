@@ -8,6 +8,9 @@ import type {
   DeskFolder,
   DeviceControlsState,
   DictationState,
+  EducationCenterSnapshot,
+  EducationGradeBand,
+  EducationSubjectSlug,
   EmuBrowserCatalogItem,
   EmuBrowserCatalogResponse,
   EmuBrowserConsoleId,
@@ -30,6 +33,8 @@ import type {
   GrokbotTestPromptResult,
   GrokbotThread,
   KidBootstrapResponse,
+  KidPracticeQuotaStatus,
+  KidPracticeRequest,
   MailContact,
   PickerProfile,
   SanitizedMailCard,
@@ -43,10 +48,26 @@ import type {
   UnifiedWindowEntry,
   VisualTheme,
   WifiNetwork,
+  WorksheetDocument,
 } from '@xploreos/shared';
 
-export const AGENT_HTTP = 'http://127.0.0.1:4000';
-export const AGENT_WS = 'ws://127.0.0.1:4000/ws';
+function resolveAgentOrigin(): { http: string; ws: string } {
+  if (typeof window !== 'undefined' && window.location) {
+    const { protocol, hostname, port, origin, host } = window.location;
+    const isHttp = protocol === 'http:' || protocol === 'https:';
+    const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
+    const isViteDev = port === '5173' || port === '1420';
+    if (isHttp && isLocalHost && !isViteDev) {
+      const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
+      return { http: origin, ws: `${wsProto}//${host}/ws` };
+    }
+  }
+  return { http: 'http://127.0.0.1:4000', ws: 'ws://127.0.0.1:4000/ws' };
+}
+
+const RESOLVED_AGENT = resolveAgentOrigin();
+export const AGENT_HTTP = RESOLVED_AGENT.http;
+export const AGENT_WS = RESOLVED_AGENT.ws;
 
 let shellProfileId: string | null = null;
 
@@ -60,7 +81,7 @@ export function agentFetch(input: string, init?: RequestInit): Promise<Response>
   let signal = init?.signal;
   if (!signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
     const isLongRunning =
-      /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|mcp\/|curriculum\/|grokbot\/)/i.test(
+      /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|education-center\/practice|mcp\/|curriculum\/|grokbot\/)/i.test(
         input
       );
     signal = AbortSignal.timeout(isLongRunning ? 90_000 : 15_000);
@@ -3109,5 +3130,276 @@ export async function forgetBluetoothGamepad(mac: string): Promise<{ ok: boolean
     return { ok: res.ok && json.ok !== false, gamepads: json.gamepads as GamepadsState | undefined };
   } catch {
     return { ok: false };
+  }
+}
+
+// ============================================================
+// v0.9 Kid Education Center & Compass Practice API Helpers
+// ============================================================
+
+export interface WorksheetPracticeResult {
+  correctCount: number;
+  totalCount: number;
+  scorePct: number;
+  bonusCoinsGranted: number;
+  balance?: number;
+  practiceQuota: KidPracticeQuotaStatus;
+}
+
+export interface SubmitWorksheetResponse {
+  ok: boolean;
+  attemptId?: string;
+  status?: string;
+  worksheet?: WorksheetDocument;
+  stagedForReview?: boolean;
+  rewardCoins?: number;
+  balance?: number;
+  practiceResult?: WorksheetPracticeResult;
+  error?: string;
+}
+
+export async function submitWorksheet(
+  worksheetId: string,
+  payload: {
+    savedValues: Record<string, string>;
+    scratchworkDataUrls?: Record<string, string>;
+    elapsedSeconds?: number;
+  }
+): Promise<SubmitWorksheetResponse> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/worksheets/${encodeURIComponent(worksheetId)}/submit`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Could not submit worksheet (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      attemptId: typeof json.attemptId === 'string' ? json.attemptId : undefined,
+      status: typeof json.status === 'string' ? json.status : 'submitted',
+      worksheet: json.worksheet && typeof json.worksheet === 'object' ? (json.worksheet as WorksheetDocument) : undefined,
+      stagedForReview: typeof json.stagedForReview === 'boolean' ? json.stagedForReview : undefined,
+      rewardCoins: typeof json.rewardCoins === 'number' ? json.rewardCoins : undefined,
+      balance: typeof json.balance === 'number' ? json.balance : undefined,
+      practiceResult:
+        json.practiceResult && typeof json.practiceResult === 'object'
+          ? (json.practiceResult as WorksheetPracticeResult)
+          : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'Offline: could not submit worksheet right now.' };
+  }
+}
+
+const DEFAULT_PRACTICE_QUOTA: KidPracticeQuotaStatus = {
+  dateKey: new Date().toISOString().slice(0, 10),
+  bonusEarnedCount: 0,
+  dailyBonusMaxCount: 2,
+  bonusCoinsPerSheet: 5,
+  remainingBonusSheets: 2,
+};
+
+export const FALLBACK_EDUCATION_CENTER_SNAPSHOT: EducationCenterSnapshot = {
+  childId: 'child-explorer',
+  activeGrades: [
+    {
+      childId: 'child-explorer',
+      gradeBand: '1',
+      enabled: true,
+      isPrimary: true,
+      labelTag: 'Core',
+      pendingCount: 0,
+    },
+  ],
+  curationsByGrade: {
+    '1': [
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'math',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['ten_frames', 'integer_bars'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'make_10_sums', label: 'Make-10 Sums', oerStandardCode: '1.OA.C.6' },
+          { slug: 'coins', label: 'Coins', oerStandardCode: '1.MD.B' },
+          { slug: 'clocks', label: 'Clocks', oerStandardCode: '1.MD.B.3' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'reading_ela',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['decodable_only', 'elkonin_boxes'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'digraphs', label: 'Digraphs (sh, ch, th)', oerStandardCode: 'RF.1.3.A' },
+          { slug: 'vowel_teams', label: 'Vowel Teams', oerStandardCode: 'RF.1.3.C' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'writing',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['short_stories_15w'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'sentence_builders', label: 'Sentence Builders', oerStandardCode: 'L.1.1' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'logic_coding',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['svg_diagrams'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'pattern_sequences', label: 'Pattern Sequences', oerStandardCode: 'CSTA.1A-AP-10' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'science',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['svg_diagrams'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'light_and_sound', label: 'Light & Sound', oerStandardCode: '1-PS4-1' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        childId: 'child-explorer',
+        gradeBand: '1',
+        subject: 'history_geo',
+        enabled: true,
+        allowKidPractice: true,
+        quickRules: ['svg_diagrams'],
+        compassInstructions: '',
+        allowedSkillChips: [
+          { slug: 'map_compass_directions', label: 'Map & Compass', oerStandardCode: 'D2.Geo.2' },
+        ],
+        rigorTier: 'honors',
+        oerSpineId: '',
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+  },
+  assignedItems: [],
+  practiceShelfItems: [],
+  recentMissedSkills: [],
+  practiceQuota: DEFAULT_PRACTICE_QUOTA,
+  aiLive: false,
+};
+
+export async function fetchEducationCenter(): Promise<EducationCenterSnapshot> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/education-center`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await readJson(res);
+    const raw = (
+      json.snapshot && typeof json.snapshot === 'object' ? json.snapshot : json
+    ) as Partial<EducationCenterSnapshot>;
+    return {
+      childId: typeof raw.childId === 'string' && raw.childId ? raw.childId : FALLBACK_EDUCATION_CENTER_SNAPSHOT.childId,
+      activeGrades: Array.isArray(raw.activeGrades) ? raw.activeGrades : FALLBACK_EDUCATION_CENTER_SNAPSHOT.activeGrades,
+      curationsByGrade:
+        raw.curationsByGrade && typeof raw.curationsByGrade === 'object'
+          ? raw.curationsByGrade
+          : FALLBACK_EDUCATION_CENTER_SNAPSHOT.curationsByGrade,
+      assignedItems: Array.isArray(raw.assignedItems) ? raw.assignedItems : [],
+      practiceShelfItems: Array.isArray(raw.practiceShelfItems) ? raw.practiceShelfItems : [],
+      recentMissedSkills: Array.isArray(raw.recentMissedSkills) ? raw.recentMissedSkills : [],
+      practiceQuota:
+        raw.practiceQuota && typeof raw.practiceQuota === 'object'
+          ? raw.practiceQuota
+          : DEFAULT_PRACTICE_QUOTA,
+      aiLive: Boolean(raw.aiLive),
+    };
+  } catch {
+    return FALLBACK_EDUCATION_CENTER_SNAPSHOT;
+  }
+}
+
+export interface GenerateKidPracticeResponse {
+  ok: boolean;
+  worksheet?: WorksheetDocument;
+  interactiveLaunchTarget?: string;
+  practiceQuota: KidPracticeQuotaStatus;
+  mode: 'live' | 'offline_deterministic';
+  appliedCompassRulesSummary?: string[];
+  error?: string;
+}
+
+export async function generateKidPractice(
+  req: Omit<KidPracticeRequest, 'childId'> & { gradeBand: EducationGradeBand; subject: EducationSubjectSlug }
+): Promise<GenerateKidPracticeResponse> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/education-center/practice`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(req),
+    });
+    const json = await readJson(res);
+    const quota =
+      json.practiceQuota && typeof json.practiceQuota === 'object'
+        ? (json.practiceQuota as KidPracticeQuotaStatus)
+        : DEFAULT_PRACTICE_QUOTA;
+    const mode: 'live' | 'offline_deterministic' = json.mode === 'live' ? 'live' : 'offline_deterministic';
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        practiceQuota: quota,
+        mode,
+        error: typeof json.error === 'string' ? json.error : `Could not create practice (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      worksheet: json.worksheet && typeof json.worksheet === 'object' ? (json.worksheet as WorksheetDocument) : undefined,
+      interactiveLaunchTarget:
+        typeof json.interactiveLaunchTarget === 'string' ? json.interactiveLaunchTarget : undefined,
+      practiceQuota: quota,
+      mode,
+      appliedCompassRulesSummary: Array.isArray(json.appliedCompassRulesSummary)
+        ? json.appliedCompassRulesSummary.map((s) => String(s))
+        : undefined,
+    };
+  } catch {
+    return {
+      ok: false,
+      practiceQuota: DEFAULT_PRACTICE_QUOTA,
+      mode: 'offline_deterministic',
+      error: 'Could not reach the practice maker right now.',
+    };
   }
 }

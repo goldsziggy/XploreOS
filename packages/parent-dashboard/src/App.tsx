@@ -663,7 +663,7 @@ export default function App() {
   );
 
   const handlePrintRecords = useCallback(() => {
-    navigateTo('today-school', 'plan_records');
+    navigateTo('today-school', 'catalog_compass');
     window.setTimeout(() => {
       document.body.classList.add('printing-records');
       window.print();

@@ -334,10 +334,10 @@
 }
 
 .gw-tile-pin-btn {
-  width: var(--gw-pin-btn-size, 36px);
-  height: var(--gw-pin-btn-size, 36px);
-  min-width: var(--gw-pin-btn-size, 36px);
-  min-height: var(--gw-pin-btn-size, 36px);
+  width: var(--gw-pin-btn-size, 44px);
+  height: var(--gw-pin-btn-size, 44px);
+  min-width: var(--gw-pin-btn-size, 44px);
+  min-height: var(--gw-pin-btn-size, 44px);
   border-radius: var(--gw-tile-icon-radius, 10px);
   border: 1px solid transparent;
   background: transparent;
@@ -518,8 +518,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 34px;
-  padding: 0 11px;
+  min-height: 44px;
+  padding: 0 13px;
   border-radius: var(--gw-radius-pill);
   border: 1px solid var(--gw-border);
   background: var(--gw-surface);
@@ -4146,8 +4146,8 @@
 
 .gw-segment-tab {
   min-width: 0;
-  min-height: 40px;
-  padding: 6px 6px;
+  min-height: 44px;
+  padding: 8px 6px;
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;

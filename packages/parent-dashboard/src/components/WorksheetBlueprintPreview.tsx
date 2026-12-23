@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import type {
-  WorksheetAdminDetail,
-  WorksheetBlueprint,
-  WorksheetVisualDiagramSpec,
+import {
+  EDUCATION_GRADE_LABELS,
+  EDUCATION_SUBJECT_META,
+  normalizeEducationSubjectSlug,
+  type WorksheetAdminDetail,
+  type WorksheetBlueprint,
+  type WorksheetVisualDiagramSpec,
 } from '@xploreos/shared';
 import {
   Check,
@@ -11,9 +14,11 @@ import {
   Coins,
   Printer,
   Sparkles,
+  Star,
 } from 'lucide-react';
 import {
   assignAdminWorksheet,
+  deliverAdminWorksheet,
   formatChallengeTierMeta,
   worksheetPageImageUrl,
   worksheetPrintPdfUrl,
@@ -394,6 +399,8 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const [pinning, setPinning] = useState(false);
+  const [pinnedToShelf, setPinnedToShelf] = useState(detail.worksheet.origin === 'subject_shelf');
 
   const ws = currentDetail.worksheet;
   const blueprint = currentDetail.blueprint;
@@ -434,6 +441,25 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
       onToast('error', err instanceof Error ? err.message : 'Could not assign blueprint');
     } finally {
       setAssigning(false);
+    }
+  };
+
+  const handlePinToShelf = async () => {
+    setPinning(true);
+    try {
+      const res = await deliverAdminWorksheet(ws.id, {
+        childId: ws.childId,
+        delivery: 'pin_practice_shelf',
+        rewardCoins,
+      });
+      setCurrentDetail(res.detail);
+      setPinnedToShelf(true);
+      onAssigned?.(res.detail);
+      onToast('success', `Pinned "${res.detail.worksheet.title}" to ${childName}'s Practice Shelf.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not pin to Practice Shelf');
+    } finally {
+      setPinning(false);
     }
   };
 
@@ -488,6 +514,23 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
           </span>
         </div>
         <div className="ws-blueprint-sub">Generated follow-up for {childName}</div>
+        {(() => {
+          const rules =
+            ws.appliedCompassRulesSummary ?? blueprint?.appliedCompassRulesSummary ?? [];
+          if (rules.length === 0) return null;
+          const slug = normalizeEducationSubjectSlug(ws.subject);
+          const gradeLabel = EDUCATION_GRADE_LABELS[ws.gradeBand] ?? `Grade ${ws.gradeBand}`;
+          const subjLabel = EDUCATION_SUBJECT_META[slug]?.label ?? ws.subject;
+          return (
+            <div className="edu-compass-rules-applied-badge" data-testid="ws-blueprint-rules-badge">
+              <Sparkles size={13} />
+              <span>
+                {gradeLabel} · {subjLabel} · {rules.length} Compass{' '}
+                {rules.length === 1 ? 'Rule' : 'Rules'} Applied
+              </span>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Codex Diff Summary Card (Mock 27 Right) */}
@@ -588,24 +631,43 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
         </div>
       </div>
 
-      {/* Bottom Action Stack (Mock 27 Right: >= 48px touch targets) */}
+      {/* Bottom Action Stack (Mock 27 Right & Mock 35 Right: >= 48px touch targets) */}
       <div className="ws-blueprint-actions">
-        <button
-          type="button"
-          className="ws-primary-pill-btn ws-btn-emerald-solid"
-          data-testid="ws-blueprint-assign-btn"
-          disabled={!connected || assigning}
-          onClick={() => void handleAssign()}
-        >
-          {isAssigned ? <Check size={17} /> : <Coins size={17} />}
-          <span>
-            {assigning
-              ? 'Assigning Fillable PDF…'
-              : isAssigned
-                ? `Assigned to Today · +${rewardCoins}c`
-                : `Assign Fillable PDF · +${rewardCoins}c`}
-          </span>
-        </button>
+        <div className="edu-deliver-pair-row">
+          <button
+            type="button"
+            className="ws-primary-pill-btn ws-btn-emerald-solid"
+            data-testid="ws-blueprint-assign-btn"
+            disabled={!connected || assigning}
+            onClick={() => void handleAssign()}
+          >
+            {isAssigned ? <Check size={17} /> : <Coins size={17} />}
+            <span>
+              {assigning
+                ? 'Assigning Fillable PDF…'
+                : isAssigned
+                  ? `Assigned to Today · +${rewardCoins}c`
+                  : `Assign to Today · +${rewardCoins} Coins`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="ws-primary-pill-btn ws-btn-surface-solid"
+            data-testid="ws-blueprint-pin-shelf-btn"
+            disabled={!connected || pinning}
+            onClick={() => void handlePinToShelf()}
+          >
+            {pinnedToShelf ? <Check size={16} /> : <Star size={16} />}
+            <span>
+              {pinning
+                ? 'Pinning…'
+                : pinnedToShelf
+                  ? 'Pinned to Practice Shelf'
+                  : 'Pin to Practice Shelf'}
+            </span>
+          </button>
+        </div>
 
         <div className="ws-print-row">
           <button

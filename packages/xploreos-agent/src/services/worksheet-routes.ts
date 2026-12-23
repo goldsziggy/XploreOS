@@ -31,6 +31,11 @@ import {
   listWorksheetsKidSafe,
   type WorksheetStoreService,
 } from './worksheet-store.js';
+import {
+  isEducationCurationCommand,
+  proposeParentCurriculumMutation,
+  type CurriculumMcpHost,
+} from './curriculum-mcp.js';
 
 export interface WorksheetRouteDeps {
   kid: FastifyInstance;
@@ -38,6 +43,7 @@ export interface WorksheetRouteDeps {
   sqlite: SqlDb;
   deskFs: ChrootedDeskFs;
   worksheetService: WorksheetStoreService;
+  curriculumMcp?: CurriculumMcpHost;
   sessionChild: () => string;
   isChild: (id: string) => boolean;
   requireParent: (req: FastifyRequest, reply: FastifyReply, allowQueryToken?: boolean) => boolean;
@@ -160,6 +166,27 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
     return reply.send(buf);
   });
 
+  kid.get<{ Params: { id: string; pageIndex: string } }>(
+    '/api/kid/worksheets/:id/page/:pageIndex.png',
+    async (req, reply) => {
+      const childId = deps.sessionChild();
+      const ws = getWorksheetKidSafe(sqlite, req.params.id);
+      if (!ws || ws.childId !== childId) {
+        return reply.code(404).send({ ok: false, error: 'Worksheet page preview not found' });
+      }
+      const pageIndex = Math.max(0, Math.floor(Number(req.params.pageIndex) || 0));
+      const imgPath = worksheetService.getPagePreviewPath(req.params.id, pageIndex);
+      if (!imgPath || !existsSync(imgPath)) {
+        return reply.code(404).send({ ok: false, error: 'Worksheet page preview not found' });
+      }
+      const buf = await fs.readFile(imgPath);
+      const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      reply.header('Content-Type', isJpg ? 'image/jpeg' : 'image/png');
+      reply.header('Cache-Control', 'no-cache');
+      return reply.send(buf);
+    }
+  );
+
   kid.post<{ Params: { id: string } }>(
     '/api/kid/worksheets/:id/save',
     { bodyLimit: 12 * 1024 * 1024 },
@@ -212,6 +239,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
         attemptId: res.attemptId,
         status: 'submitted',
         worksheet: res.worksheet,
+        ...(res.practiceResult ? { practiceResult: res.practiceResult } : {}),
       };
     }
   );
@@ -410,7 +438,7 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
       if (!deliveryParsed.success) {
         return reply.code(400).send({
           ok: false,
-          error: 'delivery must be one of assign_today, queue_tomorrow, print_only, save_library',
+          error: 'delivery must be one of assign_today, queue_tomorrow, print_only, save_library, pin_practice_shelf',
         });
       }
       const requestedChild = body.childId ?? body.profileId;
@@ -709,6 +737,29 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
       const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {};
       const toolName = typeof body.toolName === 'string' ? body.toolName.trim() : '';
       const commandText = String(body.commandText ?? body.instruction ?? args.prompt ?? '').trim();
+
+      // 0. v0.9 Education Center Curation Commands -> staged ScheduleMutationDiff via proposeParentCurriculumMutation
+      if (
+        deps.curriculumMcp &&
+        (toolName.startsWith('education.') || (!toolName && isEducationCurationCommand(commandText)))
+      ) {
+        const res = await proposeParentCurriculumMutation(deps.curriculumMcp, {
+          profileId: childId,
+          commandText: commandText || undefined,
+          toolName: toolName || undefined,
+          args,
+        });
+        if (!res.ok) {
+          return reply.code(400).send(res);
+        }
+        return {
+          ok: true,
+          proposal: res.proposal,
+          summary: res.proposal.summary,
+          mcpCalls: res.proposal.mcpCalls,
+          ...(res.data ? { data: res.data } : {}),
+        };
+      }
 
       // 1. v0.9 Fast-track `worksheet.refine_blueprint`
       if (toolName === 'worksheet.refine_blueprint') {

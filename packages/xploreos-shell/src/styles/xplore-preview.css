@@ -1038,3 +1038,196 @@
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
   display: block;
 }
+
+/* ---------------- Kid Practice Toolbar Badge & Moss/Emerald CTA (Mock 38) ---------------- */
+
+.xpv-origin-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+  white-space: nowrap;
+}
+
+.xpv-root[data-visual-theme='fieldcraft'] .xpv-origin-pill {
+  background: rgba(127, 212, 170, 0.22);
+  border-color: #7fd4aa;
+  color: #ecfdf5;
+}
+
+.xpv-root[data-visual-theme='toybox'] .xpv-origin-pill {
+  background: #bbf7d0;
+  border: 1.5px solid #0f172a;
+  color: #14532d;
+}
+
+.xpv-root[data-visual-theme='maker'] .xpv-origin-pill {
+  background: #d1fae5;
+  border-color: #059669;
+  color: #065f46;
+}
+
+.xpv-btn.is-practice-finish {
+  background: #059669;
+  border-color: #10b981;
+  color: #ecfdf5;
+  font-weight: 750;
+  padding: 5px 14px;
+}
+
+.xpv-root[data-visual-theme='fieldcraft'] .xpv-btn.is-practice-finish {
+  background: #4b7a52;
+  border-color: #79ad80;
+  color: #fbf9f3;
+}
+
+.xpv-root[data-visual-theme='toybox'] .xpv-btn.is-practice-finish {
+  background: #4ade80;
+  border-color: #0f172a;
+  color: #052e16;
+}
+
+.xpv-root[data-visual-theme='maker'] .xpv-btn.is-practice-finish {
+  background: #059669;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.xpv-btn.is-practice-finish:hover:not(:disabled) {
+  filter: brightness(1.07);
+}
+
+/* ---------------- Instant Practice Scorecard Modal (Opaque Matte, Zero Blur) ---------------- */
+
+.xpv-scorecard-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  background: rgba(10, 14, 22, 0.62);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.xpv-scorecard-modal {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  border-radius: 18px;
+  padding: 26px 24px 22px;
+  background: var(--xpv-toolbar-bg);
+  color: var(--xpv-toolbar-text, var(--xpv-text));
+  border: var(--xpv-border-w) solid var(--xpv-border-strong);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.42);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.xpv-root[data-visual-theme='toybox'] .xpv-scorecard-modal {
+  background: #ffffff;
+  color: #0f172a;
+  border: 2.5px solid #0f172a;
+  box-shadow: 6px 6px 0 #0f172a;
+}
+
+.xpv-root[data-visual-theme='fieldcraft'] .xpv-scorecard-modal {
+  background: #fbf9f3;
+  color: #1c2420;
+  border: 1.5px solid rgba(28, 42, 36, 0.34);
+}
+
+.xpv-scorecard-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: var(--xpv-border-w) solid var(--xpv-border);
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.xpv-scorecard-close:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.xpv-scorecard-badge {
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1.5px solid #10b981;
+  color: #34d399;
+  display: grid;
+  place-items: center;
+}
+
+.xpv-root[data-visual-theme='fieldcraft'] .xpv-scorecard-badge,
+.xpv-root[data-visual-theme='toybox'] .xpv-scorecard-badge,
+.xpv-root[data-visual-theme='maker'] .xpv-scorecard-badge {
+  color: #047857;
+}
+
+.xpv-scorecard-heading {
+  margin: 4px 0 0;
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+
+.xpv-scorecard-pct {
+  font-size: 13.5px;
+  font-weight: 700;
+  font-family: var(--xplore-font-mono);
+  opacity: 0.8;
+}
+
+.xpv-scorecard-reward {
+  width: 100%;
+  margin: 4px 0;
+  padding: 10px 14px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid var(--xpv-border);
+}
+
+.xpv-scorecard-reward.has-coins {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.48);
+  color: #fde68a;
+}
+
+.xpv-root[data-visual-theme='fieldcraft'] .xpv-scorecard-reward.has-coins,
+.xpv-root[data-visual-theme='toybox'] .xpv-scorecard-reward.has-coins,
+.xpv-root[data-visual-theme='maker'] .xpv-scorecard-reward.has-coins {
+  color: #92400e;
+}
+
+.xpv-scorecard-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.xpv-scorecard-actions .xpv-btn {
+  width: 100%;
+  min-height: 40px;
+  font-size: 13.5px;
+}

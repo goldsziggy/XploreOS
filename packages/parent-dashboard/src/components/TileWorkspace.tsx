@@ -174,7 +174,9 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  data-testid={`pivot-tab-${pivot.id}`}
+                  data-testid={
+                    tileId === 'today-school' ? `edu-segment-${pivot.id}` : `pivot-tab-${pivot.id}`
+                  }
                   className={`gw-segment-tab ${isActive ? 'active' : ''}`}
                   onClick={() => onSelectTab(pivot.id)}
                 >

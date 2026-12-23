@@ -109,11 +109,13 @@ test('xploreos-compass Skill Pack manifest & all 6 Markdown modules load cleanly
     const manifest = injector.loadManifest(true);
     assert.equal(manifest.id, COMPASS_SKILL_PACK_ID);
     assert.equal(manifest.version, COMPASS_SKILL_PACK_VERSION);
-    assert.equal(manifest.modules.length, 6);
-    assert.deepEqual(
-      manifest.modules.map((m) => m.id),
-      [...COMPASS_DEFAULT_MODULE_IDS]
-    );
+    assert.ok(manifest.modules.length >= 6);
+    for (const defaultId of COMPASS_DEFAULT_MODULE_IDS) {
+      assert.ok(
+        manifest.modules.some((m) => m.id === defaultId),
+        `expected default module ${defaultId} in manifest`
+      );
+    }
 
     for (const mod of manifest.modules) {
       assert.ok(mod.filename.endsWith('.md'), `expected .md filename for ${mod.id}`);

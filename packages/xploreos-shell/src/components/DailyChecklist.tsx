@@ -9,6 +9,7 @@ import {
   Clock,
   FileText,
   FlaskConical,
+  GraduationCap,
   Keyboard,
   Palette,
   Play,
@@ -155,6 +156,8 @@ export const DailyChecklist: React.FC<{
   onLaunchItem?: (item: CheckItem) => void;
   /** Reports the latest `/api/kid/curriculum/today` payload (week number, MCP live state). */
   onCurriculumChange?: (today: KidCurriculumToday) => void;
+  /** Opens the Kid Education Center window directly from the TODAY drawer. */
+  onOpenEducationCenter?: () => void;
 }> = React.memo(({
   theme,
   childName,
@@ -167,6 +170,7 @@ export const DailyChecklist: React.FC<{
   onLaunchAssignment,
   onLaunchItem,
   onCurriculumChange,
+  onOpenEducationCenter,
 }) => {
   const [list, setList] = useState<ChecklistPayload | null>(null);
   const [curriculum, setCurriculum] = useState<KidCurriculumToday | null>(null);
@@ -519,6 +523,24 @@ export const DailyChecklist: React.FC<{
           </div>
         )}
       </div>
+
+      {onOpenEducationCenter && (
+        <div className="check-collapse-wrap" style={{ paddingBottom: 6 }}>
+          <button
+            type="button"
+            data-testid="checklist-open-education-center"
+            className="check-collapse-btn"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              onOpenEducationCenter();
+            }}
+          >
+            <GraduationCap size={14} />
+            <span>Education Center</span>
+          </button>
+        </div>
+      )}
 
       <div className="check-collapse-wrap">
         <button

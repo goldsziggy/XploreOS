@@ -30,7 +30,7 @@ export type WorksheetLabStep = z.infer<typeof WorksheetLabStepSchema>;
 export const WorksheetLabCreationDoorSchema = z.enum(['generate', 'snap_upload']);
 export type WorksheetLabCreationDoor = z.infer<typeof WorksheetLabCreationDoorSchema>;
 
-export const TODAY_SCHOOL_SEGMENTS = ['today', 'worksheet_lab', 'plan_records'] as const;
+export const TODAY_SCHOOL_SEGMENTS = ['today', 'catalog_compass', 'worksheet_lab'] as const;
 export type TodaySchoolSegment = (typeof TODAY_SCHOOL_SEGMENTS)[number];
 
 export const ASK_COMPASS_SEGMENTS = ['transcript', 'safety_skills'] as const;
@@ -93,8 +93,8 @@ export const GATEWAY_SEGMENT_CONFIG = {
     defaultSegment: 'today',
     segments: [
       { id: 'today', label: 'Today' },
-      { id: 'worksheet_lab', label: 'Worksheet Lab' },
-      { id: 'plan_records', label: 'Plan & Records' },
+      { id: 'catalog_compass', label: 'Catalog & Compass' },
+      { id: 'worksheet_lab', label: 'Worksheets' },
     ],
   },
   ask_compass: {
@@ -235,14 +235,19 @@ export function normalizeGatewaySegment(
         return 'worksheet_lab';
       }
       if (
+        cleaned === 'catalog' ||
+        cleaned === 'compass' ||
+        cleaned === 'catalog_compass' ||
+        cleaned === 'catalog-compass' ||
         cleaned === 'store' ||
         cleaned === 'pacing' ||
         cleaned === 'typing' ||
         cleaned === 'records' ||
+        cleaned === 'plan_records' ||
         cleaned === 'plan-records' ||
         cleaned === 'curriculum'
       ) {
-        return 'plan_records';
+        return 'catalog_compass';
       }
       return def.defaultSegment;
 
