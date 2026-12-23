@@ -6648,7 +6648,7 @@ adminServer.put<{ Body: Partial<SystemPolicies> }>('/api/admin/policies', async 
   }
 });
 
-adminServer.post('/api/admin/apps/sideload-zip', async (req, reply) => {
+adminServer.post('/api/admin/apps/sideload-zip', { bodyLimit: 80 * 1024 * 1024 }, async (req, reply) => {
   try {
     const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
     let slug = '';
@@ -6715,18 +6715,95 @@ adminServer.post('/api/admin/apps/sideload-zip', async (req, reply) => {
     }
 
     const extracted = await extractZipBundleSafe(zipBuffer, APPS_ROOT, slug);
-    const entryUrl = `http://127.0.0.1:${KID_PORT}/apps/${slug}/${extracted.entryFile}`;
+    const entryUrl = `/apps/${slug}/${extracted.entryFile}`;
+
+    // Auto-read optional xplore-module manifest.json and manual.json from the extracted bundle
+    let bundleIconUrl: string | undefined;
+    let bundleSubtitle = subtitle;
+    const bundlePackageSpec: Partial<import('@xploreos/shared').GamePackageSpec> = {
+      mediaType: 'xplore-module',
+      cachedOffline: true,
+    };
+    const toAppAssetUrl = (rel: string): string => {
+      const cleaned = rel.replace(/^\.\//, '').replace(/^\/+/, '');
+      return `/apps/${slug}/${cleaned}`;
+    };
+    try {
+      const manifestPath = path.join(extracted.appDir, 'manifest.json');
+      const rawManifest = await fs.readFile(manifestPath, 'utf8');
+      const meta = JSON.parse(rawManifest) as Record<string, unknown>;
+      if (!bundleSubtitle && typeof meta.description === 'string' && meta.description.trim()) {
+        bundleSubtitle = meta.description.trim().slice(0, 120);
+      }
+      if (typeof meta.frontCoverUrl === 'string' && meta.frontCoverUrl.trim()) {
+        const coverUrl = toAppAssetUrl(meta.frontCoverUrl.trim());
+        bundleIconUrl = coverUrl;
+        bundlePackageSpec.frontCoverUrl = coverUrl;
+      }
+      if (typeof meta.description === 'string' && meta.description.trim()) {
+        bundlePackageSpec.tagline = meta.description.trim();
+      }
+      if (typeof meta.category === 'string' && meta.category.trim()) {
+        bundlePackageSpec.genre = meta.category.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+      }
+      if (meta.controlsMap && typeof meta.controlsMap === 'object' && !Array.isArray(meta.controlsMap)) {
+        bundlePackageSpec.controlsMap = Object.entries(meta.controlsMap as Record<string, unknown>).map(
+          ([actionKey, keysVal]) => ({
+            keys: Array.isArray(keysVal) ? keysVal.map(String).join(' / ') : String(keysVal ?? ''),
+            action: actionKey.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()),
+          })
+        );
+      }
+      const screenshots: string[] = [];
+      for (const cand of [
+        'assets/backgrounds/title_panorama.webp',
+        'assets/world/map_home_row_meadows.webp',
+        'assets/backgrounds/home_row_meadows_battle.webp',
+      ]) {
+        if (extracted.extractedFiles.includes(cand)) {
+          screenshots.push(`/apps/${slug}/${cand}`);
+        }
+      }
+      if (screenshots.length > 0) {
+        bundlePackageSpec.backScreenshots = screenshots;
+      }
+
+      const manualRel = typeof meta.manualUrl === 'string' ? meta.manualUrl.replace(/^\.\//, '') : 'manual.json';
+      const manualPath = path.join(extracted.appDir, manualRel);
+      const rawManual = await fs.readFile(manualPath, 'utf8').catch(() => '');
+      if (rawManual) {
+        const manualJson = JSON.parse(rawManual) as {
+          pages?: Array<{ title?: string; subtitle?: string; body?: string; tips?: string[]; bullets?: string[] }>;
+        };
+        if (Array.isArray(manualJson.pages) && manualJson.pages.length > 0) {
+          bundlePackageSpec.manualPages = manualJson.pages.map((p, idx) => ({
+            title: String(p.title ?? `Page ${idx + 1}`),
+            ...(typeof p.subtitle === 'string' ? { subtitle: p.subtitle } : {}),
+            body: String(p.body ?? ''),
+            bullets: Array.isArray(p.tips)
+              ? p.tips.map(String)
+              : Array.isArray(p.bullets)
+                ? p.bullets.map(String)
+                : [],
+          }));
+        }
+      }
+    } catch {
+      // Optional manifest.json / manual.json not present or invalid — keep clean defaults
+    }
 
     const { app } = await bridge.upsertWebApp({
       slug,
       title,
-      subtitle: subtitle || 'Sideloaded Offline HTML5 Bundle',
+      subtitle: bundleSubtitle || 'Sideloaded Offline HTML5 Bundle',
       economyTier,
       mode: 'local-bundle',
       entryUrl,
+      iconUrl: bundleIconUrl,
       allowedDomains: [],
       earnCoinsPer15Min: earnCoinsPer15Min ?? (economyTier === 'learn' ? 15 : 0),
       unlockCostCoins: unlockCostCoins ?? (economyTier === 'play' ? 20 : 0),
+      packageSpec: bundlePackageSpec,
     });
 
     bridge.broadcastShellEvent({ type: 'CATALOG_UPDATED', slug: app.slug });
@@ -6772,12 +6849,16 @@ adminServer.post<{
   }
 
   const economyTier: EconomyTier = req.body?.economyTier ?? 'learn';
+  const inferredMode =
+    entryUrl.startsWith('/apps/') || entryUrl.startsWith('/games/') || entryUrl.startsWith('http://127.0.0.1')
+      ? 'local-bundle'
+      : 'remote-allowlist';
   const result = await bridge.upsertWebApp({
     slug,
     title,
     subtitle: req.body?.subtitle,
     economyTier,
-    mode: 'remote-allowlist',
+    mode: inferredMode,
     entryUrl,
     allowedDomains: Array.isArray(req.body?.allowedDomains) ? req.body.allowedDomains : [],
     iconUrl: req.body?.iconUrl,
