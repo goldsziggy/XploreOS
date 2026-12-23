@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Printer } from 'lucide-react';
+import { Maximize2, Minimize2, Printer } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
 
 type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -52,11 +52,14 @@ export interface MacWindowProps {
   safeRightGutter?: number;
   noPadding?: boolean;
   windowId?: string;
+  fullscreen?: boolean;
+  hideTitlebarInFullscreen?: boolean;
   onFocus: () => void;
   onClose: () => void;
   onMinimize: () => void;
   onZoom?: () => void;
   onSnapOrMaximize?: () => void;
+  onToggleFullscreen?: (next: boolean) => void;
   onPrint?: () => void;
   children: React.ReactNode;
 }
@@ -76,14 +79,29 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
   safeRightGutter = 8,
   noPadding = false,
   windowId,
+  fullscreen,
+  hideTitlebarInFullscreen = false,
   onFocus,
   onClose,
   onMinimize,
   onZoom,
   onSnapOrMaximize,
+  onToggleFullscreen,
   onPrint,
   children,
 }) => {
+  const [localFullscreen, setLocalFullscreen] = useState(false);
+  const isFullscreen = fullscreen !== undefined ? fullscreen : localFullscreen;
+  const setFullscreenState = useCallback(
+    (next: boolean) => {
+      uiSfx.windowSnap();
+      if (fullscreen === undefined) {
+        setLocalFullscreen(next);
+      }
+      onToggleFullscreen?.(next);
+    },
+    [fullscreen, onToggleFullscreen]
+  );
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
@@ -234,6 +252,10 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
   }, [clampRect, computeSnapRect, onSnapOrMaximize, onZoom, savedRect, viewport.h, viewport.w]);
 
   const handleTitlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isFullscreen) {
+      onFocus();
+      return;
+    }
     if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('button')) return;
     onFocus();
@@ -510,94 +532,150 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
         ref={windowElRef}
         data-window-id={windowId}
         data-focused={focused ? 'true' : 'false'}
+        data-fullscreen={isFullscreen ? 'true' : 'false'}
         data-print-focus={focused ? 'true' : undefined}
         onPointerDown={onFocus}
-        className={`xploreos-window ${focused ? 'focused' : ''} ${isInteracting ? '' : 'animated'}`}
-        style={{
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          height: rect.height,
-          zIndex,
-          display: minimized ? 'none' : 'flex',
-        }}
+        className={`xploreos-window ${focused ? 'focused' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${isInteracting ? '' : 'animated'}`}
+        style={
+          isFullscreen
+            ? {
+                position: 'fixed',
+                left: 0,
+                top: 0,
+                width: '100vw',
+                height: '100vh',
+                zIndex: 115,
+                display: minimized ? 'none' : 'flex',
+              }
+            : {
+                left: rect.left,
+                top: rect.top,
+                width: rect.width,
+                height: rect.height,
+                zIndex,
+                display: minimized ? 'none' : 'flex',
+              }
+        }
       >
-        {/* Titlebar with pointer-capture 60fps GPU-composited drag + double-click zoom */}
-        <div
-          className="xploreos-window-titlebar"
-          onPointerDown={handleTitlePointerDown}
-          onPointerMove={handleTitlePointerMove}
-          onPointerUp={finishDrag}
-          onPointerCancel={finishDrag}
-          onLostPointerCapture={finishDrag}
-          onDoubleClick={(e) => {
-            if ((e.target as HTMLElement).closest('button')) return;
-            handleZoom();
-          }}
-        >
-          <div className="xploreos-traffic-cluster" onMouseEnter={() => uiSfx.hoverPop()}>
-            <button
-              type="button"
-              className="xploreos-traffic-gem close"
-              aria-label="Close"
-              onClick={(e) => {
-                e.stopPropagation();
-                uiSfx.clickThunk();
-                onClose();
-              }}
-            >
-              ×
-            </button>
-            <button
-              type="button"
-              className="xploreos-traffic-gem minimize"
-              aria-label="Minimize"
-              onClick={(e) => {
-                e.stopPropagation();
-                uiSfx.clickThunk();
-                onMinimize();
-              }}
-            >
-              −
-            </button>
-            <button
-              type="button"
-              className="xploreos-traffic-gem zoom"
-              aria-label="Zoom"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleZoom();
-              }}
-            >
-              +
-            </button>
+        {/* Titlebar (hidden in pure edge-to-edge game fullscreen; floating exit pill replaces it) */}
+        {!(isFullscreen && hideTitlebarInFullscreen) && (
+          <div
+            className="xploreos-window-titlebar"
+            onPointerDown={handleTitlePointerDown}
+            onPointerMove={handleTitlePointerMove}
+            onPointerUp={finishDrag}
+            onPointerCancel={finishDrag}
+            onLostPointerCapture={finishDrag}
+            onDoubleClick={(e) => {
+              if ((e.target as HTMLElement).closest('button')) return;
+              if (isFullscreen) setFullscreenState(false);
+              else handleZoom();
+            }}
+          >
+            <div className="xploreos-traffic-cluster" onMouseEnter={() => uiSfx.hoverPop()}>
+              <button
+                type="button"
+                className="xploreos-traffic-gem close"
+                aria-label="Close"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  uiSfx.clickThunk();
+                  if (isFullscreen) setFullscreenState(false);
+                  onClose();
+                }}
+              >
+                ×
+              </button>
+              <button
+                type="button"
+                className="xploreos-traffic-gem minimize"
+                aria-label="Minimize"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  uiSfx.clickThunk();
+                  if (isFullscreen) setFullscreenState(false);
+                  onMinimize();
+                }}
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="xploreos-traffic-gem zoom"
+                aria-label={isFullscreen ? 'Exit Full Screen' : 'Zoom'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isFullscreen) setFullscreenState(false);
+                  else handleZoom();
+                }}
+              >
+                +
+              </button>
+            </div>
+            <div className="xploreos-window-title">{title}</div>
+            <div className="xploreos-titlebar-actions">
+              <button
+                type="button"
+                data-testid="window-print-btn"
+                className="xploreos-titlebar-action-btn"
+                aria-label="Print window"
+                title={`Print ${title} (⌘P)`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  uiSfx.clickThunk();
+                  onFocus();
+                  if (onPrint) {
+                    onPrint();
+                  } else {
+                    document.querySelectorAll('.xploreos-window[data-print-focus="true"]').forEach((el) => {
+                      el.removeAttribute('data-print-focus');
+                    });
+                    windowElRef.current?.setAttribute('data-print-focus', 'true');
+                    window.print();
+                  }
+                }}
+              >
+                <Printer size={13} />
+              </button>
+              <button
+                type="button"
+                data-testid="window-fullscreen-btn"
+                className={`xploreos-titlebar-action-btn ${isFullscreen ? 'is-active' : ''}`}
+                aria-label={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+                aria-pressed={isFullscreen}
+                title={isFullscreen ? `Exit Full Screen (⌃⌘F / F11)` : `Full Screen (⌃⌘F / F11)`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onFocus();
+                  setFullscreenState(!isFullscreen);
+                }}
+              >
+                {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
+            </div>
           </div>
-          <div className="xploreos-window-title">{title}</div>
+        )}
+
+        {/* Kid-Safe Floating Exit Full Screen Pill for Edge-to-Edge Games */}
+        {isFullscreen && hideTitlebarInFullscreen && (
           <button
             type="button"
-            data-testid="window-print-btn"
-            className="xploreos-titlebar-action-btn"
-            aria-label="Print window"
-            title={`Print ${title} (⌘P)`}
+            data-testid="window-exit-fullscreen-pill"
+            className="xploreos-fullscreen-exit-pill"
+            aria-label="Exit Full Screen"
+            title="Exit Full Screen (⌃⌘F or F11)"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              uiSfx.clickThunk();
-              onFocus();
-              if (onPrint) {
-                onPrint();
-              } else {
-                document.querySelectorAll('.xploreos-window[data-print-focus="true"]').forEach((el) => {
-                  el.removeAttribute('data-print-focus');
-                });
-                windowElRef.current?.setAttribute('data-print-focus', 'true');
-                window.print();
-              }
+              setFullscreenState(false);
             }}
           >
-            <Printer size={13} />
+            <Minimize2 size={13} />
+            <span>Exit Full Screen</span>
           </button>
-        </div>
+        )}
 
         {/* Content body */}
         <div
@@ -613,8 +691,8 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
           {children}
         </div>
 
-        {/* 8-Edge & Corner Resize Hit Handles */}
-        {RESIZE_HANDLES.map((handle) => (
+        {/* 8-Edge & Corner Resize Hit Handles (disabled in Full Screen) */}
+        {!isFullscreen && RESIZE_HANDLES.map((handle) => (
           <div
             key={handle.dir}
             data-resize-handle={handle.dir}

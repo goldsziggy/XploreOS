@@ -53,7 +53,9 @@ import {
   Lock,
   Magnet,
   Mail,
+  Maximize2,
   Mic,
+  Minimize2,
   Monitor,
   Moon,
   Palette,
@@ -1102,14 +1104,35 @@ export const App: React.FC = () => {
     }
   }, [ageTheme, openWindows]);
 
+  const [fullscreenWindow, setFullscreenWindow] = useState<AppWindowId | null>(null);
+
+  const toggleWindowFullscreen = useCallback((id: AppWindowId, force?: boolean) => {
+    setFullscreenWindow((prev) => {
+      const next = force !== undefined ? (force ? id : prev === id ? null : prev) : prev === id ? null : id;
+      return next;
+    });
+    if (id === 'active-game') {
+      window.requestAnimationFrame(() => {
+        try {
+          gameFrameRef.current?.focus();
+          gameFrameRef.current?.contentWindow?.focus();
+        } catch {
+          // Ignore focus restrictions
+        }
+      });
+    }
+  }, []);
+
   const minimizeWindow = useCallback((id: AppWindowId) => {
     setMinimizedWindows((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    setFullscreenWindow((prev) => (prev === id ? null : prev));
   }, []);
 
   const closeWindow = useCallback((id: AppWindowId) => {
     setOpenWindows((prev) => prev.filter((w) => w !== id));
     setMinimizedWindows((prev) => prev.filter((w) => w !== id));
     setWindowOrder((prev) => prev.filter((w) => w !== id));
+    setFullscreenWindow((prev) => (prev === id ? null : prev));
   }, []);
 
   const handleTodaySummaryChange = useCallback((done: number, total: number) => {
@@ -2451,6 +2474,9 @@ export const App: React.FC = () => {
       setActiveGameLaunchOpts(opts ?? {});
       setActiveGame(app);
       openOrFocus('active-game');
+      if (opts?.fullscreen) {
+        setFullscreenWindow('active-game');
+      }
     },
     [coins, freeExploreMode, frozenSession, openFinderAt, openOrFocus, openShellApp, showToast, unlockedSlugs]
   );
@@ -3033,6 +3059,17 @@ export const App: React.FC = () => {
         }
       }
 
+      if (
+        phaseRef.current === 'desk' &&
+        focusedWindow &&
+        (e.key === 'F11' || (e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f'))
+      ) {
+        e.preventDefault();
+        uiSfx.windowSnap();
+        toggleWindowFullscreen(focusedWindow);
+        return;
+      }
+
       if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && focusedWindow) {
         const lower = e.key.toLowerCase();
         if (lower === 'w') {
@@ -3101,7 +3138,15 @@ export const App: React.FC = () => {
     minimizeWindow,
     selectedDesktopIcons,
     switcherEntries,
+    toggleWindowFullscreen,
   ]);
+
+  useEffect(() => {
+    const blocked = Boolean(screenTime?.timeUp || screenTime?.bedtimeActive) && !freeExploreMode;
+    if (phase !== 'desk' || blocked) {
+      setFullscreenWindow(null);
+    }
+  }, [phase, screenTime?.timeUp, screenTime?.bedtimeActive, freeExploreMode]);
 
   // Desktop rubber-band marquee drag
   const handleDesktopPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -3824,6 +3869,8 @@ export const App: React.FC = () => {
         onClose={() => closeWindow(id)}
         onMinimize={() => minimizeWindow(id)}
         onSnapOrMaximize={handleWindowSnapOrMaximize}
+        fullscreen={fullscreenWindow === id}
+        onToggleFullscreen={(next) => toggleWindowFullscreen(id, next)}
         onPrint={() => void handleUnifiedPrint(id)}
       >
         <Suspense fallback={<WindowLazyFallback />}>
@@ -4800,7 +4847,7 @@ export const App: React.FC = () => {
           })
         )}
 
-        {/* Always-accessible 1-click Print button in Top Menu Bar */}
+        {/* Always-accessible 1-click Print & Full Screen buttons in Top Menu Bar */}
         <button
           type="button"
           data-testid="menubar-print-btn"
@@ -4813,6 +4860,26 @@ export const App: React.FC = () => {
           <Printer size={14} />
           <span>Print</span>
         </button>
+
+        {focusedWindow && (
+          <button
+            type="button"
+            data-testid="menubar-fullscreen-btn"
+            className="xploreos-menu-item"
+            title={
+              fullscreenWindow === focusedWindow
+                ? 'Exit Full Screen (⌃⌘F or F11)'
+                : 'Enter Full Screen (⌃⌘F or F11)'
+            }
+            onClick={() => {
+              uiSfx.windowSnap();
+              toggleWindowFullscreen(focusedWindow);
+            }}
+          >
+            {fullscreenWindow === focusedWindow ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span>{fullscreenWindow === focusedWindow ? 'Exit Full Screen' : 'Full Screen'}</span>
+          </button>
+        )}
 
         {/* Right Telemetry Cluster (Mock 14) */}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -5180,6 +5247,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('apps')}
           onMinimize={() => minimizeWindow('apps')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'apps'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('apps', next)}
           onPrint={() => void handleUnifiedPrint('apps')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5218,6 +5287,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('games')}
           onMinimize={() => minimizeWindow('games')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'games'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('games', next)}
           onPrint={() => void handleUnifiedPrint('games')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5261,6 +5332,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('grokbot')}
           onMinimize={() => minimizeWindow('grokbot')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'grokbot'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('grokbot', next)}
           onPrint={() => void handleUnifiedPrint('grokbot')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5301,6 +5374,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('writer')}
           onMinimize={() => minimizeWindow('writer')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'writer'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('writer', next)}
           onPrint={() => void handleUnifiedPrint('writer')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5345,6 +5420,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('slides')}
           onMinimize={() => minimizeWindow('slides')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'slides'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('slides', next)}
           onPrint={() => void handleUnifiedPrint('slides')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5386,6 +5463,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('education-center')}
           onMinimize={() => minimizeWindow('education-center')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'education-center'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('education-center', next)}
           onPrint={() => void handleUnifiedPrint('education-center')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5437,6 +5516,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('xplore-preview')}
           onMinimize={() => minimizeWindow('xplore-preview')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'xplore-preview'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('xplore-preview', next)}
           onPrint={() => void handleUnifiedPrint('xplore-preview')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5489,6 +5570,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('finder')}
           onMinimize={() => minimizeWindow('finder')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'finder'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('finder', next)}
           onPrint={() => void handleUnifiedPrint('finder')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5527,6 +5610,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('mail')}
           onMinimize={() => minimizeWindow('mail')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'mail'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('mail', next)}
           onPrint={() => void handleUnifiedPrint('mail')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
@@ -5572,6 +5657,9 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('active-game')}
           onMinimize={() => minimizeWindow('active-game')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'active-game'}
+          hideTitlebarInFullscreen
+          onToggleFullscreen={(next) => toggleWindowFullscreen('active-game', next)}
           onPrint={() => void handleUnifiedPrint('active-game')}
         >
           {activeGameEntryUrl ? (
@@ -5653,6 +5741,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('telemetry')}
           onMinimize={() => minimizeWindow('telemetry')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'telemetry'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('telemetry', next)}
           onPrint={() => void handleUnifiedPrint('telemetry')}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -5740,6 +5830,8 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('personalize')}
           onMinimize={() => minimizeWindow('personalize')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'personalize'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('personalize', next)}
           onPrint={() => void handleUnifiedPrint('personalize')}
         >
           <Suspense fallback={<WindowLazyFallback />}>

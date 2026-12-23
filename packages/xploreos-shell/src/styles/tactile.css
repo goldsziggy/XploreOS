@@ -466,8 +466,15 @@ html.is-resizing .xploreos-window-body iframe {
   color: var(--xplore-titlebar-text);
 }
 
-.xploreos-titlebar-action-btn {
+.xploreos-titlebar-actions {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 2;
+}
+
+.xploreos-titlebar-action-btn {
   z-index: 2;
   width: 26px;
   height: 24px;
@@ -480,6 +487,53 @@ html.is-resizing .xploreos-window-body iframe {
   cursor: pointer;
   padding: 0;
   transition: background 110ms ease, color 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-titlebar-action-btn.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--xplore-titlebar-text);
+}
+
+.xploreos-window.is-fullscreen {
+  position: fixed !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.xploreos-fullscreen-exit-pill {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 118;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-strong);
+  background: var(--xplore-surface-menubar);
+  color: var(--xplore-text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.62;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: opacity 140ms ease, transform 100ms ease, border-color 140ms ease;
+}
+
+.xploreos-fullscreen-exit-pill:hover,
+.xploreos-fullscreen-exit-pill:focus-visible {
+  opacity: 1;
+  border-color: var(--xplore-accent-cyan);
+  outline: none;
+}
+
+.xploreos-fullscreen-exit-pill:active {
+  transform: scale(0.95);
 }
 
 .xploreos-window.focused .xploreos-titlebar-action-btn {
@@ -2860,6 +2914,7 @@ html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
   .xploreos-window-titlebar,
   .xploreos-titlebar,
   .xploreos-titlebar-action-btn,
+  .xploreos-fullscreen-exit-pill,
   .xploreos-snap-ghost,
   .xploreos-marquee,
   .xploreos-context-menu,

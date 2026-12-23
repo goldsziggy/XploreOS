@@ -15,6 +15,7 @@ import {
   HardDrive,
   Keyboard,
   Lock,
+  Maximize2,
   Play,
   Plus,
   Sparkles,
@@ -40,6 +41,7 @@ export type DifficultyTier = 'core' | 'medium' | 'hard';
 export interface GameLaunchOptions {
   tier?: DifficultyTier;
   slotId?: string;
+  fullscreen?: boolean;
 }
 
 export interface GameOpenBoxProps {
@@ -203,10 +205,14 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
       if (selectedSlotId === slotId) setSelectedSlotId(null);
     };
 
-    const handlePlayClick = () => {
+    const handlePlayClick = (launchFullscreen = false) => {
       if (launching) return;
       if (isLocked && coins < cost) {
-        onLaunch(app, { tier: isProcedural ? selectedTier : undefined, slotId: selectedSlotId ?? undefined });
+        onLaunch(app, {
+          tier: isProcedural ? selectedTier : undefined,
+          slotId: selectedSlotId ?? undefined,
+          fullscreen: launchFullscreen,
+        });
         return;
       }
       uiSfx.cartInsertClunk();
@@ -216,6 +222,7 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
         onLaunch(app, {
           tier: isProcedural ? selectedTier : undefined,
           slotId: selectedSlotId ?? undefined,
+          fullscreen: launchFullscreen,
         });
       }, 280);
     };
@@ -340,19 +347,34 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
               </div>
             </div>
 
-            {/* Primary Tactile Launch CTA */}
-            <button
-              type="button"
-              data-testid="openbox-play-cta"
-              className={`xgl-btn-primary ${rattlingSlug === app.slug ? 'xploreos-card-rattle' : ''}`}
-              disabled={launching}
-              onMouseEnter={() => uiSfx.hoverPop()}
-              onClick={handlePlayClick}
-              style={{ width: '100%', padding: '11px 16px', fontSize: 14.5 }}
-            >
-              {spec.mediaType === 'cd-jewel' ? <Disc3 size={17} /> : <Play size={16} fill="currentColor" />}
-              {launching ? 'Loading Media...' : ctaLabel}
-            </button>
+            {/* Primary Tactile Launch CTA + Full Screen Option */}
+            <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+              <button
+                type="button"
+                data-testid="openbox-play-cta"
+                className={`xgl-btn-primary ${rattlingSlug === app.slug ? 'xploreos-card-rattle' : ''}`}
+                disabled={launching}
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => handlePlayClick(false)}
+                style={{ flex: 1, padding: '11px 16px', fontSize: 14.5 }}
+              >
+                {spec.mediaType === 'cd-jewel' ? <Disc3 size={17} /> : <Play size={16} fill="currentColor" />}
+                {launching ? 'Loading Media...' : ctaLabel}
+              </button>
+              <button
+                type="button"
+                data-testid="openbox-play-fullscreen-btn"
+                className="xgl-btn-secondary"
+                disabled={launching}
+                title="Launch directly in Full Screen mode"
+                onMouseEnter={() => uiSfx.hoverPop()}
+                onClick={() => handlePlayClick(true)}
+                style={{ padding: '11px 14px', fontSize: 13.5, whiteSpace: 'nowrap' }}
+              >
+                <Maximize2 size={15} />
+                Full Screen
+              </button>
+            </div>
 
             {/* Built-in Procedural Tier Selector (Core / Medium / Extended Hard) */}
             {isProcedural && (
