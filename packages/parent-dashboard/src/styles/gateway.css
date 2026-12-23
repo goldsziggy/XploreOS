@@ -38,6 +38,24 @@
   flex-shrink: 0;
 }
 
+.gw-topbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gw-topbar-print-btn,
+.gw-touch-44 {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.gw-topbar-print-btn {
+  width: 44px;
+  height: 44px;
+}
+
 .gw-brand-mark-btn {
   width: 40px;
   height: 40px;
@@ -1902,17 +1920,109 @@
   }
 }
 
-/* Print: Hide gateway chrome so #homeschool-records prints cleanly */
+/* Print: Universal crisp black-on-white print for ALL Gateway pages */
 @media print {
+  :root,
+  [data-theme='dark'],
+  [data-theme='light'],
+  html,
+  body,
+  .gw-shell {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    color-scheme: light !important;
+    min-height: auto !important;
+  }
+
   .gw-topbar,
   .gw-bottom-nav,
+  .gw-bottom-tabs,
   .gw-command-dock,
   .gw-workspace-sticky,
-  .toast-stack {
+  .toast-stack,
+  .gw-modal-backdrop,
+  .gw-sheet-backdrop,
+  .gw-popover-backdrop,
+  .gw-no-print,
+  .gw-hub-kbd-hint,
+  .gw-tile-pin-btn,
+  .ts09-drawer-backdrop {
     display: none !important;
   }
-  .gw-main {
+
+  body.printing-peek-screen .gw-peek-modal-backdrop {
+    display: block !important;
+    position: static !important;
+    background: #ffffff !important;
     padding: 0 !important;
+  }
+
+  body.printing-peek-screen .gw-main {
+    display: none !important;
+  }
+
+  .gw-main {
+    max-width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .panel-card,
+  .gw-v09-card,
+  .gw-tile,
+  .sub-panel,
+  .gw-live-activity-card,
+  .gw-activity-log-card,
+  .gw-printers-card,
+  .gw-printer-row,
+  .gw-activity-row,
+  .gw-dialog {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .gw-tile-title,
+  .gw-live-right-now,
+  .gw-live-child-name,
+  .gw-activity-log-title,
+  .gw-activity-row-title,
+  .gw-printers-title,
+  .gw-printer-name,
+  .gw-v09-st-hero-num,
+  .gw-v09-glance-title,
+  .gw-v09-list-title,
+  h1,
+  h2,
+  h3,
+  h4,
+  strong {
+    color: #000000 !important;
+  }
+
+  .muted-text,
+  .mono-muted,
+  .gw-live-detail,
+  .gw-activity-row-detail,
+  .gw-activity-row-time,
+  .gw-printers-sub,
+  .gw-printer-uri,
+  .gw-v09-section-label,
+  .gw-hub-caption {
+    color: #334155 !important;
+  }
+
+  .pill-badge,
+  .gw-tile-status,
+  .gw-live-status-pill,
+  .gw-live-metric-pill,
+  .gw-driver-chip,
+  .gw-activity-cat-badge {
+    background: #f8fafc !important;
+    color: #0f172a !important;
+    border: 1px solid #94a3b8 !important;
   }
 }
 
@@ -5926,4 +6036,540 @@
   border-radius: 12px;
   border: 1px solid var(--gw-border);
   background: var(--gw-surface-inset);
+}
+
+/* ============================================================================
+ * Live "Right Now" Child Activity Monitor, Chronological Log & Printers Panel
+ * Dual Light / Dark Mode via --gw-* tokens, zero blur, >= 44px touch targets.
+ * ============================================================================ */
+
+@keyframes gwPulseDot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.gw-live-activity-card {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  box-shadow: var(--gw-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gw-live-activity-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gw-live-activity-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.gw-live-activity-avatar {
+  flex-shrink: 0;
+  border: 1px solid var(--gw-border);
+}
+
+.gw-live-activity-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gw-live-activity-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.gw-live-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--gw-radius-pill);
+  font-size: 0.72rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.gw-live-status-pill.is-active {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.gw-live-status-pill.is-idle {
+  background: var(--gw-amber-soft);
+  border-color: var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.gw-pulse-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.gw-pulse-dot.is-emerald {
+  background: var(--gw-emerald);
+  animation: gwPulseDot 1.9s ease-in-out infinite;
+}
+
+.gw-pulse-dot.is-amber {
+  background: var(--gw-amber);
+}
+
+.gw-live-child-name {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--gw-ink-muted);
+}
+
+.gw-live-right-now {
+  font-size: 0.96rem;
+  line-height: 1.3;
+  color: var(--gw-ink);
+  overflow-wrap: anywhere;
+}
+
+.gw-live-detail {
+  font-size: 0.8rem;
+  color: var(--gw-ink-muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.gw-live-worksheet-progress {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 320px;
+}
+
+.gw-live-worksheet-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.72rem;
+  color: var(--gw-ink-muted);
+}
+
+.gw-live-timer-badge {
+  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  padding: 3px 9px;
+  border-radius: var(--gw-radius-pill);
+  background: var(--gw-sky-soft);
+  border: 1px solid var(--gw-sky-border);
+  color: var(--gw-sky);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-live-activity-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gw-live-pills-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gw-border-subtle);
+}
+
+.gw-live-metric-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--gw-radius-pill);
+  background: var(--gw-surface-elevated);
+  border: 1px solid var(--gw-border);
+  color: var(--gw-ink-secondary);
+  font-size: 0.73rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Peek Screen Modal */
+.gw-peek-dialog {
+  width: min(760px, calc(100vw - 24px));
+  max-width: 100%;
+}
+
+.gw-peek-frame {
+  border-radius: 14px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  overflow: hidden;
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gw-peek-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 62vh;
+  object-fit: contain;
+}
+
+.gw-peek-fallback {
+  padding: 28px 18px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--gw-ink-muted);
+}
+
+.gw-peek-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Chronological Child Activity Log */
+.gw-activity-log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gw-activity-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gw-activity-log-title {
+  margin: 2px 0 0;
+  font-size: 1rem;
+  font-weight: 740;
+  color: var(--gw-ink);
+}
+
+.gw-activity-log-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gw-activity-filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+}
+
+.gw-activity-filter-chip {
+  min-height: 44px;
+  padding: 8px 13px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.gw-activity-filter-chip:hover {
+  background: var(--gw-surface-hover);
+  color: var(--gw-ink);
+}
+
+.gw-activity-filter-chip.is-active {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald);
+  color: var(--gw-emerald-bright);
+  font-weight: 720;
+}
+
+.gw-activity-empty {
+  padding: 16px 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--gw-border-strong);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-muted);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.gw-activity-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gw-activity-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+}
+
+.gw-activity-row-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  margin-top: 1px;
+}
+
+.gw-activity-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gw-activity-row-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gw-activity-row-title {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--gw-ink);
+  overflow-wrap: anywhere;
+}
+
+.gw-activity-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.gw-activity-row-detail {
+  font-size: 0.77rem;
+  color: var(--gw-ink-muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.gw-activity-row-time {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.gw-activity-time-rel {
+  font-size: 0.73rem;
+  font-weight: 700;
+  color: var(--gw-ink-secondary);
+  white-space: nowrap;
+}
+
+.gw-activity-time-clock {
+  font-family: var(--gw-font-mono);
+  font-size: 0.68rem;
+  color: var(--gw-ink-dim);
+  white-space: nowrap;
+}
+
+/* Printers & Drivers Panel */
+.gw-printers-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gw-printers-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gw-printers-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.gw-printers-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 740;
+  color: var(--gw-ink);
+}
+
+.gw-printers-sub {
+  font-size: 0.76rem;
+  color: var(--gw-ink-muted);
+  margin-top: 2px;
+}
+
+.gw-printers-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.gw-printers-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gw-driver-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gw-driver-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--gw-radius-pill);
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-size: 0.73rem;
+  font-weight: 650;
+}
+
+.gw-printer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gw-printer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+}
+
+.gw-printer-row.is-default {
+  border-color: var(--gw-emerald-border);
+  background: var(--gw-emerald-soft);
+}
+
+.gw-printer-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.gw-printer-row-name-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gw-printer-name {
+  font-size: 0.86rem;
+  font-weight: 720;
+  color: var(--gw-ink);
+  overflow-wrap: anywhere;
+}
+
+.gw-printer-uri {
+  font-family: var(--gw-font-mono);
+  font-size: 0.71rem;
+  color: var(--gw-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.gw-printers-empty {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed var(--gw-border-strong);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-muted);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.gw-printers-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 520px) {
+  .gw-printers-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

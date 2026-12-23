@@ -16,6 +16,7 @@ import {
   Sparkles,
   Star,
 } from 'lucide-react';
+import { printWorksheetToCups } from '../api';
 import {
   assignAdminWorksheet,
   deliverAdminWorksheet,
@@ -400,6 +401,7 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
   const [imgError, setImgError] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [pinning, setPinning] = useState(false);
+  const [printingCups, setPrintingCups] = useState<'sheet' | 'key' | null>(null);
   const [pinnedToShelf, setPinnedToShelf] = useState(detail.worksheet.origin === 'subject_shelf');
 
   const ws = currentDetail.worksheet;
@@ -460,6 +462,23 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
       onToast('error', err instanceof Error ? err.message : 'Could not pin to Practice Shelf');
     } finally {
       setPinning(false);
+    }
+  };
+
+  const handleSendToCupsPrinter = async (includeKey: boolean) => {
+    setPrintingCups(includeKey ? 'key' : 'sheet');
+    try {
+      const res = await printWorksheetToCups(ws.id, { includeKey });
+      onToast(
+        'success',
+        `Sent "${ws.title}"${includeKey ? ' + Key' : ''} to ${res.printer}${
+          res.jobId ? ` (Job ${res.jobId})` : ''
+        }.`
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not send to printer');
+    } finally {
+      setPrintingCups(null);
     }
   };
 
@@ -666,6 +685,32 @@ export const WorksheetBlueprintPreview: React.FC<WorksheetBlueprintPreviewProps>
                   ? 'Pinned to Practice Shelf'
                   : 'Pin to Practice Shelf'}
             </span>
+          </button>
+        </div>
+
+        <div className="ws-print-row">
+          <button
+            type="button"
+            className="ws-primary-pill-btn ws-btn-emerald-solid"
+            data-testid="send-to-cups-printer-btn"
+            disabled={!connected || printingCups !== null}
+            onClick={() => void handleSendToCupsPrinter(false)}
+          >
+            <Printer size={16} />
+            <span>
+              {printingCups === 'sheet' ? 'Sending to Printer…' : 'Send to Printer'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="ws-print-quick-btn"
+            title="Send worksheet + parent answer key to CUPS printer"
+            aria-label="Send worksheet and answer key to printer"
+            data-testid="send-to-cups-printer-key-btn"
+            disabled={!connected || printingCups !== null}
+            onClick={() => void handleSendToCupsPrinter(true)}
+          >
+            {printingCups === 'key' ? '…' : '+ Key'}
           </button>
         </div>
 

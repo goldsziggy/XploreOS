@@ -23,6 +23,7 @@ import {
   Mic,
   PanelLeft,
   Pencil,
+  Printer,
   Save,
   Sparkles,
   TextCursorInput,
@@ -37,6 +38,8 @@ import { CompassCoPilotBar } from '../components/CompassCoPilotBar';
 import {
   AGENT_HTTP,
   agentFetch,
+  fetchKidPrinterStatus,
+  printKidWorksheet,
   speakText,
   startDictation,
   stopAllSpeech,
@@ -64,6 +67,7 @@ export interface XplorePreviewTarget {
 export interface PreviewMenuCommand {
   action:
     | 'save'
+    | 'print'
     | 'turn-in'
     | 'close'
     | 'undo'
@@ -100,6 +104,12 @@ export interface XplorePreviewProps {
   mcpCommand?: CanvasMcpCommand | null;
   mcpLive?: boolean;
   onTitleChange?: (title: string) => void;
+  onActiveWorksheetChange?: (info: {
+    id: string | null;
+    title: string | null;
+    filled: number;
+    total: number;
+  }) => void;
   onOpenFinder?: (folder?: 'School' | 'My Stories') => void;
   onOpenEducationCenter?: (opts?: { focusPractice?: boolean; refresh?: boolean }) => void;
   onWorksheetUpdated?: () => void;
@@ -612,6 +622,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     mcpCommand = null,
     mcpLive = false,
     onTitleChange,
+    onActiveWorksheetChange,
     onOpenFinder,
     onOpenEducationCenter,
     onWorksheetUpdated,
@@ -647,6 +658,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
 
     const [undoStack, setUndoStack] = useState<UndoEntry[]>([]);
     const [saving, setSaving] = useState<boolean>(false);
+    const [printing, setPrinting] = useState<boolean>(false);
     const [submitting, setSubmitting] = useState<boolean>(false);
     const [submittedBadge, setSubmittedBadge] = useState<boolean>(false);
     const [practiceScorecard, setPracticeScorecard] = useState<WorksheetPracticeResult | null>(null);
@@ -793,6 +805,22 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
             : '';
       onTitleChange?.(base ? `${base} — XplorePreview${suffix}` : `XplorePreview${suffix}`);
     }, [docFilename, worksheet?.deskRelativePath, worksheet?.origin, worksheet?.title, onTitleChange]);
+
+    // Report active worksheet metadata & filled progress for live heartbeat & unified print
+    useEffect(() => {
+      onActiveWorksheetChange?.({
+        id: worksheet?.id ?? null,
+        title: worksheet?.title ?? (docFilename || null),
+        filled: filledCount,
+        total: allFields.length,
+      });
+    }, [worksheet?.id, worksheet?.title, docFilename, filledCount, allFields.length, onActiveWorksheetChange]);
+
+    useEffect(() => {
+      return () => {
+        onActiveWorksheetChange?.({ id: null, title: null, filled: 0, total: 0 });
+      };
+    }, [onActiveWorksheetChange]);
 
     // Measure stage width for Fit zoom
     useEffect(() => {
@@ -1792,6 +1820,41 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       [effectiveScale, zoomSetting]
     );
 
+    const handlePrintWorksheet = useCallback(async () => {
+      uiSfx.clickThunk();
+      const ws = worksheetRef.current;
+      if (ws) {
+        setPrinting(true);
+        try {
+          if (dirtyRef.current) {
+            await persistSave({ silent: true });
+          }
+          const status = await fetchKidPrinterStatus();
+          if (status.ready) {
+            const res = await printKidWorksheet(ws.id);
+            if (res.ok) {
+              const printerName = res.printer || status.defaultPrinter || 'printer';
+              const msg = `Sent to ${printerName}!`;
+              showLocalToast(msg, 3000);
+              onNotify(msg);
+              return;
+            }
+          }
+        } finally {
+          setPrinting(false);
+        }
+      }
+
+      // Clean fallback to browser print when offline or no CUPS printer is configured
+      document.querySelectorAll('.xploreos-window[data-print-focus="true"]').forEach((el) => {
+        el.removeAttribute('data-print-focus');
+      });
+      document
+        .querySelector('.xploreos-window[data-window-id="xplore-preview"]')
+        ?.setAttribute('data-print-focus', 'true');
+      window.print();
+    }, [onNotify, persistSave, showLocalToast]);
+
     // ---------------- Menu Bar Command Bridge ----------------
     useEffect(() => {
       if (!menuCommand || menuCommand.nonce === lastMenuNonceRef.current) return;
@@ -1799,6 +1862,9 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
       switch (menuCommand.action) {
         case 'save':
           void persistSave();
+          break;
+        case 'print':
+          void handlePrintWorksheet();
           break;
         case 'turn-in':
           void handleTurnIn();
@@ -1846,6 +1912,7 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
     }, [
       handleClearScratch,
       handleNudge,
+      handlePrintWorksheet,
       handleReadAloud,
       handleTurnIn,
       handleUndo,
@@ -2147,6 +2214,18 @@ export const XplorePreview: React.FC<XplorePreviewProps> = React.memo(
               <Save size={14} />
               <span className="xpv-keycap">⌘S</span>
               <span>{saving ? 'Saving…' : 'Save'}</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="preview-print-btn"
+              className="xpv-btn"
+              disabled={printing}
+              onClick={() => void handlePrintWorksheet()}
+              title="Print Worksheet (⌘P)"
+            >
+              <Printer size={14} />
+              <span>{printing ? 'Printing…' : 'Print'}</span>
             </button>
 
             {isKidPractice && (

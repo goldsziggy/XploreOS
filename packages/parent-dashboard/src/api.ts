@@ -17,6 +17,11 @@ import type {
   BotProvisionRequest,
   BotProvisionResult,
   BotRestoreResult,
+  ChildActivityCategory,
+  ChildActivityFeedResponse,
+  ChildActivityLogEntry,
+  ChildActivitySummary,
+  ChildLiveActivity,
   CoinLedgerEntry,
   CompassAiConfig,
   CompassQuickRuleId,
@@ -26,6 +31,7 @@ import type {
   DictationHotkey,
   DictationMode,
   DictationState,
+  DiscoveredPrinter,
   EconomyTier,
   EducationGradeBand,
   EducationSubjectSlug,
@@ -50,6 +56,8 @@ import type {
   MailContact,
   McpAuditEntry,
   PiggyBankStatus,
+  PrinterInfo,
+  PrintersStatus,
   QuarantinedMailItem,
   SanitizedMailCard,
   SkillPackManifest,
@@ -2975,4 +2983,335 @@ export function subscribeEducationCenterState(listener: EducationCenterListener)
   return () => {
     educationCenterListeners.delete(listener);
   };
+}
+
+/* ============================================================================
+ * Printers & CUPS Driver Management (:8443 /api/admin/printers)
+ * ============================================================================ */
+
+function normalizePrinterInfo(raw: unknown): PrinterInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+  if (!name) return null;
+  const rawState = String(rec.state ?? 'unknown');
+  const state: PrinterInfo['state'] =
+    rawState === 'idle' || rawState === 'printing' || rawState === 'stopped' ? rawState : 'unknown';
+  return {
+    name,
+    description: typeof rec.description === 'string' ? rec.description : '',
+    uri: typeof rec.uri === 'string' ? rec.uri : '',
+    isDefault: Boolean(rec.isDefault ?? false),
+    state,
+    accepting: rec.accepting !== undefined ? Boolean(rec.accepting) : true,
+  };
+}
+
+function normalizeDiscoveredPrinter(raw: unknown): DiscoveredPrinter | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const uri = typeof rec.uri === 'string' ? rec.uri.trim() : '';
+  if (!uri) return null;
+  const rawProto = String(rec.protocol ?? 'other');
+  const protocol: DiscoveredPrinter['protocol'] =
+    rawProto === 'ipps' || rawProto === 'ipp' || rawProto === 'dnssd' || rawProto === 'usb'
+      ? rawProto
+      : 'other';
+  const suggestedName =
+    typeof rec.suggestedName === 'string' && rec.suggestedName.trim()
+      ? rec.suggestedName.trim()
+      : 'XploreOS_Printer';
+  const label =
+    typeof rec.label === 'string' && rec.label.trim() ? rec.label.trim() : suggestedName;
+  return { uri, suggestedName, label, protocol };
+}
+
+function normalizePrintersStatus(rawInput: unknown): PrintersStatus {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const src =
+    raw.status && typeof raw.status === 'object' ? (raw.status as Record<string, unknown>) : raw;
+  const printers = asArray<unknown>(src.printers)
+    .map(normalizePrinterInfo)
+    .filter((item): item is PrinterInfo => item !== null);
+  const discovered = asArray<unknown>(src.discovered)
+    .map(normalizeDiscoveredPrinter)
+    .filter((item): item is DiscoveredPrinter => item !== null);
+  const driversReady = asArray<unknown>(src.driversReady)
+    .map((d) => String(d).trim())
+    .filter(Boolean);
+  return {
+    cupsActive: Boolean(src.cupsActive ?? false),
+    defaultPrinter:
+      typeof src.defaultPrinter === 'string' && src.defaultPrinter.trim()
+        ? src.defaultPrinter.trim()
+        : printers.find((p) => p.isDefault)?.name ?? null,
+    printers,
+    discovered,
+    driversReady,
+    mode: src.mode === 'linux' ? 'linux' : 'mock',
+    checkedAt:
+      typeof src.checkedAt === 'string' && src.checkedAt.trim()
+        ? src.checkedAt
+        : new Date().toISOString(),
+  };
+}
+
+export async function fetchPrintersStatus(): Promise<PrintersStatus> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/printers');
+  return normalizePrintersStatus(raw);
+}
+
+export async function autoSetupPrinters(payload?: {
+  uri?: string;
+  name?: string;
+}): Promise<{ ok: boolean; configured: string[]; status: PrintersStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/printers/setup', {
+    method: 'POST',
+    body: JSON.stringify(payload ?? {}),
+  });
+  return {
+    ok: raw.ok !== false,
+    configured: asArray<unknown>(raw.configured).map((v) => String(v)).filter(Boolean),
+    status: normalizePrintersStatus(raw.status ?? raw),
+  };
+}
+
+export async function setDefaultPrinter(
+  name: string
+): Promise<{ ok: boolean; status: PrintersStatus }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/printers/default', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  return {
+    ok: raw.ok !== false,
+    status: normalizePrintersStatus(raw.status ?? raw),
+  };
+}
+
+export async function printTestPage(
+  printer?: string
+): Promise<{ ok: boolean; jobId?: string; printer: string }> {
+  const raw = await apiRequest<Record<string, unknown>>('/api/admin/printers/test-page', {
+    method: 'POST',
+    body: JSON.stringify(printer ? { printer } : {}),
+  });
+  return {
+    ok: raw.ok !== false,
+    jobId: typeof raw.jobId === 'string' && raw.jobId.trim() ? raw.jobId.trim() : undefined,
+    printer: typeof raw.printer === 'string' && raw.printer.trim() ? raw.printer.trim() : printer ?? 'Default Printer',
+  };
+}
+
+export async function printWorksheetToCups(
+  worksheetId: string,
+  opts?: { includeKey?: boolean; printer?: string }
+): Promise<{ ok: boolean; jobId?: string; printer: string }> {
+  const raw = await apiRequest<Record<string, unknown>>(
+    `/api/admin/printers/print-worksheet/${encodeURIComponent(worksheetId)}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        includeKey: Boolean(opts?.includeKey ?? false),
+        ...(opts?.printer ? { printer: opts.printer } : {}),
+      }),
+    }
+  );
+  return {
+    ok: raw.ok !== false,
+    jobId: typeof raw.jobId === 'string' && raw.jobId.trim() ? raw.jobId.trim() : undefined,
+    printer:
+      typeof raw.printer === 'string' && raw.printer.trim()
+        ? raw.printer.trim()
+        : opts?.printer ?? 'Default Printer',
+  };
+}
+
+/* ============================================================================
+ * Live Child Activity Monitor & Chronological Activity Log (:8443 /api/admin/activity)
+ * ============================================================================ */
+
+function normalizeChildLiveActivity(
+  rawInput: unknown,
+  fallbackChildId: string
+): ChildLiveActivity {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const rawSurface = String(raw.activeSurface ?? 'desktop');
+  const activeSurface: ChildLiveActivity['activeSurface'] =
+    rawSurface === 'desktop' ||
+    rawSurface === 'app' ||
+    rawSurface === 'game' ||
+    rawSurface === 'worksheet' ||
+    rawSurface === 'education_center' ||
+    rawSurface === 'profile_picker' ||
+    rawSurface === 'idle'
+      ? rawSurface
+      : 'desktop';
+
+  let activeWorksheetProgress: ChildLiveActivity['activeWorksheetProgress'] = null;
+  if (raw.activeWorksheetProgress && typeof raw.activeWorksheetProgress === 'object') {
+    const wp = raw.activeWorksheetProgress as Record<string, unknown>;
+    const filled = Math.max(0, Math.round(Number(wp.filled ?? 0) || 0));
+    const total = Math.max(0, Math.round(Number(wp.total ?? 0) || 0));
+    if (total > 0) {
+      activeWorksheetProgress = { filled: Math.min(filled, total), total };
+    }
+  }
+
+  const rawRem = raw.playSessionRemainingSec;
+  const playSessionRemainingSec =
+    rawRem !== null && rawRem !== undefined && Number.isFinite(Number(rawRem))
+      ? Math.max(0, Math.round(Number(rawRem)))
+      : null;
+
+  return {
+    childId:
+      typeof raw.childId === 'string' && raw.childId.trim()
+        ? raw.childId.trim()
+        : fallbackChildId || 'explorer',
+    childName:
+      typeof raw.childName === 'string' && raw.childName.trim()
+        ? raw.childName.trim()
+        : 'Explorer',
+    online: Boolean(raw.online ?? false),
+    activeSurface,
+    activeAppSlug:
+      typeof raw.activeAppSlug === 'string' && raw.activeAppSlug.trim()
+        ? raw.activeAppSlug.trim()
+        : null,
+    activeAppTitle:
+      typeof raw.activeAppTitle === 'string' && raw.activeAppTitle.trim()
+        ? raw.activeAppTitle.trim()
+        : 'Desktop',
+    activeDetail:
+      typeof raw.activeDetail === 'string' && raw.activeDetail.trim()
+        ? raw.activeDetail.trim()
+        : null,
+    activeWorksheetId:
+      typeof raw.activeWorksheetId === 'string' && raw.activeWorksheetId.trim()
+        ? raw.activeWorksheetId.trim()
+        : null,
+    activeWorksheetProgress,
+    activeGameTitle:
+      typeof raw.activeGameTitle === 'string' && raw.activeGameTitle.trim()
+        ? raw.activeGameTitle.trim()
+        : null,
+    playSessionRemainingSec,
+    openWindowsCount: Math.max(0, Math.round(Number(raw.openWindowsCount ?? 0) || 0)),
+    openWindowTitles: asArray<unknown>(raw.openWindowTitles)
+      .map((t) => String(t).trim())
+      .filter(Boolean),
+    lastHeartbeatAt:
+      typeof raw.lastHeartbeatAt === 'string' && raw.lastHeartbeatAt.trim()
+        ? raw.lastHeartbeatAt
+        : new Date().toISOString(),
+    idleSeconds: Math.max(0, Math.round(Number(raw.idleSeconds ?? 0) || 0)),
+    screenSnapshotAvailable: Boolean(raw.screenSnapshotAvailable ?? false),
+  };
+}
+
+function normalizeChildActivityEntry(
+  raw: unknown,
+  fallbackChildId: string
+): ChildActivityLogEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const id = typeof rec.id === 'string' ? rec.id : '';
+  const title = typeof rec.title === 'string' ? rec.title.trim() : '';
+  if (!id && !title) return null;
+  const rawCat = String(rec.category ?? 'system');
+  const category: ChildActivityCategory =
+    rawCat === 'app' ||
+    rawCat === 'game' ||
+    rawCat === 'worksheet' ||
+    rawCat === 'practice' ||
+    rawCat === 'compass' ||
+    rawCat === 'desk' ||
+    rawCat === 'coins' ||
+    rawCat === 'print' ||
+    rawCat === 'system'
+      ? rawCat
+      : 'system';
+  return {
+    id: id || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    childId: typeof rec.childId === 'string' && rec.childId ? rec.childId : fallbackChildId,
+    category,
+    action: typeof rec.action === 'string' && rec.action ? rec.action : 'activity',
+    title: title || 'Activity',
+    detail: typeof rec.detail === 'string' && rec.detail.trim() ? rec.detail.trim() : null,
+    appSlug: typeof rec.appSlug === 'string' && rec.appSlug.trim() ? rec.appSlug.trim() : null,
+    metadata:
+      rec.metadata && typeof rec.metadata === 'object'
+        ? (rec.metadata as Record<string, unknown>)
+        : undefined,
+    createdAt:
+      typeof rec.createdAt === 'string' && rec.createdAt.trim()
+        ? rec.createdAt
+        : new Date().toISOString(),
+  };
+}
+
+function normalizeChildActivitySummary(rawInput: unknown): ChildActivitySummary {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  return {
+    totalToday: Math.max(0, Math.round(Number(raw.totalToday ?? 0) || 0)),
+    appsUsedToday: asArray<unknown>(raw.appsUsedToday)
+      .map((v) => String(v).trim())
+      .filter(Boolean),
+    worksheetsToday: Math.max(0, Math.round(Number(raw.worksheetsToday ?? 0) || 0)),
+    compassPromptsToday: Math.max(0, Math.round(Number(raw.compassPromptsToday ?? 0) || 0)),
+    printsToday: Math.max(0, Math.round(Number(raw.printsToday ?? 0) || 0)),
+  };
+}
+
+function normalizeChildActivityFeed(
+  rawInput: unknown,
+  fallbackChildId: string
+): ChildActivityFeedResponse {
+  const raw =
+    rawInput && typeof rawInput === 'object' ? (rawInput as Record<string, unknown>) : {};
+  const childId =
+    typeof raw.childId === 'string' && raw.childId.trim() ? raw.childId.trim() : fallbackChildId;
+  return {
+    ok: raw.ok !== false,
+    childId,
+    live: normalizeChildLiveActivity(raw.live, childId),
+    entries: asArray<unknown>(raw.entries)
+      .map((item) => normalizeChildActivityEntry(item, childId))
+      .filter((item): item is ChildActivityLogEntry => item !== null),
+    summary: normalizeChildActivitySummary(raw.summary),
+  };
+}
+
+export async function fetchChildLiveActivity(
+  childId?: string
+): Promise<ChildActivityFeedResponse> {
+  const qs = childId ? `?childId=${encodeURIComponent(childId)}` : '';
+  const raw = await apiRequest<Record<string, unknown>>(`/api/admin/activity/live${qs}`);
+  return normalizeChildActivityFeed(raw, childId ?? '');
+}
+
+export async function fetchChildActivityLog(
+  childId?: string,
+  opts?: { category?: ChildActivityCategory | 'all' | string; limit?: number }
+): Promise<ChildActivityFeedResponse> {
+  const params = new URLSearchParams();
+  if (childId) params.set('childId', childId);
+  if (opts?.category && opts.category !== 'all') params.set('category', opts.category);
+  params.set('limit', String(opts?.limit ?? 100));
+  const raw = await apiRequest<Record<string, unknown>>(
+    `/api/admin/activity/log?${params.toString()}`
+  );
+  return normalizeChildActivityFeed(raw, childId ?? '');
+}
+
+export function getActivitySnapshotUrl(cacheBust?: number | string): string {
+  const params = new URLSearchParams();
+  if (dashboardToken) params.set('token', dashboardToken);
+  if (cacheBust !== undefined) params.set('t', String(cacheBust));
+  const qs = params.toString();
+  return qs ? `/api/admin/activity/snapshot.png?${qs}` : '/api/admin/activity/snapshot.png';
 }

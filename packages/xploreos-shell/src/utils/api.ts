@@ -3,6 +3,7 @@ import type {
   ActivePlaySession,
   AgeTheme,
   AppManifest,
+  ChildActiveSurface,
   ChildProfile,
   DeskFileEntry,
   DeskFolder,
@@ -3401,5 +3402,89 @@ export async function generateKidPractice(
       mode: 'offline_deterministic',
       error: 'Could not reach the practice maker right now.',
     };
+  }
+}
+
+// ============================================================
+// Kid Desktop Live Activity Heartbeat & Universal Print Helpers
+// ============================================================
+
+export interface KidActivityHeartbeatPayload {
+  activeSurface: ChildActiveSurface;
+  activeAppSlug: string | null;
+  activeAppTitle: string;
+  activeDetail?: string | null;
+  activeWorksheetId?: string | null;
+  activeWorksheetProgress?: { filled: number; total: number } | null;
+  activeGameTitle?: string | null;
+  openWindowsCount: number;
+  openWindowTitles: string[];
+  idleSeconds: number;
+}
+
+export async function sendKidActivityHeartbeat(payload: KidActivityHeartbeatPayload): Promise<void> {
+  try {
+    await agentFetch(`${AGENT_HTTP}/api/kid/activity/heartbeat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Fire-and-forget safe: never disrupt kid desktop when offline
+  }
+}
+
+export async function fetchKidPrinterStatus(): Promise<{
+  ready: boolean;
+  defaultPrinter: string | null;
+  cupsActive: boolean;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/printers/status`);
+    if (!res.ok) return { ready: false, defaultPrinter: null, cupsActive: false };
+    const json = await readJson(res);
+    const defaultPrinter =
+      typeof json.defaultPrinter === 'string' && json.defaultPrinter.trim()
+        ? json.defaultPrinter.trim()
+        : null;
+    return {
+      ready: Boolean(json.ready),
+      defaultPrinter,
+      cupsActive: Boolean(json.cupsActive),
+    };
+  } catch {
+    return { ready: false, defaultPrinter: null, cupsActive: false };
+  }
+}
+
+export async function printKidWorksheet(worksheetId: string): Promise<{
+  ok: boolean;
+  jobId?: string;
+  printer?: string | null;
+  error?: string;
+}> {
+  const cleanId = worksheetId.trim();
+  if (!cleanId) {
+    return { ok: false, error: 'No worksheet selected to print.' };
+  }
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/print/worksheet/${encodeURIComponent(cleanId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : `Could not print worksheet (HTTP ${res.status})`,
+      };
+    }
+    return {
+      ok: true,
+      jobId: typeof json.jobId === 'string' ? json.jobId : undefined,
+      printer: typeof json.printer === 'string' && json.printer.trim() ? json.printer.trim() : null,
+    };
+  } catch {
+    return { ok: false, error: 'Printer service is offline.' };
   }
 }

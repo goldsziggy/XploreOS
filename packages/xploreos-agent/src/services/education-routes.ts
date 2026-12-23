@@ -27,6 +27,7 @@ import {
 } from '@xploreos/shared';
 import type { SqlDb } from './screen-time.js';
 import type { WorksheetStoreService } from './worksheet-store.js';
+import type { ActivityTrackerService } from './activity-tracker.js';
 import {
   ensureChildEducationSeeded,
   getAdminEducationCenterState,
@@ -58,6 +59,7 @@ export interface EducationRouteDeps {
   getChildDisplayName?: (childId: string) => string | undefined;
   isAiLive?: () => boolean;
   recordCompassAuditEntry?: (profileId: string, text: string) => void;
+  activityTracker?: ActivityTrackerService;
 }
 
 function bodyOf(req: FastifyRequest): Record<string, unknown> {
@@ -154,6 +156,19 @@ export function registerEducationRoutes(deps: EducationRouteDeps): void {
       } catch {
         // Non-fatal
       }
+      try {
+        deps.activityTracker?.recordEvent({
+          childId,
+          category: 'practice',
+          action: 'practice_drill_started',
+          title: `Started ${subject} Drill`,
+          detail: `Grade ${gradeBand} · ${skillSlug} (${interactiveLaunchTarget})`,
+          appSlug: interactiveLaunchTarget,
+          metadata: { gradeBand, subject, skillSlug, format },
+        });
+      } catch {
+        // Non-fatal
+      }
       return {
         ok: true,
         worksheet: null,
@@ -188,6 +203,19 @@ export function registerEducationRoutes(deps: EducationRouteDeps): void {
         childId,
         `${auditTag} Compiled ${itemCount}-question practice PDF "${worksheet.title}" (${worksheet.deskRelativePath}).`
       );
+    } catch {
+      // Non-fatal
+    }
+    try {
+      deps.activityTracker?.recordEvent({
+        childId,
+        category: 'practice',
+        action: 'practice_generated',
+        title: `Practice Sheet: ${worksheet.title}`,
+        detail: `Grade ${gradeBand} · ${subject} · ${itemCount} items`,
+        appSlug: 'education-center',
+        metadata: { gradeBand, subject, skillSlug, itemCount, worksheetId: worksheet.id },
+      });
     } catch {
       // Non-fatal
     }

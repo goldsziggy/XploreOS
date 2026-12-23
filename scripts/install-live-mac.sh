@@ -791,6 +791,27 @@ if [[ -f /etc/systemd/system/xploreos-grokbot-app.service ]]; then
   systemctl restart xploreos-grokbot-app.service || true
 fi
 systemctl restart xploreos-agent.service
+# Ensure CUPS & driverless IPP Everywhere printing services are enabled and auto-provision any discovered LAN/USB printer
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl enable --now avahi-daemon.service 2>/dev/null || true
+  systemctl enable --now cups.socket cups.service 2>/dev/null || true
+  systemctl enable --now cups-browsed.service 2>/dev/null || true
+fi
+if command -v lpstat >/dev/null 2>&1 && command -v lpadmin >/dev/null 2>&1 && command -v lpinfo >/dev/null 2>&1; then
+  if ! lpstat -a 2>/dev/null | grep -q 'accepting requests'; then
+    FIRST_URI="$(lpinfo -v 2>/dev/null | awk '$2 ~ /^(ipps|ipp|dnssd):\/\// {print $2; exit}')"
+    if [[ -n "${FIRST_URI}" ]]; then
+      RAW_NAME="$(printf '%s' "${FIRST_URI}" | sed -E 's|^[a-z]+://([^./?]+).*|\1|' | python3 -c 'import sys,urllib.parse,re; s=urllib.parse.unquote(sys.stdin.read().strip()); print(re.sub(r"[^A-Za-z0-9_-]+","_",s).strip("_") or "XploreOS_Printer")' 2>/dev/null || echo "XploreOS_Printer")"
+      echo "[deploy] Auto-configuring driverless IPP Everywhere printer ${RAW_NAME} (${FIRST_URI})..."
+      lpadmin -p "${RAW_NAME}" -E -v "${FIRST_URI}" -m everywhere 2>/dev/null || true
+      lpadmin -d "${RAW_NAME}" 2>/dev/null || true
+      cupsenable "${RAW_NAME}" 2>/dev/null || true
+      cupsaccept "${RAW_NAME}" 2>/dev/null || true
+    fi
+  fi
+  echo "[deploy] Configured printers:"
+  lpstat -p -d 2>&1 || true
+fi
 for _ in $(seq 1 80); do
   if curl -fsS -m 1 http://127.0.0.1:4000/api/kid/controls >/dev/null 2>&1; then
     break

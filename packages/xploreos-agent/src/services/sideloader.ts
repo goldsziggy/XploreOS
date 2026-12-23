@@ -236,7 +236,7 @@ export async function regenerateChromiumPolicy(
     SyncDisabled: true,
     ExtensionInstallBlocklist: ['*'],
     DownloadRestrictions: 3,
-    PrintingEnabled: false,
+    PrintingEnabled: true,
     IncognitoModeAvailability: 1,
     DefaultBrowserSettingEnabled: false,
     AudioCaptureAllowed: true,

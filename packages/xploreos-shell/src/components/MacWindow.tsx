@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Printer } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
 
 type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -56,6 +57,7 @@ export interface MacWindowProps {
   onMinimize: () => void;
   onZoom?: () => void;
   onSnapOrMaximize?: () => void;
+  onPrint?: () => void;
   children: React.ReactNode;
 }
 
@@ -79,6 +81,7 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
   onMinimize,
   onZoom,
   onSnapOrMaximize,
+  onPrint,
   children,
 }) => {
   const [viewport, setViewport] = useState(() => ({
@@ -507,6 +510,7 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
         ref={windowElRef}
         data-window-id={windowId}
         data-focused={focused ? 'true' : 'false'}
+        data-print-focus={focused ? 'true' : undefined}
         onPointerDown={onFocus}
         className={`xploreos-window ${focused ? 'focused' : ''} ${isInteracting ? '' : 'animated'}`}
         style={{
@@ -569,6 +573,30 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
             </button>
           </div>
           <div className="xploreos-window-title">{title}</div>
+          <button
+            type="button"
+            data-testid="window-print-btn"
+            className="xploreos-titlebar-action-btn"
+            aria-label="Print window"
+            title={`Print ${title} (⌘P)`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              uiSfx.clickThunk();
+              onFocus();
+              if (onPrint) {
+                onPrint();
+              } else {
+                document.querySelectorAll('.xploreos-window[data-print-focus="true"]').forEach((el) => {
+                  el.removeAttribute('data-print-focus');
+                });
+                windowElRef.current?.setAttribute('data-print-focus', 'true');
+                window.print();
+              }
+            }}
+          >
+            <Printer size={13} />
+          </button>
         </div>
 
         {/* Content body */}

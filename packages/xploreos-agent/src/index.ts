@@ -43,6 +43,7 @@ import {
   type ScreenTimeGrantKind,
   type ScreenTimeGrantSource,
   type DeviceTlsInfo,
+  type ChildActiveSurface,
 } from '@xploreos/shared';
 import * as schema from './db/schema.js';
 import { EarnedPlayEngine } from './services/economy.js';
@@ -99,10 +100,17 @@ import { ensureLearningSchema, getGrades, type PayResult } from './services/lear
 import { registerLearningRoutes } from './services/learning-routes.js';
 import { ensureHomeschoolSchema, readTodayChecklistSummary, type ChecklistPay } from './services/homeschool.js';
 import { registerHomeschoolRoutes } from './services/homeschool-routes.js';
-import { ensureWorksheetSchema, WorksheetStoreService } from './services/worksheet-store.js';
+import {
+  ensureWorksheetSchema,
+  getWorksheetAdminDetail,
+  getWorksheetKidSafe,
+  WorksheetStoreService,
+} from './services/worksheet-store.js';
 import { registerWorksheetRoutes } from './services/worksheet-routes.js';
 import { ensureEducationCenterSchema } from './services/education-catalog.js';
 import { registerEducationRoutes } from './services/education-routes.js';
+import { PrinterService } from './services/printers.js';
+import { ActivityTrackerService, ensureActivitySchema } from './services/activity-tracker.js';
 import {
   applyProposal,
   buildPlan,
@@ -381,6 +389,7 @@ ensureCurriculumSchema(sqlite);
 ensureCompassConfigSchema(sqlite);
 ensureWorksheetSchema(sqlite);
 ensureEducationCenterSchema(sqlite);
+ensureActivitySchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
 
@@ -548,6 +557,7 @@ await deskCloudSync.init();
 const lastSlideBonusAtByChild = new Map<string, number>();
 let bindGrokbotProfile: (profileId: string) => void = () => {};
 let syncMacKeyboardForProfile: (profileId: string) => void = () => {};
+let activityTracker: ActivityTrackerService | null = null;
 
 const parentSessionTokens = new Map<string, number>();
 const pinAttempts = createPinAttemptGuard();
@@ -622,6 +632,7 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'WORKSHEET_UPDATED',
   'WORKSHEET_PROGRESS',
   'EDUCATION_CENTER_UPDATED',
+  'CHILD_ACTIVITY_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -910,6 +921,19 @@ const bridge: XploreOsStateBridge = {
         profileId: economyChildId,
       })
       .run();
+    try {
+      activityTracker?.recordEvent({
+        childId: economyChildId,
+        category: 'coins',
+        action: delta >= 0 ? 'coins_earned' : 'coins_spent',
+        title: note?.trim() || (delta >= 0 ? 'Earned Magic Coins' : 'Spent Magic Coins'),
+        detail: `${delta >= 0 ? '+' : ''}${delta} coins (${reasonType})`,
+        appSlug: appSlug ?? null,
+        metadata: { delta, reasonType },
+      });
+    } catch {
+      // Non-fatal
+    }
     return this.getPiggyBankBalance();
   },
 
@@ -1688,6 +1712,16 @@ const bridge: XploreOsStateBridge = {
 const initialPolicies = bridge.getPolicies();
 economy.setFreeExploreMode(initialPolicies.freeExploreMode);
 
+const printerService = new PrinterService({
+  recordLog: recordSystemLog,
+});
+
+activityTracker = new ActivityTrackerService({
+  sqlite,
+  broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+  getChildName: (childId) => getChild(sqlite, childId)?.displayName,
+});
+
 const emuBrowserService = new EmuBrowserService({
   dataDir: DATA_DIR,
   appsRoot: APPS_ROOT,
@@ -1728,6 +1762,18 @@ swayIpc.startPolling((windows, activeWorkspace) => {
 deskFs.startTuxPaintWatcher((ev) => {
   if (ev) {
     recordSystemLog('tuxpaint', 'info', `Synced drawing ${ev.filename} into ${ev.profileId}/My Art`);
+    try {
+      activityTracker?.recordEvent({
+        childId: ev.profileId,
+        category: 'desk',
+        action: 'saved_art',
+        title: `Saved ${ev.filename}`,
+        detail: 'My Art · Drawing',
+        appSlug: 'tux-paint',
+      });
+    } catch {
+      // Non-fatal
+    }
   }
   bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder: 'My Art' });
 });
@@ -1884,6 +1930,17 @@ const curriculumMcp: CurriculumMcpHost = new CurriculumMcpHost({
         profileId,
       })
       .run();
+  },
+  onKidTutorInvoked: (ev) => {
+    activityTracker?.recordEvent({
+      childId: ev.profileId,
+      category: 'compass',
+      action: ev.toolName,
+      title: `Compass Tutor (${ev.toolName})`,
+      detail: ev.summary.slice(0, 180),
+      appSlug: ev.appSlug,
+      metadata: { mode: ev.mode },
+    });
   },
 });
 
@@ -2992,6 +3049,20 @@ kidServer.post<{ Body: { text?: string; artUrl?: string; artName?: string; threa
             ? req.body.hintAttemptCount
             : undefined,
       });
+      try {
+        const promptText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+        activityTracker?.recordEvent({
+          childId: sessionChildId,
+          category: 'compass',
+          action: 'compass_chat',
+          title: 'Asked Compass',
+          detail: promptText ? promptText.slice(0, 180) : 'Shared artwork with Compass',
+          appSlug: 'ask-compass',
+          metadata: { hasArt: Boolean(req.body?.artName || req.body?.artUrl) },
+        });
+      } catch {
+        // Non-fatal
+      }
       return result;
     } catch (err) {
       return reply.code(400).send({
@@ -3179,6 +3250,20 @@ kidServer.post<{ Body: { slug: string } }>('/api/kid/play/unlock', async (req, r
     });
   }
 
+  try {
+    activityTracker?.recordEvent({
+      childId: sessionChildId,
+      category: 'game',
+      action: 'unlocked_game',
+      title: `Unlocked ${app.title}`,
+      detail: cost > 0 ? `Spent ${cost} coins (${app.sessionBlockMinutes || 15}m)` : 'Unlocked for play',
+      appSlug: app.slug,
+      metadata: { cost, sessionBlockMinutes: app.sessionBlockMinutes || 15 },
+    });
+  } catch {
+    // Non-fatal
+  }
+
   return {
     ok: true,
     balance,
@@ -3309,6 +3394,19 @@ kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content:
 
       bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
       deskCloudSync.scheduleSync(sessionChildId);
+      try {
+        activityTracker?.recordEvent({
+          childId: sessionChildId,
+          category: 'desk',
+          action: 'saved_doc',
+          title: `Saved ${savedName}`,
+          detail: `${folder} · ${evalResult.wordCount} words`,
+          appSlug: 'story-writer',
+          metadata: { folder, filename: savedName, wordCount: evalResult.wordCount },
+        });
+      } catch {
+        // Non-fatal
+      }
 
       return {
         ok: true,
@@ -3387,6 +3485,19 @@ kidServer.post<{ Body: { folder?: WritableDeskFolder; filename: string; content:
 
       bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
       deskCloudSync.scheduleSync(sessionChildId);
+      try {
+        activityTracker?.recordEvent({
+          childId: sessionChildId,
+          category: 'desk',
+          action: 'saved_deck',
+          title: `Saved ${savedName}`,
+          detail: `${folder} · ${slideCount} slides`,
+          appSlug: 'story-writer',
+          metadata: { folder, filename: savedName, slideCount, wordCount: evalResult.wordCount },
+        });
+      } catch {
+        // Non-fatal
+      }
 
       return {
         ok: true,
@@ -3984,6 +4095,19 @@ kidServer.post<{ Body?: { slug?: string } }>('/api/kid/windows/launch', async (r
   const activeWorkspace = await swayIpc.getActiveWorkspace();
   bridge.broadcastShellEvent({ type: 'WINDOWS_UPDATED', windows, activeWorkspace });
   recordSystemLog('sway', 'info', `Launched external app ${app.slug} (runner=${app.runner}, pid=${launched.pid})`);
+  try {
+    activityTracker?.recordEvent({
+      childId: sessionChildId,
+      category: app.economyTier === 'play' ? 'game' : 'app',
+      action: 'launched_app',
+      title: app.economyTier === 'play' ? `Playing ${app.title}` : `Opened ${app.title}`,
+      detail: `Runner: ${app.runner}`,
+      appSlug: app.slug,
+      metadata: { runner: app.runner, pid: launched.pid },
+    });
+  } catch {
+    // Non-fatal
+  }
   return { ok: true, runner: app.runner, pid: launched.pid, window: launched.window, windows, activeWorkspace };
 });
 
@@ -4812,7 +4936,12 @@ adminServer.addHook('onRequest', async (req, reply) => {
   const isAdminWorksheetMedia =
     req.method === 'GET' &&
     /^\/api\/admin\/worksheets\/[^/]+\/(?:pdf|print-pdf|page\/\d+\.png)$/.test(pathOnly);
-  const token = readAdminRequestToken(req, isAdminWs || isAdminCover || isAdminWorksheetMedia);
+  const isAdminActivitySnapshot =
+    req.method === 'GET' && pathOnly === '/api/admin/activity/snapshot.png';
+  const token = readAdminRequestToken(
+    req,
+    isAdminWs || isAdminCover || isAdminWorksheetMedia || isAdminActivitySnapshot
+  );
   if (!verifySessionToken(token, adminSessionSecret)) {
     return reply.code(401).send({ ok: false, error: 'Parent sign-in required', code: 'AUTH_REQUIRED' });
   }
@@ -5047,6 +5176,7 @@ registerWorksheetRoutes({
   deskFs,
   worksheetService,
   curriculumMcp,
+  activityTracker: activityTracker!,
   sessionChild: () => sessionChildId,
   isChild: (id) => isChildId(sqlite, id),
   requireParent,
@@ -5057,6 +5187,7 @@ registerEducationRoutes({
   admin: adminServer,
   sqlite,
   worksheetService,
+  activityTracker: activityTracker!,
   sessionChild: () => sessionChildId,
   isChild: (id) => isChildId(sqlite, id),
   requireParent,
@@ -5543,6 +5674,352 @@ function mountParentEmuBrowserRoutes(server: FastifyInstance, prefix: string, pa
 mountParentEmuBrowserRoutes(kidServer, '/api/kid/parent', true);
 mountParentEmuBrowserRoutes(kidServer, '/api/parent', true);
 mountParentEmuBrowserRoutes(adminServer, '/api/admin', false);
+
+// ===========================================================================
+// Printers (CUPS Driverless) & Live Child Activity Engine Routes
+// ===========================================================================
+
+const REMOTE_DESKTOP_SCRIPT_CANDIDATES = [
+  '/usr/local/libexec/xploreos/remote-desktop.sh',
+  '/usr/libexec/xploreos/remote-desktop.sh',
+];
+const PARENT_PEEK_PNG_PATH = '/tmp/xploreos-parent-peek.png';
+const SNAPSHOT_CACHE_TTL_MS = 5000;
+const KID_PRINT_MAX_PER_HOUR = 5;
+let lastSnapshotAtMs = 0;
+let snapshotInFlight: Promise<Buffer | null> | null = null;
+
+function findRemoteDesktopScript(): string | null {
+  if (process.platform !== 'linux') return null;
+  for (const candidate of REMOTE_DESKTOP_SCRIPT_CANDIDATES) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function captureParentPeekSnapshot(): Promise<Buffer | null> {
+  const scriptPath = findRemoteDesktopScript();
+  if (!scriptPath) return null;
+  const nowMs = Date.now();
+  if (nowMs - lastSnapshotAtMs < SNAPSHOT_CACHE_TTL_MS && existsSync(PARENT_PEEK_PNG_PATH)) {
+    try {
+      const cached = await fs.readFile(PARENT_PEEK_PNG_PATH);
+      if (cached.length > 0) return cached;
+    } catch {
+      // Fall through to capture fresh snapshot
+    }
+  }
+  if (!snapshotInFlight) {
+    snapshotInFlight = new Promise<Buffer | null>((resolve) => {
+      execFile(scriptPath, ['screenshot', PARENT_PEEK_PNG_PATH], { timeout: 8000 }, async (err) => {
+        if (err || !existsSync(PARENT_PEEK_PNG_PATH)) {
+          resolve(null);
+          return;
+        }
+        try {
+          const buf = await fs.readFile(PARENT_PEEK_PNG_PATH);
+          lastSnapshotAtMs = Date.now();
+          resolve(buf.length > 0 ? buf : null);
+        } catch {
+          resolve(null);
+        }
+      });
+    }).finally(() => {
+      snapshotInFlight = null;
+    });
+  }
+  return snapshotInFlight;
+}
+
+function buildLiveActivityForChild(childId: string) {
+  const isCurrentSession = childId === sessionChildId;
+  return activityTracker!.getLiveActivity(childId, {
+    childName: getChild(sqlite, childId)?.displayName,
+    activePlaySession: isCurrentSession ? economy.getActivePlaySession() : null,
+    openWindows: isCurrentSession ? swayIpc.getCachedWindows() : [],
+    screenSnapshotAvailable: Boolean(findRemoteDesktopScript()),
+  });
+}
+
+// Kid Loopback (:4000) — Activity Heartbeat & Safe Printing
+kidServer.post('/api/kid/activity/heartbeat', async (req) => {
+  const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+  const childId = sessionChildId;
+  const rawProgress =
+    body.activeWorksheetProgress && typeof body.activeWorksheetProgress === 'object'
+      ? (body.activeWorksheetProgress as Record<string, unknown>)
+      : null;
+
+  const live = activityTracker!.recordHeartbeat({
+    childId,
+    childName: getChild(sqlite, childId)?.displayName,
+    surface: (body.surface ?? body.activeSurface) as ChildActiveSurface | undefined,
+    activeAppSlug: typeof body.activeAppSlug === 'string' ? body.activeAppSlug : null,
+    activeAppTitle: typeof body.activeAppTitle === 'string' ? body.activeAppTitle : undefined,
+    activeDetail: typeof body.activeDetail === 'string' ? body.activeDetail : null,
+    activeWorksheetId: typeof body.activeWorksheetId === 'string' ? body.activeWorksheetId : null,
+    activeWorksheetProgress:
+      rawProgress && Number.isFinite(Number(rawProgress.filled)) && Number.isFinite(Number(rawProgress.total))
+        ? { filled: Number(rawProgress.filled), total: Number(rawProgress.total) }
+        : null,
+    activeGameTitle: typeof body.activeGameTitle === 'string' ? body.activeGameTitle : null,
+    playSessionRemainingSec:
+      typeof body.playSessionRemainingSec === 'number' && Number.isFinite(body.playSessionRemainingSec)
+        ? body.playSessionRemainingSec
+        : null,
+    openWindowsCount:
+      typeof body.openWindowsCount === 'number' && Number.isFinite(body.openWindowsCount)
+        ? body.openWindowsCount
+        : undefined,
+    openWindowTitles: Array.isArray(body.openWindowTitles)
+      ? body.openWindowTitles.map(String)
+      : undefined,
+    idleSeconds:
+      typeof body.idleSeconds === 'number' && Number.isFinite(body.idleSeconds)
+        ? body.idleSeconds
+        : undefined,
+    screenSnapshotAvailable: Boolean(findRemoteDesktopScript()),
+  });
+
+  return { ok: true, live };
+});
+
+kidServer.get('/api/kid/printers/status', async () => {
+  const status = await printerService.getStatus();
+  const ready = status.cupsActive && (status.defaultPrinter !== null || status.printers.length > 0);
+  return {
+    ok: true,
+    ready,
+    defaultPrinter: status.defaultPrinter,
+    cupsActive: status.cupsActive,
+  };
+});
+
+kidServer.post<{ Params: { id: string } }>('/api/kid/print/worksheet/:id', async (req, reply) => {
+  const childId = sessionChildId;
+  const ws = getWorksheetKidSafe(sqlite, req.params.id);
+  if (!ws || ws.childId !== childId) {
+    return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+  }
+
+  const recentKidPrints = activityTracker!.countRecentEvents(
+    childId,
+    'print',
+    'kid_print_worksheet',
+    60 * 60 * 1000
+  );
+  if (recentKidPrints >= KID_PRINT_MAX_PER_HOUR) {
+    return reply.code(429).send({
+      ok: false,
+      error: `Print limit reached (max ${KID_PRINT_MAX_PER_HOUR} worksheets per hour). Ask a grown-up for more copies.`,
+    });
+  }
+
+  // STRICTLY ZERO answer keys for kid printouts!
+  const compiled = await worksheetService.compilePrintablePdf(req.params.id, false);
+  if (!compiled) {
+    return reply.code(404).send({ ok: false, error: 'Worksheet PDF is not ready to print' });
+  }
+
+  const printRes = await printerService.printPdfBuffer(compiled.pdfBytes, {
+    title: ws.title,
+    copies: 1,
+  });
+  if (!printRes.ok) {
+    return reply.code(503).send({
+      ok: false,
+      error: printRes.error || 'Could not send worksheet to printer',
+      printer: printRes.printer,
+    });
+  }
+
+  activityTracker!.recordEvent({
+    childId,
+    category: 'print',
+    action: 'kid_print_worksheet',
+    title: `Printed ${ws.title}`,
+    detail: printRes.printer ? `Sent to ${printRes.printer}` : 'Sent to default printer',
+    appSlug: 'xplore-preview',
+    metadata: {
+      worksheetId: ws.id,
+      jobId: printRes.jobId,
+      printer: printRes.printer,
+      includeKey: false,
+    },
+  });
+
+  return {
+    ok: true,
+    jobId: printRes.jobId,
+    printer: printRes.printer,
+  };
+});
+
+function mountParentPrintersAndActivityRoutes(
+  server: FastifyInstance,
+  prefix: string,
+  parentGate: boolean
+): void {
+  const allowParent = (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    allowQueryToken = false
+  ): boolean => {
+    if (!parentGate) return true;
+    return requireParent(req, reply, allowQueryToken);
+  };
+
+  const resolveChild = (requested: unknown): string | null => {
+    if (typeof requested !== 'string' || !requested.trim()) return sessionChildId;
+    const trimmed = requested.trim();
+    return isChildId(sqlite, trimmed) ? trimmed : null;
+  };
+
+  server.get(`${prefix}/printers`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const status = await printerService.getStatus();
+    return { ok: true, ...status };
+  });
+
+  server.post(`${prefix}/printers/setup`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const res = await printerService.autoSetupPrinters({
+      uri: typeof body.uri === 'string' ? body.uri : undefined,
+      name: typeof body.name === 'string' ? body.name : undefined,
+    });
+    if (!res.ok) {
+      return reply.code(400).send(res);
+    }
+    return res;
+  });
+
+  server.post(`${prefix}/printers/default`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const name = typeof body.name === 'string' ? body.name : '';
+    const res = await printerService.setDefaultPrinter(name);
+    if (!res.ok) {
+      return reply.code(400).send(res);
+    }
+    return res;
+  });
+
+  server.post(`${prefix}/printers/test-page`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const printer = typeof body.printer === 'string' ? body.printer : undefined;
+    const res = await printerService.printTestPage(printer);
+    if (!res.ok) {
+      return reply.code(400).send(res);
+    }
+    return res;
+  });
+
+  server.post<{ Params: { id: string } }>(
+    `${prefix}/printers/print-worksheet/:id`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+      const detail = getWorksheetAdminDetail(sqlite, req.params.id);
+      if (!detail) {
+        return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+      }
+      const includeKey =
+        body.includeKey === true || body.includeKey === 'true' || body.includeKey === 1;
+      const printer =
+        typeof body.printer === 'string' && body.printer.trim() ? body.printer.trim() : undefined;
+      const copies = body.copies !== undefined ? Number(body.copies) : 1;
+
+      const compiled = await worksheetService.compilePrintablePdf(req.params.id, includeKey);
+      if (!compiled) {
+        return reply.code(404).send({ ok: false, error: 'Worksheet PDF not found' });
+      }
+
+      const printRes = await printerService.printPdfBuffer(compiled.pdfBytes, {
+        title: includeKey ? `${detail.worksheet.title} (Answer Key)` : detail.worksheet.title,
+        printer,
+        copies,
+      });
+      if (!printRes.ok) {
+        return reply.code(400).send({
+          ok: false,
+          error: printRes.error || 'Failed to print worksheet',
+          printer: printRes.printer,
+        });
+      }
+
+      activityTracker!.recordEvent({
+        childId: detail.worksheet.childId,
+        category: 'print',
+        action: 'parent_print_worksheet',
+        title: `Printed ${detail.worksheet.title}${includeKey ? ' (+ Answer Key)' : ''}`,
+        detail: printRes.printer ? `Sent to ${printRes.printer}` : 'Sent to default printer',
+        appSlug: 'xplore-preview',
+        metadata: {
+          worksheetId: detail.worksheet.id,
+          jobId: printRes.jobId,
+          printer: printRes.printer,
+          includeKey,
+          copies: Math.max(1, Math.min(5, Math.floor(Number(copies) || 1))),
+        },
+      });
+
+      return {
+        ok: true,
+        jobId: printRes.jobId,
+        printer: printRes.printer,
+        includeKey,
+      };
+    }
+  );
+
+  server.get<{ Querystring: { childId?: string; profileId?: string } }>(
+    `${prefix}/activity/live`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const childId = resolveChild(req.query?.childId ?? req.query?.profileId);
+      if (!childId) {
+        return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+      }
+      const live = buildLiveActivityForChild(childId);
+      const { entries, summary } = activityTracker!.getActivityFeed(childId, { limit: 10 });
+      return { ok: true, childId, live, entries, summary };
+    }
+  );
+
+  server.get<{
+    Querystring: { childId?: string; profileId?: string; category?: string; limit?: string; search?: string };
+  }>(`${prefix}/activity/log`, async (req, reply) => {
+    if (!allowParent(req, reply)) return;
+    const childId = resolveChild(req.query?.childId ?? req.query?.profileId);
+    if (!childId) {
+      return reply.code(404).send({ ok: false, error: 'Unknown explorer' });
+    }
+    const live = buildLiveActivityForChild(childId);
+    const limit = req.query?.limit !== undefined ? Number(req.query.limit) : 100;
+    const { entries, summary } = activityTracker!.getActivityFeed(childId, {
+      category: typeof req.query?.category === 'string' ? req.query.category : undefined,
+      limit: Number.isFinite(limit) ? limit : 100,
+      search: typeof req.query?.search === 'string' ? req.query.search : undefined,
+    });
+    return { ok: true, childId, live, entries, summary };
+  });
+
+  server.get(`${prefix}/activity/snapshot.png`, async (req, reply) => {
+    if (!allowParent(req, reply, true)) return;
+    const png = await captureParentPeekSnapshot();
+    if (!png) {
+      return reply.code(404).send({ ok: false, error: 'Live screen snapshot is unavailable' });
+    }
+    reply.header('Content-Type', 'image/png');
+    reply.header('Cache-Control', 'no-store');
+    return reply.send(png);
+  });
+}
+
+mountParentPrintersAndActivityRoutes(kidServer, '/api/kid/parent', true);
+mountParentPrintersAndActivityRoutes(adminServer, '/api/admin', false);
 
 function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {
   reply.header(

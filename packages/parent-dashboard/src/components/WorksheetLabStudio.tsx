@@ -36,7 +36,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import type { DashboardChild } from '../api';
+import { printWorksheetToCups, type DashboardChild } from '../api';
 import { readFileAsBase64 } from '../utils/curriculum-api';
 import {
   cloneAdminWorksheet,
@@ -159,6 +159,7 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
 
   // Step 3: Deliver & Saved Shelf
   const [delivering, setDelivering] = useState<string | null>(null);
+  const [printingCups, setPrintingCups] = useState<'sheet' | 'key' | null>(null);
   const [savedList, setSavedList] = useState<WorksheetAdminDetail[]>([]);
   const [cloneTargets, setCloneTargets] = useState<Record<string, string>>({});
   const [cloningId, setCloningId] = useState<string | null>(null);
@@ -429,6 +430,27 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
       onToast('error', err instanceof Error ? err.message : 'Delivery failed');
     } finally {
       setDelivering(null);
+    }
+  };
+
+  const handleSendToCupsPrinter = async (
+    targetDetail: WorksheetAdminDetail,
+    includeKey: boolean
+  ) => {
+    const ws = targetDetail.worksheet;
+    setPrintingCups(includeKey ? 'key' : 'sheet');
+    try {
+      const res = await printWorksheetToCups(ws.id, { includeKey });
+      onToast(
+        'success',
+        `Sent "${ws.title}"${includeKey ? ' + Key' : ''} to ${res.printer}${
+          res.jobId ? ` (Job ${res.jobId})` : ''
+        }.`
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not send to printer');
+    } finally {
+      setPrintingCups(null);
     }
   };
 
@@ -793,6 +815,31 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
               <div className="edu-deliver-secondary-row">
                 <button
                   type="button"
+                  className="ts09-tactile-btn ts09-btn-surface"
+                  data-testid="send-to-cups-printer-btn"
+                  disabled={!connected || refining || printingCups !== null}
+                  onClick={() => void handleSendToCupsPrinter(activeDetail, false)}
+                >
+                  <Printer size={16} />
+                  <span>
+                    {printingCups === 'sheet' ? 'Sending to Printer…' : 'Send to Printer'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-outline"
+                  data-testid="send-to-cups-printer-key-btn"
+                  disabled={!connected || refining || printingCups !== null}
+                  onClick={() => void handleSendToCupsPrinter(activeDetail, true)}
+                >
+                  <Printer size={16} />
+                  <span>{printingCups === 'key' ? 'Sending + Key…' : 'Send + Key'}</span>
+                </button>
+              </div>
+
+              <div className="edu-deliver-secondary-row">
+                <button
+                  type="button"
                   className="ts09-tactile-btn ts09-btn-outline"
                   data-testid="deliver-print-pdf-btn"
                   disabled={!connected || refining || delivering !== null}
@@ -904,6 +951,31 @@ export const WorksheetLabStudio: React.FC<WorksheetLabStudioProps> = ({
                     : 'Queue for Tomorrow'}
                 </span>
               </button>
+
+              <div className="edu-deliver-secondary-row">
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-surface ts09-deliver-btn"
+                  data-testid="send-to-cups-printer-btn"
+                  disabled={!connected || printingCups !== null}
+                  onClick={() => void handleSendToCupsPrinter(activeDetail, false)}
+                >
+                  <Printer size={18} />
+                  <span>
+                    {printingCups === 'sheet' ? 'Sending to Printer…' : 'Send to Printer'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="ts09-tactile-btn ts09-btn-outline ts09-deliver-btn"
+                  data-testid="send-to-cups-printer-key-btn"
+                  disabled={!connected || printingCups !== null}
+                  onClick={() => void handleSendToCupsPrinter(activeDetail, true)}
+                >
+                  <Printer size={18} />
+                  <span>{printingCups === 'key' ? 'Sending + Key…' : 'Send + Key'}</span>
+                </button>
+              </div>
 
               <button
                 type="button"

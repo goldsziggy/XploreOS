@@ -578,6 +578,14 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     gradeBand: z.string().optional(),
     subject: z.string().optional(),
   }),
+  z.object({
+    type: z.literal('CHILD_ACTIVITY_UPDATED'),
+    profileId: z.string(),
+    activeAppSlug: z.string().nullable().optional(),
+    activeAppTitle: z.string().optional(),
+    activeDetail: z.string().nullable().optional(),
+    entryId: z.string().optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -833,4 +841,5 @@ export * from './compass.js';
 export * from './ui-contracts.js';
 export * from './worksheets.js';
 export * from './education-center.js';
+export * from './activity-and-print.js';
 export * from './gateway.js';

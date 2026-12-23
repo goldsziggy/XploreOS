@@ -466,6 +466,61 @@ html.is-resizing .xploreos-window-body iframe {
   color: var(--xplore-titlebar-text);
 }
 
+.xploreos-titlebar-action-btn {
+  margin-left: auto;
+  z-index: 2;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--xplore-titlebar-muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-window.focused .xploreos-titlebar-action-btn {
+  color: var(--xplore-titlebar-text);
+}
+
+.xploreos-titlebar-action-btn:hover,
+.xploreos-titlebar-action-btn:focus-visible {
+  background: rgba(148, 163, 184, 0.22);
+  border-color: var(--xplore-border-strong);
+  color: var(--xplore-titlebar-text);
+  outline: none;
+}
+
+.xploreos-titlebar-action-btn:active {
+  transform: scale(0.92);
+}
+
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn {
+  border-color: rgba(30, 41, 59, 0.25);
+  background: #ffffff;
+  color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn:hover,
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn:focus-visible {
+  background: #fef08a;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn {
+  color: #4b5563;
+}
+
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn:hover,
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn:focus-visible {
+  background: #ffffff;
+  border-color: #9aa2b1;
+  color: #181b20;
+}
+
 .xploreos-traffic-cluster {
   display: flex;
   gap: 8px;
@@ -2771,5 +2826,94 @@ html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================
+   Universal Clean Print Stylesheet (Focused Window Full-Page Ink)
+   ============================================================ */
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  #root,
+  [data-testid='xploreos-desktop-root'] {
+    background: #ffffff !important;
+    color: #111827 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    filter: none !important;
+  }
+
+  .xploreos-menubar,
+  .xploreos-dock,
+  .daily-checklist,
+  .xploreos-desktop-icon,
+  .xploreos-desktop-icons,
+  .xploreos-window-titlebar,
+  .xploreos-titlebar,
+  .xploreos-titlebar-action-btn,
+  .xploreos-snap-ghost,
+  .xploreos-marquee,
+  .xploreos-context-menu,
+  .xploreos-control-center,
+  .xploreos-dictation-hud,
+  .xploreos-hw-osd,
+  [data-resize-handle],
+  [data-testid='xplore-spotlight'],
+  [data-testid='cozy-warm-light-overlay'],
+  .xpv-toolbar,
+  .xpv-thumb-rail,
+  .xpv-scratch-strip,
+  .xpv-copilot-bar,
+  .xpv-toast {
+    display: none !important;
+  }
+
+  .xploreos-window:not([data-print-focus='true']) {
+    display: none !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    transform: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] .xploreos-window-body {
+    overflow: visible !important;
+    height: auto !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    contain: none !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] .xpv-root,
+  .xploreos-window[data-print-focus='true'] .xpv-body,
+  .xploreos-window[data-print-focus='true'] .xpv-stage {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 }

@@ -15,7 +15,9 @@ import {
   type AdminOverview,
   type DashboardChild,
 } from '../api';
+import { ChildActivityLogCard } from './ChildActivityLogCard';
 import { ChildThemeCard } from './ChildThemeCard';
+import { LiveChildActivityCard } from './LiveChildActivityCard';
 import { MasterOverrideBar } from './MasterOverrideBar';
 import type { ToastSender } from './PiggyBankCard';
 import { SystemAccessPanel } from './SystemAccessPanel';
@@ -27,6 +29,7 @@ export interface ScreenTimeWorkspaceProps {
   selectedChildId: string;
   childrenList: DashboardChild[];
   connected: boolean;
+  activityRefreshNonce?: number;
   onSelectChild: (id: string) => void;
   onSelectSegment: (segment: ScreenTimeSegment) => void;
   onRefresh: () => Promise<void>;
@@ -61,6 +64,7 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
   selectedChildId,
   childrenList,
   connected,
+  activityRefreshNonce = 0,
   onSelectChild,
   onSelectSegment,
   onRefresh,
@@ -171,6 +175,15 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
         </div>
       </section>
 
+      {/* Live "Right Now" Child Activity Monitor */}
+      <LiveChildActivityCard
+        childId={selectedChildId || activeChild?.id}
+        child={activeChild}
+        connected={connected}
+        refreshNonce={activityRefreshNonce}
+        onToast={onToast}
+      />
+
       {/* QUICK OVERRIDES 2×2 Squircle Grid (Mock 33 Left) */}
       <section className="gw-v09-section" aria-label="Quick Overrides">
         <h2 className="gw-v09-section-label">QUICK OVERRIDES</h2>
@@ -254,6 +267,14 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
           </button>
         </div>
       </section>
+
+      {/* Chronological Child Activity Log */}
+      <ChildActivityLogCard
+        childId={selectedChildId || activeChild?.id}
+        childName={childName}
+        connected={connected}
+        refreshNonce={activityRefreshNonce}
+      />
 
       {/* TODAY BUDGET & SCHEDULE Glance Card (Mock 33 Left) */}
       <button

@@ -149,6 +149,7 @@ export default function App() {
   >({});
   const [fastTrackWorksheet, setFastTrackWorksheet] = useState<WorksheetAdminDetail | null>(null);
   const [pendingReviewOverride, setPendingReviewOverride] = useState<number | null>(null);
+  const [activityRefreshNonce, setActivityRefreshNonce] = useState(0);
   const [grokbotOnboardingSkipped, setGrokbotOnboardingSkipped] = useState<boolean>(() =>
     loadGrokbotOnboardingSkipped()
   );
@@ -394,6 +395,12 @@ export default function App() {
           if (p.worksheetId) {
             setLiveWorksheetProgress((prev) => ({ ...prev, [p.worksheetId]: p }));
           }
+          setActivityRefreshNonce((n) => n + 1);
+          return;
+        }
+        if (type === 'CHILD_ACTIVITY_UPDATED') {
+          setActivityRefreshNonce((n) => n + 1);
+          setLastUpdated(new Date());
           return;
         }
         if (type) {
@@ -661,6 +668,16 @@ export default function App() {
     },
     [navigateTo, pushToast, tileSummaries, updateGrokbotSessionState]
   );
+
+  const handleOpenActivityLog = useCallback(() => {
+    navigateTo('screen-time', 'live_controls');
+    window.setTimeout(() => {
+      document.getElementById('child-activity-log')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 180);
+  }, [navigateTo]);
 
   const handlePrintRecords = useCallback(() => {
     navigateTo('today-school', 'catalog_compass');
@@ -1048,10 +1065,16 @@ export default function App() {
             pinnedTiles={pinnedTiles}
             loadError={loadError}
             adminPort={adminPort}
+            activeChild={activeChild}
+            selectedChildId={selectedChildId}
+            connected={connected}
+            activityRefreshNonce={activityRefreshNonce}
+            onOpenActivityLog={handleOpenActivityLog}
             onOpenTile={(id, defaultTab) =>
               navigateTo(id, defaultTab ?? DEFAULT_TILE_TABS[id])
             }
             onTogglePin={handleTogglePin}
+            onToast={pushToast}
           />
         ) : (
           <TileWorkspace
@@ -1068,6 +1091,7 @@ export default function App() {
             fastTrackWorksheet={fastTrackWorksheet}
             onboardingSkipped={grokbotOnboardingSkipped}
             connected={connected}
+            activityRefreshNonce={activityRefreshNonce}
             lastUpdated={lastUpdated}
             tls={overview.tls ?? signInTls}
             appearance={appearance}

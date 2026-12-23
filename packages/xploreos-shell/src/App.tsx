@@ -62,6 +62,7 @@ import {
   Pencil,
   Play,
   Presentation,
+  Printer,
   RefreshCw,
   Save,
   Search,
@@ -121,6 +122,7 @@ import {
   fetchDictationState,
   fetchExternalWindows,
   fetchKidMail,
+  fetchKidPrinterStatus,
   fetchPickerProfiles,
   fetchSystemTelemetry,
   focusExternalWindow,
@@ -129,6 +131,7 @@ import {
   launchExternalWindow,
   normalizeDeviceControls,
   postPresence,
+  printKidWorksheet,
   resolveAppEntryUrl,
   resolveLoopbackUrl,
   resumeParentFrozenApp,
@@ -136,6 +139,7 @@ import {
   saveKidDeck,
   saveKidStory,
   selectChildSession,
+  sendKidActivityHeartbeat,
   setFirstParentPin,
   setParentFreeExplore,
   setShellProfileId,
@@ -151,6 +155,7 @@ import {
 import { installShellMacKeymap } from './utils/mac-keymap';
 import { installShellGamepadNav } from './utils/gamepad-nav';
 import { uiSfx } from './utils/sound-fx';
+import { buildKidActivityHeartbeat, type ActiveWorksheetInfo } from './utils/activity-heartbeat';
 import {
   BUILTIN_CURRICULUM_APP_SLUGS,
   CURRICULUM_APP_TITLES,
@@ -614,6 +619,17 @@ export const App: React.FC = () => {
   const [writerFileAction, setWriterFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [slidesFileAction, setSlidesFileAction] = useState<OfficeFileActionCommand | null>(null);
   const [previewTarget, setPreviewTarget] = useState<XplorePreviewTarget | null>(null);
+  const previewTargetRef = useRef<XplorePreviewTarget | null>(previewTarget);
+  previewTargetRef.current = previewTarget;
+  const [activePreviewWorksheet, setActivePreviewWorksheet] = useState<ActiveWorksheetInfo>({
+    id: null,
+    title: null,
+    filled: 0,
+    total: 0,
+  });
+  const activePreviewWorksheetRef = useRef<ActiveWorksheetInfo>(activePreviewWorksheet);
+  activePreviewWorksheetRef.current = activePreviewWorksheet;
+  const lastInteractionAtRef = useRef<number>(Date.now());
   const [previewWindowTitle, setPreviewWindowTitle] = useState<string>('XplorePreview');
   const [previewMenuCommand, setPreviewMenuCommand] = useState<PreviewMenuCommand | null>(null);
   const [previewDictationEvent, setPreviewDictationEvent] = useState<PreviewDictationEvent | null>(null);
@@ -1731,6 +1747,152 @@ export const App: React.FC = () => {
     }, 45_000);
     return () => window.clearInterval(presenceId);
   }, [phase, activeChild?.id, refreshDeskList, syncBootstrap]);
+
+  // Passive interaction timestamp tracker for live child activity idleSeconds (zero re-renders)
+  useEffect(() => {
+    const markInteraction = () => {
+      const now = Date.now();
+      if (now - lastInteractionAtRef.current >= 1000) {
+        lastInteractionAtRef.current = now;
+      }
+    };
+    window.addEventListener('pointerdown', markInteraction, { passive: true });
+    window.addEventListener('keydown', markInteraction, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', markInteraction);
+      window.removeEventListener('keydown', markInteraction);
+    };
+  }, []);
+
+  const openWindowsKey = openWindows.join(',');
+  const emitKidActivityHeartbeat = useCallback(() => {
+    if (phaseRef.current === 'parent') return;
+    if (!activeChildRef.current?.id) return;
+    const eduGrade = educationCenterNavState.selectedGrade
+      ? (EDUCATION_GRADE_LABELS[educationCenterNavState.selectedGrade] ??
+        `Grade ${educationCenterNavState.selectedGrade}`)
+      : null;
+    const eduSubject = educationCenterNavState.selectedSubject
+      ? (EDUCATION_SUBJECT_META[educationCenterNavState.selectedSubject]?.kidLabel ??
+        educationCenterNavState.selectedSubject)
+      : null;
+    const wsInfo: ActiveWorksheetInfo | null =
+      activePreviewWorksheet.id || activePreviewWorksheet.title
+        ? activePreviewWorksheet
+        : previewTarget?.worksheetId
+          ? { id: previewTarget.worksheetId, title: previewTarget.title ?? null, filled: 0, total: 0 }
+          : null;
+    const idleSeconds = Math.max(0, Math.floor((Date.now() - lastInteractionAtRef.current) / 1000));
+    const payload = buildKidActivityHeartbeat({
+      phase: phaseRef.current,
+      focusedWindow,
+      openWindows,
+      activeGame: activeGame ? { slug: activeGame.slug, title: activeGame.title } : null,
+      aiDisplayName,
+      writerWindowTitle,
+      slidesWindowTitle,
+      gamesWindowTitle,
+      finderFolder,
+      educationCenterGrade: eduGrade,
+      educationCenterSubject: eduSubject,
+      activeWorksheet: wsInfo,
+      previewWindowTitle,
+      curriculumTitles: CURRICULUM_APP_TITLES,
+      idleSeconds,
+    });
+    void sendKidActivityHeartbeat(payload);
+  }, [
+    activeGame,
+    activePreviewWorksheet,
+    aiDisplayName,
+    educationCenterNavState.selectedGrade,
+    educationCenterNavState.selectedSubject,
+    finderFolder,
+    focusedWindow,
+    gamesWindowTitle,
+    openWindows,
+    previewTarget?.title,
+    previewTarget?.worksheetId,
+    previewWindowTitle,
+    slidesWindowTitle,
+    writerWindowTitle,
+  ]);
+  const emitKidActivityHeartbeatRef = useRef(emitKidActivityHeartbeat);
+  emitKidActivityHeartbeatRef.current = emitKidActivityHeartbeat;
+
+  // Send immediate (lightly debounced) heartbeat on surface/window/worksheet/game transitions
+  useEffect(() => {
+    if (phase === 'parent' || !activeChild?.id) return;
+    const timer = window.setTimeout(() => {
+      emitKidActivityHeartbeatRef.current();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [
+    phase,
+    activeChild?.id,
+    focusedWindow,
+    openWindowsKey,
+    activeGame?.slug,
+    activeGame?.title,
+    activePreviewWorksheet.id,
+    activePreviewWorksheet.title,
+    activePreviewWorksheet.filled,
+    activePreviewWorksheet.total,
+    previewTarget?.worksheetId,
+    educationCenterNavState.selectedGrade,
+    educationCenterNavState.selectedSubject,
+    writerWindowTitle,
+    slidesWindowTitle,
+    gamesWindowTitle,
+    finderFolder,
+  ]);
+
+  // Lightweight 15-second live activity heartbeat while a child profile is signed in
+  useEffect(() => {
+    if (phase !== 'desk' || !activeChild?.id) return;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      emitKidActivityHeartbeatRef.current();
+    }, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, [phase, activeChild?.id]);
+
+  // Unified Kid Desktop Print Handler (direct CUPS worksheet print with clean window.print() fallback)
+  const handleUnifiedPrint = useCallback(
+    async (explicitWindowId?: AppWindowId | null) => {
+      uiSfx.clickThunk();
+      setShowFileMenu(false);
+      setShowSystemMenu(false);
+      setActivePreviewMenu(null);
+      setActiveEducationMenu(null);
+      const targetWin = explicitWindowId !== undefined ? explicitWindowId : focusedWindowRef.current;
+
+      if (targetWin === 'xplore-preview') {
+        const wsId = activePreviewWorksheetRef.current.id ?? previewTargetRef.current?.worksheetId ?? null;
+        if (wsId) {
+          const status = await fetchKidPrinterStatus();
+          if (status.ready) {
+            const res = await printKidWorksheet(wsId);
+            if (res.ok) {
+              const printerName = res.printer || status.defaultPrinter || 'printer';
+              showToast(`Sent to ${printerName}!`, 3200);
+              return;
+            }
+          }
+        }
+      }
+
+      document.querySelectorAll('.xploreos-window[data-print-focus="true"]').forEach((el) => {
+        el.removeAttribute('data-print-focus');
+      });
+      if (targetWin) {
+        const winEl = document.querySelector(`.xploreos-window[data-window-id="${targetWin}"]`);
+        winEl?.setAttribute('data-print-focus', 'true');
+      }
+      window.print();
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     const onVisibility = () => {
@@ -2863,6 +3025,14 @@ export const App: React.FC = () => {
         return;
       }
 
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+        if (phaseRef.current === 'desk') {
+          e.preventDefault();
+          void handleUnifiedPrint();
+          return;
+        }
+      }
+
       if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && focusedWindow) {
         const lower = e.key.toLowerCase();
         if (lower === 'w') {
@@ -2927,6 +3097,7 @@ export const App: React.FC = () => {
     confirmSwitcherEntry,
     desktopIcons,
     focusedWindow,
+    handleUnifiedPrint,
     minimizeWindow,
     selectedDesktopIcons,
     switcherEntries,
@@ -3653,6 +3824,7 @@ export const App: React.FC = () => {
         onClose={() => closeWindow(id)}
         onMinimize={() => minimizeWindow(id)}
         onSnapOrMaximize={handleWindowSnapOrMaximize}
+        onPrint={() => void handleUnifiedPrint(id)}
       >
         <Suspense fallback={<WindowLazyFallback />}>
           <CurriculumComponent
@@ -3930,6 +4102,21 @@ export const App: React.FC = () => {
                   <FolderOpen size={14} /> Open from Finder…
                 </span>
                 <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘O</span>
+              </button>
+              <div className="xploreos-context-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                data-testid="menubar-file-print"
+                className="xploreos-context-item"
+                onClick={() => {
+                  void handleUnifiedPrint();
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
+                  <Printer size={14} /> Print…
+                </span>
+                <span style={{ marginLeft: 'auto', opacity: 0.65, fontSize: 11.5, fontFamily: 'var(--xplore-font-mono)' }}>⌘P</span>
               </button>
 
               {(focusedWindow === 'writer' || focusedWindow === 'slides') && (
@@ -4613,6 +4800,20 @@ export const App: React.FC = () => {
           })
         )}
 
+        {/* Always-accessible 1-click Print button in Top Menu Bar */}
+        <button
+          type="button"
+          data-testid="menubar-print-btn"
+          className="xploreos-menu-item"
+          title="Print current window (⌘P)"
+          onClick={() => {
+            void handleUnifiedPrint();
+          }}
+        >
+          <Printer size={14} />
+          <span>Print</span>
+        </button>
+
         {/* Right Telemetry Cluster (Mock 14) */}
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
           {frozenSession && frozenOverlayMinimized && (
@@ -4979,6 +5180,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('apps')}
           onMinimize={() => minimizeWindow('apps')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('apps')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <AppsLauncher
@@ -5016,6 +5218,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('games')}
           onMinimize={() => minimizeWindow('games')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('games')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <GamesLibrary
@@ -5058,6 +5261,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('grokbot')}
           onMinimize={() => minimizeWindow('grokbot')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('grokbot')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <GrokbotPal
@@ -5097,6 +5301,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('writer')}
           onMinimize={() => minimizeWindow('writer')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('writer')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <StoryWriter
@@ -5140,6 +5345,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('slides')}
           onMinimize={() => minimizeWindow('slides')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('slides')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <SlideStudio
@@ -5180,6 +5386,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('education-center')}
           onMinimize={() => minimizeWindow('education-center')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('education-center')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <EducationCenter
@@ -5230,6 +5437,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('xplore-preview')}
           onMinimize={() => minimizeWindow('xplore-preview')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('xplore-preview')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <XplorePreview
@@ -5245,6 +5453,7 @@ export const App: React.FC = () => {
               mcpCommand={mcpCommands['xplore-preview'] ?? null}
               mcpLive={mcpLive}
               onTitleChange={setPreviewWindowTitle}
+              onActiveWorksheetChange={setActivePreviewWorksheet}
               onOpenFinder={(folder) => openFinderAt(folder ?? 'School')}
               onOpenEducationCenter={handleOpenEducationCenter}
               onWorksheetUpdated={() => {
@@ -5280,6 +5489,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('finder')}
           onMinimize={() => minimizeWindow('finder')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('finder')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <XploreFinder
@@ -5317,6 +5527,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('mail')}
           onMinimize={() => minimizeWindow('mail')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('mail')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <ClubhouseMail
@@ -5361,6 +5572,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('active-game')}
           onMinimize={() => minimizeWindow('active-game')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('active-game')}
         >
           {activeGameEntryUrl ? (
             <iframe
@@ -5441,6 +5653,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('telemetry')}
           onMinimize={() => minimizeWindow('telemetry')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('telemetry')}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <section className="xploreos-about-hero" data-testid="about-xploreos-card">
@@ -5527,6 +5740,7 @@ export const App: React.FC = () => {
           onClose={() => closeWindow('personalize')}
           onMinimize={() => minimizeWindow('personalize')}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
+          onPrint={() => void handleUnifiedPrint('personalize')}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <PersonalizePanel

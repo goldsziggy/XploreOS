@@ -228,6 +228,14 @@ export interface CurriculumMcpDeps {
   fixtureRoots?: string[];
   /** Optional fillable PDF worksheet service for Plane B parent tools (`worksheet.*`). */
   worksheetService?: WorksheetStoreService;
+  /** Optional activity tracker hook fired after each allowed Kid Tutor MCP tool call. */
+  onKidTutorInvoked?: (ev: {
+    profileId: string;
+    appSlug: string;
+    toolName: string;
+    summary: string;
+    mode: 'live' | 'offline_deterministic';
+  }) => void;
 }
 
 export interface KidAskInput {
@@ -656,6 +664,17 @@ export class CurriculumMcpHost {
       mirror?.(input.profileId, `${compactTag} ${spokenHint}`);
     } catch {
       // Never block kid tutoring if transcript mirror is unavailable.
+    }
+    try {
+      this.deps.onKidTutorInvoked?.({
+        profileId: input.profileId,
+        appSlug,
+        toolName,
+        summary: spokenHint,
+        mode,
+      });
+    } catch {
+      // Never block kid tutoring if activity logging fails.
     }
 
     return {

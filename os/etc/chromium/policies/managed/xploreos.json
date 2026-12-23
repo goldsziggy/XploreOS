@@ -13,7 +13,7 @@
   ],
   "DeveloperToolsAvailability": 2,
   "DownloadRestrictions": 3,
-  "PrintingEnabled": false,
+  "PrintingEnabled": true,
   "BrowserSignin": 0,
   "SyncDisabled": true,
   "ExtensionInstallBlocklist": [

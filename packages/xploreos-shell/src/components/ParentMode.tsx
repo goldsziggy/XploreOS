@@ -26,6 +26,8 @@ import {
   type AgeTheme,
   type CanonicalFollowUpMode,
   type ChildAcademicPlan,
+  type ChildActivityCategory,
+  type ChildActivityFeedResponse,
   type ChildGradeCuration,
   type CompassAiConfig,
   type CompassQuickRuleId,
@@ -43,6 +45,7 @@ import {
   type GrokbotSessionStatus,
   type GrokbotTestPromptResult,
   type MailContact,
+  type PrintersStatus,
   type SkillPackManifest,
   type SkillPackModuleSpec,
   type SubjectCompassCuration,
@@ -62,6 +65,8 @@ import {
   type WorksheetVisualScaffoldChoice,
 } from '@xploreos/shared';
 import {
+  Activity,
+  AppWindow,
   ArrowLeft,
   BatteryCharging,
   Bluetooth,
@@ -954,6 +959,33 @@ const PARENT_MODE_STYLES = `
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+@media print {
+  .pm-root {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .pm-topbar,
+  .pm-seg-header {
+    display: none !important;
+  }
+  .pm-main {
+    max-width: 100% !important;
+    padding: 0 !important;
+  }
+  .pm-panel,
+  .pm-subcard,
+  .pm-strip,
+  .pm-tile,
+  .pm-box-btn {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
 }
 `;
 
@@ -2000,12 +2032,21 @@ export const ParentMode: React.FC<{
   const [gamepadsState, setGamepadsState] = useState<GamepadsState | null>(null);
   const [gamepadsBusy, setGamepadsBusy] = useState(false);
 
-  // Mac & Tailscale: Thermal, Controls, Wi-Fi, Logs
+  // Mac & Tailscale: Thermal, Controls, Wi-Fi, Logs, Printers
   const [thermalOverride, setThermalOverride] = useState<ThermalTelemetry | null>(null);
   const [telemetryFallback, setTelemetryFallback] = useState<SystemTelemetry | null>(null);
   const [controlsFallback, setControlsFallback] = useState<DeviceControlsState | null>(null);
   const [thermalBusy, setThermalBusy] = useState<ThermalProfile | null>(null);
   const [systemLogs, setSystemLogs] = useState<Array<{ id: string; timestamp: string; source: string; level: string; message: string }>>([]);
+  const [printersStatus, setPrintersStatus] = useState<PrintersStatus | null>(null);
+  const [printersBusy, setPrintersBusy] = useState<string | null>(null);
+
+  // Screen Time: Live "Right Now" + Chronological Activity Log
+  const [activityFeed, setActivityFeed] = useState<ChildActivityFeedResponse | null>(null);
+  const [activityFilter, setActivityFilter] = useState<
+    'all' | 'apps_games' | 'school_practice' | 'compass' | 'desk_art' | 'coins_print'
+  >('all');
+  const [activityLoading, setActivityLoading] = useState(false);
 
   // Wi-Fi manager state
   const [wifiNetworks, setWifiNetworks] = useState<WifiNetwork[]>([]);
@@ -2227,11 +2268,52 @@ export const ParentMode: React.FC<{
   const primaryFanRpm = effectiveThermal.fanRpms[0] ?? effectiveTelemetry?.fanRpm ?? null;
   const liveCpuTempC = effectiveThermal.cpuTempC ?? effectiveTelemetry?.cpuTempC ?? null;
 
+  const loadPrinters = useCallback(async () => {
+    const res = await parentJson(token, '/api/kid/parent/printers', 'GET');
+    if (res.ok) {
+      const src =
+        res.json.status && typeof res.json.status === 'object'
+          ? (res.json.status as Record<string, unknown>)
+          : res.json;
+      setPrintersStatus({
+        cupsActive: Boolean(src.cupsActive ?? false),
+        defaultPrinter: typeof src.defaultPrinter === 'string' ? src.defaultPrinter : null,
+        printers: Array.isArray(src.printers) ? (src.printers as PrintersStatus['printers']) : [],
+        discovered: Array.isArray(src.discovered) ? (src.discovered as PrintersStatus['discovered']) : [],
+        driversReady: Array.isArray(src.driversReady) ? (src.driversReady as string[]) : [],
+        mode: src.mode === 'linux' ? 'linux' : 'mock',
+        checkedAt: typeof src.checkedAt === 'string' ? src.checkedAt : new Date().toISOString(),
+      });
+    }
+  }, [token]);
+
+  const loadChildActivity = useCallback(
+    async (childId?: string) => {
+      if (!childId) return;
+      setActivityLoading(true);
+      try {
+        const res = await parentJson(
+          token,
+          `/api/kid/parent/activity/log?childId=${encodeURIComponent(childId)}&limit=50`,
+          'GET'
+        );
+        if (res.ok && res.json.live && typeof res.json.live === 'object') {
+          setActivityFeed(res.json as unknown as ChildActivityFeedResponse);
+        }
+      } finally {
+        setActivityLoading(false);
+      }
+    },
+    [token]
+  );
+
   // Load workspace-specific live data on entry
   useEffect(() => {
     if (activeTile === 'ask-compass' || activeTile === 'ask-sparky') {
       setConfirmClearTranscript(false);
       void loadGrokbotCatalog(child?.id);
+    } else if (activeTile === 'screen-time' && child?.id) {
+      void loadChildActivity(child.id);
     } else if (activeTile === 'theme-keys') {
       void fetchGamepads(false).then((res) => {
         if (res.ok && res.gamepads) setGamepadsState(res.gamepads);
@@ -2249,13 +2331,23 @@ export const ParentMode: React.FC<{
         }
       });
     } else if (activeTile === 'mac-tailscale') {
+      void loadPrinters();
       void parentJson(token, '/api/kid/parent/logs', 'GET').then((res) => {
         if (res.ok && Array.isArray(res.json.logs)) {
           setSystemLogs(res.json.logs as typeof systemLogs);
         }
       });
     }
-  }, [activeTile, child?.id, loadGrokbotCatalog, token]);
+  }, [activeTile, child?.id, loadChildActivity, loadGrokbotCatalog, loadPrinters, token]);
+
+  // Refresh live activity every 15s while viewing Screen Time
+  useEffect(() => {
+    if (activeTile !== 'screen-time' || !child?.id) return;
+    const id = window.setInterval(() => {
+      void loadChildActivity(child.id);
+    }, 15_000);
+    return () => window.clearInterval(id);
+  }, [activeTile, child?.id, loadChildActivity]);
 
   // Poll Grokbot session every 3s while local_display sign-in is open on this Mac
   useEffect(() => {
@@ -3272,16 +3364,31 @@ export const ParentMode: React.FC<{
             </button>
           </div>
 
-          <button
-            type="button"
-            data-testid="parent-lock-close-btn"
-            className="xploreos-pill-btn"
-            style={{ fontSize: 13, fontWeight: 700 }}
-            onClick={onClose}
-          >
-            <Lock size={14} />
-            Lock &amp; Return to Kid Desktop
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              data-testid="parentmode-print-btn"
+              className="xploreos-pill-btn"
+              style={{ fontSize: 13, fontWeight: 700, minHeight: 44 }}
+              aria-label="Print this page"
+              title="Print this page"
+              onClick={() => window.print()}
+            >
+              <Printer size={14} />
+              Print
+            </button>
+
+            <button
+              type="button"
+              data-testid="parent-lock-close-btn"
+              className="xploreos-pill-btn"
+              style={{ fontSize: 13, fontWeight: 700, minHeight: 44 }}
+              onClick={onClose}
+            >
+              <Lock size={14} />
+              Lock &amp; Return to Kid Desktop
+            </button>
+          </div>
         </div>
       </header>
 
@@ -5665,6 +5772,166 @@ export const ParentMode: React.FC<{
                     </div>
                   </div>
 
+                  {/* Live "Right Now" + Chronological Activity Log */}
+                  <div
+                    className="pm-subcard"
+                    data-testid="parentmode-activity-log-card"
+                    style={{ gap: 12 }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Activity size={16} color="#10B981" />
+                        <strong style={{ fontSize: 14.5 }}>
+                          Right Now: {activityFeed?.live?.activeAppTitle ?? (frozenSession?.frozen ? frozenSession.appTitle : 'Desktop')}
+                        </strong>
+                        <span
+                          style={{
+                            ...tonePillStyle(
+                              activityFeed?.live?.online && activityFeed.live.activeSurface !== 'idle'
+                                ? 'ok'
+                                : 'warn'
+                            ),
+                            fontSize: 11,
+                            fontWeight: 700,
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                          }}
+                        >
+                          {activityFeed?.live?.online && activityFeed.live.activeSurface !== 'idle'
+                            ? 'Active Now'
+                            : activityFeed?.live
+                              ? `Idle ${Math.max(1, Math.floor(activityFeed.live.idleSeconds / 60))}m`
+                              : 'Monitoring'}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="xploreos-pill-btn"
+                          style={{ fontSize: 12, padding: '5px 10px' }}
+                          disabled={activityLoading}
+                          onClick={() => void loadChildActivity(child.id)}
+                        >
+                          <RefreshCw size={12} />
+                          {activityLoading ? 'Refreshing…' : 'Refresh'}
+                        </button>
+                        <button
+                          type="button"
+                          className="xploreos-pill-btn"
+                          style={{ fontSize: 12, padding: '5px 10px' }}
+                          onClick={() => window.print()}
+                        >
+                          <Printer size={12} />
+                          Print Log
+                        </button>
+                      </div>
+                    </div>
+
+                    {activityFeed?.live?.activeDetail ? (
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        {activityFeed.live.activeDetail}
+                      </div>
+                    ) : null}
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      <span style={{ ...tonePillStyle('neutral'), fontSize: 11.5, padding: '3px 9px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <AppWindow size={12} />
+                        {activityFeed?.live?.openWindowsCount ?? 0} open windows
+                      </span>
+                      <span style={{ ...tonePillStyle('neutral'), fontSize: 11.5, padding: '3px 9px', borderRadius: 999 }}>
+                        {activityFeed?.summary?.totalToday ?? 0} activities today
+                      </span>
+                      <span style={{ ...tonePillStyle('neutral'), fontSize: 11.5, padding: '3px 9px', borderRadius: 999 }}>
+                        {activityFeed?.summary?.worksheetsToday ?? 0} worksheets
+                      </span>
+                      <span style={{ ...tonePillStyle('neutral'), fontSize: 11.5, padding: '3px 9px', borderRadius: 999 }}>
+                        {activityFeed?.summary?.compassPromptsToday ?? 0} Compass asks
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'apps_games', label: 'Apps & Games' },
+                          { id: 'school_practice', label: 'School & Practice' },
+                          { id: 'compass', label: 'Compass AI' },
+                          { id: 'desk_art', label: 'Desk & Art' },
+                          { id: 'coins_print', label: 'Coins & Print' },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          className={`pm-child-pill ${activityFilter === chip.id ? 'active' : ''}`}
+                          style={{ minHeight: 38, fontSize: 12 }}
+                          onClick={() => setActivityFilter(chip.id)}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(() => {
+                      const filterCategories: Record<
+                        typeof activityFilter,
+                        readonly ChildActivityCategory[] | null
+                      > = {
+                        all: null,
+                        apps_games: ['app', 'game'],
+                        school_practice: ['worksheet', 'practice'],
+                        compass: ['compass'],
+                        desk_art: ['desk'],
+                        coins_print: ['coins', 'print'],
+                      };
+                      const allowed = filterCategories[activityFilter];
+                      const rows = (activityFeed?.entries ?? []).filter((e) =>
+                        allowed ? allowed.includes(e.category) : true
+                      );
+                      if (rows.length === 0) {
+                        return (
+                          <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)', padding: '6px 2px' }}>
+                            No chronological activity recorded in this category yet.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280, overflowY: 'auto' }}>
+                          {rows.slice(0, 30).map((entry) => (
+                            <div
+                              key={entry.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                padding: '8px 10px',
+                                borderRadius: 10,
+                                background: 'var(--xplore-surface-input, #171E2B)',
+                                border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.08))',
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700 }}>{entry.title}</div>
+                                {entry.detail ? (
+                                  <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)', marginTop: 2 }}>
+                                    {entry.detail}
+                                  </div>
+                                ) : null}
+                              </div>
+                              <span
+                                className="pm-mono"
+                                style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)', flexShrink: 0 }}
+                              >
+                                {formatShortTime(entry.createdAt)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
                   {/* Today Budget & Schedule Summary */}
                   <div className="pm-subcard" style={{ gap: 4 }}>
                     <div className="pm-section-kicker">Today Budget &amp; Schedule</div>
@@ -6678,6 +6945,248 @@ export const ParentMode: React.FC<{
                             </button>
                           );
                         })}
+                      </div>
+                    </div>
+
+                    {/* Printers & Drivers Card */}
+                    <div
+                      className="pm-subcard"
+                      data-testid="parentmode-printers-card"
+                      style={{ gap: 10 }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Printer size={17} color="var(--xplore-accent-cyan, #38BDF8)" />
+                          <strong style={{ fontSize: 14.5 }}>Printers &amp; Drivers</strong>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span
+                            style={{
+                              ...tonePillStyle(printersStatus?.cupsActive ? 'ok' : 'warn'),
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              padding: '2px 9px',
+                              borderRadius: 999,
+                            }}
+                          >
+                            {printersStatus?.cupsActive ? 'CUPS Active' : 'Stopped'}
+                          </span>
+                          <button
+                            type="button"
+                            className="pm-icon-btn"
+                            aria-label="Refresh printers"
+                            onClick={() => void loadPrinters()}
+                          >
+                            <RefreshCw size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {(printersStatus?.driversReady && printersStatus.driversReady.length > 0
+                          ? printersStatus.driversReady
+                          : ['IPP Everywhere', 'Gutenprint', 'HPLIP', 'Brother brlaser', 'IPP-USB']
+                        ).map((drv) => (
+                          <span
+                            key={drv}
+                            style={{
+                              ...tonePillStyle('neutral'),
+                              fontSize: 11,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <CheckCircle2 size={11} color="#10B981" />
+                            {drv}
+                          </span>
+                        ))}
+                      </div>
+
+                      {printersStatus && printersStatus.printers.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {printersStatus.printers.map((p) => {
+                            const isDef = p.isDefault || printersStatus.defaultPrinter === p.name;
+                            return (
+                              <div
+                                key={p.name}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  border: isDef
+                                    ? '1px solid rgba(16, 185, 129, 0.45)'
+                                    : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                }}
+                              >
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: 13 }}>{p.name}</strong>
+                                    {isDef ? (
+                                      <span style={{ ...tonePillStyle('ok'), fontSize: 10.5, fontWeight: 700, padding: '1px 7px', borderRadius: 999 }}>
+                                        Default
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                  {p.description || p.uri ? (
+                                    <div className="pm-mono" style={{ fontSize: 11, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                      {p.description || p.uri}
+                                    </div>
+                                  ) : null}
+                                </div>
+                                {!isDef ? (
+                                  <button
+                                    type="button"
+                                    disabled={printersBusy !== null}
+                                    className="xploreos-pill-btn"
+                                    style={{ fontSize: 11.5, padding: '5px 10px' }}
+                                    onClick={() => {
+                                      setPrintersBusy(`def:${p.name}`);
+                                      void parentJson(token, '/api/kid/parent/printers/default', 'POST', {
+                                        name: p.name,
+                                      })
+                                        .then((res) => {
+                                          if (res.ok) {
+                                            setStatusNote(`${p.name} set as default printer.`);
+                                            void loadPrinters();
+                                          } else {
+                                            setError(res.error ?? 'Failed to set default printer');
+                                          }
+                                        })
+                                        .finally(() => setPrintersBusy(null));
+                                    }}
+                                  >
+                                    Set Default
+                                  </button>
+                                ) : null}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          No CUPS printers configured yet. Click Auto-Setup Printer to add LAN/USB printers.
+                        </div>
+                      )}
+
+                      {printersStatus && printersStatus.discovered.length > 0 ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div className="pm-section-kicker">Discovered Printers</div>
+                          {printersStatus.discovered.map((d) => (
+                            <div
+                              key={d.uri}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 8,
+                                padding: '8px 10px',
+                                borderRadius: 10,
+                                background: 'var(--xplore-surface-input, #171E2B)',
+                                border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                              }}
+                            >
+                              <div style={{ minWidth: 0 }}>
+                                <strong style={{ fontSize: 12.5 }}>{d.label}</strong>
+                                <div className="pm-mono" style={{ fontSize: 10.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                  {d.uri}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={printersBusy !== null}
+                                className="xploreos-pill-btn xploreos-pill-green"
+                                style={{ fontSize: 11.5, padding: '5px 10px' }}
+                                onClick={() => {
+                                  setPrintersBusy(`add:${d.uri}`);
+                                  void parentJson(token, '/api/kid/parent/printers/setup', 'POST', {
+                                    uri: d.uri,
+                                    name: d.suggestedName,
+                                  })
+                                    .then((res) => {
+                                      if (res.ok) {
+                                        setStatusNote(`Configured printer ${d.label}.`);
+                                        void loadPrinters();
+                                      } else {
+                                        setError(res.error ?? 'Failed to add printer');
+                                      }
+                                    })
+                                    .finally(() => setPrintersBusy(null));
+                                }}
+                              >
+                                <Plus size={12} /> Add Printer
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      <div className="pm-box-grid-2">
+                        <button
+                          type="button"
+                          data-testid="parentmode-printers-autosetup-btn"
+                          disabled={printersBusy !== null}
+                          className="xploreos-pill-btn xploreos-pill-green"
+                          style={{ minHeight: 44, justifyContent: 'center' }}
+                          onClick={() => {
+                            setPrintersBusy('auto');
+                            void parentJson(token, '/api/kid/parent/printers/setup', 'POST', {})
+                              .then((res) => {
+                                if (res.ok) {
+                                  const configured = Array.isArray(res.json.configured)
+                                    ? (res.json.configured as string[])
+                                    : [];
+                                  setStatusNote(
+                                    configured.length > 0
+                                      ? `Configured ${configured.join(', ')}.`
+                                      : 'Printer auto-setup complete.'
+                                  );
+                                  void loadPrinters();
+                                } else {
+                                  setError(res.error ?? 'Printer auto-setup failed');
+                                }
+                              })
+                              .finally(() => setPrintersBusy(null));
+                          }}
+                        >
+                          <Sparkles size={14} />
+                          {printersBusy === 'auto' ? 'Scanning…' : 'Auto-Setup Printer'}
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="parentmode-printers-testpage-btn"
+                          disabled={printersBusy !== null || !printersStatus?.printers.length}
+                          className="xploreos-pill-btn"
+                          style={{ minHeight: 44, justifyContent: 'center' }}
+                          onClick={() => {
+                            setPrintersBusy('test');
+                            void parentJson(token, '/api/kid/parent/printers/test-page', 'POST', {
+                              ...(printersStatus?.defaultPrinter
+                                ? { printer: printersStatus.defaultPrinter }
+                                : {}),
+                            })
+                              .then((res) => {
+                                if (res.ok) {
+                                  setStatusNote(
+                                    `Test page queued on ${String(res.json.printer ?? 'default printer')}.`
+                                  );
+                                } else {
+                                  setError(res.error ?? 'Could not print test page');
+                                }
+                              })
+                              .finally(() => setPrintersBusy(null));
+                          }}
+                        >
+                          <Wrench size={14} />
+                          {printersBusy === 'test' ? 'Sending…' : 'Print Test Page'}
+                        </button>
                       </div>
                     </div>
 

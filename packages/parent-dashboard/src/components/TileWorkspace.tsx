@@ -45,6 +45,7 @@ interface TileWorkspaceProps {
   fastTrackWorksheet?: WorksheetAdminDetail | null;
   onboardingSkipped?: boolean;
   connected: boolean;
+  activityRefreshNonce?: number;
   lastUpdated: Date | null;
   tls?: DeviceTlsInfo;
   appearance: AppearancePreference;
@@ -80,6 +81,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
   fastTrackWorksheet,
   onboardingSkipped = false,
   connected,
+  activityRefreshNonce = 0,
   lastUpdated,
   tls,
   appearance,
@@ -252,6 +254,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
             selectedChildId={selectedChildId}
             childrenList={childrenList}
             connected={connected}
+            activityRefreshNonce={activityRefreshNonce}
             onSelectChild={onSelectChild}
             onSelectSegment={(segment) => onSelectTab(segment)}
             onRefresh={onRefresh}

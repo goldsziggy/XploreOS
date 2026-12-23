@@ -1578,8 +1578,31 @@
 }
 
 @media print {
-  .ts09-records-print-mount {
+  body.printing-records .ts09-records-print-mount {
     display: block !important;
+  }
+  .ts09-drawer-backdrop,
+  .ts09-tweak-bar {
+    display: none !important;
+  }
+  .ts09-card,
+  .ts09-queue-row,
+  .ts09-review-detail-drawer {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border: 1px solid #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  .ts09-review-filename,
+  .ts09-queue-title,
+  .ts09-post-approval-headline {
+    color: #000000 !important;
+  }
+  .ts09-kicker,
+  .ts09-mono-muted,
+  .ts09-empty-muted {
+    color: #334155 !important;
   }
 }
 

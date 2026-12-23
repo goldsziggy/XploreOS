@@ -23,6 +23,7 @@ import {
 } from '@xploreos/shared';
 import type { SqlDb } from './screen-time.js';
 import type { ChrootedDeskFs } from './desk-fs.js';
+import type { ActivityTrackerService } from './activity-tracker.js';
 import {
   getWorksheetAdminDetail,
   getWorksheetByDeskPath,
@@ -44,6 +45,7 @@ export interface WorksheetRouteDeps {
   deskFs: ChrootedDeskFs;
   worksheetService: WorksheetStoreService;
   curriculumMcp?: CurriculumMcpHost;
+  activityTracker?: ActivityTrackerService;
   sessionChild: () => string;
   isChild: (id: string) => boolean;
   requireParent: (req: FastifyRequest, reply: FastifyReply, allowQueryToken?: boolean) => boolean;
@@ -232,6 +234,19 @@ export function registerWorksheetRoutes(deps: WorksheetRouteDeps): void {
       });
       if (!res) {
         return reply.code(404).send({ ok: false, error: 'Worksheet not found' });
+      }
+      try {
+        deps.activityTracker?.recordEvent({
+          childId,
+          category: 'worksheet',
+          action: 'worksheet_submitted',
+          title: `Submitted ${res.worksheet.title}`,
+          detail: `${res.worksheet.subject} · Grade ${res.worksheet.gradeBand}`,
+          appSlug: 'xplore-preview',
+          metadata: { worksheetId: res.worksheet.id, attemptId: res.attemptId },
+        });
+      } catch {
+        // Non-fatal
       }
       // Strictly kid-safe response: ZERO answer keys or expected answers!
       return {

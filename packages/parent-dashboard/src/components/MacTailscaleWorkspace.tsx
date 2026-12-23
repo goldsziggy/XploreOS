@@ -16,6 +16,7 @@ import { CertTrustHelp } from './CertTrustHelp';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
 import { ParentTerminalWindow } from './ParentTerminalWindow';
 import type { ToastSender } from './PiggyBankCard';
+import { PrintersDriversCard } from './PrintersDriversCard';
 import { SystemAccessPanel } from './SystemAccessPanel';
 import { TailscaleCard } from './TailscaleCard';
 import { ThermalControlPanel } from './ThermalControlPanel';
@@ -76,6 +77,7 @@ export const MacTailscaleWorkspace: React.FC<MacTailscaleWorkspaceProps> = ({
           onRefresh={onRefresh}
           onToast={onToast}
         />
+        <PrintersDriversCard connected={connected} onToast={onToast} />
         <SystemAccessPanel
           dictation={overview.dictation}
           systemTelemetry={overview.systemTelemetry}

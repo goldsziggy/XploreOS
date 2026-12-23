@@ -214,18 +214,31 @@ export const TopGatewayBar: React.FC<TopGatewayBarProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          className="gw-icon-btn"
-          aria-label="Open Gateway Settings"
-          data-testid="gateway-settings-btn"
-          onClick={() => {
-            setChildMenuOpen(false);
-            setSettingsOpen(true);
-          }}
-        >
-          <Settings size={18} />
-        </button>
+        <div className="gw-topbar-right">
+          <button
+            type="button"
+            className="gw-icon-btn gw-topbar-print-btn"
+            aria-label="Print this page"
+            title="Print this page"
+            data-testid="topbar-print-btn"
+            onClick={() => window.print()}
+          >
+            <Printer size={18} />
+          </button>
+
+          <button
+            type="button"
+            className="gw-icon-btn"
+            aria-label="Open Gateway Settings"
+            data-testid="gateway-settings-btn"
+            onClick={() => {
+              setChildMenuOpen(false);
+              setSettingsOpen(true);
+            }}
+          >
+            <Settings size={18} />
+          </button>
+        </div>
       </header>
 
       {/* Left Quick Drawer */}

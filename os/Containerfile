@@ -55,6 +55,7 @@ RUN set -eu; \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
       bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc \
       tesseract tesseract-langpack-eng libheif libheif-tools poppler-utils \
+      cups cups-filters cups-filters-driverless cups-browsed gutenprint-cups hplip printer-driver-brlaser ipp-usb avahi avahi-tools \
       libXScrnSaver libsecret-tools squashfs-tools; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
         dnf5 install -y --setopt=install_weak_deps=False "${optional_pkg}" \
@@ -255,7 +256,7 @@ RUN set -eu; \
       xploreos-prochot-guard.service \
       nftables.service \
       thermald.service; \
-    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service bluetooth.service sshd.service; do \
+    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.service cups-browsed.service; do \
       if systemctl list-unit-files "${optional_unit}" >/dev/null 2>&1; then \
         systemctl enable "${optional_unit}"; \
       fi; \
