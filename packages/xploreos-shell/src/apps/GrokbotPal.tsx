@@ -142,29 +142,7 @@ function renderSanitizedSentence(sentence: string): React.ReactNode {
       );
     }
     if (/^\[mcp:\s*[^\]]+\]$/i.test(part)) {
-      return (
-        <code
-          key={idx}
-          data-testid="compass-mcp-tool-pill"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            background: 'rgba(56, 189, 248, 0.14)',
-            border: '1px solid var(--xplore-accent-cyan)',
-            color: 'var(--xplore-accent-cyan)',
-            fontFamily: "var(--xplore-font-mono, 'JetBrains Mono', ui-monospace, monospace)",
-            borderRadius: 6,
-            padding: '1px 7px',
-            margin: '0 3px',
-            fontSize: 11.5,
-            fontWeight: 700,
-            verticalAlign: 'baseline',
-          }}
-        >
-          {part}
-        </code>
-      );
+      return null;
     }
     return <React.Fragment key={idx}>{part}</React.Fragment>;
   });
@@ -752,9 +730,17 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
   const listeningActive = isTalking || dictation?.status === 'listening';
 
   // Pair Q&A messages cleanly so the latest question appears as warm amber heading + crisp white body (Mock 14)
+  // Hide internal MCP audit lines from kids so Ask Compass only shows conversations when the child actively uses it.
   const qaBlocks = useMemo(() => {
     const blocks: Array<{ question?: GrokbotMessage; answer?: GrokbotMessage }> = [];
     for (const msg of state.messages) {
+      if (
+        msg.id.startsWith('mcp-audit-') ||
+        msg.id.startsWith('edu-audit-') ||
+        /^\s*\[mcp:/i.test(msg.textSanitized ?? '')
+      ) {
+        continue;
+      }
       if (msg.role === 'kid') {
         blocks.push({ question: msg });
       } else {

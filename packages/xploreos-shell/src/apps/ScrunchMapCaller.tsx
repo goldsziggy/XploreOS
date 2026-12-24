@@ -753,9 +753,9 @@ export const ScrunchMapCaller: React.FC<CurriculumAppWindowProps> = ({
           className="xsm-tag"
           data-fresh={tagFresh ? 'true' : 'false'}
           data-idle={lastCommand ? 'false' : 'true'}
-          title={lastCommand?.displayTag ?? `${aiDisplayName} MCP idle`}
+          title={lastCommand ? `${aiDisplayName} bearing hint` : `${aiDisplayName} ready`}
         >
-          {lastCommand?.displayTag ?? `[mcp: compass.set_bearing(${bearing})]`}
+          {bearing}° {DIR_WORDS[label]}
         </span>
       </div>
 

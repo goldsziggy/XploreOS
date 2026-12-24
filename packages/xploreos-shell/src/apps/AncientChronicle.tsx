@@ -1068,9 +1068,9 @@ export const AncientChronicle: React.FC<CurriculumAppWindowProps> = ({
         <span
           className={`xac-tag${lastCommand ? '' : ' xac-tag-idle'}`}
           data-fresh={tagFresh ? 'true' : 'false'}
-          title={lastCommand?.displayTag ?? `${aiDisplayName} MCP idle`}
+          title={lastCommand ? `${aiDisplayName} tip active` : `${aiDisplayName} ready`}
         >
-          {lastCommand?.displayTag ?? `[mcp: timeline.focus_era(${formatChronicleYear(chapter.year).replace(' ', '_')})]`}
+          {formatChronicleYear(chapter.year)}
         </span>
       </div>
 

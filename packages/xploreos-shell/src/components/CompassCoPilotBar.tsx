@@ -337,7 +337,6 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
     const p = PALETTES[vt];
     const companionName = displayName.trim() || 'Compass';
     const hint = (hintText ?? lastCommand?.spokenHint ?? '').trim();
-    const displayTag = lastCommand?.displayTag?.trim() || '[mcp: ready]';
     const hasTalk = Boolean(onStartTalk || onStopTalk);
 
     const [hintAttemptCount, setHintAttemptCount] = useState<number>(0);
@@ -408,8 +407,7 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
     };
 
     const tone = secondaryAction ? p.tones[secondaryAction.tone ?? 'emerald'] : null;
-    const liveBadgeLabel =
-      companionName === 'Compass' ? COMPASS_COPILOT_CONTRACT.liveBadge : `${companionName} MCP · Live`;
+    const liveBadgeLabel = `${companionName} · Ready`;
     const visibleChips = promptChips.slice(0, 4);
 
     return (
@@ -466,27 +464,6 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
             </button>
 
             <div className="compass-copilot-meta">
-              <code
-                data-testid="compass-copilot-mcp-tag"
-                title={`${appTitle} · ${displayTag}`}
-                style={{
-                  fontFamily: MONO,
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  color: lastCommand?.displayTag ? p.tagText : p.muted,
-                  background: lastCommand?.displayTag ? p.tagSurface : p.hintSurface,
-                  border: `${p.borderWidth}px solid ${lastCommand?.displayTag ? p.tagBorder : p.border}`,
-                  borderRadius: 6,
-                  padding: '2px 7px',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  minWidth: 0,
-                  maxWidth: 165,
-                }}
-              >
-                {displayTag}
-              </code>
               <span
                 data-testid="compass-copilot-status"
                 style={{

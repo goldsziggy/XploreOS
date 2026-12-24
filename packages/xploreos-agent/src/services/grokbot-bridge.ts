@@ -1053,7 +1053,12 @@ export class GrokbotBridgeService {
     return latestId;
   }
 
-  listThreads(profileId = this.activeProfileId): GrokbotThread[] {
+  private isInternalMcpAuditMessage(id: string, textSanitized: string): boolean {
+    if (id.startsWith('mcp-audit-') || id.startsWith('edu-audit-')) return true;
+    return /^\s*\[mcp:/i.test(textSanitized);
+  }
+
+  listThreads(profileId = this.activeProfileId, excludeInternalMcp = false): GrokbotThread[] {
     this.ensureDefaultThread(profileId);
     const rows = this.db
       .select()
@@ -1064,6 +1069,7 @@ export class GrokbotBridgeService {
 
     const msgs = this.db
       .select({
+        id: schema.grokbotMessages.id,
         threadId: schema.grokbotMessages.threadId,
         textSanitized: schema.grokbotMessages.textSanitized,
         createdAt: schema.grokbotMessages.createdAt,
@@ -1075,6 +1081,9 @@ export class GrokbotBridgeService {
 
     const stats = new Map<string, { count: number; preview: string }>();
     for (const msg of msgs) {
+      if (excludeInternalMcp && this.isInternalMcpAuditMessage(msg.id, msg.textSanitized)) {
+        continue;
+      }
       const tid = msg.threadId || this.defaultThreadIdFor(profileId);
       const entry = stats.get(tid);
       if (!entry) {
@@ -1740,8 +1749,10 @@ export class GrokbotBridgeService {
     const cfg = this.getPublicConfig();
     const companion = this.resolveEffectiveCompanion(this.activeProfileId);
     const activeThreadId = this.resolveActiveThreadId(requestedThreadId, this.activeProfileId);
-    const threads = this.listThreads(this.activeProfileId);
-    const messages = this.getMessages(60, this.activeProfileId, activeThreadId);
+    const threads = this.listThreads(this.activeProfileId, true);
+    const messages = this.getMessages(60, this.activeProfileId, activeThreadId).filter(
+      (m) => !this.isInternalMcpAuditMessage(m.id, m.textSanitized)
+    );
     const latestBot = [...messages].reverse().find((m) => m.role === 'bot');
     const suggestedReplies =
       latestBot && latestBot.suggestedReplies.length > 0

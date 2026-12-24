@@ -4936,7 +4936,7 @@ export const App: React.FC = () => {
             }
           >
             <XploreLogo variant="compass" size={14} alt="" />
-            <span>{mcpLive ? `${aiDisplayName} MCP · Live` : `${aiDisplayName} · Offline Tutor`}</span>
+            <span>{mcpLive ? `${aiDisplayName} · Ready` : `${aiDisplayName} · Offline`}</span>
           </span>
 
           {/* Coins Telemetry Pill */}
