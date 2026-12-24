@@ -11,8 +11,10 @@ const EMPTY_CSS_STUB = path.resolve(__dirname, 'src/stubs/empty.css');
 const SHELL_SRC = path.resolve(__dirname, '../xploreos-shell/src');
 const PARENT_SRC = path.resolve(__dirname, '../parent-dashboard/src');
 
+const base = process.env.VITE_BASE_PATH?.trim() || './';
+
 export default defineConfig({
-  base: './',
+  base,
   plugins: [react()],
   define: {
     'import.meta.env.VITE_WEB_DEMO': JSON.stringify('1'),

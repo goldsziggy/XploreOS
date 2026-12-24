@@ -6,7 +6,7 @@
   "scripts": {
     "copy-assets": "node scripts/copy-demo-assets.mjs",
     "dev": "node scripts/copy-demo-assets.mjs && vite --port 5175",
-    "build": "node scripts/copy-demo-assets.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/copy-demo-assets.mjs && tsc --noEmit && vite build && node scripts/rewrite-base-paths.mjs",
     "preview": "vite preview --port 4175",
     "test": "tsx --test src/engine/demo-compass-mcp.test.ts"
   },
