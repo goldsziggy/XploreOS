@@ -42,7 +42,7 @@ export type GamesAppsSegment = (typeof GAMES_APPS_SEGMENTS)[number];
 export const SCREEN_TIME_SEGMENTS = ['live_controls', 'schedule_budgets'] as const;
 export type ScreenTimeSegment = (typeof SCREEN_TIME_SEGMENTS)[number];
 
-export const PIGGY_BANK_SEGMENTS = ['coins_ledger', 'quest_bounties'] as const;
+export const PIGGY_BANK_SEGMENTS = ['coins_ledger', 'reward_store', 'quest_bounties'] as const;
 export type PiggyBankSegment = (typeof PIGGY_BANK_SEGMENTS)[number];
 
 export const CLUBHOUSE_MAIL_SEGMENTS = ['hold_queue', 'family_contacts'] as const;
@@ -127,6 +127,7 @@ export const GATEWAY_SEGMENT_CONFIG = {
     defaultSegment: 'coins_ledger',
     segments: [
       { id: 'coins_ledger', label: 'Coins & Ledger' },
+      { id: 'reward_store', label: 'Reward Store' },
       { id: 'quest_bounties', label: 'Quest Bounties' },
     ],
   },
@@ -273,6 +274,9 @@ export function normalizeGatewaySegment(
     case 'piggy_bank':
       if (cleaned === 'grant' || cleaned === 'ledger' || cleaned === 'coins-ledger' || cleaned === 'coins') {
         return 'coins_ledger';
+      }
+      if (cleaned === 'store' || cleaned === 'shop' || cleaned === 'rewards' || cleaned === 'reward-store' || cleaned === 'prizes') {
+        return 'reward_store';
       }
       if (cleaned === 'quests' || cleaned === 'quest-bounties' || cleaned === 'bounties') {
         return 'quest_bounties';

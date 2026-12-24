@@ -2,7 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { FIRST_CHILD_ID, PARENT_PROFILE_ID, resolveAvatarGuideId } from '@xploreos/shared';
-import { createChild, ensureProfileWorld, getChild, listChildren, listPickerProfiles, updateChild } from './profiles.js';
+import {
+  createChild,
+  deleteChild,
+  ensureProfileWorld,
+  getChild,
+  listChildren,
+  listPickerProfiles,
+  readActiveChild,
+  rememberActiveChild,
+  updateChild,
+} from './profiles.js';
 import { ScreenTimeStore } from './screen-time.js';
 
 function memoryDb() {
@@ -220,6 +230,59 @@ test('animated sprite avatar URLs persist cleanly and legacy avatars resolve to 
   assert.equal(resolveAvatarGuideId('/assets/avatar-fox.png'), 'tumble');
   assert.equal(resolveAvatarGuideId('/assets/avatar-fox.png', 'wren'), 'wren');
   assert.equal(resolveAvatarGuideId('/assets/avatar-parent.png', 'wren'), 'pebble');
+
+  sqlite.close();
+});
+
+test('deleteChild removes a sibling account, cleans up data, shifts active child, and guards last account & parent', () => {
+  const sqlite = memoryDb();
+  ensureProfileWorld(sqlite);
+
+  // Cannot remove the only child account
+  const blockedLast = deleteChild(sqlite, FIRST_CHILD_ID);
+  assert.equal(blockedLast.ok, false);
+
+  // Cannot remove parent profile
+  const blockedParent = deleteChild(sqlite, PARENT_PROFILE_ID);
+  assert.equal(blockedParent.ok, false);
+
+  const created = createChild(sqlite, { displayName: 'Maya', theme: 'little' }, ['lunchbox-lab']);
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+
+  // Insert child-scoped rows for Maya and set Maya as active
+  sqlite.prepare('INSERT INTO coin_ledger (delta, reason_type, created_at, profile_id) VALUES (20, ?, 2, ?)').run('PARENT_REWARD', created.child.id);
+  sqlite.prepare('INSERT INTO mail_messages (id, direction, status, created_at, profile_id) VALUES (?, ?, ?, 2, ?)').run('m-maya', 'inbound', 'delivered', created.child.id);
+  rememberActiveChild(sqlite, created.child.id);
+  assert.equal(readActiveChild(sqlite), created.child.id);
+
+  const removed = deleteChild(sqlite, created.child.id);
+  assert.equal(removed.ok, true);
+  if (!removed.ok) return;
+  assert.equal(removed.deletedId, created.child.id);
+  assert.equal(removed.displayName, 'Maya');
+  assert.equal(removed.nextActiveChildId, FIRST_CHILD_ID);
+
+  // Active child shifted back, and Maya's rows are gone
+  assert.equal(readActiveChild(sqlite), FIRST_CHILD_ID);
+  assert.equal(getChild(sqlite, created.child.id), null);
+  assert.equal(listChildren(sqlite).length, 1);
+
+  const mayaLedger = sqlite.prepare('SELECT COUNT(*) AS n FROM coin_ledger WHERE profile_id = ?').get(created.child.id) as { n: number };
+  const mayaMail = sqlite.prepare('SELECT COUNT(*) AS n FROM mail_messages WHERE profile_id = ?').get(created.child.id) as { n: number };
+  assert.equal(mayaLedger.n, 0);
+  assert.equal(mayaMail.n, 0);
+
+  // Also test removing the original FIRST_CHILD_ID when another child exists
+  const second = createChild(sqlite, { displayName: 'Leo', theme: 'explorers' }, []);
+  assert.equal(second.ok, true);
+  if (!second.ok) return;
+  rememberActiveChild(sqlite, FIRST_CHILD_ID);
+  const removedFirst = deleteChild(sqlite, FIRST_CHILD_ID);
+  assert.equal(removedFirst.ok, true);
+  if (!removedFirst.ok) return;
+  assert.equal(removedFirst.nextActiveChildId, second.child.id);
+  assert.equal(readActiveChild(sqlite), second.child.id);
 
   sqlite.close();
 });

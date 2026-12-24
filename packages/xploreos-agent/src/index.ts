@@ -139,6 +139,7 @@ import { clampMilestoneRequest } from './services/skills.js';
 import {
   appAllowed,
   createChild,
+  deleteChild,
   ensureProfileWorld,
   getChild,
   isChildId,
@@ -151,6 +152,7 @@ import {
   setChildGrokbotAssignment,
   updateChild,
 } from './services/profiles.js';
+import { RewardStoreService } from './services/reward-store.js';
 import { ScreenTimeStore } from './services/screen-time.js';
 import {
   SESSION_COOKIE,
@@ -392,6 +394,8 @@ ensureEducationCenterSchema(sqlite);
 ensureActivitySchema(sqlite);
 const screenTime = new ScreenTimeStore(sqlite);
 screenTime.ensureSchema();
+const rewardStore = new RewardStoreService(sqlite);
+rewardStore.ensureSchema();
 
 // Seed a sensible starter Today checklist once on a brand-new appliance (never re-adds if parent edits/clears)
 try {
@@ -633,6 +637,8 @@ const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
   'WORKSHEET_PROGRESS',
   'EDUCATION_CENTER_UPDATED',
   'CHILD_ACTIVITY_UPDATED',
+  'PROFILE_DELETED',
+  'STORE_UPDATED',
 ]);
 const sinkholeLogs: Array<{ url: string; source: string; timestamp: string }> = [];
 const recentMilestones = new Map<string, number>();
@@ -2818,6 +2824,148 @@ kidServer.patch<{
     grokbotDisplayName: updated.child.grokbotDisplayName ?? null,
   });
   return { ok: true, child: updated.child };
+});
+
+function performDeleteChild(id: string) {
+  const deleted = deleteChild(sqlite, id);
+  if (!deleted.ok) return deleted;
+  if (sessionChildId === id) {
+    bindChildSession(deleted.nextActiveChildId);
+  }
+  recordSystemLog('profiles', 'info', `Removed explorer account "${deleted.displayName}" (${id})`);
+  bridge.broadcastShellEvent({
+    type: 'PROFILE_DELETED',
+    profileId: id,
+    nextActiveChildId: deleted.nextActiveChildId,
+  });
+  return deleted;
+}
+
+kidServer.delete<{ Params: { id: string } }>('/api/kid/parent/children/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const result = performDeleteChild(req.params.id);
+  if (!result.ok) return reply.code(result.statusCode ?? 400).send(result);
+  return result;
+});
+
+// ---------------- Kid & Parent Reward Store Routes ----------------
+kidServer.get('/api/kid/store', async () => {
+  const snapshot = rewardStore.getSnapshot({ profileId: sessionChildId, includeInactive: false });
+  const balance = withEconomyChild(sessionChildId, () => bridge.getPiggyBankBalance());
+  return { ok: true, ...snapshot, balance };
+});
+
+kidServer.post<{ Body?: { itemId?: string; note?: string } }>('/api/kid/store/redeem', async (req, reply) => {
+  const itemId = typeof req.body?.itemId === 'string' ? req.body.itemId.trim() : '';
+  if (!itemId) return reply.code(400).send({ ok: false, error: 'Choose a store reward first.' });
+  const currentBalance = withEconomyChild(sessionChildId, () => bridge.getPiggyBankBalance());
+  const result = rewardStore.redeemItem({
+    profileId: sessionChildId,
+    itemId,
+    currentBalance,
+    note: req.body?.note,
+    deductCoins: (delta, reasonType, note) =>
+      withEconomyChild(sessionChildId, () => bridge.addLedgerEntry(delta, reasonType, note)),
+  });
+  if (!result.ok) return reply.code(result.statusCode ?? 400).send(result);
+  bridge.broadcastShellEvent({
+    type: 'COINS_UPDATED',
+    balance: result.balance,
+    delta: -result.redemption.priceCoins,
+    note: `Bought: ${result.redemption.itemTitle}`,
+    profileId: sessionChildId,
+  });
+  bridge.broadcastShellEvent({
+    type: 'STORE_UPDATED',
+    profileId: sessionChildId,
+    action: 'redeemed',
+  });
+  return { ok: true, redemption: result.redemption, balance: result.balance };
+});
+
+kidServer.get<{ Querystring: { profileId?: string } }>('/api/kid/parent/store', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const profileId =
+    req.query?.profileId && isChildId(sqlite, req.query.profileId) ? req.query.profileId : undefined;
+  return { ok: true, ...rewardStore.getSnapshot({ profileId, includeInactive: true }) };
+});
+
+kidServer.post<{
+  Body?: {
+    title?: string;
+    description?: string;
+    priceCoins?: number;
+    category?: string;
+    icon?: string;
+    active?: boolean;
+    repeatable?: boolean;
+  };
+}>('/api/kid/parent/store/items', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const created = rewardStore.createItem(req.body ?? {});
+  if (!created.ok) return reply.code(400).send(created);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_created' });
+  return created;
+});
+
+kidServer.patch<{
+  Params: { id: string };
+  Body?: {
+    title?: string;
+    description?: string;
+    priceCoins?: number;
+    category?: string;
+    icon?: string;
+    active?: boolean;
+    repeatable?: boolean;
+  };
+}>('/api/kid/parent/store/items/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const updated = rewardStore.updateItem(req.params.id, req.body ?? {});
+  if (!updated.ok) return reply.code(updated.statusCode ?? 400).send(updated);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_updated' });
+  return updated;
+});
+
+kidServer.delete<{ Params: { id: string } }>('/api/kid/parent/store/items/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const deleted = rewardStore.deleteItem(req.params.id);
+  if (!deleted.ok) return reply.code(deleted.statusCode ?? 400).send(deleted);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_deleted' });
+  return deleted;
+});
+
+kidServer.post<{
+  Params: { id: string };
+  Body?: { action?: 'fulfill' | 'refund' };
+}>('/api/kid/parent/store/redemptions/:id', async (req, reply) => {
+  if (!requireParent(req, reply)) return;
+  const action = req.body?.action;
+  if (action !== 'fulfill' && action !== 'refund') {
+    return reply.code(400).send({ ok: false, error: 'Action must be "fulfill" or "refund".' });
+  }
+  const resolved = rewardStore.resolveRedemption({
+    id: req.params.id,
+    action,
+    creditCoins: (profileId, delta, reasonType, note) =>
+      withEconomyChild(profileId, () => bridge.addLedgerEntry(delta, reasonType, note)),
+  });
+  if (!resolved.ok) return reply.code(resolved.statusCode ?? 400).send(resolved);
+  if (action === 'refund' && typeof resolved.balance === 'number') {
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance: resolved.balance,
+      delta: resolved.redemption.priceCoins,
+      note: `Refund: ${resolved.redemption.itemTitle}`,
+      profileId: resolved.redemption.profileId,
+    });
+  }
+  bridge.broadcastShellEvent({
+    type: 'STORE_UPDATED',
+    profileId: resolved.redemption.profileId,
+    action: action === 'refund' ? 'refunded' : 'fulfilled',
+  });
+  return resolved;
 });
 
 kidServer.put<{ Params: { id: string }; Body?: { token?: string; slugs?: string[] } }>(
@@ -6281,6 +6429,92 @@ adminServer.patch<{
     grokbotDisplayName: updated.child.grokbotDisplayName ?? null,
   });
   return { ok: true, child: updated.child };
+});
+
+adminServer.delete<{ Params: { id: string } }>('/api/admin/children/:id', async (req, reply) => {
+  const result = performDeleteChild(req.params.id);
+  if (!result.ok) return reply.code(result.statusCode ?? 400).send(result);
+  return result;
+});
+
+adminServer.get<{ Querystring: { profileId?: string } }>('/api/admin/store', async (req) => {
+  const profileId =
+    req.query?.profileId && isChildId(sqlite, req.query.profileId) ? req.query.profileId : undefined;
+  return { ok: true, ...rewardStore.getSnapshot({ profileId, includeInactive: true }) };
+});
+
+adminServer.post<{
+  Body?: {
+    title?: string;
+    description?: string;
+    priceCoins?: number;
+    category?: string;
+    icon?: string;
+    active?: boolean;
+    repeatable?: boolean;
+  };
+}>('/api/admin/store/items', async (req, reply) => {
+  const created = rewardStore.createItem(req.body ?? {});
+  if (!created.ok) return reply.code(400).send(created);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_created' });
+  return created;
+});
+
+adminServer.patch<{
+  Params: { id: string };
+  Body?: {
+    title?: string;
+    description?: string;
+    priceCoins?: number;
+    category?: string;
+    icon?: string;
+    active?: boolean;
+    repeatable?: boolean;
+  };
+}>('/api/admin/store/items/:id', async (req, reply) => {
+  const updated = rewardStore.updateItem(req.params.id, req.body ?? {});
+  if (!updated.ok) return reply.code(updated.statusCode ?? 400).send(updated);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_updated' });
+  return updated;
+});
+
+adminServer.delete<{ Params: { id: string } }>('/api/admin/store/items/:id', async (req, reply) => {
+  const deleted = rewardStore.deleteItem(req.params.id);
+  if (!deleted.ok) return reply.code(deleted.statusCode ?? 400).send(deleted);
+  bridge.broadcastShellEvent({ type: 'STORE_UPDATED', action: 'item_deleted' });
+  return deleted;
+});
+
+adminServer.post<{
+  Params: { id: string };
+  Body?: { action?: 'fulfill' | 'refund' };
+}>('/api/admin/store/redemptions/:id', async (req, reply) => {
+  const action = req.body?.action;
+  if (action !== 'fulfill' && action !== 'refund') {
+    return reply.code(400).send({ ok: false, error: 'Action must be "fulfill" or "refund".' });
+  }
+  const resolved = rewardStore.resolveRedemption({
+    id: req.params.id,
+    action,
+    creditCoins: (profileId, delta, reasonType, note) =>
+      withEconomyChild(profileId, () => bridge.addLedgerEntry(delta, reasonType, note)),
+  });
+  if (!resolved.ok) return reply.code(resolved.statusCode ?? 400).send(resolved);
+  if (action === 'refund' && typeof resolved.balance === 'number') {
+    bridge.broadcastShellEvent({
+      type: 'COINS_UPDATED',
+      balance: resolved.balance,
+      delta: resolved.redemption.priceCoins,
+      note: `Refund: ${resolved.redemption.itemTitle}`,
+      profileId: resolved.redemption.profileId,
+    });
+  }
+  bridge.broadcastShellEvent({
+    type: 'STORE_UPDATED',
+    profileId: resolved.redemption.profileId,
+    action: action === 'refund' ? 'refunded' : 'fulfilled',
+  });
+  return resolved;
 });
 
 adminServer.put<{ Params: { id: string }; Body?: { slugs?: string[] } }>(

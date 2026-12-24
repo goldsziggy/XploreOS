@@ -1,22 +1,46 @@
-import React, { useEffect, useState } from 'react';
-import type { CoinLedgerEntry, PiggyBankSegment, PiggyBankStatus } from '@xploreos/shared';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  REWARD_STORE_CATEGORIES,
+  REWARD_STORE_CATEGORY_META,
+  REWARD_STORE_ICONS,
+  REWARD_STORE_QUICK_PRESETS,
+  type CoinLedgerEntry,
+  type PiggyBankSegment,
+  type PiggyBankStatus,
+  type RewardRedemption,
+  type RewardStoreCategory,
+  type RewardStoreItem,
+} from '@xploreos/shared';
 import {
   ArrowRight,
   BookOpen,
   Check,
   Coins,
+  Eye,
+  EyeOff,
   Feather,
   Mail,
   Mic,
+  MinusCircle,
+  Pencil,
   Plus,
+  RotateCcw,
   Send,
+  ShoppingBag,
   Sparkles,
+  Ticket,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import {
   adjustCoins,
+  createAdminStoreItem,
+  deleteAdminStoreItem,
+  fetchAdminStore,
+  resolveAdminStoreRedemption,
   sendParentPostcard,
   sendWritingPrompt,
+  updateAdminStoreItem,
 } from '../api';
 import type { ToastSender } from './PiggyBankCard';
 
@@ -121,6 +145,155 @@ export const PiggyBankWorkspace: React.FC<PiggyBankWorkspaceProps> = ({
   const [customTitle, setCustomTitle] = useState('');
   const [customBody, setCustomBody] = useState('');
   const [questBusy, setQuestBusy] = useState(false);
+
+  // Reward Store state (Segment 2: reward_store)
+  const [storeItems, setStoreItems] = useState<RewardStoreItem[]>([]);
+  const [storeRedemptions, setStoreRedemptions] = useState<RewardRedemption[]>([]);
+  const [storeLoading, setStoreLoading] = useState(false);
+  const [storeBusy, setStoreBusy] = useState(false);
+  const [newItemTitle, setNewItemTitle] = useState('');
+  const [newItemDesc, setNewItemDesc] = useState('');
+  const [newItemPrice, setNewItemPrice] = useState('100');
+  const [newItemCategory, setNewItemCategory] = useState<RewardStoreCategory>('toy');
+  const [newItemIcon, setNewItemIcon] = useState<string>('🧸');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editPrice, setEditPrice] = useState('100');
+  const [editCategory, setEditCategory] = useState<RewardStoreCategory>('toy');
+  const [editIcon, setEditIcon] = useState<string>('🧸');
+  const [showPastRedemptions, setShowPastRedemptions] = useState(false);
+
+  const loadStore = useCallback(async () => {
+    if (!connected) return;
+    setStoreLoading(true);
+    try {
+      const snap = await fetchAdminStore();
+      setStoreItems(snap.items);
+      setStoreRedemptions(snap.redemptions);
+    } catch {
+      // Non-fatal; toast only on user mutations
+    } finally {
+      setStoreLoading(false);
+    }
+  }, [connected]);
+
+  useEffect(() => {
+    if (activeSegment === 'reward_store') {
+      void loadStore();
+    }
+  }, [activeSegment, loadStore, balance, ledger.length]);
+
+  const handleCreateStoreItem = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const cleanTitle = newItemTitle.trim();
+    const parsedPrice = Number.parseInt(newItemPrice, 10);
+    if (!cleanTitle) {
+      onToast('error', 'Enter a reward name (e.g. Trip to Chuck E. Cheese).');
+      return;
+    }
+    if (!Number.isInteger(parsedPrice) || parsedPrice < 1) {
+      onToast('error', 'Enter a valid coin price (1 or more).');
+      return;
+    }
+    setStoreBusy(true);
+    try {
+      await createAdminStoreItem({
+        title: cleanTitle,
+        description: newItemDesc.trim(),
+        priceCoins: parsedPrice,
+        category: newItemCategory,
+        icon: newItemIcon,
+      });
+      setNewItemTitle('');
+      setNewItemDesc('');
+      await loadStore();
+      onToast('success', `Added "${cleanTitle}" (${parsedPrice} Coins) to the Kid Store!`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not add store item');
+    } finally {
+      setStoreBusy(false);
+    }
+  };
+
+  const handleStartEditItem = (item: RewardStoreItem) => {
+    setEditingItemId(item.id);
+    setEditTitle(item.title);
+    setEditDesc(item.description);
+    setEditPrice(String(item.priceCoins));
+    setEditCategory(item.category);
+    setEditIcon(item.icon);
+  };
+
+  const handleSaveEditItem = async (id: string) => {
+    const parsedPrice = Number.parseInt(editPrice, 10);
+    if (!editTitle.trim() || !Number.isInteger(parsedPrice) || parsedPrice < 1) {
+      onToast('error', 'Enter a valid reward name and coin price.');
+      return;
+    }
+    setStoreBusy(true);
+    try {
+      await updateAdminStoreItem(id, {
+        title: editTitle.trim(),
+        description: editDesc.trim(),
+        priceCoins: parsedPrice,
+        category: editCategory,
+        icon: editIcon,
+      });
+      setEditingItemId(null);
+      await loadStore();
+      onToast('success', `Updated "${editTitle.trim()}".`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not update store item');
+    } finally {
+      setStoreBusy(false);
+    }
+  };
+
+  const handleToggleItemActive = async (item: RewardStoreItem) => {
+    setStoreBusy(true);
+    try {
+      await updateAdminStoreItem(item.id, { active: !item.active });
+      await loadStore();
+      onToast('info', item.active ? `Hidden "${item.title}" from Kid Store.` : `"${item.title}" is now visible in Kid Store.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not update item visibility');
+    } finally {
+      setStoreBusy(false);
+    }
+  };
+
+  const handleDeleteStoreItem = async (item: RewardStoreItem) => {
+    setStoreBusy(true);
+    try {
+      await deleteAdminStoreItem(item.id);
+      if (editingItemId === item.id) setEditingItemId(null);
+      await loadStore();
+      onToast('success', `Removed "${item.title}" from the store.`);
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not delete store item');
+    } finally {
+      setStoreBusy(false);
+    }
+  };
+
+  const handleResolveRedemption = async (redemption: RewardRedemption, action: 'fulfill' | 'refund') => {
+    setStoreBusy(true);
+    try {
+      await resolveAdminStoreRedemption(redemption.id, action);
+      await Promise.all([loadStore(), onRefresh()]);
+      onToast(
+        'success',
+        action === 'fulfill'
+          ? `Marked "${redemption.itemTitle}" fulfilled for ${redemption.childName}!`
+          : `Refunded +${redemption.priceCoins} Coins to ${redemption.childName}.`
+      );
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not update purchase ticket');
+    } finally {
+      setStoreBusy(false);
+    }
+  };
 
   // Clear optimistic items once server ledger catches up on refresh
   useEffect(() => {
@@ -237,6 +410,394 @@ export const PiggyBankWorkspace: React.FC<PiggyBankWorkspaceProps> = ({
       setQuestBusy(false);
     }
   };
+
+  if (activeSegment === 'reward_store') {
+    const pendingRedemptions = storeRedemptions.filter((r) => r.status === 'pending');
+    const pastRedemptions = storeRedemptions.filter((r) => r.status !== 'pending');
+    return (
+      <div className="gw-v09-stack" data-testid="piggy-reward-store-segment">
+        {/* Pending Kids' Tickets */}
+        <section className="gw-v09-section" aria-label="Pending Reward Tickets">
+          <div className="gw-v09-section-head">
+            <h2 className="gw-v09-section-label">
+              CLAIMED REWARD TICKETS ({pendingRedemptions.length})
+            </h2>
+            {pastRedemptions.length > 0 && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setShowPastRedemptions((v) => !v)}
+              >
+                {showPastRedemptions ? 'Hide History' : `History (${pastRedemptions.length})`}
+              </button>
+            )}
+          </div>
+
+          <div className="gw-v09-card stack-col" data-testid="parent-store-tickets">
+            {pendingRedemptions.length === 0 ? (
+              <div className="muted-text" style={{ fontSize: '0.82rem' }}>
+                No pending purchases right now. When {childName} buys a toy or outing in the Kid Store, their ticket appears here for you to fulfill or refund.
+              </div>
+            ) : (
+              pendingRedemptions.map((r) => (
+                <div key={r.id} className="gw-store-ticket-row" data-testid={`store-ticket-${r.id}`}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <span style={{ fontSize: '1.35rem' }} aria-hidden="true">{r.itemIcon}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="row-primary-text">
+                        {r.itemTitle}{' '}
+                        <span className="pill-badge pill-amber">{r.priceCoins}c</span>
+                      </div>
+                      <div className="row-secondary-text">
+                        <Ticket size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                        Bought by {r.childName} · {formatLedgerTime(r.createdAt)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="panel-head-actions">
+                    <button
+                      type="button"
+                      className="btn btn-emerald btn-xs"
+                      disabled={!connected || storeBusy}
+                      data-testid={`fulfill-ticket-${r.id}`}
+                      onClick={() => void handleResolveRedemption(r, 'fulfill')}
+                    >
+                      <Check size={12} /> Fulfilled
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-crimson-ghost btn-xs"
+                      disabled={!connected || storeBusy}
+                      data-testid={`refund-ticket-${r.id}`}
+                      onClick={() => void handleResolveRedemption(r, 'refund')}
+                    >
+                      <RotateCcw size={12} /> Refund
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+
+            {showPastRedemptions && pastRedemptions.length > 0 && (
+              <div className="compact-list" style={{ marginTop: 6 }}>
+                {pastRedemptions.slice(0, 10).map((r) => (
+                  <div key={r.id} className="compact-list-row">
+                    <div>
+                      <div className="row-primary-text">
+                        {r.itemIcon} {r.itemTitle} ({r.priceCoins}c)
+                      </div>
+                      <div className="row-secondary-text">
+                        {r.childName} · {formatLedgerTime(r.createdAt)}
+                      </div>
+                    </div>
+                    <span className={`pill-badge ${r.status === 'fulfilled' ? 'pill-emerald' : 'pill-slate'}`}>
+                      {r.status === 'fulfilled' ? 'Fulfilled' : 'Refunded'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Add Custom Real-World Reward Form */}
+        <form
+          className="gw-v09-card stack-col"
+          onSubmit={(ev) => void handleCreateStoreItem(ev)}
+          data-testid="parent-store-create-form"
+        >
+          <div className="panel-head" style={{ marginBottom: 4 }}>
+            <div className="panel-title-group">
+              <ShoppingBag size={17} className="panel-icon" />
+              <div>
+                <h2 className="panel-title">Add Custom Store Reward</h2>
+                <p className="panel-subtitle">
+                  Add real-world toys, shopping trips, or outings like Chuck E. Cheese and set the coin price
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="gw-store-preset-row" aria-label="Quick reward ideas">
+            {REWARD_STORE_QUICK_PRESETS.map((preset) => (
+              <button
+                key={preset.title}
+                type="button"
+                className="gw-store-preset-chip"
+                onClick={() => {
+                  setNewItemTitle(preset.title);
+                  setNewItemDesc(preset.description);
+                  setNewItemPrice(String(preset.priceCoins));
+                  setNewItemCategory(preset.category);
+                  setNewItemIcon(preset.icon);
+                }}
+              >
+                <span>{preset.icon}</span>
+                <span>{preset.title}</span>
+                <span className="muted-text">{preset.priceCoins}c</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="field-grid">
+            <label className="field-label">
+              Reward Name
+              <input
+                type="text"
+                className="field-input"
+                data-testid="store-item-title-input"
+                value={newItemTitle}
+                onChange={(e) => setNewItemTitle(e.target.value)}
+                placeholder="e.g. Trip to Chuck E. Cheese or Go Shopping"
+                maxLength={80}
+              />
+            </label>
+
+            <label className="field-label">
+              Price (Coins)
+              <input
+                type="number"
+                min={1}
+                max={100000}
+                className="field-input"
+                data-testid="store-item-price-input"
+                value={newItemPrice}
+                onChange={(e) => setNewItemPrice(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="gw-store-price-chips" role="group" aria-label="Quick prices">
+            {[25, 50, 100, 150, 250, 500].map((amt) => (
+              <button
+                key={amt}
+                type="button"
+                className={`gw-v09-bounty-chip ${newItemPrice === String(amt) ? 'is-active' : ''}`}
+                onClick={() => setNewItemPrice(String(amt))}
+              >
+                {amt}c
+              </button>
+            ))}
+          </div>
+
+          <div className="field-grid">
+            <label className="field-label">
+              Category
+              <select
+                className="field-select"
+                data-testid="store-item-category-select"
+                value={newItemCategory}
+                onChange={(e) => setNewItemCategory(e.target.value as RewardStoreCategory)}
+              >
+                {REWARD_STORE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {REWARD_STORE_CATEGORY_META[cat].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field-label">
+              Short Note (Optional)
+              <input
+                type="text"
+                className="field-input"
+                data-testid="store-item-desc-input"
+                value={newItemDesc}
+                onChange={(e) => setNewItemDesc(e.target.value)}
+                placeholder="e.g. Pick any $20 toy on Saturday!"
+                maxLength={240}
+              />
+            </label>
+          </div>
+
+          <div>
+            <div className="inset-metric-label" style={{ marginBottom: 6 }}>ICON</div>
+            <div className="gw-store-icon-grid" role="radiogroup" aria-label="Choose reward icon">
+              {REWARD_STORE_ICONS.map((ic) => (
+                <button
+                  key={ic}
+                  type="button"
+                  role="radio"
+                  aria-checked={newItemIcon === ic}
+                  className={`gw-store-icon-btn ${newItemIcon === ic ? 'is-selected' : ''}`}
+                  onClick={() => setNewItemIcon(ic)}
+                >
+                  {ic}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="gw-v09-cta-emerald"
+            disabled={!connected || storeBusy || !newItemTitle.trim()}
+            data-testid="store-item-create-btn"
+          >
+            <Plus size={15} />
+            <span>{storeBusy ? 'Adding…' : 'Add to Kid Reward Store'}</span>
+          </button>
+        </form>
+
+        {/* Active Store Catalog */}
+        <section className="gw-v09-section" aria-label="Store Catalog">
+          <h2 className="gw-v09-section-label">
+            KID STORE CATALOG ({storeItems.length})
+          </h2>
+          <div className="gw-v09-card stack-col" data-testid="parent-store-catalog">
+            {storeLoading && storeItems.length === 0 ? (
+              <div className="muted-text" style={{ fontSize: '0.82rem' }}>Loading store items…</div>
+            ) : storeItems.length === 0 ? (
+              <div className="empty-state" style={{ border: 'none', background: 'transparent' }}>
+                No store items yet. Add real-world toys, outings, or treats above!
+              </div>
+            ) : (
+              storeItems.map((item) => {
+                const isEditing = editingItemId === item.id;
+                if (isEditing) {
+                  return (
+                    <div key={item.id} className="sub-panel stack-col" data-testid={`store-edit-${item.id}`}>
+                      <div className="field-grid">
+                        <label className="field-label">
+                          Reward Name
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            maxLength={80}
+                          />
+                        </label>
+                        <label className="field-label">
+                          Price (Coins)
+                          <input
+                            type="number"
+                            min={1}
+                            max={100000}
+                            className="field-input"
+                            value={editPrice}
+                            onChange={(e) => setEditPrice(e.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <div className="field-grid">
+                        <label className="field-label">
+                          Category
+                          <select
+                            className="field-select"
+                            value={editCategory}
+                            onChange={(e) => setEditCategory(e.target.value as RewardStoreCategory)}
+                          >
+                            {REWARD_STORE_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {REWARD_STORE_CATEGORY_META[cat].label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="field-label">
+                          Description
+                          <input
+                            type="text"
+                            className="field-input"
+                            value={editDesc}
+                            onChange={(e) => setEditDesc(e.target.value)}
+                            maxLength={240}
+                          />
+                        </label>
+                      </div>
+                      <div className="gw-store-icon-grid">
+                        {REWARD_STORE_ICONS.map((ic) => (
+                          <button
+                            key={ic}
+                            type="button"
+                            className={`gw-store-icon-btn ${editIcon === ic ? 'is-selected' : ''}`}
+                            onClick={() => setEditIcon(ic)}
+                          >
+                            {ic}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="panel-head-actions">
+                        <button
+                          type="button"
+                          className="btn btn-emerald btn-xs"
+                          disabled={storeBusy}
+                          onClick={() => void handleSaveEditItem(item.id)}
+                        >
+                          <Check size={12} /> Save Changes
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-xs"
+                          onClick={() => setEditingItemId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`gw-store-item-row ${!item.active ? 'is-paused' : ''}`}
+                    data-testid={`parent-store-item-${item.id}`}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 200px' }}>
+                      <span style={{ fontSize: '1.35rem' }} aria-hidden="true">{item.icon}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="row-primary-text">
+                          {item.title}{' '}
+                          <span className="pill-badge pill-amber">{item.priceCoins} Coins</span>
+                          {!item.active && <span className="pill-badge pill-slate" style={{ marginLeft: 4 }}>Hidden</span>}
+                        </div>
+                        <div className="row-secondary-text">
+                          {REWARD_STORE_CATEGORY_META[item.category].shortLabel}
+                          {item.description ? ` · ${item.description}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="panel-head-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        disabled={!connected || storeBusy}
+                        title={item.active ? 'Hide from Kid Store' : 'Show in Kid Store'}
+                        onClick={() => void handleToggleItemActive(item)}
+                      >
+                        {item.active ? <EyeOff size={12} /> : <Eye size={12} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-xs"
+                        disabled={!connected || storeBusy}
+                        title="Edit reward"
+                        onClick={() => handleStartEditItem(item)}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-crimson-ghost btn-xs"
+                        disabled={!connected || storeBusy}
+                        title="Delete reward"
+                        onClick={() => void handleDeleteStoreItem(item)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   if (activeSegment === 'quest_bounties') {
     return (
@@ -509,7 +1070,20 @@ export const PiggyBankWorkspace: React.FC<PiggyBankWorkspaceProps> = ({
 
           <button
             type="button"
-            className={`gw-v09-coin-btn ${customOpen ? 'is-active' : ''}`}
+            className="gw-v09-coin-btn is-deduct"
+            disabled={!connected || coinBusy}
+            data-testid="piggy-grant-minus-5"
+            onClick={() => void handleGrantCoins(-5, 'Parent Deduction')}
+          >
+            <span className="gw-v09-coin-mini is-deduct">
+              <MinusCircle size={14} />
+            </span>
+            <span>-5 Coins</span>
+          </button>
+
+          <button
+            type="button"
+            className={`gw-v09-coin-btn is-full-span ${customOpen ? 'is-active' : ''}`}
             aria-expanded={customOpen}
             data-testid="piggy-grant-custom-toggle"
             onClick={() => setCustomOpen((v) => !v)}

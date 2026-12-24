@@ -38,6 +38,9 @@ import type {
   KidPracticeRequest,
   MailContact,
   PickerProfile,
+  RewardRedemption,
+  RewardStoreItem,
+  RewardStoreSnapshot,
   SanitizedMailCard,
   ScreenTimeGrantKind,
   ScreenTimeStatus,
@@ -3507,5 +3510,57 @@ export async function printKidWorksheet(worksheetId: string): Promise<{
     };
   } catch {
     return { ok: false, error: 'Printer service is offline.' };
+  }
+}
+
+export interface KidStoreResponse extends RewardStoreSnapshot {
+  balance?: number;
+}
+
+export async function fetchKidStore(): Promise<KidStoreResponse | null> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/store`);
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) return null;
+    return {
+      items: Array.isArray(json.items) ? (json.items as RewardStoreItem[]) : [],
+      redemptions: Array.isArray(json.redemptions) ? (json.redemptions as RewardRedemption[]) : [],
+      pendingCount: Number(json.pendingCount ?? 0),
+      balance: typeof json.balance === 'number' ? json.balance : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function redeemKidStoreItem(
+  itemId: string,
+  note?: string
+): Promise<{
+  ok: boolean;
+  redemption?: RewardRedemption;
+  balance?: number;
+  error?: string;
+}> {
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/store/redeem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, note }),
+    });
+    const json = await readJson(res);
+    if (!res.ok || json.ok === false) {
+      return {
+        ok: false,
+        error: typeof json.error === 'string' ? json.error : 'Could not buy that reward right now.',
+      };
+    }
+    return {
+      ok: true,
+      redemption: json.redemption as RewardRedemption | undefined,
+      balance: typeof json.balance === 'number' ? json.balance : undefined,
+    };
+  } catch {
+    return { ok: false, error: 'Reward Store is offline.' };
   }
 }

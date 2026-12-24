@@ -9,6 +9,10 @@ import {
   GATEWAY_SEGMENT_CONFIG,
   MAX_GATEWAY_SEGMENTS_PER_TILE,
   PROFILE_AVATARS,
+  REWARD_STORE_CATEGORIES,
+  REWARD_STORE_CATEGORY_META,
+  REWARD_STORE_ICONS,
+  REWARD_STORE_QUICK_PRESETS,
   THEME_TOKENS,
   VISUAL_THEMES,
   VISUAL_THEME_META,
@@ -46,6 +50,9 @@ import {
   type GrokbotTestPromptResult,
   type MailContact,
   type PrintersStatus,
+  type RewardRedemption,
+  type RewardStoreCategory,
+  type RewardStoreItem,
   type SkillPackManifest,
   type SkillPackModuleSpec,
   type SubjectCompassCuration,
@@ -82,6 +89,8 @@ import {
   Coins,
   Copy,
   Cpu,
+  Eye,
+  EyeOff,
   Fan,
   FileText,
   FolderArchive,
@@ -92,8 +101,10 @@ import {
   Lock,
   Mail,
   Mic,
+  MinusCircle,
   Palette,
   Pause,
+  Pencil,
   Play,
   Plus,
   Printer,
@@ -104,14 +115,17 @@ import {
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  ShoppingBag,
   Sparkles,
   Star,
   Sun,
   Terminal,
   Thermometer,
+  Ticket,
   Trash2,
   Upload,
   UserPlus,
+  Users,
   Volume2,
   Wifi,
   WifiOff,
@@ -1982,6 +1996,26 @@ export const ParentMode: React.FC<{
   const [customQuestTitle, setCustomQuestTitle] = useState('');
   const [questBusy, setQuestBusy] = useState(false);
 
+  // Reward Store management (Piggy Bank -> reward_store segment)
+  const [storeItems, setStoreItems] = useState<RewardStoreItem[]>([]);
+  const [storeRedemptions, setStoreRedemptions] = useState<RewardRedemption[]>([]);
+  const [storeBusy, setStoreBusy] = useState(false);
+  const [newStoreTitle, setNewStoreTitle] = useState('');
+  const [newStoreDesc, setNewStoreDesc] = useState('');
+  const [newStorePrice, setNewStorePrice] = useState('100');
+  const [newStoreCategory, setNewStoreCategory] = useState<RewardStoreCategory>('toy');
+  const [newStoreIcon, setNewStoreIcon] = useState<string>('🧸');
+  const [editingStoreId, setEditingStoreId] = useState<string | null>(null);
+  const [editStoreTitle, setEditStoreTitle] = useState('');
+  const [editStoreDesc, setEditStoreDesc] = useState('');
+  const [editStorePrice, setEditStorePrice] = useState('100');
+  const [editStoreCategory, setEditStoreCategory] = useState<RewardStoreCategory>('toy');
+  const [editStoreIcon, setEditStoreIcon] = useState<string>('🧸');
+
+  // Account removal inline confirmation state
+  const [confirmRemoveChildId, setConfirmRemoveChildId] = useState<string | null>(null);
+  const [removeChildBusyId, setRemoveChildBusyId] = useState<string | null>(null);
+
   // Mail Hold Queue & Family Contacts
   const [mailChild, setMailChild] = useState<Record<string, string>>({});
   const [holdIndex, setHoldIndex] = useState(0);
@@ -2322,6 +2356,12 @@ export const ParentMode: React.FC<{
       void parentJson(token, `/api/kid/parent/children/${encodeURIComponent(child.id)}/ledger`, 'GET').then((res) => {
         if (res.ok && Array.isArray(res.json.ledger)) {
           setLedgerRows(res.json.ledger as LedgerRow[]);
+        }
+      });
+      void parentJson(token, '/api/kid/parent/store', 'GET').then((res) => {
+        if (res.ok) {
+          if (Array.isArray(res.json.items)) setStoreItems(res.json.items as RewardStoreItem[]);
+          if (Array.isArray(res.json.redemptions)) setStoreRedemptions(res.json.redemptions as RewardRedemption[]);
         }
       });
     } else if (activeTile === 'clubhouse-mail') {
@@ -3112,6 +3152,143 @@ export const ParentMode: React.FC<{
     } finally {
       setQuestBusy(false);
     }
+  };
+
+  const reloadParentStore = async () => {
+    const res = await parentJson(token, '/api/kid/parent/store', 'GET');
+    if (res.ok) {
+      if (Array.isArray(res.json.items)) setStoreItems(res.json.items as RewardStoreItem[]);
+      if (Array.isArray(res.json.redemptions)) setStoreRedemptions(res.json.redemptions as RewardRedemption[]);
+    }
+  };
+
+  const handleCreateStoreItem = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    const cleanTitle = newStoreTitle.trim();
+    const parsedPrice = Number.parseInt(newStorePrice, 10);
+    if (!cleanTitle) {
+      setError('Enter a reward name (e.g. Trip to Chuck E. Cheese).');
+      return;
+    }
+    if (!Number.isInteger(parsedPrice) || parsedPrice < 1) {
+      setError('Enter a valid coin price (1 or more).');
+      return;
+    }
+    setStoreBusy(true);
+    setError(null);
+    const res = await parentJson(token, '/api/kid/parent/store/items', 'POST', {
+      title: cleanTitle,
+      description: newStoreDesc.trim(),
+      priceCoins: parsedPrice,
+      category: newStoreCategory,
+      icon: newStoreIcon,
+    });
+    if (!res.ok) {
+      setError(res.error ?? 'Could not add store item.');
+    } else {
+      setNewStoreTitle('');
+      setNewStoreDesc('');
+      setStatusNote(`Added "${cleanTitle}" (${parsedPrice} Coins) to the Kid Store.`);
+      await reloadParentStore();
+      onChanged();
+    }
+    setStoreBusy(false);
+  };
+
+  const handleSaveEditStoreItem = async (id: string) => {
+    const parsedPrice = Number.parseInt(editStorePrice, 10);
+    if (!editStoreTitle.trim() || !Number.isInteger(parsedPrice) || parsedPrice < 1) {
+      setError('Enter a valid reward name and coin price.');
+      return;
+    }
+    setStoreBusy(true);
+    setError(null);
+    const res = await parentJson(token, `/api/kid/parent/store/items/${encodeURIComponent(id)}`, 'PATCH', {
+      title: editStoreTitle.trim(),
+      description: editStoreDesc.trim(),
+      priceCoins: parsedPrice,
+      category: editStoreCategory,
+      icon: editStoreIcon,
+    });
+    if (!res.ok) {
+      setError(res.error ?? 'Could not update store item.');
+    } else {
+      setEditingStoreId(null);
+      setStatusNote(`Updated "${editStoreTitle.trim()}".`);
+      await reloadParentStore();
+      onChanged();
+    }
+    setStoreBusy(false);
+  };
+
+  const handleToggleStoreItemActive = async (item: RewardStoreItem) => {
+    setStoreBusy(true);
+    const res = await parentJson(token, `/api/kid/parent/store/items/${encodeURIComponent(item.id)}`, 'PATCH', {
+      active: !item.active,
+    });
+    if (!res.ok) setError(res.error ?? 'Could not update store item.');
+    else {
+      setStatusNote(item.active ? `Hidden "${item.title}" from Kid Store.` : `"${item.title}" is now visible in Kid Store.`);
+      await reloadParentStore();
+      onChanged();
+    }
+    setStoreBusy(false);
+  };
+
+  const handleDeleteStoreItem = async (item: RewardStoreItem) => {
+    setStoreBusy(true);
+    const res = await parentJson(token, `/api/kid/parent/store/items/${encodeURIComponent(item.id)}`, 'DELETE');
+    if (!res.ok) setError(res.error ?? 'Could not delete store item.');
+    else {
+      if (editingStoreId === item.id) setEditingStoreId(null);
+      setStatusNote(`Removed "${item.title}" from the store.`);
+      await reloadParentStore();
+      onChanged();
+    }
+    setStoreBusy(false);
+  };
+
+  const handleResolveStoreRedemption = async (redemption: RewardRedemption, action: 'fulfill' | 'refund') => {
+    setStoreBusy(true);
+    setError(null);
+    const res = await parentJson(
+      token,
+      `/api/kid/parent/store/redemptions/${encodeURIComponent(redemption.id)}`,
+      'POST',
+      { action }
+    );
+    if (!res.ok) {
+      setError(res.error ?? 'Could not update purchase ticket.');
+    } else {
+      setStatusNote(
+        action === 'fulfill'
+          ? `Marked "${redemption.itemTitle}" fulfilled for ${redemption.childName}!`
+          : `Refunded +${redemption.priceCoins} Coins to ${redemption.childName}.`
+      );
+      await reloadParentStore();
+      await reload();
+      onChanged();
+    }
+    setStoreBusy(false);
+  };
+
+  const handleRemoveExplorerAccount = async (targetId: string, targetName: string) => {
+    setRemoveChildBusyId(targetId);
+    setError(null);
+    const res = await parentJson(token, `/api/kid/parent/children/${encodeURIComponent(targetId)}`, 'DELETE');
+    if (!res.ok) {
+      setError(res.error ?? 'Could not remove explorer account.');
+    } else {
+      setConfirmRemoveChildId(null);
+      const nextId = typeof res.json.nextActiveChildId === 'string' ? res.json.nextActiveChildId : '';
+      if (targetId === selectedId && nextId) {
+        setSelectedId(nextId);
+      }
+      setStatusNote(`Removed explorer account "${targetName}".`);
+      await reload();
+      onChanged();
+    }
+    setRemoveChildBusyId(null);
   };
 
   // ---------------- Games 2-Step Wizard Publish ----------------
@@ -6096,9 +6273,36 @@ export const ParentMode: React.FC<{
 
                       <button
                         type="button"
+                        data-testid="pm-piggy-deduct-5"
+                        className="pm-box-btn"
+                        style={{
+                          minHeight: 54,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'flex-start',
+                          gap: 10,
+                          borderColor: 'rgba(244, 63, 94, 0.42)',
+                        }}
+                        onClick={() => void applyCoinGrant(-5, 'Parent Deduction')}
+                      >
+                        <span className="pm-icon-sq sm accent-rose">
+                          <MinusCircle size={14} />
+                        </span>
+                        <strong className="pm-tabular" style={{ fontSize: 14.5, color: '#FB7185' }}>-5 Coins</strong>
+                      </button>
+
+                      <button
+                        type="button"
                         data-testid="pm-piggy-custom-btn"
                         className={`pm-box-btn ${showCustomCoinBox ? 'active' : ''}`}
-                        style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-start', gap: 10 }}
+                        style={{
+                          minHeight: 54,
+                          gridColumn: '1 / -1',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'flex-start',
+                          gap: 10,
+                        }}
                         onClick={() => setShowCustomCoinBox((v) => !v)}
                       >
                         <span className="pm-icon-sq sm accent-sky">
@@ -6188,8 +6392,343 @@ export const ParentMode: React.FC<{
                     )}
                   </div>
                 </div>
+              ) : currentSegment === 'reward_store' ? (
+                /* Segment 2: Kid Reward Store Manager */
+                <div data-testid="pm-reward-store" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  {/* Pending Kids' Tickets */}
+                  <div className="pm-subcard" style={{ gap: 10 }}>
+                    <div className="pm-section-kicker">
+                      Claimed Reward Tickets ({storeRedemptions.filter((r) => r.status === 'pending').length})
+                    </div>
+                    {storeRedemptions.filter((r) => r.status === 'pending').length === 0 ? (
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        No pending reward tickets right now. When kids buy a toy, shopping trip, or outing in the Reward Store, their ticket shows up here.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {storeRedemptions
+                          .filter((r) => r.status === 'pending')
+                          .map((r) => (
+                            <div
+                              key={r.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                padding: '10px 12px',
+                                borderRadius: 12,
+                                border: '1px solid rgba(245, 158, 11, 0.45)',
+                                background: 'rgba(245, 158, 11, 0.08)',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <span style={{ fontSize: 22 }}>{r.itemIcon}</span>
+                                <div>
+                                  <div style={{ fontWeight: 750, fontSize: 14 }}>
+                                    {r.itemTitle} <span style={{ color: '#F59E0B' }}>({r.priceCoins}c)</span>
+                                  </div>
+                                  <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                    <Ticket size={11} style={{ verticalAlign: 'middle', marginRight: 4 }} />
+                                    {r.childName} · {formatShortTime(r.createdAt)}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="xploreos-pill-btn xploreos-pill-green"
+                                  style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                                  disabled={storeBusy}
+                                  onClick={() => void handleResolveStoreRedemption(r, 'fulfill')}
+                                >
+                                  <Check size={12} /> Fulfilled
+                                </button>
+                                <button
+                                  type="button"
+                                  className="xploreos-pill-btn"
+                                  style={{ minHeight: 34, padding: '4px 10px', fontSize: 12, color: '#FB7185' }}
+                                  disabled={storeBusy}
+                                  onClick={() => void handleResolveStoreRedemption(r, 'refund')}
+                                >
+                                  <RotateCcw size={12} /> Refund
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Add Custom Store Reward */}
+                  <form className="pm-subcard" style={{ gap: 10 }} onSubmit={(ev) => void handleCreateStoreItem(ev)}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <ShoppingBag size={16} color="#F59E0B" />
+                      <div className="pm-section-kicker" style={{ margin: 0 }}>
+                        Add Custom Real-World Reward
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {REWARD_STORE_QUICK_PRESETS.map((preset) => (
+                        <button
+                          key={preset.title}
+                          type="button"
+                          className="xploreos-pill-btn"
+                          style={{ minHeight: 30, padding: '4px 10px', fontSize: 12 }}
+                          onClick={() => {
+                            setNewStoreTitle(preset.title);
+                            setNewStoreDesc(preset.description);
+                            setNewStorePrice(String(preset.priceCoins));
+                            setNewStoreCategory(preset.category);
+                            setNewStoreIcon(preset.icon);
+                          }}
+                        >
+                          <span>{preset.icon}</span>
+                          <span>{preset.title}</span>
+                          <span style={{ opacity: 0.72 }}>{preset.priceCoins}c</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <input
+                        className="pm-input"
+                        style={{ flex: '2 1 200px' }}
+                        value={newStoreTitle}
+                        onChange={(ev) => setNewStoreTitle(ev.target.value)}
+                        placeholder="Reward name (e.g. Trip to Chuck E. Cheese, Go Shopping)"
+                        maxLength={80}
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        max={100000}
+                        className="pm-input"
+                        style={{ width: 120 }}
+                        value={newStorePrice}
+                        onChange={(ev) => setNewStorePrice(ev.target.value)}
+                        aria-label="Reward price in coins"
+                      />
+                      <select
+                        className="pm-input"
+                        style={{ width: 160 }}
+                        value={newStoreCategory}
+                        onChange={(ev) => setNewStoreCategory(ev.target.value as RewardStoreCategory)}
+                      >
+                        {REWARD_STORE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {REWARD_STORE_CATEGORY_META[cat].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <input
+                      className="pm-input"
+                      value={newStoreDesc}
+                      onChange={(ev) => setNewStoreDesc(ev.target.value)}
+                      placeholder="Short note (optional, e.g. Pick out a real-world toy on Saturday!)"
+                      maxLength={240}
+                    />
+
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {REWARD_STORE_ICONS.map((ic) => (
+                        <button
+                          key={ic}
+                          type="button"
+                          className={`xploreos-pill-btn ${newStoreIcon === ic ? 'xploreos-pill-green' : ''}`}
+                          style={{ minHeight: 34, minWidth: 36, padding: '4px 8px', fontSize: 16, justifyContent: 'center' }}
+                          onClick={() => setNewStoreIcon(ic)}
+                        >
+                          {ic}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="submit"
+                      data-testid="pm-store-add-btn"
+                      disabled={storeBusy || !newStoreTitle.trim()}
+                      className="xploreos-pill-btn xploreos-pill-green"
+                      style={{ width: '100%', justifyContent: 'center', fontWeight: 750, minHeight: 42 }}
+                    >
+                      <Plus size={15} />
+                      {storeBusy ? 'Adding…' : 'Add to Kid Reward Store'}
+                    </button>
+                  </form>
+
+                  {/* Store Catalog */}
+                  <div className="pm-subcard" style={{ gap: 8 }}>
+                    <div className="pm-section-kicker">Kid Store Catalog ({storeItems.length})</div>
+                    {storeItems.length === 0 ? (
+                      <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        No store items yet. Add real-world toys or outings above!
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 8 }}>
+                        {storeItems.map((item) => {
+                          if (editingStoreId === item.id) {
+                            return (
+                              <div
+                                key={item.id}
+                                style={{
+                                  padding: 12,
+                                  borderRadius: 12,
+                                  background: 'var(--xplore-surface-input, #171E2B)',
+                                  display: 'flex',
+                                  flexDirection: 'column',
+                                  gap: 8,
+                                }}
+                              >
+                                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                  <input
+                                    className="pm-input"
+                                    style={{ flex: '2 1 180px' }}
+                                    value={editStoreTitle}
+                                    onChange={(ev) => setEditStoreTitle(ev.target.value)}
+                                  />
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={100000}
+                                    className="pm-input"
+                                    style={{ width: 110 }}
+                                    value={editStorePrice}
+                                    onChange={(ev) => setEditStorePrice(ev.target.value)}
+                                  />
+                                  <select
+                                    className="pm-input"
+                                    value={editStoreCategory}
+                                    onChange={(ev) => setEditStoreCategory(ev.target.value as RewardStoreCategory)}
+                                  >
+                                    {REWARD_STORE_CATEGORIES.map((cat) => (
+                                      <option key={cat} value={cat}>
+                                        {REWARD_STORE_CATEGORY_META[cat].label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <input
+                                  className="pm-input"
+                                  value={editStoreDesc}
+                                  onChange={(ev) => setEditStoreDesc(ev.target.value)}
+                                  placeholder="Description"
+                                />
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  {REWARD_STORE_ICONS.map((ic) => (
+                                    <button
+                                      key={ic}
+                                      type="button"
+                                      className={`xploreos-pill-btn ${editStoreIcon === ic ? 'xploreos-pill-green' : ''}`}
+                                      style={{ minHeight: 30, minWidth: 32, padding: '2px 6px', fontSize: 15 }}
+                                      onClick={() => setEditStoreIcon(ic)}
+                                    >
+                                      {ic}
+                                    </button>
+                                  ))}
+                                </div>
+                                <div style={{ display: 'flex', gap: 8 }}>
+                                  <button
+                                    type="button"
+                                    className="xploreos-pill-btn xploreos-pill-green"
+                                    disabled={storeBusy}
+                                    onClick={() => void handleSaveEditStoreItem(item.id)}
+                                  >
+                                    <Check size={13} /> Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="xploreos-pill-btn"
+                                    onClick={() => setEditingStoreId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={item.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                padding: '9px 12px',
+                                borderRadius: 11,
+                                background: 'var(--xplore-surface-input, #171E2B)',
+                                opacity: item.active ? 1 : 0.6,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <span style={{ fontSize: 22 }}>{item.icon}</span>
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                                    {item.title}{' '}
+                                    <span style={{ color: '#F59E0B', fontWeight: 750 }}>· {item.priceCoins} Coins</span>
+                                    {!item.active ? (
+                                      <span style={{ marginLeft: 6, fontSize: 11, opacity: 0.7 }}>(Hidden)</span>
+                                    ) : null}
+                                  </div>
+                                  <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                    {REWARD_STORE_CATEGORY_META[item.category].shortLabel}
+                                    {item.description ? ` · ${item.description}` : ''}
+                                  </div>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: 6 }}>
+                                <button
+                                  type="button"
+                                  className="xploreos-pill-btn"
+                                  style={{ minHeight: 32, padding: '4px 8px' }}
+                                  disabled={storeBusy}
+                                  title={item.active ? 'Hide item' : 'Show item'}
+                                  onClick={() => void handleToggleStoreItemActive(item)}
+                                >
+                                  {item.active ? <EyeOff size={13} /> : <Eye size={13} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="xploreos-pill-btn"
+                                  style={{ minHeight: 32, padding: '4px 8px' }}
+                                  disabled={storeBusy}
+                                  title="Edit item"
+                                  onClick={() => {
+                                    setEditingStoreId(item.id);
+                                    setEditStoreTitle(item.title);
+                                    setEditStoreDesc(item.description);
+                                    setEditStorePrice(String(item.priceCoins));
+                                    setEditStoreCategory(item.category);
+                                    setEditStoreIcon(item.icon);
+                                  }}
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="xploreos-pill-btn"
+                                  style={{ minHeight: 32, padding: '4px 8px', color: '#FB7185' }}
+                                  disabled={storeBusy}
+                                  title="Delete item"
+                                  onClick={() => void handleDeleteStoreItem(item)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
               ) : (
-                /* Segment 2: Quest Bounties 3-step sender (Mock 33 right) */
+                /* Segment 3: Quest Bounties 3-step sender (Mock 33 right) */
                 <div data-testid="pm-quest-bounties" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div className="pm-bento-3">
                     <div className="pm-step-badge active" style={{ justifyContent: 'center' }}>1. Choose Prompt or Chore</div>
@@ -6767,6 +7306,124 @@ export const ParentMode: React.FC<{
                           </select>
                         </label>
                       ))}
+                    </div>
+                  </div>
+
+                  {/* Explorer Accounts (Remove Account) */}
+                  <div className="pm-subcard" data-testid="pm-explorer-accounts">
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Users size={15} color="var(--xplore-accent-cyan, #38BDF8)" />
+                        <div className="pm-section-kicker" style={{ margin: 0 }}>
+                          Explorer Accounts ({overview?.children.length ?? 0})
+                        </div>
+                      </div>
+                      <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                        At least one explorer account must stay
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'grid', gap: 8 }}>
+                      {(overview?.children ?? []).map((explorer) => {
+                        const isSelected = explorer.id === child.id;
+                        const canDelete = (overview?.children.length ?? 0) > 1;
+                        const isConfirming = confirmRemoveChildId === explorer.id;
+                        const isRemoving = removeChildBusyId === explorer.id;
+                        return (
+                          <div
+                            key={explorer.id}
+                            data-testid={`pm-account-row-${explorer.id}`}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 10,
+                              padding: '9px 12px',
+                              borderRadius: 11,
+                              background: 'var(--xplore-surface-input, #171E2B)',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <GuideSpriteAvatar
+                                avatarUrl={explorer.avatarUrl}
+                                size={32}
+                                radius={9}
+                                animation={isSelected ? 'wave' : 'idle'}
+                                waveOnHover
+                              />
+                              <div>
+                                <div style={{ fontSize: 14, fontWeight: 750 }}>
+                                  {explorer.displayName}
+                                  {isSelected ? (
+                                    <span style={{ marginLeft: 6, fontSize: 11, color: '#10B981' }}>· Selected</span>
+                                  ) : null}
+                                </div>
+                                <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                                  {ageTierShortLabel(explorer.theme)} · {explorer.balance ?? 0} Coins · {explorer.dailyLimitMinutes}m/day
+                                </div>
+                              </div>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                              {isConfirming ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    data-testid={`pm-confirm-remove-${explorer.id}`}
+                                    className="xploreos-pill-btn"
+                                    style={{
+                                      minHeight: 34,
+                                      padding: '4px 10px',
+                                      fontSize: 12,
+                                      background: 'rgba(239, 68, 68, 0.2)',
+                                      borderColor: 'rgba(239, 68, 68, 0.55)',
+                                      color: '#FCA5A5',
+                                      fontWeight: 750,
+                                    }}
+                                    disabled={isRemoving}
+                                    onClick={() => void handleRemoveExplorerAccount(explorer.id, explorer.displayName)}
+                                  >
+                                    {isRemoving ? 'Removing…' : 'Confirm Remove'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="xploreos-pill-btn"
+                                    style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }}
+                                    disabled={isRemoving}
+                                    onClick={() => setConfirmRemoveChildId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-testid={`pm-remove-account-${explorer.id}`}
+                                  className="xploreos-pill-btn"
+                                  style={{
+                                    minHeight: 34,
+                                    padding: '4px 10px',
+                                    fontSize: 12,
+                                    color: canDelete ? '#FB7185' : 'var(--xplore-text-muted, #9CA3AF)',
+                                    opacity: canDelete ? 1 : 0.5,
+                                  }}
+                                  disabled={!canDelete}
+                                  title={
+                                    canDelete
+                                      ? `Remove ${explorer.displayName}'s account`
+                                      : 'Add another explorer before removing the last account'
+                                  }
+                                  onClick={() => setConfirmRemoveChildId(explorer.id)}
+                                >
+                                  <Trash2 size={12} />
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 

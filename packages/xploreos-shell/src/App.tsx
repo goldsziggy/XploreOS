@@ -68,6 +68,7 @@ import {
   RefreshCw,
   Save,
   Search,
+  ShoppingBag,
   Sparkles,
   Trash2,
   Wifi,
@@ -176,6 +177,7 @@ type AppWindowId =
   | 'education-center'
   | 'apps'
   | 'games'
+  | 'store'
   | 'writer'
   | 'slides'
   | 'xplore-preview'
@@ -271,6 +273,9 @@ const lazyAppsLauncher = createPreloadableLazy(() =>
 const lazyGamesLibrary = createPreloadableLazy(() =>
   import('./apps/GamesLibrary').then((m) => ({ default: m.GamesLibrary }))
 );
+const lazyRewardStore = createPreloadableLazy(() =>
+  import('./apps/RewardStore').then((m) => ({ default: m.RewardStore }))
+);
 
 // v0.7 built-in curriculum windows (authored by curriculum-apps), lazy so the desk boot stays lean.
 const lazyPhonogramChunkStudio = createPreloadableLazy<React.ComponentType<CurriculumAppWindowProps>>(() =>
@@ -305,6 +310,7 @@ export const preloadMail = lazyMail.preload;
 export const preloadGrokbot = lazyGrokbot.preload;
 export const preloadApps = lazyAppsLauncher.preload;
 export const preloadGames = lazyGamesLibrary.preload;
+export const preloadStore = lazyRewardStore.preload;
 export const preloadControlCenter = lazyControlCenter.preload;
 const preloadTelemetry = lazyTelemetry.preload;
 const preloadPersonalize = lazyPersonalize.preload;
@@ -323,6 +329,7 @@ const ParentMode = lazyParentMode.Component;
 const ControlCenter = lazyControlCenter.Component;
 const AppsLauncher = lazyAppsLauncher.Component;
 const GamesLibrary = lazyGamesLibrary.Component;
+const RewardStore = lazyRewardStore.Component;
 
 const WindowLazyFallback: React.FC = () => (
   <div
@@ -727,6 +734,7 @@ export const App: React.FC = () => {
   const [finderPreselect, setFinderPreselect] = useState<string | null>(null);
   const [filesRefreshNonce, setFilesRefreshNonce] = useState<number>(0);
   const [mailRefreshNonce, setMailRefreshNonce] = useState<number>(0);
+  const [storeRefreshNonce, setStoreRefreshNonce] = useState<number>(0);
   const [externalStoryDoc, setExternalStoryDoc] = useState<ExternalStoryDoc | null>(null);
   const [externalSlideDeck, setExternalSlideDeck] = useState<ExternalSlideDeck | null>(null);
   const [activeWritingPrompt, setActiveWritingPrompt] = useState<ActiveWritingPrompt | null>(null);
@@ -2287,6 +2295,28 @@ export const App: React.FC = () => {
             }
             break;
           }
+          case 'STORE_UPDATED': {
+            setStoreRefreshNonce((n) => n + 1);
+            break;
+          }
+          case 'PROFILE_DELETED': {
+            void fetchPickerProfiles().then((res) => {
+              if (!res.offline && res.profiles.length > 0) {
+                setPickerProfiles(res.profiles);
+                setMustChangePin(res.mustChangePin);
+                setUnreadByChild(res.unreadByChild ?? {});
+              }
+            });
+            const signedIn = activeChildRef.current;
+            if (signedIn && signedIn.id === msg.profileId) {
+              setShellProfileId(null);
+              setActiveChild(null);
+              setPhase('picker');
+              rememberSession('picker', null);
+              showToast('This account was removed by a parent.');
+            }
+            break;
+          }
           case 'MCP_CANVAS_COMMAND': {
             if (phaseRef.current === 'desk') routeMcpCommand(msg.command);
             break;
@@ -2948,6 +2978,7 @@ export const App: React.FC = () => {
       if (id === 'education-center') return 'Education Center';
       if (id === 'apps') return 'Apps';
       if (id === 'games') return 'Games';
+      if (id === 'store') return 'Reward Store';
       if (id === 'writer') return 'Xplore Docs';
       if (id === 'slides') return 'Slide Studio';
       if (id === 'xplore-preview') return 'XplorePreview';
@@ -3474,6 +3505,17 @@ export const App: React.FC = () => {
       allowed: true,
     },
     {
+      id: 'store',
+      label: 'Store',
+      testId: 'dock-icon-store',
+      icon: <ShoppingBag size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#F59E0B' : 'currentColor'} />,
+      running: openWindows.includes('store'),
+      minimized: openWindows.includes('store') && minimizedWindows.includes('store'),
+      onPreload: preloadStore,
+      onClick: () => handleDockToggle('store'),
+      allowed: true,
+    },
+    {
       id: 'writer',
       label: 'Writer',
       testId: 'dock-icon-writer',
@@ -3564,6 +3606,8 @@ export const App: React.FC = () => {
         ? 'Apps'
       : focusedWindow === 'games'
         ? 'Games'
+        : focusedWindow === 'store'
+          ? 'Reward Store'
         : focusedWindow === 'active-game' && activeGame
         ? activeGame.title
         : focusedWindow === 'grokbot'
@@ -3820,6 +3864,7 @@ export const App: React.FC = () => {
     height: mailH,
   };
   const gameSpawn = spawnCentered(920, 650, 8);
+  const storeSpawn = spawnCentered(860, 620, 12);
   const telemetrySpawn = spawnCentered(660, 560, 14);
   const personalizeSpawn = spawnCentered(600, 560, 28);
 
@@ -4944,11 +4989,12 @@ export const App: React.FC = () => {
             type="button"
             data-testid="piggy-bank-pill"
             className="xploreos-telemetry-pill"
-            onMouseEnter={preloadApps}
-            onFocus={preloadApps}
+            title="Open Reward Store"
+            onMouseEnter={preloadStore}
+            onFocus={preloadStore}
             onClick={() => {
               uiSfx.clickThunk();
-              openOrFocus('apps');
+              openOrFocus('store');
             }}
           >
             <span
@@ -5308,6 +5354,47 @@ export const App: React.FC = () => {
               onDictationTranscript={deliverDictatedTranscript}
               onLaunch={launchApp}
               onViewChange={handleGamesViewChange}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+
+      {/* Kid Reward Store Window */}
+      {openWindows.includes('store') && (
+        <MacWindow
+          windowId="store"
+          title="Reward Store"
+          focused={focusedWindow === 'store'}
+          minimized={minimizedWindows.includes('store')}
+          zIndex={zIndexFor('store')}
+          left={storeSpawn.left}
+          top={storeSpawn.top}
+          width={storeSpawn.width}
+          height={storeSpawn.height}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
+          noPadding
+          onFocus={() => focusWindow('store')}
+          onClose={() => closeWindow('store')}
+          onMinimize={() => minimizeWindow('store')}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'store'}
+          onToggleFullscreen={(next) => toggleWindowFullscreen('store', next)}
+          onPrint={() => void handleUnifiedPrint('store')}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <RewardStore
+              coins={coins}
+              childName={activeChild.displayName}
+              visualTheme={visualTheme}
+              playApps={visibleCatalogApps.filter((a) => a.economyTier === 'play')}
+              unlockedSlugs={unlockedSlugs}
+              freeExploreMode={freeExploreMode}
+              refreshNonce={storeRefreshNonce}
+              onCoinsUpdated={handleCoinsSynced}
+              onLaunchGame={(app) => void launchApp(app)}
+              onOpenGamesLibrary={handleOpenGamesLibrary}
+              onNotify={(msg) => showToast(msg)}
             />
           </Suspense>
         </MacWindow>
@@ -5977,6 +6064,27 @@ export const App: React.FC = () => {
                   Education Center
                 </span>
                 <span style={{ fontSize: 11.5, color: 'var(--xplore-semantic-ok)' }}>School · Practice</span>
+              </button>
+            )}
+            {(!spotlightQuery.trim() ||
+              'reward store shop prizes toys shopping chuck e cheese coins'.includes(
+                spotlightQuery.trim().toLowerCase()
+              )) && (
+              <button
+                type="button"
+                className="xploreos-context-item"
+                onClick={() => {
+                  setShowSpotlight(false);
+                  openOrFocus('store');
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <ShoppingBag size={14} color="var(--xplore-semantic-warn)" />
+                  Reward Store
+                </span>
+                <span style={{ fontSize: 11.5, color: 'var(--xplore-semantic-warn)' }}>
+                  {coins} Coins · Shop
+                </span>
               </button>
             )}
             {spotlightResults.matchedApps.map((g) => {

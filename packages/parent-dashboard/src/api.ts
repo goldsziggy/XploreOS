@@ -59,6 +59,10 @@ import type {
   PrinterInfo,
   PrintersStatus,
   QuarantinedMailItem,
+  RewardRedemption,
+  RewardStoreCategory,
+  RewardStoreItem,
+  RewardStoreSnapshot,
   SanitizedMailCard,
   SkillPackManifest,
   SkillPackModuleSpec,
@@ -2636,6 +2640,84 @@ export async function createDashboardChild(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export async function deleteDashboardChild(id: string) {
+  return apiRequest<{
+    ok?: boolean;
+    deletedId?: string;
+    displayName?: string;
+    nextActiveChildId?: string;
+  }>(`/api/admin/children/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchAdminStore(profileId?: string): Promise<RewardStoreSnapshot> {
+  const qs = profileId ? `?profileId=${encodeURIComponent(profileId)}` : '';
+  const res = await apiRequest<{
+    ok?: boolean;
+    items?: RewardStoreItem[];
+    redemptions?: RewardRedemption[];
+    pendingCount?: number;
+  }>(`/api/admin/store${qs}`);
+  return {
+    items: Array.isArray(res.items) ? res.items : [],
+    redemptions: Array.isArray(res.redemptions) ? res.redemptions : [],
+    pendingCount: Number(res.pendingCount ?? 0),
+  };
+}
+
+export async function createAdminStoreItem(payload: {
+  title: string;
+  description?: string;
+  priceCoins: number;
+  category: RewardStoreCategory;
+  icon?: string;
+  repeatable?: boolean;
+}) {
+  return apiRequest<{ ok?: boolean; item?: RewardStoreItem }>('/api/admin/store/items', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminStoreItem(
+  id: string,
+  patch: Partial<{
+    title: string;
+    description: string;
+    priceCoins: number;
+    category: RewardStoreCategory;
+    icon: string;
+    active: boolean;
+    repeatable: boolean;
+  }>
+) {
+  return apiRequest<{ ok?: boolean; item?: RewardStoreItem }>(
+    `/api/admin/store/items/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  );
+}
+
+export async function deleteAdminStoreItem(id: string) {
+  return apiRequest<{ ok?: boolean; deletedId?: string }>(
+    `/api/admin/store/items/${encodeURIComponent(id)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function resolveAdminStoreRedemption(id: string, action: 'fulfill' | 'refund') {
+  return apiRequest<{ ok?: boolean; redemption?: RewardRedemption; balance?: number }>(
+    `/api/admin/store/redemptions/${encodeURIComponent(id)}`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }
+  );
 }
 
 export async function fetchHomeschoolDaySummary(profileId: string): Promise<HomeschoolDaySummary> {

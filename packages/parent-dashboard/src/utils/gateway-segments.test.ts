@@ -137,6 +137,10 @@ describe('XploreOS v0.9 Parent Gateway <= 3 fixed segments invariant', () => {
       tileId: 'piggy-bank',
       tab: 'coins_ledger',
     });
+    assert.deepEqual(parseGatewayHash('#tile=piggy-bank&tab=store'), {
+      tileId: 'piggy-bank',
+      tab: 'reward_store',
+    });
     assert.deepEqual(parseGatewayHash('#tile=piggy-bank&tab=quests'), {
       tileId: 'piggy-bank',
       tab: 'quest_bounties',

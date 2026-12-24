@@ -212,6 +212,24 @@ export const PiggyBankCard: React.FC<PiggyBankCardProps> = ({
           type="button"
           className="gw-box-btn"
           disabled={coinBusy}
+          data-testid="piggy-grant-deduct-5"
+          onClick={() => void handleAdjustCoins(-5, 'Parent Deduction')}
+        >
+          <div className="gw-box-top">
+            <span className="gw-box-title">Deduct</span>
+          </div>
+          <div className="gw-box-bottom">
+            <span className="gw-tile-icon accent-rose" aria-hidden="true">
+              <MinusCircle size={16} />
+            </span>
+            <span className="gw-tile-status tone-danger">-5</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className="gw-box-btn"
+          disabled={coinBusy}
           data-testid="piggy-grant-deduct"
           onClick={() => void handleAdjustCoins(-10, 'Parent Deduction')}
         >

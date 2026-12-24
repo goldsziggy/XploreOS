@@ -6573,3 +6573,110 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ============================================================================
+ * Piggy Bank -5 Deduct & Reward Store Management (Zero Blur)
+ * ============================================================================ */
+
+.gw-v09-coin-btn.is-deduct {
+  border-color: rgba(244, 63, 94, 0.34);
+  color: var(--gw-ink);
+}
+
+.gw-v09-coin-btn.is-deduct:hover:not(:disabled) {
+  border-color: rgba(244, 63, 94, 0.65);
+  background: rgba(244, 63, 94, 0.12);
+}
+
+.gw-v09-coin-mini.is-deduct {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+}
+
+.gw-v09-coin-btn.is-full-span {
+  grid-column: 1 / -1;
+}
+
+.gw-store-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gw-store-preset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gw-store-preset-chip:hover {
+  border-color: var(--gw-emerald-border);
+  background: var(--gw-emerald-soft);
+}
+
+.gw-store-icon-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gw-store-icon-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  border-radius: 10px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  cursor: pointer;
+}
+
+.gw-store-icon-btn.is-selected {
+  border-color: var(--gw-emerald-border);
+  background: var(--gw-emerald-soft);
+  box-shadow: 0 0 0 1px var(--gw-emerald-border);
+}
+
+.gw-store-price-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gw-store-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface-inset);
+  flex-wrap: wrap;
+}
+
+.gw-store-item-row.is-paused {
+  opacity: 0.62;
+}
+
+.gw-store-ticket-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.08);
+  flex-wrap: wrap;
+}

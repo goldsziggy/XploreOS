@@ -586,6 +586,16 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     activeDetail: z.string().nullable().optional(),
     entryId: z.string().optional(),
   }),
+  z.object({
+    type: z.literal('PROFILE_DELETED'),
+    profileId: z.string(),
+    nextActiveChildId: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('STORE_UPDATED'),
+    profileId: z.string().optional(),
+    action: z.enum(['item_created', 'item_updated', 'item_deleted', 'redeemed', 'fulfilled', 'refunded']).optional(),
+  }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;
 
@@ -843,3 +853,4 @@ export * from './worksheets.js';
 export * from './education-center.js';
 export * from './activity-and-print.js';
 export * from './gateway.js';
+export * from './store.js';

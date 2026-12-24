@@ -265,7 +265,13 @@ export function readActiveChild(sqlite: SqlDb): string {
   const row = sqlite.prepare('SELECT active_child_id FROM device_session WHERE id = 1').get() as
     | { active_child_id?: string }
     | undefined;
-  return row?.active_child_id && isChildId(sqlite, row.active_child_id) ? row.active_child_id : FIRST_CHILD_ID;
+  if (row?.active_child_id && isChildId(sqlite, row.active_child_id)) {
+    return row.active_child_id;
+  }
+  const firstChild = sqlite
+    .prepare(`SELECT id FROM profiles WHERE kind = 'child' ORDER BY sort_order ASC, display_name ASC LIMIT 1`)
+    .get() as { id?: string } | undefined;
+  return firstChild?.id ?? FIRST_CHILD_ID;
 }
 
 export function appAllowed(sqlite: SqlDb, profileId: string, slug: string): boolean {
@@ -480,6 +486,75 @@ export function setAllowedApps(
   const child = getChild(sqlite, id);
   if (!child) return { ok: false, error: 'Child profile not found' };
   return { ok: true, child };
+}
+
+export function deleteChild(
+  sqlite: SqlDb,
+  id: string
+):
+  | { ok: true; deletedId: string; displayName: string; nextActiveChildId: string }
+  | { ok: false; error: string; statusCode?: number } {
+  if (!PROFILE_ID_RE.test(id) || id === PARENT_PROFILE_ID) {
+    return { ok: false, error: 'Only child explorer accounts can be removed.', statusCode: 400 };
+  }
+  const existing = getChild(sqlite, id);
+  if (!existing) {
+    return { ok: false, error: 'Child profile not found.', statusCode: 404 };
+  }
+  const allChildren = listChildren(sqlite);
+  if (allChildren.length <= 1) {
+    return {
+      ok: false,
+      error: 'At least one explorer account must remain on XploreOS.',
+      statusCode: 400,
+    };
+  }
+  const remaining = allChildren.filter((c) => c.id !== id);
+  const nextActiveChildId = remaining[0]?.id ?? FIRST_CHILD_ID;
+
+  // Clean up all per-profile tables dynamically so no orphaned rows remain across full or minimal DBs.
+  const tables = sqlite
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all() as Array<{ name: string }>;
+
+  sqlite.exec('BEGIN');
+  try {
+    for (const { name } of tables) {
+      if (name === 'profiles' || name === 'device_session') continue;
+      if (!/^[a-zA-Z0-9_]+$/.test(name)) continue;
+      const cols = sqlite.prepare(`PRAGMA table_info(${name})`).all() as Array<{ name: string }>;
+      const colNames = new Set(cols.map((c) => c.name));
+      if (colNames.has('profile_id')) {
+        sqlite.prepare(`DELETE FROM ${name} WHERE profile_id = ?`).run(id);
+      } else if (colNames.has('child_id')) {
+        sqlite.prepare(`DELETE FROM ${name} WHERE child_id = ?`).run(id);
+      }
+    }
+
+    sqlite.prepare(`DELETE FROM profiles WHERE id = ? AND kind = 'child'`).run(id);
+
+    const session = sqlite.prepare('SELECT active_child_id FROM device_session WHERE id = 1').get() as
+      | { active_child_id?: string }
+      | undefined;
+    if (session?.active_child_id === id) {
+      rememberActiveChild(sqlite, nextActiveChildId);
+    }
+    sqlite.exec('COMMIT');
+  } catch (err) {
+    sqlite.exec('ROLLBACK');
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Failed to remove explorer account.',
+      statusCode: 500,
+    };
+  }
+
+  return {
+    ok: true,
+    deletedId: id,
+    displayName: existing.displayName,
+    nextActiveChildId,
+  };
 }
 
 /** Move a pre-profile desk (My Art, My Stories, …) into the first child's folder. */

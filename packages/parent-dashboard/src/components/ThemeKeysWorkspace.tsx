@@ -31,11 +31,14 @@ import {
   Sun,
   Tent,
   ToyBrick,
+  Trash2,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import {
   apiRequest,
   createDashboardChild,
+  deleteDashboardChild,
   disconnectGamepad,
   fetchGamepads,
   forgetGamepad,
@@ -123,6 +126,10 @@ export const ThemeKeysWorkspace: React.FC<ThemeKeysWorkspaceProps> = ({
   const [newAgeTheme, setNewAgeTheme] = useState<AgeTheme>('explorers');
   const [newAvatarUrl, setNewAvatarUrl] = useState<string>(PROFILE_AVATARS[0]?.url ?? '');
   const [addBusy, setAddBusy] = useState(false);
+
+  // Remove Explorer confirmation state
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [removeBusyId, setRemoveBusyId] = useState<string | null>(null);
 
   // Gamepads state
   const [gamepads, setGamepads] = useState<GamepadsState | null>(null);
@@ -274,6 +281,27 @@ export const ThemeKeysWorkspace: React.FC<ThemeKeysWorkspaceProps> = ({
       onToast('error', err instanceof Error ? err.message : 'Could not create explorer');
     } finally {
       setAddBusy(false);
+    }
+  };
+
+  const handleRemoveChild = async (target: DashboardChild) => {
+    if (childrenList.length <= 1) {
+      onToast('error', 'At least one explorer account must remain.');
+      return;
+    }
+    setRemoveBusyId(target.id);
+    try {
+      const res = await deleteDashboardChild(target.id);
+      setConfirmRemoveId(null);
+      onToast('success', `Removed explorer "${target.displayName}".`);
+      if (target.id === selectedChildId && res.nextActiveChildId) {
+        onSelectChild(res.nextActiveChildId);
+      }
+      await onRefresh();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Could not remove explorer account');
+    } finally {
+      setRemoveBusyId(null);
     }
   };
 
@@ -514,6 +542,109 @@ export const ThemeKeysWorkspace: React.FC<ThemeKeysWorkspaceProps> = ({
           </div>
         </section>
       )}
+
+      {/* Explorer Accounts (Switch & Remove) */}
+      <section className="panel-card" aria-label="Explorer Accounts" data-testid="explorer-accounts-card">
+        <div className="panel-head">
+          <div className="panel-title-group">
+            <Users size={17} className="panel-icon" />
+            <div>
+              <h2 className="panel-title">Explorer Accounts</h2>
+              <p className="panel-subtitle">
+                Switch between profiles or remove an explorer account (at least one must stay)
+              </p>
+            </div>
+          </div>
+          <span className="pill-badge pill-slate">{childrenList.length} total</span>
+        </div>
+
+        <div className="compact-list">
+          {childrenList.map((item) => {
+            const isSelected = item.id === child?.id;
+            const isConfirming = confirmRemoveId === item.id;
+            const isBusy = removeBusyId === item.id;
+            const canDelete = childrenList.length > 1;
+            return (
+              <div
+                key={item.id}
+                className="compact-list-row"
+                data-testid={`explorer-account-row-${item.id}`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <GuideSpriteAvatar
+                    avatarUrl={item.avatarUrl}
+                    size={34}
+                    radius={10}
+                    animation={isSelected ? 'wave' : 'idle'}
+                    waveOnHover
+                    alt={item.displayName}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="row-primary-text">
+                      {item.displayName}{' '}
+                      {isSelected && <span className="pill-badge pill-emerald" style={{ marginLeft: 4 }}>Active</span>}
+                    </div>
+                    <div className="row-secondary-text">
+                      {THEME_TOKENS[item.theme]?.label ?? 'Explorers'} · {item.balance ?? 0} coins ·{' '}
+                      {item.dailyLimitMinutes}m/day
+                    </div>
+                  </div>
+                </div>
+
+                <div className="panel-head-actions">
+                  {!isSelected && !isConfirming && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => onSelectChild(item.id)}
+                    >
+                      Select
+                    </button>
+                  )}
+
+                  {isConfirming ? (
+                    <div className="gbot-delete-confirm">
+                      <button
+                        type="button"
+                        className="btn btn-crimson btn-xs"
+                        data-testid={`confirm-remove-child-${item.id}`}
+                        disabled={!connected || isBusy}
+                        onClick={() => void handleRemoveChild(item)}
+                      >
+                        {isBusy ? 'Removing…' : 'Confirm Remove'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        disabled={isBusy}
+                        onClick={() => setConfirmRemoveId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-crimson-ghost btn-xs"
+                      data-testid={`remove-child-btn-${item.id}`}
+                      disabled={!connected || !canDelete}
+                      title={
+                        canDelete
+                          ? `Remove ${item.displayName}'s account`
+                          : 'Add another explorer before removing the last account'
+                      }
+                      onClick={() => setConfirmRemoveId(item.id)}
+                    >
+                      <Trash2 size={12} />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Add Sibling Explorer */}
       <form className="panel-card" onSubmit={(e) => void handleCreateSibling(e)}>
