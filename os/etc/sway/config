@@ -47,6 +47,79 @@ bindsym --locked F24 workspace number 1; bar xploreos-native-bar mode hide; exec
 bindsym --locked XF86LaunchA workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
 bindsym --locked XF86Tools workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
 
+# Kiosk Hardening: swallow browser-reserved Chromium accelerators before the browser sees them
+# (History, Downloads, New Tab/Window, Close/Quit, Reload, View Source, Open File, Bookmarks,
+#  DevTools, Task Manager, Back/Forward, Zoom, Chrome Menu, Caret Browsing, Help).
+# Preserves: Cmd+W/M/P/Space/Tab, Ctrl+A/C/V/X/Z/S/F/P/D/L/Space/Arrows, F11, Ctrl+Cmd+F, F12/F24.
+bindsym Control+h nop
+bindsym Control+j nop
+bindsym Control+t nop
+bindsym Control+n nop
+bindsym Control+w nop
+bindsym Control+q nop
+bindsym Control+u nop
+bindsym Control+o nop
+bindsym Control+k nop
+bindsym Control+g nop
+bindsym Control+r nop
+bindsym Control+plus nop
+bindsym Control+equal nop
+bindsym Control+minus nop
+bindsym Control+0 nop
+bindsym Control+F5 nop
+bindsym Control+Shift+h nop
+bindsym Control+Shift+n nop
+bindsym Control+Shift+t nop
+bindsym Control+Shift+w nop
+bindsym Control+Shift+q nop
+bindsym Control+Shift+i nop
+bindsym Control+Shift+j nop
+bindsym Control+Shift+b nop
+bindsym Control+Shift+o nop
+bindsym Control+Shift+m nop
+bindsym Control+Shift+r nop
+bindsym Control+Shift+p nop
+bindsym Control+Shift+Delete nop
+bindsym Shift+Escape nop
+bindsym Mod1+Left nop
+bindsym Mod1+Right nop
+bindsym Mod1+Home nop
+bindsym Mod1+F4 nop
+bindsym Mod1+d nop
+bindsym Mod1+e nop
+bindsym Mod1+f nop
+bindsym Mod1+Shift+i nop
+bindsym Mod4+h nop
+bindsym Mod4+j nop
+bindsym Mod4+t nop
+bindsym Mod4+n nop
+bindsym Mod4+q nop
+bindsym Mod4+u nop
+bindsym Mod4+o nop
+bindsym Mod4+k nop
+bindsym Mod4+r nop
+bindsym Mod4+l nop
+bindsym Mod4+plus nop
+bindsym Mod4+equal nop
+bindsym Mod4+minus nop
+bindsym Mod4+0 nop
+bindsym Mod4+bracketleft nop
+bindsym Mod4+bracketright nop
+bindsym F1 nop
+bindsym F3 nop
+bindsym F5 nop
+bindsym F6 nop
+bindsym F7 nop
+bindsym F10 nop
+bindsym XF86Back nop
+bindsym XF86Forward nop
+bindsym XF86Reload nop
+bindsym XF86Refresh nop
+bindsym XF86HomePage nop
+bindsym XF86Search nop
+bindsym XF86Favorites nop
+bindsym XF86OpenURL nop
+
 bindgesture swipe:4:left workspace number 2; bar xploreos-native-bar mode dock
 bindgesture swipe:4:right workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
 

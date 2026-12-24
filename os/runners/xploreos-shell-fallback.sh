@@ -22,6 +22,24 @@ if command -v pgrep >/dev/null 2>&1 \
   rm -f "${PROFILE_DIR}"/Singleton*
 fi
 
+# Purge browser navigation history, bookmarks, and session restore files on launch while preserving
+# IndexedDB, Local Storage, and cache so offline kid game saves stay intact.
+if [[ -d "${PROFILE_DIR}/Default" ]]; then
+  rm -rf \
+    "${PROFILE_DIR}/Default/History" \
+    "${PROFILE_DIR}/Default/History-journal" \
+    "${PROFILE_DIR}/Default/Visited Links" \
+    "${PROFILE_DIR}/Default/Top Sites" \
+    "${PROFILE_DIR}/Default/Top Sites-journal" \
+    "${PROFILE_DIR}/Default/Bookmarks" \
+    "${PROFILE_DIR}/Default/Bookmarks.bak" \
+    "${PROFILE_DIR}/Default/Sessions" \
+    "${PROFILE_DIR}/Default/Current Session" \
+    "${PROFILE_DIR}/Default/Current Tabs" \
+    "${PROFILE_DIR}/Default/Last Session" \
+    "${PROFILE_DIR}/Default/Last Tabs" 2>/dev/null || true
+fi
+
 # Query the local agent's self-signed TLS SPKI pin so PIN-unlocked On-Mac Parent Mode
 # can connect strictly to wss://127.0.0.1:8443/ws/admin/terminal without weakening TLS globally.
 SPKI_ARGS=()
@@ -45,7 +63,7 @@ exec "${CHROMIUM_BIN}" \
   --ozone-platform=wayland \
   --force-dark-mode \
   --enable-features=AllowQt,WaylandLinuxDrmSyncobj,WaylandPerSurfaceScale,WaylandUiScale,AcceleratedVideoDecodeLinuxGL,AcceleratedVideoDecodeLinuxZeroCopyGL,AcceleratedVideoEncoder,UseOzonePlatform,VaapiVideoDecoder,CanvasOopRasterization,WebUIDarkMode \
-  --disable-features=LensOverlay,OptimizationGuideOnDeviceModel,PromptAPIForGeminiNano,Compose,TabOrganization,Vulkan \
+  --disable-features=LensOverlay,OptimizationGuideOnDeviceModel,PromptAPIForGeminiNano,Compose,TabOrganization,Vulkan,Translate,BackForwardCache,OverscrollHistoryNavigation,GlobalMediaControls,MediaRouter \
   --ignore-gpu-blocklist \
   --enable-gpu-rasterization \
   --enable-zero-copy \
@@ -54,6 +72,10 @@ exec "${CHROMIUM_BIN}" \
   --disable-sync \
   --disable-extensions \
   --disable-component-update \
+  --disable-session-crashed-bubble \
+  --disable-translate \
+  --disable-notifications \
+  --no-default-browser-check \
   --class=xploreos-shell \
   --user-data-dir="${PROFILE_DIR}" \
   --app="${SHELL_URL}" \

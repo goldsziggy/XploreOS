@@ -107,6 +107,7 @@ import type {
   EducationCenterNavState,
 } from './apps/EducationCenter';
 import type { GrokbotStreamUpdate } from './apps/GrokbotPal';
+import { installKioskGuard } from './utils/kiosk-guard';
 import {
   AGENT_HTTP,
   AGENT_WS,
@@ -1778,6 +1779,9 @@ export const App: React.FC = () => {
     }, 45_000);
     return () => window.clearInterval(presenceId);
   }, [phase, activeChild?.id, refreshDeskList, syncBootstrap]);
+
+  // Defense-in-depth kiosk lockdown: disable browser history, DevTools, zoom, native context menus & navigation escapes
+  useEffect(() => installKioskGuard(window), []);
 
   // Passive interaction timestamp tracker for live child activity idleSeconds (zero re-renders)
   useEffect(() => {
@@ -5759,10 +5763,11 @@ export const App: React.FC = () => {
               onLoad={(ev) => {
                 const frameEl = ev.currentTarget;
                 try {
+                  installKioskGuard(frameEl.contentWindow, { isGameIframe: true });
                   frameEl.focus();
                   frameEl.contentWindow?.focus();
                 } catch {
-                  // Ignore focus restrictions
+                  // Ignore focus or cross-origin restrictions
                 }
               }}
               style={{

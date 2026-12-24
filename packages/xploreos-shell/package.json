@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node scripts/copy-pdfjs-worker.mjs && vite",
     "build": "node scripts/copy-pdfjs-worker.mjs && tsc && vite build",
-    "test": "tsx --test src/components/BootSplashOverlay.test.tsx src/components/AppsLauncher.test.tsx src/components/SaveFileDialog.test.tsx src/utils/checklist-launch.test.ts src/utils/activity-heartbeat.test.ts"
+    "test": "tsx --test src/components/BootSplashOverlay.test.tsx src/components/AppsLauncher.test.tsx src/components/SaveFileDialog.test.tsx src/utils/checklist-launch.test.ts src/utils/activity-heartbeat.test.ts src/utils/kiosk-guard.test.ts"
   },
   "dependencies": {
     "@xploreos/shared": "workspace:*",

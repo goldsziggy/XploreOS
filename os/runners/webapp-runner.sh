@@ -22,6 +22,13 @@ mkdir -p "${PROFILE_DIR}"
 CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
 exec "${CHROMIUM_BIN}" \
   --ozone-platform=wayland \
+  --disable-features=LensOverlay,Translate,BackForwardCache,OverscrollHistoryNavigation,GlobalMediaControls,MediaRouter \
+  --disable-extensions \
+  --disable-sync \
+  --disable-translate \
+  --disable-notifications \
+  --disable-session-crashed-bubble \
+  --no-default-browser-check \
   --class="xploreos-webapp-${SLUG}" \
   --user-data-dir="${PROFILE_DIR}" \
   --app="${APP_URL}" \

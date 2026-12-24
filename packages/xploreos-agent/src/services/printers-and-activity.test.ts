@@ -18,17 +18,64 @@ import {
 import { ActivityTrackerService, ensureActivitySchema } from './activity-tracker.js';
 import { regenerateChromiumPolicy } from './sideloader.js';
 
-describe('Chromium printing policy', () => {
-  it('writes PrintingEnabled: true in regenerated managed Chromium policy', async () => {
+describe('Chromium printing & kiosk lockdown policy', () => {
+  it('writes PrintingEnabled: true and locks down browser history, bookmarks, task manager, and internal URLs', async () => {
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xploreos-policy-test-'));
     const policyPath = path.join(tmpDir, 'xploreos.json');
     try {
       const res = await regenerateChromiumPolicy([], policyPath);
       assert.equal(res.written, true);
-      const doc = JSON.parse(await fs.readFile(policyPath, 'utf8')) as {
-        PrintingEnabled?: boolean;
-      };
+      const doc = JSON.parse(await fs.readFile(policyPath, 'utf8')) as Record<string, unknown>;
       assert.equal(doc.PrintingEnabled, true);
+      assert.equal(doc.SavingBrowserHistoryDisabled, true);
+      assert.equal(doc.AllowDeletingBrowserHistory, false);
+      assert.equal(doc.BookmarkBarEnabled, false);
+      assert.equal(doc.EditBookmarksEnabled, false);
+      assert.equal(doc.TaskManagerEndProcessEnabled, false);
+      assert.equal(doc.BrowserGuestModeEnabled, false);
+      assert.equal(doc.BrowserAddPersonEnabled, false);
+      assert.equal(doc.DeveloperToolsAvailability, 2);
+      assert.equal(doc.DownloadRestrictions, 3);
+      assert.equal(doc.DefaultPopupsSetting, 2);
+      const blocklist = doc.URLBlocklist as string[];
+      assert.ok(Array.isArray(blocklist));
+      for (const blocked of [
+        '*',
+        'chrome://history',
+        'chrome://downloads',
+        'chrome://bookmarks',
+        'chrome://settings',
+        'chrome://extensions',
+        'chrome://flags',
+        'view-source:*',
+        'file://*',
+      ]) {
+        assert.ok(blocklist.includes(blocked), `Expected ${blocked} in URLBlocklist`);
+      }
+      assert.equal(blocklist.includes('chrome://print'), false, 'chrome://print must remain usable for PrintingEnabled');
+
+      // Static OS policy matches regenerated policy invariants & Sway config blocks browser accelerators
+      const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../../../..');
+      const staticPolicy = JSON.parse(
+        await fs.readFile(path.join(repoRoot, 'os/etc/chromium/policies/managed/xploreos.json'), 'utf8')
+      ) as Record<string, unknown>;
+      assert.equal(staticPolicy.SavingBrowserHistoryDisabled, true);
+      assert.ok((staticPolicy.URLBlocklist as string[]).includes('chrome://history'));
+      assert.equal(staticPolicy.PrintingEnabled, true);
+
+      const swayConfig = await fs.readFile(path.join(repoRoot, 'os/etc/sway/config'), 'utf8');
+      for (const binding of [
+        'bindsym Control+h nop',
+        'bindsym Control+j nop',
+        'bindsym Control+t nop',
+        'bindsym Control+n nop',
+        'bindsym Shift+Escape nop',
+        'bindsym Mod1+Left nop',
+        'bindsym Mod1+Right nop',
+        'bindsym F5 nop',
+      ]) {
+        assert.ok(swayConfig.includes(binding), `Expected Sway config to include "${binding}"`);
+      }
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true });
     }
