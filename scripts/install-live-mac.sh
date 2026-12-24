@@ -91,6 +91,9 @@ rm -rf "${INSTALL_ROOT}.prev"
 if [[ -d "${INSTALL_ROOT}/agent/skill-packs" ]]; then
   chmod -R a+rX "${INSTALL_ROOT}/agent/skill-packs" 2>/dev/null || true
 fi
+if [[ -d "${INSTALL_ROOT}/starter-games" ]]; then
+  chmod -R a+rX "${INSTALL_ROOT}/starter-games" 2>/dev/null || true
+fi
 
 # Install world-readable branding assets for Sway swaybg zero-blink boot handoff
 if [[ -d "${INSTALL_ROOT}/assets/branding" ]]; then

@@ -877,6 +877,67 @@ export const BUILTIN_GAME_PACKAGES: Record<string, GamePackageSpec> = {
       },
     ],
   },
+  tenfold: {
+    mediaType: 'xplore-module',
+    frontCoverUrl: '/assets/card-tenfold.webp',
+    backScreenshots: ['/assets/shot-tenfold-battle.webp', '/assets/shot-tenfold-plaza.webp'],
+    releaseYear: 2026,
+    genre: 'Pop-Up Math Tactics & Construct RPG',
+    platformLabel: 'XploreOS Math RPG Module',
+    cachedOffline: true,
+    tagline: 'Unfold a Bauhaus pop-up diorama, master Base-10 tactics & fold-capture 150 Figuras!',
+    featureBullets: [
+      'Spatial Number-Line Combat: snap, slice, split & fuse proportional integer blocks on the OP-TEN console',
+      'Parry via Make-10 Balance Latches (with Cozy Studio Mode) and Exact-Zero Fold-Capture wild Figuras',
+      'Pop-Up Storybook Campaign + 8-node Looseleaf Drafts roguelite with 3-ring Figura Folio saves',
+    ],
+    accentColor: '#1B4D3E',
+    boxCode: 'XPL-MTH-10',
+    controlsMap: [
+      { keys: 'WASD / Arrow Keys', gamepad: 'D-Pad / Stick', action: 'Walk pop-up diorama & navigate menus' },
+      { keys: '0 - 9', gamepad: 'Block Dial', action: 'Snap proportional integer blocks onto OP-TEN rail' },
+      { keys: '+ / - / S / F', gamepad: 'L / R / X / Y', action: 'Snap, Slice, Split & Fuse-10 Ten-Rods' },
+      { keys: 'Return / Tab', gamepad: 'Start / Select', action: 'Fire Strike & open 3-Ring Figura Folio' },
+    ],
+    manualPages: [
+      {
+        title: 'Spatial Number-Line Combat',
+        subtitle: 'Page 1 · OP-TEN Battle Briefing',
+        body: 'Measure the Cobalt Blueprint gap between your Figura and the wild construct (e.g. 7 - 2 = GAP 5). Snap proportional integer blocks onto the OP-TEN rail to match the exact gap for a Bullseye Strike (+2 Precision & +1 Ten-Charge), or overshoot slightly to knock enemies backward!',
+        bullets: [
+          'Every proportional block measures N × 24px right on the drafting mat.',
+          'Earn +15 Learn Coins while exploring Unitville Plaza & Looseleaf Drafts!',
+        ],
+      },
+      {
+        title: 'Snap, Slice, Split & Ten-Forge',
+        subtitle: 'Page 2 · Controls & Base-10 Welding',
+        body: 'Press 0-9 to place blocks, + to add, - to subtract, and S followed by a digit to cleanly Split any block into two complementary parts. Whenever blocks sum to 10, they weld into a golden [10] Base-10 Rod and charge your Abacus Multiplier.',
+        bullets: [
+          'Press F to Fuse-10 and X for Array moves on higher grades.',
+          'Press SPACE or ENTER to interact with shrines, bridges & Toymaker shops.',
+        ],
+      },
+      {
+        title: 'Balance Latch & Exact-Zero Capture',
+        subtitle: 'Page 3 · Cozy Studio & Fold-Capture',
+        body: 'When an enemy strikes, complete the Make-10 Balance Latch to negate and rebound damage (toggle Cozy Studio Mode anytime to pause the timer). Bring a wild Figura’s Stability to Exact 0—or match its Exact-10 tag—to fold-capture its blueprint into your 3-ring Folio!',
+        bullets: [
+          'Overshooting safely leaves 1 Stability (Mercy Remainder Rule) so you can line up Exact 0.',
+          'Heal free anytime at the Origami Press in Unitville Plaza.',
+        ],
+      },
+      {
+        title: '3-Ring Figura Folio & Fusion',
+        subtitle: 'Page 4 · Collection & Saves',
+        body: 'Press TAB to open your archival graph-paper binder. Browse all 5 physical toy families (Origami, Tangram, Domino, Metrolog, Ten-Block), fuse 10 Unit-Mites into Rodtower-10 on the Magnetic Workbench, or export/import your local save.',
+        bullets: [
+          '100% offline-cached with automatic visual theme matching.',
+          'Switch K-3 Grade Slider on the title card anytime for the right math stretch.',
+        ],
+      },
+    ],
+  },
 };
 
 export function detectMediaType(app: Partial<AppManifest>, hints?: PackageSynthesisHints): GameMediaType {

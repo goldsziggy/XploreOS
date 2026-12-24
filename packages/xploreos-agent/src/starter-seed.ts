@@ -313,6 +313,27 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     },
   },
   {
+    slug: 'tenfold',
+    title: 'TENFOLD',
+    subtitle: 'Pop-Up Math Construct Adventure & Base-10 Tactics',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-tenfold.webp',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['math', 'logic'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/tenfold/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
     slug: 'phonogram-chunk-studio',
     title: 'PHONOGRAM & CHUNK STUDIO',
     subtitle: 'Reading Tiles, Copywork & Daily Animal Poems',
@@ -516,6 +537,7 @@ export function syncBundledManifests(sqlite: SqlDb): void {
     'scrunchmap-caller',
     'maker-quest-snap',
   ]);
+  grantSlugsOnce(sqlite, 'starter-games-tenfold-v1', ['tenfold']);
 }
 
 export const DEFAULT_MAIL_CONTACTS: MailContact[] = [

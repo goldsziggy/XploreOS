@@ -369,6 +369,27 @@ export const FALLBACK_APPS: AppManifest[] = [
       allowedDomains: [],
     },
   },
+  {
+    slug: 'tenfold',
+    title: 'TENFOLD',
+    subtitle: 'Pop-Up Math Construct Adventure & Base-10 Tactics',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-tenfold.webp',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['math', 'logic'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/tenfold/index.html',
+      allowedDomains: [],
+    },
+  },
 ];
 
 export const FALLBACK_DESK_FILES: DeskFileEntry[] = [

@@ -42,6 +42,7 @@ const TWELVE_BUILTIN_SLUGS = [
   'token-loom',
   'prompt-foundry',
   'verification-bureau',
+  'tenfold',
 ];
 
 test('all 12 built-in XploreOS games synthesize validated GamePackageSpec with manuals & controls', () => {
