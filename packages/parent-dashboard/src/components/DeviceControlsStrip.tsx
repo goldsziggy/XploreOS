@@ -21,6 +21,7 @@ import {
   toggleAdminWifi,
   updateParentPin,
 } from '../api';
+import { useCapabilities } from '../context/TransportContext';
 import type { ToastSender } from './PiggyBankCard';
 
 interface DeviceControlsStripProps {
@@ -40,6 +41,7 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
   onRefresh,
   onToast,
 }) => {
+  const capabilities = useCapabilities();
   const controls: DeviceControlsState = deviceControls ?? {
     ...DEFAULT_DEVICE_CONTROLS,
     maxVolumePercent: policyMaxVolumePercent,
@@ -388,6 +390,9 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
               {controls.wifiEnabled ? <Wifi size={14} /> : <WifiOff size={14} />}
               Wi-Fi Radio
             </span>
+            {capabilities.isWebDemo ? (
+              <span className="pill-badge pill-slate">Web Demo</span>
+            ) : (
             <button
               type="button"
               role="switch"
@@ -401,6 +406,7 @@ export const DeviceControlsStrip: React.FC<DeviceControlsStripProps> = ({
               <span>{controls.wifiEnabled ? 'ON' : 'OFF'}</span>
               <span className="toggle-pill-dot" />
             </button>
+            )}
           </div>
 
           <div

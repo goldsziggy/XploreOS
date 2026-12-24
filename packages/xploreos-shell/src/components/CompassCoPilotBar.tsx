@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasMcpCommand, VisualTheme } from '@xploreos/shared';
 import { COMPASS_COPILOT_CONTRACT, resolveVisualTheme } from '@xploreos/shared';
 import { Mic, Volume2 } from 'lucide-react';
+import { useCapabilities } from '../context/TransportContext';
 import { uiSfx } from '../utils/sound-fx';
 import { XploreLogo } from './XploreLogo';
 
@@ -333,6 +334,7 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
     onReadAloud,
     secondaryAction,
   }) => {
+    const capabilities = useCapabilities();
     const vt = resolveVisualTheme(visualTheme);
     const p = PALETTES[vt];
     const companionName = displayName.trim() || 'Compass';
@@ -441,6 +443,7 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
               type="button"
               className="compass-copilot-btn"
               data-testid="compass-copilot-nudge"
+              data-mcp-callout="copilot-nudge-me"
               disabled={busy}
               onPointerDown={preventFocusSteal}
               onMouseEnter={() => uiSfx.hoverPop()}
@@ -484,6 +487,26 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
                 <span aria-hidden="true">✦</span>
                 {mcpLive ? liveBadgeLabel : COMPASS_COPILOT_CONTRACT.offlineBadge}
               </span>
+              {capabilities.isMockCompass && (
+                <span
+                  data-testid="demo-mock-mcp-badge"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    borderRadius: 999,
+                    fontWeight: 700,
+                    fontSize: 10.5,
+                    letterSpacing: '0.03em',
+                    padding: '2px 7px',
+                    color: '#047857',
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  DEMO MOCK · LIVE MCP
+                </span>
+              )}
             </div>
           </div>
 
@@ -568,6 +591,7 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
                 type="button"
                 className="compass-copilot-btn"
                 data-testid="compass-copilot-talk"
+                data-mcp-callout="voice-right-cmd"
                 aria-pressed={isListening}
                 disabled={!hasTalk && busy}
                 onMouseEnter={() => uiSfx.hoverPop()}

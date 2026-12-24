@@ -24,6 +24,7 @@ import {
   tailscaleUp,
 } from '../api';
 import { encodeQrMatrix } from '../utils/qr-svg';
+import { useCapabilities } from '../context/TransportContext';
 import type { ToastSender } from './PiggyBankCard';
 
 interface TailscaleCardProps {
@@ -45,6 +46,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
   onRefresh,
   onToast,
 }) => {
+  const capabilities = useCapabilities();
   const [status, setStatus] = useState<TailscaleStatus>(tailscale ?? DEFAULT_TAILSCALE_STATUS);
   const [loading, setLoading] = useState(false);
   const [toggleBusy, setToggleBusy] = useState(false);
@@ -254,6 +256,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
             <RefreshCw size={13} className={loading ? 'spin' : ''} />
           </button>
 
+          {!capabilities.isWebDemo && (
           <button
             type="button"
             role="switch"
@@ -267,6 +270,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
             <span>{isRunning ? 'ON' : 'OFF'}</span>
             <span className="toggle-pill-dot" />
           </button>
+          )}
         </div>
       </div>
 
@@ -476,6 +480,19 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
       </div>
 
       {/* Authentication: Auth Key OR Interactive Login URL */}
+      {capabilities.isWebDemo ? (
+        <div className="sub-panel" data-testid="tailscale-demo-redacted">
+          <div className="sub-panel-header">
+            <h3 className="sub-panel-title">
+              <KeyRound size={14} /> Authentication
+            </h3>
+            <span className="pill-badge pill-slate">Web Demo · Read-Only</span>
+          </div>
+          <p className="muted-text" style={{ margin: 0, fontSize: '0.82rem' }}>
+            Tailscale auth keys, SSH remote access, and TLS key mutations are hidden in the public web demo.
+          </p>
+        </div>
+      ) : (
       <div className="sub-panel">
         <div className="sub-panel-header">
           <h3 className="sub-panel-title">
@@ -546,6 +563,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {/* TLS Certificate SANs & Provisioning */}
       <div className="sub-panel">
@@ -578,6 +596,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
           )}
         </div>
 
+        {!capabilities.isWebDemo && (
         <div className="panel-actions-row" style={{ marginTop: 10 }}>
           <button
             type="button"
@@ -600,6 +619,7 @@ export const TailscaleCard: React.FC<TailscaleCardProps> = ({
             Download .crt
           </a>
         </div>
+        )}
       </div>
     </section>
   );

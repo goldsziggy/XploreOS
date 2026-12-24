@@ -9,6 +9,7 @@ input type:touchpad {
     natural_scroll enabled
     dwt enabled
     click_method clickfinger
+    scroll_factor 0.35
 }
 
 default_border none

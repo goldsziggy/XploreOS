@@ -11,6 +11,7 @@ export const COMPASS_DEFAULT_MODULE_IDS = [
   '03-creative-desk-bridges',
   '04-hybrid-physical-tutor',
   '05-parent-ops-and-scheduling',
+  '08-visual-explanations-and-pdfs',
 ] as const;
 
 export const SkillPackPlaneSchema = z.enum(['mcp:kid_tutor', 'mcp:parent_store']);
@@ -80,6 +81,8 @@ export const BotProvisionResultSchema = z.object({
   backupFile: z.string().nullable().optional(),
   config: CompassAiConfigSchema,
   injectedModules: z.array(z.string()),
+  nativeSkillsSynced: z.array(z.string()).optional(),
+  nativeSkillsError: z.string().nullable().optional(),
   error: z.string().nullable().optional(),
 });
 export type BotProvisionResult = z.infer<typeof BotProvisionResultSchema>;

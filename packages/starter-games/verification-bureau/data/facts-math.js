@@ -1,0 +1,27 @@
+/**
+ * Edison's Verification Bureau — Math & Geometry Facts (20 entries)
+ * Format: [id, cat, subject, verified, hallucination, numHallucination, opinion, keyStat]
+ */
+
+export const MATH_FACTS = [
+  ['FG-073', 'math', 'Triangle Angles', 'The three interior angles of any flat triangle always add up to 180 degrees.', 'The angles inside a triangle add up to 500 degrees whenever it is painted blue.', 'The three interior angles of a triangle always add up to 90 degrees.', 'Triangles are the sturdiest and coolest shapes.', 'Sum = 180°'],
+  ['FG-074', 'math', 'Right Angle', 'A right angle measures exactly 90 degrees, like the corner of a square.', 'A right angle bends into a floppy oval with zero corners.', 'A right angle measures exactly 45 degrees.', 'Squares look neater than wobbly blobs.', '90° corner'],
+  ['FG-075', 'math', 'Full Circle', 'A complete turn all the way around a circle measures 360 degrees.', 'A full circle measures 100 inches around every single time.', 'A complete circle turn measures 180 degrees.', 'Spinning in a circle is fun on a swing.', '360° full turn'],
+  ['FG-076', 'math', 'Hexagon', 'A hexagon is a polygon with exactly 6 straight sides, just like honeycomb cells.', 'A hexagon is a curved banana shape with 15 wobbly corners.', 'A hexagon has exactly 8 straight sides.', 'Hexagons make the coolest tiling patterns.', '6 sides'],
+  ['FG-077', 'math', 'Octagon', 'An octagon is a polygon with 8 straight sides, like a standard red stop sign.', 'An octagon is a 3-sided pizza slice.', 'An octagon has 5 straight sides.', 'Stop signs are the easiest polygon to spot on the road.', '8 sides'],
+  ['FG-078', 'math', 'Pentagon', 'A pentagon is a flat polygon with exactly 5 straight sides and 5 corners.', 'A pentagon has 12 rounded wheels instead of sides.', 'A pentagon has 6 straight sides.', 'Drawing neat pentagons is a fun challenge.', '5 sides'],
+  ['FG-079', 'math', 'Cube Faces', 'A standard 3D cube has 6 equal square faces, 12 edges, and 8 corners.', 'A cube is completely round with 0 edges and 1 shiny face.', 'A 3D cube has 4 square faces and 20 corners.', 'Building towers with cubes is awesome.', '6 faces · 12 edges · 8 vertices'],
+  ['FG-080', 'math', 'Hours in a Day', 'One full calendar day has exactly 24 hours.', 'One calendar day has 100 hours on weekends.', 'One calendar day has 12 hours total.', 'Saturdays always feel like they go by too fast.', '24 hours / day'],
+  ['FG-081', 'math', 'Minutes in an Hour', 'There are exactly 60 minutes in 1 hour.', 'There are 100 minutes in every hour on a digital clock.', 'There are 45 minutes in 1 hour.', 'An hour of playtime feels way shorter than an hour of chores.', '60 min / hour'],
+  ['FG-082', 'math', 'Seconds in a Minute', 'There are exactly 60 seconds in 1 minute.', 'There are 20 seconds in a minute when you run fast.', 'There are 100 seconds in 1 minute.', 'Counting down 60 seconds builds suspense.', '60 sec / min'],
+  ['FG-083', 'math', 'Centimeters in Meter', 'There are 100 centimeters in 1 meter.', 'There are 12 centimeters in 1 meter.', 'There are 1,000 centimeters in 1 meter.', 'Metric units are super neat because they use tens.', '100 cm = 1 m'],
+  ['FG-084', 'math', 'Grams in Kilogram', 'There are 1,000 grams in 1 kilogram.', 'There are 10 grams in 1 kilogram.', 'There are 100 grams in 1 kilogram.', 'Weighing fruit on a balance scale is fun.', '1,000 g = 1 kg'],
+  ['FG-085', 'math', 'Dozen', 'One dozen equals exactly 12 items, so half a dozen is 6.', 'One dozen equals 25 items in a bakery box.', 'One dozen equals exactly 10 items.', 'A dozen warm muffins is the best treat.', '1 dozen = 12'],
+  ['FG-086', 'math', 'Leap Year', 'A leap year occurs roughly every 4 years and has 366 days, adding February 29.', 'A leap year skips the entire month of July to make 200 days.', 'A leap year has 370 days with February 32.', 'Having a Leap Day birthday sounds extra special.', '366 days'],
+  ['FG-087', 'math', 'Multiply by Zero', 'Any number multiplied by 0 always equals 0.', 'Multiplying any number by 0 doubles its size.', 'Any number multiplied by 0 equals 10.', 'Zero is the trickiest and coolest digit.', 'n × 0 = 0'],
+  ['FG-088', 'math', 'Even Numbers', 'Every even whole number ends in 0, 2, 4, 6, or 8 and divides evenly by 2.', 'Every even number ends in 3 or 7.', 'Even numbers cannot be divided by 2 without a remainder.', 'Skip-counting by twos feels rhythmic.', 'Ends in 0,2,4,6,8'],
+  ['FG-089', 'math', 'Prime Number 2', 'The number 2 is the smallest prime number and the only even prime number.', 'The number 10 is the smallest prime number.', 'The number 1 is the largest even prime number.', 'Prime numbers are like secret building blocks of math.', '2 is smallest prime'],
+  ['FG-090', 'math', 'Inches in Foot', 'There are 12 inches in 1 standard foot on a ruler.', 'There are 50 inches in 1 foot.', 'There are 10 inches in 1 standard foot.', 'Measuring forts with a tape measure is super fun.', '12 in = 1 ft'],
+  ['FG-091', 'math', 'Days in Week', 'There are 7 days in 1 week and 52 full weeks plus 1 or 2 days in a year.', 'There are 14 days in every standard week.', 'There are 5 days in a full week.', 'Friday is the best day of the week.', '7 days / week'],
+  ['FG-092', 'math', 'Perimeter', 'Perimeter is the total distance around the outside edges of a flat shape.', 'Perimeter is the weight of a shape measured in gallons.', 'Perimeter is calculated by dividing a shape’s color by 4.', 'Drawing floorplans makes geometry fun.', 'Distance around outside'],
+];

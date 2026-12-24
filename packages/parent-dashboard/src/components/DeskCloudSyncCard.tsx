@@ -398,7 +398,7 @@ export const DeskCloudSyncCard: React.FC<DeskCloudSyncCardProps> = ({ connected,
                   <textarea
                     className="field-input"
                     rows={4}
-                    placeholder='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----..."}'
+                    placeholder='{"type":"service_account","client_email":"...","private_key":"<service-account-pem>"}'
                     value={saJson}
                     onChange={(e) => setSaJson(e.target.value)}
                   />

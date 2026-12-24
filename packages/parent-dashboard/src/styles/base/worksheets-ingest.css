@@ -1,0 +1,911 @@
+/* ============================================================================
+ * Worksheets v0.8 — Capture, Confirm Fillable PDF, Review & Blueprint Preview
+ * Light (Mock 25) × Dark (Mock 27) adaptive using --gw-* tokens.
+ * Zero backdrop-filter: blur(...).
+ * ============================================================================ */
+
+.ws-print-only {
+  display: none;
+}
+
+.ws-ingest-tab,
+.ws-confirm-view,
+.ws-blueprint-view,
+.ws-review-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Scan Viewfinder Card (Mock 25 Left) */
+.ws-scan-card {
+  position: relative;
+  min-height: 230px;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--gw-border-strong);
+  background: linear-gradient(135deg, #7c5838 0%, #5e3f24 55%, #4a311b 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  box-shadow: var(--gw-shadow-card);
+}
+
+.ws-reticle {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-color: #34d399;
+  border-style: solid;
+  border-width: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.ws-reticle-tl {
+  top: 14px;
+  left: 14px;
+  border-top-width: 3.5px;
+  border-left-width: 3.5px;
+  border-top-left-radius: 8px;
+}
+
+.ws-reticle-tr {
+  top: 14px;
+  right: 14px;
+  border-top-width: 3.5px;
+  border-right-width: 3.5px;
+  border-top-right-radius: 8px;
+}
+
+.ws-reticle-bl {
+  bottom: 14px;
+  left: 14px;
+  border-bottom-width: 3.5px;
+  border-left-width: 3.5px;
+  border-bottom-left-radius: 8px;
+}
+
+.ws-reticle-br {
+  bottom: 14px;
+  right: 14px;
+  border-bottom-width: 3.5px;
+  border-right-width: 3.5px;
+  border-bottom-right-radius: 8px;
+}
+
+.ws-scan-thumb {
+  max-height: 240px;
+  width: auto;
+  max-width: 92%;
+  border-radius: 10px;
+  object-fit: contain;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+.ws-scan-mockup {
+  width: min(290px, 86%);
+  transform: rotate(-2.4deg);
+}
+
+.ws-scan-sheet-card {
+  background: #faf7f0;
+  color: #111827;
+  border-radius: 8px;
+  padding: 14px 16px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-scan-sheet-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.68rem;
+  color: #4b5563;
+}
+
+.ws-scan-sheet-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-align: center;
+  color: #111827;
+}
+
+.ws-scan-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.ws-scan-sheet-eq {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+.ws-scan-cyan-box {
+  width: 28px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1.5px solid #06b6d4;
+  background: rgba(6, 182, 212, 0.14);
+  flex-shrink: 0;
+}
+
+.ws-scan-overlay {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 4;
+  background: rgba(6, 95, 70, 0.94);
+  border: 1.5px solid #34d399;
+  border-radius: 14px;
+  padding: 12px 14px;
+  color: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+.ws-scan-overlay-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ws-scan-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+
+.ws-scan-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #6ee7b7;
+  transition: width 220ms ease;
+}
+
+.ws-scan-idle-pill {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  z-index: 4;
+  background: rgba(15, 23, 42, 0.86);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* 2-Column Tactile Squircle Capture Grid (Mock 25 Left) */
+.ws-capture-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ws-capture-squircle {
+  min-height: 76px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.ws-capture-squircle:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ws-capture-squircle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-capture-emerald {
+  background: var(--gw-emerald);
+  border: 1px solid var(--gw-emerald);
+  color: #ffffff;
+  box-shadow: var(--gw-shadow-tile);
+}
+
+.ws-capture-emerald:hover:not(:disabled) {
+  background: var(--gw-emerald-bright);
+}
+
+.ws-capture-surface {
+  background: var(--gw-surface);
+  border: 1px solid var(--gw-border-strong);
+  color: var(--gw-ink);
+  box-shadow: var(--gw-shadow-card);
+}
+
+.ws-capture-surface:hover:not(:disabled) {
+  background: var(--gw-surface-elevated);
+}
+
+/* Worksheets Library List */
+.ws-library-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-library-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border);
+  min-width: 0;
+}
+
+.ws-library-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  min-width: 0;
+}
+
+.ws-wordbank-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+  color: var(--gw-blue);
+  font-size: 0.7rem;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 3-Tier Quick-Generate Strip on Worksheet Library Rows (390px zero horizontal overflow) */
+.ws-library-tier-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--gw-border);
+  min-width: 0;
+}
+
+.ws-library-tier-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--gw-ink-muted);
+}
+
+.ws-library-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ws-tier-btn {
+  min-height: 44px;
+  min-width: 0;
+  padding: 6px 6px;
+  border-radius: 11px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 750;
+  line-height: 1.15;
+  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.ws-tier-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ws-tier-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-tier-emerald {
+  background: var(--gw-emerald-soft);
+  border-color: var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-tier-emerald:hover:not(:disabled) {
+  border-color: var(--gw-emerald);
+}
+
+.ws-tier-amber {
+  background: var(--gw-amber-soft);
+  border-color: var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.ws-tier-amber:hover:not(:disabled) {
+  border-color: var(--gw-amber);
+}
+
+.ws-tier-blue {
+  background: var(--gw-blue-soft);
+  border-color: var(--gw-blue-border);
+  color: var(--gw-blue);
+}
+
+.ws-tier-blue:hover:not(:disabled) {
+  border-color: var(--gw-blue);
+}
+
+/* Word Bank Detected Bar (Confirm Fillable PDF) */
+.ws-wordbank-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border-strong);
+}
+
+.ws-wordbank-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  font-weight: 750;
+  color: var(--gw-ink-secondary);
+  white-space: nowrap;
+}
+
+.ws-wordbank-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-wordbank-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+  color: var(--gw-blue);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.ws-library-row-main {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-library-row-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ws-library-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: var(--gw-ink-muted);
+}
+
+.ws-inline-ai-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--gw-blue);
+  font-weight: 650;
+}
+
+.ws-inline-ok-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--gw-emerald);
+  font-weight: 650;
+}
+
+.ws-library-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Confirm Fillable PDF View (Mock 25 Right) */
+.ws-subview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ws-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 6px 10px 6px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--gw-border);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ws-back-link:hover {
+  background: var(--gw-surface-elevated);
+}
+
+.ws-subview-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+}
+
+.ws-status-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.ws-confirm-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.ws-meta-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+@media (max-width: 520px) {
+  .ws-meta-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-title-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ws-mini-label {
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--gw-ink-muted);
+}
+
+.ws-coin-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-coin-stepper-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-stepper-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  color: var(--gw-ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.ws-stepper-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ws-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--gw-amber-soft);
+  border: 1px solid var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+  font-size: 0.78rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ws-page-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-page-indicator {
+  font-size: 0.78rem;
+  font-weight: 650;
+  color: var(--gw-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Daylight Ivory (#FAF7F0) Worksheet Page Stage */
+.ws-paper-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-edit-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+}
+
+.ws-edit-hint {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--gw-ink);
+}
+
+.ws-edit-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-paper-stage {
+  position: relative;
+  width: 100%;
+  min-height: 320px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #faf7f0;
+  color: #111827;
+  border: 1px solid var(--gw-border-strong);
+  box-shadow: var(--gw-shadow-card);
+  touch-action: pan-y;
+}
+
+.ws-paper-stage.is-editing {
+  touch-action: none;
+}
+
+.ws-paper-stage.is-adding {
+  cursor: crosshair;
+}
+
+.ws-paper-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.ws-paper-img.is-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ws-paper-fallback {
+  min-height: 340px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: #111827;
+}
+
+.ws-paper-fallback-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: #4b5563;
+}
+
+.ws-paper-fallback-title {
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.ws-paper-fallback-sub {
+  font-size: 0.78rem;
+  text-align: center;
+  color: #4b5563;
+}
+
+/* Glowing Cyan AcroForm Field Overlay Boxes */
+.ws-acroform-box {
+  position: absolute;
+  border: 2px solid #06b6d4;
+  background: rgba(56, 189, 248, 0.2);
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.2), 0 0 10px rgba(6, 182, 212, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  box-sizing: border-box;
+}
+
+.ws-acroform-box.ws-acroform-readonly {
+  pointer-events: none;
+}
+
+.ws-acroform-box.is-draggable {
+  cursor: grab;
+}
+
+.ws-acroform-box.is-draggable:active {
+  cursor: grabbing;
+}
+
+.ws-acroform-box.is-selected {
+  border-color: #0284c7;
+  background: rgba(56, 189, 248, 0.3);
+  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.35);
+  z-index: 4;
+}
+
+.ws-box-index {
+  position: absolute;
+  top: -10px;
+  left: -2px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #0284c7;
+  color: #ffffff;
+  font-family: var(--gw-font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.ws-box-key-preview {
+  font-family: var(--gw-font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #0f172a;
+  max-width: 92%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-box-resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #0284c7;
+  border: 2px solid #ffffff;
+  cursor: nwse-resize;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Field Inspector */
+.ws-field-inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-inspector-title {
+  font-size: 0.84rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+}
+
+.ws-kind-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ws-kind-chip {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-inset);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ws-kind-chip.active {
+  background: var(--gw-blue-soft);
+  border-color: var(--gw-blue);
+  color: var(--gw-blue);
+}
+
+/* 2-Column Bottom Action Grid (Confirm Fillable PDF) */
+.ws-confirm-actions-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ws-action-squircle {
+  min-height: 54px;
+  padding: 10px 12px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.ws-action-squircle:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ws-action-squircle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-action-emerald {
+  background: var(--gw-emerald);
+  border: 1px solid var(--gw-emerald);
+  color: #ffffff;
+  box-shadow: var(--gw-shadow-tile);
+}
+
+.ws-action-emerald:hover:not(:disabled) {
+  background: var(--gw-emerald-bright);
+}
+
+.ws-action-emerald-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f59e0b;
+  color: #1a1204;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ws-action-surface {
+  background: var(--gw-surface);
+  border: 1px solid var(--gw-border-strong);
+  color: var(--gw-ink);
+  box-shadow: var(--gw-shadow-card);
+}
+
+.ws-action-surface.is-active {
+  border-color: var(--gw-blue);
+  background: var(--gw-blue-soft);
+}
+
+.ws-action-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  min-width: 0;
+}
+
+.ws-action-text strong {
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.ws-action-text small {
+  font-size: 0.72rem;
+  opacity: 0.88;
+}

@@ -4,9 +4,12 @@ import './styles/gateway-tokens.css';
 import './styles.css';
 import './styles/gateway.css';
 import App from './App';
+import { TransportProvider } from './context/TransportContext';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <TransportProvider>
+      <App />
+    </TransportProvider>
   </React.StrictMode>
 );

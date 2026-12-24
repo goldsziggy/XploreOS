@@ -5,9 +5,12 @@
   "packageManager": "pnpm@9.15.0",
   "scripts": {
     "build": "pnpm -r build",
+    "build:web-demo": "pnpm --filter @xploreos/web-demo build",
+    "check:budgets": "node scripts/check-file-budgets.mjs",
     "dev:agent": "pnpm --filter @xploreos/agent dev",
     "dev:shell": "pnpm --filter @xploreos/shell dev",
     "dev:parent": "pnpm --filter @xploreos/parent-dashboard dev",
+    "dev:web-demo": "pnpm --filter @xploreos/web-demo dev",
     "test": "pnpm --filter @xploreos/agent test && pnpm --filter @xploreos/shell test && pnpm --filter @xploreos/parent-dashboard test"
   }
 }

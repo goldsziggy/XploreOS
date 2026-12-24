@@ -1,0 +1,278 @@
+/* ============================================================
+   THEME 3: FIELDCRAFT ATLAS (Mock 19) — National-Park Evergreen Pine & Cotton Paper
+   ============================================================ */
+
+[data-visual-theme='fieldcraft'] .xploreos-menubar {
+  background: #1c2a24;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid rgba(244, 241, 234, 0.14);
+  color: #f4f1ea;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-menu-item {
+  color: #dbe3dc;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-menu-item.brand {
+  color: #f4f1ea;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-menu-item:hover,
+[data-visual-theme='fieldcraft'] .xploreos-menu-item:focus-visible,
+[data-visual-theme='fieldcraft'] .xploreos-menu-item.open {
+  background: rgba(244, 241, 234, 0.12);
+  color: #f4f1ea;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-telemetry-pill {
+  background: #23332c;
+  border: 1px solid rgba(244, 241, 234, 0.18);
+  color: #f4f1ea;
+  border-radius: 999px;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='topbar-today-pill'] {
+  background: #283a32;
+  border-color: rgba(134, 197, 157, 0.35);
+  color: #e6f2ea;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='piggy-bank-pill'] {
+  background: #6b4c1e;
+  border-color: rgba(246, 213, 142, 0.45);
+  color: #f6d58e;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='topbar-timer-pill'] {
+  background: #23332c;
+  border-color: rgba(244, 241, 234, 0.2);
+  color: #eae6dc;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-telemetry-pill:hover,
+[data-visual-theme='fieldcraft'] .xploreos-telemetry-pill:focus-visible {
+  filter: brightness(1.12);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-qs-btn {
+  color: #f4f1ea;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-qs-btn:hover,
+[data-visual-theme='fieldcraft'] .xploreos-qs-btn.open {
+  background: rgba(244, 241, 234, 0.12);
+  border-color: rgba(244, 241, 234, 0.2);
+}
+
+/* Fieldcraft Dock (Mock 19 — Pine Tray with Cream-Linen Tiles & Dark-Pine Icons) */
+[data-visual-theme='fieldcraft'] .xploreos-dock {
+  background: #1c2a24;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid rgba(244, 241, 234, 0.16);
+  border-radius: 20px;
+  box-shadow: 0 14px 32px rgba(24, 34, 28, 0.32);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-divider {
+  background: rgba(244, 241, 234, 0.2);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn .dock-tile {
+  background: #efeae0;
+  border: 1px solid rgba(28, 42, 36, 0.26);
+  border-radius: 13px;
+  color: #1c2a24;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn.compass-tile .dock-tile {
+  background: #efeae0;
+  border-color: rgba(200, 125, 32, 0.55);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
+  color: #1c2a24;
+  stroke: #1c2a24;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='dock-icon-finder'] .dock-tile svg rect,
+[data-visual-theme='fieldcraft'] [data-testid='dock-icon-finder'] .dock-tile svg path {
+  stroke: #1c2a24;
+}
+
+[data-visual-theme='fieldcraft'] [data-testid='dock-icon-finder'] .dock-tile svg circle {
+  fill: #1c2a24;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn:hover .dock-tile,
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn:focus-visible .dock-tile {
+  background: #fbf8f1;
+  border-color: #c87d20;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-btn .dock-tooltip {
+  background: #1c2a24;
+  color: #f4f1ea;
+  border: 1px solid rgba(244, 241, 234, 0.22);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-dock-dot.running {
+  background: #f6d58e;
+}
+
+/* Fieldcraft Desktop Icons */
+[data-visual-theme='fieldcraft'] .xploreos-desktop-icon > span {
+  font-weight: 600;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-desktop-icon:hover,
+[data-visual-theme='fieldcraft'] .xploreos-desktop-icon:focus-visible {
+  background: rgba(28, 42, 36, 0.08);
+  border-color: rgba(28, 42, 36, 0.22);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-desktop-icon.selected {
+  background: rgba(45, 122, 83, 0.16);
+  border-color: rgba(45, 122, 83, 0.55);
+}
+
+/* Fieldcraft Windows (Mock 19 — Pine Titlebar & Cotton Field-Notebook Body) */
+[data-visual-theme='fieldcraft'] .xploreos-window {
+  background: #f7f4ec;
+  border: 1px solid rgba(28, 42, 36, 0.22);
+  box-shadow: 0 12px 28px rgba(28, 42, 36, 0.18);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-window.focused {
+  border-color: rgba(28, 42, 36, 0.36);
+  box-shadow: 0 18px 38px rgba(28, 42, 36, 0.24);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-window-titlebar {
+  background: #1c2a24;
+  border-bottom: 1px solid rgba(28, 42, 36, 0.3);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-traffic-gem.close {
+  background: #d96b52;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-traffic-gem.minimize {
+  background: #d9a441;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-traffic-gem.zoom {
+  background: #4e9a6f;
+}
+
+/* Fieldcraft Control Center (Warm Parchment + Brass-Ochre Sliders + Moss Active Badges) */
+[data-visual-theme='fieldcraft'] .xploreos-control-center {
+  background: #f4f0e6;
+  border: 1px solid rgba(28, 42, 36, 0.24);
+  box-shadow: 0 16px 36px rgba(28, 42, 36, 0.22);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-avionics-slider::-webkit-slider-thumb {
+  background: #c87d20;
+  border: 2px solid #fbf9f3;
+  box-shadow: 0 2px 6px rgba(28, 42, 36, 0.32);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-avionics-slider::-moz-range-thumb {
+  background: #c87d20;
+  border: 2px solid #fbf9f3;
+  box-shadow: 0 2px 6px rgba(28, 42, 36, 0.32);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-cc-toggle-box.active-warn {
+  background: #efe1c4;
+  border-color: #c87d20;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-cc-toggle-box.active-sky {
+  background: #dce8eb;
+  border-color: #1e4f5c;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-cc-toggle-box.active-ok {
+  background: #d9eadf;
+  border-color: #2d7a53;
+}
+
+/* Fieldcraft Buttons, Pills, Reply Chips, Talk Bar, Overlays */
+[data-visual-theme='fieldcraft'] .xploreos-keycap {
+  background: #ebe5d7;
+  border: 1px solid rgba(28, 42, 36, 0.24);
+  color: #1c2420;
+  box-shadow: 0 1px 0 rgba(28, 42, 36, 0.16);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-keycap:not(:disabled):hover,
+[data-visual-theme='fieldcraft'] .xploreos-keycap:not(:disabled):focus-visible {
+  background: #e1d8c5;
+  border-color: rgba(28, 42, 36, 0.38);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-keycap.active {
+  background: #efe1c4;
+  border-color: #c87d20;
+  color: #6b410e;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-pill-green {
+  background: #d8eadf;
+  border-color: #2d7a53;
+  color: #164830;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-pill-amber,
+[data-visual-theme='fieldcraft'] .xploreos-pill-orange {
+  background: #f2e2c0;
+  border-color: #c87d20;
+  color: #6b410e;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-pill-blue {
+  background: #dbe6e3;
+  border-color: #3b6f64;
+  color: #1c3d36;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-pill-danger {
+  background: #f3dad6;
+  border-color: #b9382c;
+  color: #7c1f17;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-reply-chip {
+  background: #ebe5d7;
+  border-color: rgba(28, 42, 36, 0.22);
+  color: #1c2420;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-talk-bar {
+  background: #dfd2b4;
+  border: 1.5px solid #a2834b;
+  color: #1c2420;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-talk-bar:not(:disabled):hover {
+  background: #d8c7a3;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-talk-bar.listening {
+  background: #d3e5da;
+  border-color: #2d7a53;
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-snap-ghost {
+  border: 1.5px solid #2d7a53;
+  background: rgba(45, 122, 83, 0.14);
+}
+
+[data-visual-theme='fieldcraft'] .xploreos-marquee {
+  border: 1px solid #2d7a53;
+  background: rgba(45, 122, 83, 0.14);
+}

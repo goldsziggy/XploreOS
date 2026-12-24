@@ -1,0 +1,157 @@
+/* About XploreOS Showcase Card (inside About XploreOS / System Telemetry window; zero backdrop-filter) */
+.xploreos-about-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: var(--xplore-surface-tile);
+  border: 1px solid var(--xplore-border-strong);
+  color: var(--xplore-text-primary);
+  text-align: center;
+}
+
+[data-visual-theme='toybox'] .xploreos-about-hero {
+  background: #fffdf7;
+  border: 2px solid #1e293b;
+  box-shadow: 3px 3px 0 #1e293b;
+}
+
+.xploreos-about-meta-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+
+.xploreos-about-meta-cell {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--xplore-surface-elevated);
+  border: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.xploreos-about-meta-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--xplore-text-muted);
+}
+
+.xploreos-about-meta-val {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--xplore-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Strict Reduced-Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ============================================================
+   Universal Clean Print Stylesheet (Focused Window Full-Page Ink)
+   ============================================================ */
+
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  html,
+  body,
+  #root,
+  [data-testid='xploreos-desktop-root'] {
+    background: #ffffff !important;
+    color: #111827 !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    position: static !important;
+    filter: none !important;
+  }
+
+  .xploreos-menubar,
+  .xploreos-dock,
+  .daily-checklist,
+  .xploreos-desktop-icon,
+  .xploreos-desktop-icons,
+  .xploreos-window-titlebar,
+  .xploreos-titlebar,
+  .xploreos-titlebar-action-btn,
+  .xploreos-fullscreen-exit-pill,
+  .xploreos-snap-ghost,
+  .xploreos-marquee,
+  .xploreos-context-menu,
+  .xploreos-control-center,
+  .xploreos-dictation-hud,
+  .xploreos-hw-osd,
+  [data-resize-handle],
+  [data-testid='xplore-spotlight'],
+  [data-testid='cozy-warm-light-overlay'],
+  .xpv-toolbar,
+  .xpv-thumb-rail,
+  .xpv-scratch-strip,
+  .xpv-copilot-bar,
+  .xpv-toast {
+    display: none !important;
+  }
+
+  .xploreos-window:not([data-print-focus='true']) {
+    display: none !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    transform: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] .xploreos-window-body {
+    overflow: visible !important;
+    height: auto !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    padding: 0 !important;
+    contain: none !important;
+  }
+
+  .xploreos-window[data-print-focus='true'] .xpv-root,
+  .xploreos-window[data-print-focus='true'] .xpv-body,
+  .xploreos-window[data-print-focus='true'] .xpv-stage {
+    background: #ffffff !important;
+    color: #111827 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+}

@@ -1,0 +1,204 @@
+/* ============================================================
+   Floating Bottom Dock
+   ============================================================ */
+
+.xploreos-dock {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--xplore-surface-glass);
+
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 20px;
+  padding: 8px 12px 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+  z-index: 85;
+}
+
+.xploreos-dock-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--xplore-border-hairline);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.xploreos-dock-btn {
+  position: relative;
+  border: none;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xploreos-dock-btn .dock-tile {
+  width: var(--xplore-dock-tile, 48px);
+  height: var(--xplore-dock-tile, 48px);
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: linear-gradient(180deg, rgba(42, 50, 66, 0.88) 0%, rgba(24, 30, 42, 0.94) 100%);
+  color: #e5e7eb;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  transition: border-color 120ms ease, background 120ms ease, transform 90ms ease, box-shadow 90ms ease;
+}
+
+.xploreos-dock-btn.compass-tile .dock-tile {
+  border-color: rgba(56, 189, 248, 0.42);
+  background: radial-gradient(circle at 50% 50%, rgba(30, 46, 62, 0.96) 0%, rgba(18, 24, 34, 0.96) 100%);
+}
+
+.xploreos-dock-btn.wayland-tile .dock-tile {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+
+.xploreos-dock-btn .dock-tooltip {
+  position: absolute;
+  top: -34px;
+  background: var(--xplore-surface-elevated);
+  color: var(--xplore-text-primary);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px);
+  transition: opacity 110ms ease, transform 120ms ease;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+
+.xploreos-dock-btn:hover,
+.xploreos-dock-btn:focus-visible,
+.xploreos-dock-btn.drop-target-active {
+  transform: translateY(-6px) scale(1.09);
+  z-index: 5;
+}
+
+.xploreos-dock-btn:hover .dock-tile,
+.xploreos-dock-btn:focus-visible .dock-tile {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: linear-gradient(180deg, rgba(56, 66, 86, 0.92) 0%, rgba(30, 38, 52, 0.96) 100%);
+}
+
+.xploreos-dock-btn.drop-target-active .dock-tile {
+  border-color: var(--xplore-semantic-stop);
+}
+
+.xploreos-dock-btn:hover .dock-tooltip,
+.xploreos-dock-btn:focus-visible .dock-tooltip,
+.xploreos-dock-btn.drop-target-active .dock-tooltip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.xploreos-dock-btn.dock-neighbor {
+  transform: translateY(-2px) scale(1.03);
+}
+
+.xploreos-dock-btn:active {
+  transform: translateY(1px) scale(0.94) !important;
+}
+
+.xploreos-dock-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  background: var(--xplore-semantic-stop);
+  color: #ffffff;
+  border: 1.5px solid var(--xplore-surface-chrome);
+  border-radius: 999px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.xploreos-dock-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-top: 4px;
+  background: transparent;
+  transition: opacity 120ms ease, background 120ms ease;
+}
+
+.xploreos-dock-dot.running {
+  background: var(--xplore-chrome-text);
+}
+
+.xploreos-dock-dot.minimized {
+  background: var(--xplore-chrome-muted);
+  opacity: 0.65;
+}
+
+.xploreos-dock-dot.frozen {
+  background: var(--xplore-semantic-warn);
+}
+
+/* ============================================================
+   Spatial Right-Aligned Desktop Icons & Rubber-Band Marquee
+   ============================================================ */
+
+.xploreos-desktop-icon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 88px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  color: var(--xplore-desktop-label);
+  transition: transform 120ms ease, background 110ms ease, border-color 110ms ease;
+}
+
+.xploreos-desktop-icon:hover,
+.xploreos-desktop-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.xploreos-desktop-icon.selected {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.48);
+}
+
+.xploreos-desktop-icon:active {
+  transform: scale(0.95);
+}
+
+.xploreos-desktop-icon > span {
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--xplore-desktop-label);
+  text-shadow: var(--xplore-desktop-label-shadow);
+  white-space: nowrap;
+}
+
+.xploreos-marquee {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+  border-radius: 4px;
+  z-index: 60;
+}

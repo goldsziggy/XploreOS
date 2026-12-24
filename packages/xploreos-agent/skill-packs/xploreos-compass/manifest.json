@@ -66,6 +66,15 @@
       "plane": "mcp:kid_tutor",
       "locked": false,
       "defaultEnabled": true
+    },
+    {
+      "id": "08-visual-explanations-and-pdfs",
+      "filename": "08-visual-explanations-and-pdfs.md",
+      "title": "Visual Explanations, Drawings & On-Demand PDFs",
+      "summary": "Teaches Compass to show rather than just tell by emitting local Socratic visual diagrams (ten-frames, number lines, base-10, syllables, sanitized SVG art) and printable/fillable Daylight Ivory PDFs saved to Desk.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
     }
   ]
 }

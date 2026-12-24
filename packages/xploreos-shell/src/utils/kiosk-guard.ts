@@ -24,7 +24,11 @@ function isInsideParentTerminal(target: EventTarget | null | undefined): boolean
   if (!target || typeof target !== 'object') return false;
   const el = target as { closest?: (selector: string) => unknown };
   if (typeof el.closest !== 'function') return false;
-  return Boolean(el.closest('.xterm, [data-testid="parent-terminal"]'));
+  const terminalSelector =
+    import.meta.env?.VITE_WEB_DEMO === '1'
+      ? '[data-testid="parent-terminal"]'
+      : '.xterm, [data-testid="parent-terminal"]';
+  return Boolean(el.closest(terminalSelector));
 }
 
 /**

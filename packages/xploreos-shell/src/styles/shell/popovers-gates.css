@@ -1,0 +1,293 @@
+/* ============================================================
+   Hardware OSD, Dictation HUD, Context Menu, Cmd+Tab, Modals (100% Opaque Matte)
+   ============================================================ */
+
+.xploreos-hw-osd {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  min-width: 210px;
+  padding: 14px 20px;
+  border-radius: 16px;
+  background: var(--xplore-surface-elevated);
+  border: 1px solid var(--xplore-border-hairline);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--xplore-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 120;
+}
+
+.xploreos-hw-osd-pips {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--xplore-surface-tile);
+  border: 1px solid var(--xplore-border-hairline);
+}
+
+.xploreos-hw-osd-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.xploreos-dictation-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: var(--xplore-surface-elevated);
+  border: 1.5px solid var(--xplore-accent-cyan);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--xplore-text-primary);
+  max-width: min(520px, 90vw);
+}
+
+.xploreos-dictation-hud.is-error {
+  border-color: var(--xplore-semantic-stop);
+}
+
+.xploreos-dictation-hud.is-injected {
+  border-color: var(--xplore-semantic-ok);
+}
+
+.xploreos-dictation-hud.is-transcribing,
+.xploreos-dictation-hud.is-warning {
+  border-color: var(--xplore-semantic-warn);
+}
+
+.xploreos-dictation-hud.has-actions {
+  pointer-events: auto;
+}
+
+.xploreos-context-menu {
+  position: fixed;
+  min-width: 196px;
+  background: var(--xplore-surface-elevated);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--xplore-text-primary);
+  z-index: 160;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xploreos-context-item {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--xplore-text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 10px;
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 90ms ease;
+}
+
+.xploreos-context-item:hover,
+.xploreos-context-item:focus-visible {
+  background: var(--xplore-surface-tile-hover);
+  outline: none;
+}
+
+.xploreos-context-item.danger {
+  color: var(--xplore-semantic-stop);
+}
+
+.xploreos-context-item.danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.xploreos-context-divider {
+  height: 1px;
+  background: var(--xplore-border-hairline);
+  margin: 4px 6px;
+}
+
+.xploreos-cmdtab-overlay {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 170;
+  pointer-events: auto;
+  background: rgba(8, 11, 16, 0.42);
+}
+
+.xploreos-cmdtab-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: var(--xplore-surface-elevated);
+  border: 1px solid var(--xplore-border-hairline);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--xplore-text-primary);
+  max-width: 88vw;
+  overflow-x: auto;
+}
+
+.xploreos-cmdtab-tile {
+  width: 96px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1.5px solid transparent;
+  background: transparent;
+  color: var(--xplore-text-primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 90ms ease, border-color 90ms ease;
+}
+
+.xploreos-cmdtab-tile.active {
+  background: var(--xplore-surface-tile-hover);
+  border-color: var(--xplore-accent);
+}
+
+.xploreos-cmdtab-icon-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--xplore-surface-tile);
+  border: 1px solid var(--xplore-border-hairline);
+  color: var(--xplore-text-primary);
+  display: grid;
+  place-items: center;
+}
+
+.xploreos-cmdtab-tile.active .xploreos-cmdtab-icon-box {
+  border-color: var(--xplore-accent);
+}
+
+/* Modal Sheet / TimeUp / ProfilePicker Surfaces (Opaque Matte) */
+.xploreos-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 140;
+  background: rgba(10, 13, 20, 0.72);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+
+.xploreos-modal-card {
+  width: min(540px, 92vw);
+  background: var(--xplore-surface-elevated);
+  color: var(--xplore-text-primary);
+  border-radius: 20px;
+  border: 1px solid var(--xplore-border-strong);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: center;
+  text-align: center;
+}
+
+.xploreos-modal-card form.kid-facing,
+.xploreos-picker-pin-card form.kid-facing {
+  color: var(--xplore-text-primary) !important;
+}
+
+.xploreos-profile-picker {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 32px;
+  background-color: var(--xplore-canvas-bg);
+  color: var(--xplore-text-primary);
+}
+
+.xploreos-profile-card {
+  width: 196px;
+  padding: 20px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: var(--xplore-surface-window);
+  cursor: pointer;
+  color: var(--xplore-text-primary);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  transition: transform 130ms ease, border-color 120ms ease, background 120ms ease, box-shadow 120ms ease;
+}
+
+.xploreos-profile-card:hover,
+.xploreos-profile-card:focus-visible {
+  border-color: var(--xplore-border-strong);
+  background: var(--xplore-surface-tile-hover);
+  outline: none;
+}
+
+.xploreos-profile-card:active {
+  transform: scale(0.97);
+}
+
+/* Text Selection & Caret */
+.xploreos-story-input {
+  caret-color: var(--xplore-accent);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@keyframes sheetFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.xploreos-save-sheet {
+  animation: sheetFadeIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Parent Mode form controls */
+[data-testid='parent-mode'] input:not([type='checkbox']):not([type='range']),
+[data-testid='parent-mode'] textarea,
+[data-testid='parent-mode'] select {
+  background: var(--xplore-surface-input);
+  color: var(--xplore-text-primary);
+  border: 1px solid var(--xplore-border-strong);
+  border-radius: 8px;
+  padding: 6px 9px;
+  font-family: inherit;
+}

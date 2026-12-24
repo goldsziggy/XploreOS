@@ -1,0 +1,158 @@
+import { z } from 'zod';
+import { SkillPackPlaneSchema } from '../compass.js';
+
+export * from '../compass.js';
+export {
+  CanvasStateSnapshotSchema,
+  CanvasMcpCommandSchema,
+  McpPlaneSchema,
+  McpAuditEntrySchema,
+  ScheduleMutationDiffSchema,
+  type CanvasStateSnapshot,
+  type CanvasMcpCommand,
+  type McpPlane,
+  type McpAuditEntry,
+  type ScheduleMutationDiff,
+} from '../curriculum.js';
+
+export const MCP_CALLOUT_IDS = [
+  'menubar-ask-compass',
+  'copilot-nudge-me',
+  'edu-generate-practice',
+  'writer-compass-seed',
+  'compass-svg-stamp',
+  'voice-right-cmd',
+  'gateway-command-pill',
+  'worksheet-adaptive-followup',
+  'worksheet-lab-compile',
+  'store-mcp-rebalance',
+  'compass-skill-packs-tab',
+] as const;
+
+export const McpCalloutIdSchema = z.enum(MCP_CALLOUT_IDS);
+export type McpCalloutId = z.infer<typeof McpCalloutIdSchema>;
+
+export const McpCalloutDescriptorSchema = z.object({
+  id: McpCalloutIdSchema,
+  surface: z.enum(['kid', 'parent']),
+  plane: SkillPackPlaneSchema,
+  title: z.string().min(1),
+  tools: z.array(z.string().min(1)).min(1),
+  demoActionSummary: z.string().min(1),
+  hardwareBehavior: z.string().min(1),
+  tourOrder: z.number().int().positive(),
+});
+export type McpCalloutDescriptor = z.infer<typeof McpCalloutDescriptorSchema>;
+
+export const MCP_CALLOUT_REGISTRY: Record<McpCalloutId, McpCalloutDescriptor> = {
+  'menubar-ask-compass': {
+    id: 'menubar-ask-compass',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Menu Bar · Ask Compass',
+    tools: ['kid.chat', 'today.get_summary'],
+    demoActionSummary: 'Opens Compass with an age-calibrated mock reply and logs the MCP call to the Parent Phone transcript.',
+    hardwareBehavior: 'Routes through the air-gapped kid proxy to your private GrokBot instance using 6 curated Socratic skill modules.',
+    tourOrder: 1,
+  },
+  'copilot-nudge-me': {
+    id: 'copilot-nudge-me',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Co-Pilot · Nudge Me',
+    tools: ['pdf.pulse_field', 'phonogram.place_tiles', 'luk.pulse_tiles', 'mathbars.ghost_rod', 'buglab.step_highlight'],
+    demoActionSummary: 'Reads the live app canvas and executes an Amber highlight, magnetic tile slide, or step pointer right on screen.',
+    hardwareBehavior: 'GrokBot silently reads live canvas JSON over MCP without ever accessing the SQLite answer key, then sends a Socratic visual nudge.',
+    tourOrder: 2,
+  },
+  'edu-generate-practice': {
+    id: 'edu-generate-practice',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Education Center · Kid Self-Practice',
+    tools: ['edu.generate_practice', 'worksheet.compile_pdf'],
+    demoActionSummary: 'Compiles a fresh vector Daylight Ivory fillable PDF in-browser via pdf-lib inside Leo’s grade bounds.',
+    hardwareBehavior: 'GrokBot builds a custom-themed practice worksheet locked strictly inside parent-approved grade and subject rails.',
+    tourOrder: 3,
+  },
+  'writer-compass-seed': {
+    id: 'writer-compass-seed',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Story Writer · Margin Seeds',
+    tools: ['writer.insert_margin_seed'],
+    demoActionSummary: 'Pins 3 tactile vocabulary spark chips into the Story Writer margin without writing the child’s story.',
+    hardwareBehavior: 'GrokBot’s Socratic Writing Coach inspects the active draft and offers 3 sensory words while refusing to ghostwrite.',
+    tourOrder: 4,
+  },
+  'compass-svg-stamp': {
+    id: 'compass-svg-stamp',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Compass · Custom SVG Stamp',
+    tools: ['planet.generate_svg_stamp'],
+    demoActionSummary: 'Generates a sanitized black-and-white line-art .SVG stamp directly into virtual Desk/My Art/ for dragging into stories.',
+    hardwareBehavior: 'GrokBot authors vector coloring stamps stripped of scripts/external URLs by XploreOS CDR before saving to Desk/My Art/.',
+    tourOrder: 5,
+  },
+  'voice-right-cmd': {
+    id: 'voice-right-cmd',
+    surface: 'kid',
+    plane: 'mcp:kid_tutor',
+    title: 'Right Cmd · Local Voice Dictation',
+    tools: ['voice.transcribe_local', 'kid.chat'],
+    demoActionSummary: 'Opens sample voice-to-MCP prompt chips in the browser so you can trigger hands-free nudges without mic permissions.',
+    hardwareBehavior: 'Runs local sherpa-onnx Moonshine STT on the 2015 MacBook CPU so voice never leaves your home network.',
+    tourOrder: 6,
+  },
+  'gateway-command-pill': {
+    id: 'gateway-command-pill',
+    surface: 'parent',
+    plane: 'mcp:parent_store',
+    title: ':8443 Parent Command Pill',
+    tools: ['economy.grant_coins', 'schedule.preview_mutation', 'overrides.set_free_explore'],
+    demoActionSummary: 'Stages a real before → after Codex MCP diff card and syncs Apply to the Kid Desktop in < 25ms over BroadcastChannel.',
+    hardwareBehavior: 'Switches your GrokBot to Parent Ops mode on mcp:parent_store, staging auditable schedule, coin, and override diffs.',
+    tourOrder: 7,
+  },
+  'worksheet-adaptive-followup': {
+    id: 'worksheet-adaptive-followup',
+    surface: 'parent',
+    plane: 'mcp:parent_store',
+    title: 'Adaptive Worksheet Follow-Up',
+    tools: ['worksheet.generate_followup', 'worksheet.compile_pdf'],
+    demoActionSummary: 'Generates a Same Challenge or Next Challenge fillable PDF via client-side pdf-lib and drops it into Leo’s School/ folder.',
+    hardwareBehavior: 'Uses missed worksheet telemetry and hint counts to ask GrokBot for a targeted 300-DPI fillable follow-up sheet.',
+    tourOrder: 8,
+  },
+  'worksheet-lab-compile': {
+    id: 'worksheet-lab-compile',
+    surface: 'parent',
+    plane: 'mcp:parent_store',
+    title: 'Worksheet Lab · Compile with Compass',
+    tools: ['worksheet.generate_blueprint', 'worksheet.compile_pdf'],
+    demoActionSummary: 'Compiles a fresh OER-aligned fillable PDF worksheet right inside IndexedDB and announces it to the Kid Desktop.',
+    hardwareBehavior: 'GrokBot builds a structured WorksheetBlueprint validated against parent curriculum rules before local pdf-lib rendering.',
+    tourOrder: 9,
+  },
+  'store-mcp-rebalance': {
+    id: 'store-mcp-rebalance',
+    surface: 'parent',
+    plane: 'mcp:parent_store',
+    title: 'Curriculum Store · MCP Rebalance',
+    tools: ['schedule.rebalance_week', 'curriculum.enroll_course'],
+    demoActionSummary: 'Previews a balanced Mon–Fri task load diff before applying across Leo’s 41-week plan.',
+    hardwareBehavior: 'Parent-plane MCP reflows break weeks and distributes finite units evenly across weekdays without losing progress.',
+    tourOrder: 10,
+  },
+  'compass-skill-packs-tab': {
+    id: 'compass-skill-packs-tab',
+    surface: 'parent',
+    plane: 'mcp:parent_store',
+    title: 'Ask Compass · Skill Pack Injector',
+    tools: ['compass.inject_skill_pack', 'compass.test_guardrails'],
+    demoActionSummary: 'Inspects the 6 Socratic & MCP skill modules (with locked 00-core-identity-and-rails) and runs a simulated guardrail check.',
+    hardwareBehavior: 'Provisions a new Compass bot or backs up & injects an existing GrokBot with 1-tap restore and live spoil-trap verification.',
+    tourOrder: 11,
+  },
+};

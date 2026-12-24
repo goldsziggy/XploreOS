@@ -1,0 +1,387 @@
+/* ============================================================
+   MacWindow — 100% Opaque Matte Frame, Traffic Lights, Resize & Snap
+   ============================================================ */
+
+.xploreos-window {
+  position: absolute;
+  background: var(--xplore-surface-window);
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 14px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--xplore-text-primary);
+}
+
+.xploreos-window.focused {
+  border-color: var(--xplore-border-strong);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.56);
+}
+
+.xploreos-window-body {
+  contain: layout paint;
+  background: var(--xplore-surface-window);
+  color: var(--xplore-text-primary);
+}
+
+/* During active window drag/resize: drop remaining glass blur & tighten shadows for 60fps Retina compositing */
+html.is-dragging .xploreos-menubar,
+html.is-resizing .xploreos-menubar,
+.is-dragging .xploreos-menubar,
+.is-resizing .xploreos-menubar,
+html.is-dragging .xploreos-dock,
+html.is-resizing .xploreos-dock,
+.is-dragging .xploreos-dock,
+.is-resizing .xploreos-dock {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.is-dragging .xploreos-window,
+html.is-resizing .xploreos-window,
+.is-dragging .xploreos-window,
+.is-resizing .xploreos-window,
+.is-dragging .xploreos-window.focused,
+.is-resizing .xploreos-window.focused,
+.xploreos-window.is-dragging,
+.xploreos-window.is-resizing {
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+html.is-dragging .xploreos-window-body iframe,
+html.is-resizing .xploreos-window-body iframe {
+  pointer-events: none;
+}
+
+.xploreos-window.animated {
+  transition: left 160ms cubic-bezier(0.22, 1, 0.36, 1), top 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 160ms cubic-bezier(0.22, 1, 0.36, 1), height 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xploreos-window-titlebar {
+  height: 40px;
+  flex-shrink: 0;
+  background: var(--xplore-surface-titlebar);
+  border-bottom: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  position: relative;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.xploreos-window-titlebar:active {
+  cursor: grabbing;
+}
+
+.xploreos-window-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 600;
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+  color: var(--xplore-titlebar-muted);
+  white-space: nowrap;
+  max-width: 64%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.xploreos-window.focused .xploreos-window-title {
+  color: var(--xplore-titlebar-text);
+}
+
+.xploreos-titlebar-actions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 2;
+}
+
+.xploreos-titlebar-action-btn {
+  z-index: 2;
+  width: 26px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--xplore-titlebar-muted);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.xploreos-titlebar-action-btn.is-active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--xplore-titlebar-text);
+}
+
+.xploreos-window.is-fullscreen {
+  position: fixed !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.xploreos-fullscreen-exit-pill {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  z-index: 118;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-strong);
+  background: var(--xplore-surface-menubar);
+  color: var(--xplore-text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.62;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: opacity 140ms ease, transform 100ms ease, border-color 140ms ease;
+}
+
+.xploreos-fullscreen-exit-pill:hover,
+.xploreos-fullscreen-exit-pill:focus-visible {
+  opacity: 1;
+  border-color: var(--xplore-accent-cyan);
+  outline: none;
+}
+
+.xploreos-fullscreen-exit-pill:active {
+  transform: scale(0.95);
+}
+
+.xploreos-window.focused .xploreos-titlebar-action-btn {
+  color: var(--xplore-titlebar-text);
+}
+
+.xploreos-titlebar-action-btn:hover,
+.xploreos-titlebar-action-btn:focus-visible {
+  background: rgba(148, 163, 184, 0.22);
+  border-color: var(--xplore-border-strong);
+  color: var(--xplore-titlebar-text);
+  outline: none;
+}
+
+.xploreos-titlebar-action-btn:active {
+  transform: scale(0.92);
+}
+
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn {
+  border-color: rgba(30, 41, 59, 0.25);
+  background: #ffffff;
+  color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn:hover,
+[data-visual-theme='toybox'] .xploreos-titlebar-action-btn:focus-visible {
+  background: #fef08a;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn {
+  color: #4b5563;
+}
+
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn:hover,
+[data-visual-theme='maker'] .xploreos-titlebar-action-btn:focus-visible {
+  background: #ffffff;
+  border-color: #9aa2b1;
+  color: #181b20;
+}
+
+.xploreos-traffic-cluster {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  z-index: 2;
+}
+
+.xploreos-traffic-gem {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: none;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+  color: transparent;
+  cursor: pointer;
+  transition: transform 100ms ease, color 100ms ease, opacity 100ms ease;
+}
+
+.xploreos-traffic-gem.close {
+  background: #ef4444;
+}
+
+.xploreos-traffic-gem.minimize {
+  background: #f59e0b;
+}
+
+.xploreos-traffic-gem.zoom {
+  background: #10b981;
+}
+
+.xploreos-traffic-cluster:hover .xploreos-traffic-gem,
+.xploreos-traffic-gem:focus-visible {
+  color: rgba(15, 23, 42, 0.85);
+  transform: scale(1.1);
+  outline: none;
+}
+
+.xploreos-traffic-gem:active {
+  transform: scale(0.88);
+}
+
+.xploreos-snap-ghost {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 14px;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  background: rgba(20, 28, 42, 0.58);
+  z-index: 70;
+}
+
+/* ============================================================
+   Buttons, Keycaps & Semantic Pills
+   ============================================================ */
+
+.xploreos-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--xplore-border-hairline);
+  border-radius: 9px;
+  padding: 6px 12px;
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--xplore-text-primary);
+  background: var(--xplore-surface-tile);
+  cursor: pointer;
+  outline: none;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease, box-shadow 90ms ease;
+}
+
+.xploreos-pill-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.xploreos-pill-btn:not(:disabled):hover,
+.xploreos-pill-btn:not(:disabled):focus-visible {
+  background: var(--xplore-surface-tile-hover);
+  border-color: var(--xplore-border-strong);
+}
+
+.xploreos-pill-btn:not(:disabled):active,
+.xploreos-pill-btn.key-depressed {
+  transform: translateY(1px) scale(0.97) !important;
+}
+
+.xploreos-pill-green {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(16, 185, 129, 0.52);
+  color: #a7f3d0;
+}
+.xploreos-pill-green:not(:disabled):hover,
+.xploreos-pill-green:not(:disabled):focus-visible {
+  background: rgba(16, 185, 129, 0.3);
+  border-color: #10b981;
+}
+
+.xploreos-pill-amber,
+.xploreos-pill-orange {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.52);
+  color: #fde68a;
+}
+.xploreos-pill-amber:not(:disabled):hover,
+.xploreos-pill-amber:not(:disabled):focus-visible,
+.xploreos-pill-orange:not(:disabled):hover,
+.xploreos-pill-orange:not(:disabled):focus-visible {
+  background: rgba(245, 158, 11, 0.3);
+  border-color: #f59e0b;
+}
+
+.xploreos-pill-blue {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.xploreos-pill-blue:not(:disabled):hover,
+.xploreos-pill-blue:not(:disabled):focus-visible {
+  background: rgba(56, 189, 248, 0.28);
+  border-color: #38bdf8;
+}
+
+.xploreos-pill-danger {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.5);
+  color: #fecaca;
+}
+.xploreos-pill-danger:not(:disabled):hover,
+.xploreos-pill-danger:not(:disabled):focus-visible {
+  background: rgba(239, 68, 68, 0.32);
+  border-color: #ef4444;
+}
+
+/* Physical Shortcut Keycap */
+.xploreos-keycap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--xplore-border-strong);
+  background: linear-gradient(180deg, rgba(46, 56, 74, 0.9) 0%, rgba(30, 38, 52, 0.95) 100%);
+  color: var(--xplore-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease, box-shadow 90ms ease;
+}
+
+.xploreos-keycap:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.xploreos-keycap:not(:disabled):hover,
+.xploreos-keycap:not(:disabled):focus-visible {
+  background: linear-gradient(180deg, rgba(58, 70, 92, 0.94) 0%, rgba(38, 48, 64, 0.96) 100%);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.xploreos-keycap:not(:disabled):active,
+.xploreos-keycap.key-depressed {
+  transform: translateY(1px) scale(0.97);
+}
+
+.xploreos-keycap.active {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}

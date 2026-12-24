@@ -44,6 +44,7 @@ import {
   updateVolumeControl,
   verifyParentPin,
 } from '../utils/api';
+import { useCapabilities } from '../context/TransportContext';
 import { uiSfx } from '../utils/sound-fx';
 
 export interface ControlCenterProps {
@@ -107,6 +108,7 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
   onClose,
   onNotify,
 }) => {
+  const capabilities = useCapabilities();
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const wifiSectionRef = useRef<HTMLDivElement | null>(null);
   const controllersSectionRef = useRef<HTMLDivElement | null>(null);
@@ -936,6 +938,12 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
           {/* Parent-Unlocked Wi-Fi Network Manager */}
           {parentUnlocked && wifiPanelOpen && (
             <div data-testid="cc-wifi-unlocked-panel" className="xploreos-cc-tile">
+              {capabilities.isWebDemo ? (
+                <div style={{ fontSize: 12.5, opacity: 0.8 }}>
+                  Hardware Appliance Only — Wi-Fi SSID mutations are disabled in the public web demo.
+                </div>
+              ) : (
+              <>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <button type="button" data-testid="cc-parent-lock-btn" className="xploreos-pill-btn" onClick={() => lockParentWifi()}>
                   Lock
@@ -1051,6 +1059,8 @@ export const ControlCenter: React.FC<ControlCenterProps> = ({
                     );
                   })}
                 </div>
+              )}
+              </>
               )}
             </div>
           )}

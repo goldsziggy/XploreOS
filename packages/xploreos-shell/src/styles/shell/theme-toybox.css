@@ -1,0 +1,502 @@
+/* ============================================================
+   THEME 2: TOYBOX POP (Mock 18) — Milk-White Chrome, 2px Navy Ink, Hard Offset Shadows
+   ============================================================ */
+
+[data-visual-theme='toybox'] .xploreos-menubar {
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 2px solid #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-menu-item {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+[data-visual-theme='toybox'] .xploreos-menu-item.brand {
+  font-weight: 800;
+}
+
+[data-visual-theme='toybox'] .xploreos-menu-item:hover,
+[data-visual-theme='toybox'] .xploreos-menu-item:focus-visible,
+[data-visual-theme='toybox'] .xploreos-menu-item.open {
+  background: #fef9c3;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-telemetry-pill {
+  height: 27px;
+  border-radius: 999px;
+  border: 2px solid #1e293b;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 700;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] [data-testid='topbar-today-pill'] {
+  background: #86efac;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='piggy-bank-pill'] {
+  background: #fde047;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='topbar-timer-pill'] {
+  background: #7dd3fc;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='topbar-timer-pill'].ok {
+  background: #86efac;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='topbar-timer-pill'].warn {
+  background: #fdba74;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-timer-icon,
+[data-visual-theme='toybox'] .xploreos-timer-icon.ok,
+[data-visual-theme='toybox'] .xploreos-timer-icon.warn {
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-telemetry-pill:hover,
+[data-visual-theme='toybox'] .xploreos-telemetry-pill:focus-visible {
+  filter: brightness(1.03);
+  border-color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-telemetry-pill:active,
+[data-visual-theme='toybox'] .xploreos-qs-btn:active,
+[data-visual-theme='toybox'] .xploreos-pill-btn:not(:disabled):active,
+[data-visual-theme='toybox'] .xploreos-keycap:not(:disabled):active,
+[data-visual-theme='toybox'] .xploreos-reply-chip:not(:disabled):active {
+  transform: translateY(2px) !important;
+  box-shadow: 0 1px 0 #1e293b !important;
+}
+
+[data-visual-theme='toybox'] .xploreos-keypad-btn:not(:disabled):active {
+  transform: scale(0.96) !important;
+  box-shadow: 0 1px 0 #1e293b !important;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box:active {
+  transform: scale(0.97) !important;
+  box-shadow: 0 1px 0 #1e293b !important;
+}
+
+[data-visual-theme='toybox'] .xploreos-qs-btn {
+  height: 27px;
+  border-radius: 999px;
+  border: 2px solid #1e293b;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-qs-btn svg {
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-qs-btn:hover,
+[data-visual-theme='toybox'] .xploreos-qs-btn:focus-visible,
+[data-visual-theme='toybox'] .xploreos-qs-btn.open {
+  background: #fef9c3;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-qs-btn.battery-charging {
+  background: #dcfce7;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-qs-btn.battery-low {
+  background: #fecdd3;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-topbar-clock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 2px solid #1e293b;
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 700;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+/* Toybox Dock (Mock 18 — Color-Coded Squircle Tiles with 2px Navy Ink & Hard Offset Shadow) */
+[data-visual-theme='toybox'] .xploreos-dock {
+  background: #ffffff;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid #1e293b;
+  border-radius: 22px;
+  box-shadow: 0 4px 0 #1e293b;
+  padding: 8px 14px 6px;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-divider {
+  width: 2px;
+  background: rgba(30, 41, 59, 0.22);
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn .dock-tile {
+  border: 2px solid #1e293b;
+  border-radius: 14px;
+  background: #e2e8f0;
+  color: #0f172a;
+  box-shadow: 0 3px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-finder'] .dock-tile {
+  background: #7dd3fc;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-launchpad'] .dock-tile {
+  background: #c4b5fd;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-writer'] .dock-tile {
+  background: #fdba74;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-paint'] .dock-tile {
+  background: #86efac;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-mail'] .dock-tile {
+  background: #fda4af;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-ai-buddy'] .dock-tile {
+  background: #38bdf8;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-trash'] .dock-tile {
+  background: #cbd5e1;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
+  color: #0f172a;
+  stroke: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-finder'] .dock-tile svg rect,
+[data-visual-theme='toybox'] [data-testid='dock-icon-finder'] .dock-tile svg path {
+  stroke: #0f172a;
+}
+
+[data-visual-theme='toybox'] [data-testid='dock-icon-finder'] .dock-tile svg circle {
+  fill: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn:hover .dock-tile,
+[data-visual-theme='toybox'] .xploreos-dock-btn:focus-visible .dock-tile {
+  border-color: #0f172a;
+  filter: brightness(1.04);
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn:active {
+  transform: none !important;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn:active .dock-tile {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-btn .dock-tooltip {
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #1e293b;
+  box-shadow: 0 3px 0 #1e293b;
+  font-weight: 700;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-dot.running {
+  background: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-dock-badge {
+  border: 2px solid #1e293b;
+}
+
+/* Toybox Desktop Icons */
+[data-visual-theme='toybox'] .xploreos-desktop-icon > span {
+  font-weight: 700;
+}
+
+[data-visual-theme='toybox'] .xploreos-desktop-icon:hover,
+[data-visual-theme='toybox'] .xploreos-desktop-icon:focus-visible {
+  background: rgba(255, 255, 255, 0.72);
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-desktop-icon.selected {
+  background: #fef08a;
+  border: 2px solid #1e293b;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+/* Toybox Windows (Mock 18 — Butter-Yellow Titlebar, 15px Ringed Candy Dots, 2px Navy Outline) */
+[data-visual-theme='toybox'] .xploreos-window {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-window.focused {
+  border-color: #0f172a;
+  box-shadow: 0 5px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .is-dragging .xploreos-window,
+[data-visual-theme='toybox'] .is-resizing .xploreos-window,
+html.is-dragging[data-visual-theme='toybox'] .xploreos-window,
+html.is-resizing[data-visual-theme='toybox'] .xploreos-window {
+  box-shadow: 0 3px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-window-titlebar {
+  background: #fef08a;
+  border-bottom: 2px solid #1e293b;
+  height: 42px;
+}
+
+[data-visual-theme='toybox'] .xploreos-window-title {
+  color: #475569;
+  font-weight: 800;
+  font-size: 14px;
+}
+
+[data-visual-theme='toybox'] .xploreos-window.focused .xploreos-window-title {
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-traffic-gem {
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-traffic-gem.close {
+  background: #ff5f56;
+}
+
+[data-visual-theme='toybox'] .xploreos-traffic-gem.minimize {
+  background: #facc15;
+}
+
+[data-visual-theme='toybox'] .xploreos-traffic-gem.zoom {
+  background: #22c55e;
+}
+
+/* Toybox Control Center (Mock 18 — White Cards, Bold Yellow/Orange Sliders, Tangerine Night Warmth) */
+[data-visual-theme='toybox'] .xploreos-control-center {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 18px;
+  box-shadow: 0 4px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-tile,
+[data-visual-theme='toybox'] .xploreos-cc-wifi-btn {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 13px;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-avionics-slider {
+  height: 11px;
+  border: 1.5px solid #1e293b;
+  border-radius: 999px;
+}
+
+[data-visual-theme='toybox'] .xploreos-avionics-slider::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  background: #facc15;
+  border: 2px solid #1e293b;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-avionics-slider.keyboard::-webkit-slider-thumb {
+  background: #fb923c;
+}
+
+[data-visual-theme='toybox'] .xploreos-avionics-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  background: #facc15;
+  border: 2px solid #1e293b;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-avionics-slider.keyboard::-moz-range-thumb {
+  background: #fb923c;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 13px;
+  box-shadow: 0 3px 0 #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box:hover,
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box:focus-visible {
+  background: #fef9c3;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box.active-warn {
+  background: #fed7aa;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box.active-sky {
+  background: #e0f2fe;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-toggle-box.active-ok {
+  background: #dcfce7;
+  border-color: #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-icon-sq {
+  border: 1.5px solid #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-cc-status-pill {
+  border: 1.5px solid #1e293b;
+  font-weight: 800;
+}
+
+[data-visual-theme='toybox'] .xploreos-wifi-row {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  border-radius: 12px;
+  box-shadow: 0 2px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-keypad-btn.is-submit.ready {
+  background: #86efac;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+/* Toybox Buttons, Pills, Cards, Talk Bar, Overlays */
+[data-visual-theme='toybox'] .xploreos-pill-btn,
+[data-visual-theme='toybox'] .xploreos-keycap,
+[data-visual-theme='toybox'] .xploreos-keypad-btn {
+  background: #ffffff;
+  color: #0f172a;
+  border: 2px solid #1e293b;
+  box-shadow: 0 3px 0 #1e293b;
+  font-weight: 700;
+}
+
+[data-visual-theme='toybox'] .xploreos-pill-btn:not(:disabled):hover,
+[data-visual-theme='toybox'] .xploreos-keycap:not(:disabled):hover,
+[data-visual-theme='toybox'] .xploreos-keypad-btn:hover {
+  background: #fef9c3;
+}
+
+[data-visual-theme='toybox'] .xploreos-pill-green {
+  background: #86efac;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-pill-amber,
+[data-visual-theme='toybox'] .xploreos-pill-orange {
+  background: #fde047;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-pill-blue {
+  background: #7dd3fc;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-pill-danger {
+  background: #fda4af;
+  border-color: #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-app-card,
+[data-visual-theme='toybox'] .xploreos-finder-card {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  box-shadow: 0 3px 0 #1e293b;
+}
+
+[data-visual-theme='toybox'] .xploreos-reply-chip {
+  background: #7dd3fc;
+  color: #0f172a;
+  border: 2px solid #1e293b;
+  box-shadow: 0 3px 0 #1e293b;
+  font-weight: 700;
+}
+
+[data-visual-theme='toybox'] .xploreos-reply-chip:nth-child(3n + 2) {
+  background: #fda4af;
+}
+
+[data-visual-theme='toybox'] .xploreos-reply-chip:nth-child(3n + 3) {
+  background: #86efac;
+}
+
+[data-visual-theme='toybox'] .xploreos-talk-bar {
+  background: linear-gradient(90deg, #fef08a 0%, #fef08a 78%, #7dd3fc 78%, #7dd3fc 100%);
+  border: 2px solid #1e293b;
+  box-shadow: 0 3px 0 #1e293b;
+  color: #0f172a;
+  font-weight: 800;
+}
+
+[data-visual-theme='toybox'] .xploreos-talk-bar.listening {
+  background: linear-gradient(90deg, #86efac 0%, #fde047 100%);
+}
+
+[data-visual-theme='toybox'] .xploreos-context-menu,
+[data-visual-theme='toybox'] .xploreos-cmdtab-bar,
+[data-visual-theme='toybox'] .xploreos-hw-osd,
+[data-visual-theme='toybox'] .xploreos-dictation-hud,
+[data-visual-theme='toybox'] .xploreos-modal-card,
+[data-visual-theme='toybox'] .xploreos-profile-card {
+  background: #ffffff;
+  border: 2px solid #1e293b;
+  box-shadow: 0 4px 0 #1e293b;
+  color: #0f172a;
+}
+
+[data-visual-theme='toybox'] .xploreos-snap-ghost {
+  border: 2px dashed #1e293b;
+  background: rgba(254, 240, 138, 0.42);
+}
+
+[data-visual-theme='toybox'] .xploreos-marquee {
+  border: 2px solid #1e293b;
+  background: rgba(125, 211, 252, 0.28);
+}

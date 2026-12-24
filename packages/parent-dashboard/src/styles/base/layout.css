@@ -1,0 +1,398 @@
+/* ============================================================================
+ * XploreOS Parent Gateway (:8443) — Shared Card, Form & Control Styles
+ * Inherits --gw-* Light & Dark tokens from ./styles/gateway-tokens.css
+ * Zero backdrop-filter: blur(...) for smooth 60fps performance.
+ * ============================================================================ */
+
+:root,
+[data-theme='light'],
+[data-theme='dark'] {
+  --bg-canvas: var(--gw-canvas);
+  --bg-header: var(--gw-surface);
+  --bg-card: var(--gw-surface);
+  --bg-card-solid: var(--gw-surface);
+  --bg-elevated: var(--gw-surface-elevated);
+  --bg-elevated-hover: var(--gw-surface-hover);
+  --bg-inset: var(--gw-surface-inset);
+
+  --border-hairline: var(--gw-border);
+  --border-subtle: var(--gw-border-subtle);
+  --border-hover: var(--gw-border-strong);
+
+  --text-primary: var(--gw-ink);
+  --text-secondary: var(--gw-ink-secondary);
+  --text-muted: var(--gw-ink-muted);
+  --text-dim: var(--gw-ink-dim);
+
+  --emerald: var(--gw-emerald);
+  --emerald-bright: var(--gw-emerald-bright);
+  --emerald-soft: var(--gw-emerald-soft);
+  --emerald-border: var(--gw-emerald-border);
+
+  --amber: var(--gw-amber);
+  --amber-bright: var(--gw-amber-bright);
+  --amber-soft: var(--gw-amber-soft);
+  --amber-border: var(--gw-amber-border);
+
+  --crimson: var(--gw-rose);
+  --crimson-bright: var(--gw-rose-bright);
+  --crimson-soft: var(--gw-rose-soft);
+  --crimson-border: var(--gw-rose-border);
+
+  --cyan: var(--gw-sky);
+  --cyan-soft: var(--gw-sky-soft);
+  --cyan-border: var(--gw-sky-border);
+
+  --radius-card: var(--gw-radius-card);
+  --radius-sub: var(--gw-radius-sub);
+  --radius-pill: var(--gw-radius-pill);
+  --radius-ctrl: var(--gw-radius-ctrl);
+
+  --font-sans: var(--gw-font-sans);
+  --font-mono: var(--gw-font-mono);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background-color: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--gw-scrollbar) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--gw-scrollbar);
+  border-radius: 999px;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.mono-value {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.mono-muted {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.74rem;
+  color: var(--text-dim);
+}
+
+.muted-text {
+  color: var(--text-muted);
+}
+
+.muted-icon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.text-emerald {
+  color: var(--emerald-bright);
+}
+
+.text-amber {
+  color: var(--amber-bright);
+}
+
+.text-crimson {
+  color: var(--crimson-bright);
+}
+
+.icon-emerald {
+  color: var(--emerald);
+}
+
+.icon-amber {
+  color: var(--amber);
+}
+
+@keyframes spinOnce {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin {
+  animation: spinOnce 0.85s linear infinite;
+}
+
+/* Status Dots & Connection Pills */
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot-emerald {
+  background: var(--emerald);
+}
+
+.dot-amber {
+  background: var(--amber);
+}
+
+.dot-crimson {
+  background: var(--crimson);
+}
+
+.dot-slate {
+  background: var(--gw-ink-dim);
+}
+
+.mcp-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 0.74rem;
+  font-weight: 650;
+}
+
+.mcp-status-pill.online {
+  background: var(--emerald-soft);
+  border: 1px solid var(--emerald-border);
+  color: var(--emerald-bright);
+}
+
+.mcp-status-pill.offline {
+  background: var(--crimson-soft);
+  border: 1px solid var(--crimson-border);
+  color: var(--crimson-bright);
+}
+
+/* ============================================================================
+ * Layout Stacks & Grids
+ * ============================================================================ */
+
+.workspace-stack,
+.system-access-stack,
+.homeschool-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stack-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.bento-three-col {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+.bento-two-col {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+/* ============================================================================
+ * Master Override Strip
+ * ============================================================================ */
+
+.override-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--gw-shadow-card);
+  min-width: 0;
+}
+
+.override-strip-label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.override-strip-icon {
+  color: var(--amber);
+}
+
+/* ============================================================================
+ * Cards & Inset Surfaces
+ * ============================================================================ */
+
+.panel-card,
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-card);
+  box-shadow: var(--gw-shadow-card);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.bento-card {
+  height: 100%;
+}
+
+.panel-head,
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.compact-head {
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.panel-title-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.panel-icon {
+  color: var(--text-muted);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.panel-title,
+.card-head h2 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.panel-subtitle,
+.card-head p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.panel-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.panel-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sub-panel {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sub-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sub-panel-title {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.inset-metric-box {
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sub);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.inset-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+
+.inset-metric-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}

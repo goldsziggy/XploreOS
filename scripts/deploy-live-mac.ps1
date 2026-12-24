@@ -146,10 +146,18 @@ try {
     [System.IO.File]::WriteAllText($_.FullName, $lf, $Utf8NoBom)
   }
 
-  # Also normalize LF strictly as UTF-8 without BOM on install-live-mac.sh
+  # Also normalize LF strictly as UTF-8 without BOM on install-live-mac.sh + scripts/lib/*.sh
   $installShLocal = Join-Path $env:TEMP "install-live-mac.sh"
   $installRaw = [System.IO.File]::ReadAllText((Join-Path $repoRoot "scripts\install-live-mac.sh"), $Utf8NoBom).Replace("`r`n", "`n")
   [System.IO.File]::WriteAllText($installShLocal, $installRaw, $Utf8NoBom)
+
+  $installLibLocal = Join-Path $env:TEMP "xploreos-install-lib"
+  if (Test-Path $installLibLocal) { Remove-Item -Recurse -Force $installLibLocal }
+  New-Item -ItemType Directory -Force -Path $installLibLocal | Out-Null
+  Get-ChildItem (Join-Path $repoRoot "scripts\lib") -File -Filter "*.sh" | ForEach-Object {
+    $libRaw = [System.IO.File]::ReadAllText($_.FullName, $Utf8NoBom).Replace("`r`n", "`n")
+    [System.IO.File]::WriteAllText((Join-Path $installLibLocal $_.Name), $libRaw, $Utf8NoBom)
+  }
 
   Write-Host "[3/4] Packing tarball -> $archivePath"
   tar.exe -czf $archivePath -C $stageDir .
@@ -160,6 +168,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "scp archive upload to ${HostIp} failed (exit $LASTEXITCODE)" }
   scp -o ConnectTimeout=8 -o BatchMode=yes $installShLocal "${User}@${HostIp}:/tmp/install-live-mac.sh"
   if ($LASTEXITCODE -ne 0) { throw "scp installer upload to ${HostIp} failed (exit $LASTEXITCODE)" }
+  ssh -o ConnectTimeout=8 -o BatchMode=yes "${User}@${HostIp}" "mkdir -p /tmp/lib"
+  if ($LASTEXITCODE -ne 0) { throw "ssh mkdir /tmp/lib on ${HostIp} failed (exit $LASTEXITCODE)" }
+  scp -o ConnectTimeout=8 -o BatchMode=yes "$installLibLocal\*.sh" "${User}@${HostIp}:/tmp/lib/"
+  if ($LASTEXITCODE -ne 0) { throw "scp installer lib upload to ${HostIp} failed (exit $LASTEXITCODE)" }
   Write-Host "Uploaded! Run on Mac: sudo bash /tmp/install-live-mac.sh /tmp/xploreos-v03-live.tar.gz"
 } finally {
   Pop-Location

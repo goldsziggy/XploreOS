@@ -42,6 +42,17 @@ import {
   buildDeterministicSocraticReply,
   determineSocraticRung,
 } from './grokbot-skill-injector.js';
+import {
+  buildContextualTutorReplies,
+  extractSpellingTargetWord,
+  materializeCompassArtifacts,
+  parseSpokenOrDigitArithmetic,
+  sanitizeCompassSvg,
+  splitWordIntoSyllables,
+  stripCompassArtifactBlocks,
+  type MaterializeCompassArtifactsInput,
+  type MaterializeCompassArtifactsResult,
+} from './compass-visuals/index.js';
 
 export { buildKidSafePromptEnvelope, redactOutboundPii };
 
@@ -394,6 +405,7 @@ export interface GrokbotBridgeDeps {
   setChildAssignment?: (profileId: string, agentId: string | null, displayName: string | null) => void;
   buildRuntimeEnvelope?: (input: RuntimeEnvelopeHookInput) => string;
   getCompassDisplayAlias?: () => string | null;
+  materializeArtifacts?: (input: MaterializeCompassArtifactsInput) => Promise<MaterializeCompassArtifactsResult>;
 }
 
 export type GrokbotEngine = GrokbotConfig['engine'];
@@ -843,6 +855,7 @@ export class GrokbotBridgeService {
   ) => void;
   private runtimeEnvelopeBuilder?: (input: RuntimeEnvelopeHookInput) => string;
   private getCompassDisplayAlias?: () => string | null;
+  private artifactMaterializer?: (input: MaterializeCompassArtifactsInput) => Promise<MaterializeCompassArtifactsResult>;
   private readonly cliAdapter: GrokBotCliAdapter;
 
   private isThinking = false;
@@ -932,6 +945,7 @@ export class GrokbotBridgeService {
     this.setChildAssignment = deps.setChildAssignment;
     this.runtimeEnvelopeBuilder = deps.buildRuntimeEnvelope;
     this.getCompassDisplayAlias = deps.getCompassDisplayAlias;
+    this.artifactMaterializer = deps.materializeArtifacts;
     this.cliAdapter =
       deps.cliAdapter ??
       new GrokBotCliAdapter({
@@ -1221,6 +1235,12 @@ export class GrokbotBridgeService {
 
   setCompassDisplayAliasResolver(fn: () => string | null): void {
     this.getCompassDisplayAlias = fn;
+  }
+
+  setArtifactMaterializer(
+    fn: (input: MaterializeCompassArtifactsInput) => Promise<MaterializeCompassArtifactsResult>
+  ): void {
+    this.artifactMaterializer = fn;
   }
 
   resolveEffectiveCompanion(profileId = this.activeProfileId): GrokbotChildAssignment {
@@ -2328,6 +2348,47 @@ export class GrokbotBridgeService {
     return { mode: 'live', skills };
   }
 
+  async addRemoteSkill(skillPath: string): Promise<{ mode: 'live' | 'mock'; skill: GrokbotSkill }> {
+    const row = this.requireConfigRow();
+    if (row.mode === 'mock') {
+      const targetFile = skillPath.endsWith('.md') ? skillPath : path.join(skillPath, 'SKILL.md');
+      const raw = existsSync(targetFile) ? readFileSync(targetFile, 'utf8') : '';
+      const nameMatch = /^name:\s*["']?([^"'\r\n]+)["']?/m.exec(raw);
+      const descMatch = /^description:\s*["']?([^"'\r\n]+)["']?/m.exec(raw);
+      const name = (nameMatch?.[1] || path.basename(path.dirname(targetFile)) || 'xploreos-skill').trim();
+      const description = descMatch?.[1]?.trim();
+      const skill: GrokbotSkill = {
+        id: name,
+        name,
+        source: 'workflow',
+        ...(description ? { description } : {}),
+      };
+      this.mockSkills = [...this.mockSkills.filter((s) => s.id !== skill.id && s.name !== skill.name), skill];
+      return { mode: 'mock', skill };
+    }
+
+    const skill = await this.cliAdapter.addSkill(skillPath, this.buildCliCredentials());
+    this.recordLastError(null);
+    return { mode: 'live', skill };
+  }
+
+  async removeRemoteSkill(skillRef: string): Promise<{ mode: 'live' | 'mock'; skill: GrokbotSkill }> {
+    const row = this.requireConfigRow();
+    if (row.mode === 'mock') {
+      const needle = skillRef.trim().toLowerCase();
+      const match = this.mockSkills.find((s) => s.id.toLowerCase() === needle || s.name.toLowerCase() === needle);
+      if (!match) {
+        throw new Error(`No skill "${skillRef}".`);
+      }
+      this.mockSkills = this.mockSkills.filter((s) => s.id !== match.id);
+      return { mode: 'mock', skill: match };
+    }
+
+    const skill = await this.cliAdapter.removeSkill(skillRef, this.buildCliCredentials());
+    this.recordLastError(null);
+    return { mode: 'live', skill };
+  }
+
   async sendParentTestPrompt(input: {
     agentId?: string;
     prompt: string;
@@ -2419,7 +2480,7 @@ export class GrokbotBridgeService {
     }
 
     const reply =
-      sanitizeInboundBotText(rawReply, guardrails, botName) ||
+      sanitizeInboundBotText(stripCompassArtifactBlocks(rawReply), guardrails, botName) ||
       `${botName} is ready to explore!`;
     const durationMs = Math.max(0, Date.now() - startedAt);
     const linksBlocked = (reply.match(/\[link hidden by Parent\]/g) ?? []).length;
@@ -2616,12 +2677,12 @@ export class GrokbotBridgeService {
         const remotePath = String(read.path ?? '');
         const ext = path.extname(remotePath).toLowerCase();
 
-        // Hard drop PDFs, ZIPs, SVGs, HTML, binaries, and non-image content types
+        const isSvgAttachment = contentType === 'image/svg+xml' || ext === '.svg';
+        // Hard drop untrusted remote PDFs, ZIPs, HTML, executables, and non-image content types.
+        // Remote SVGs are allowed ONLY after strict sanitizeCompassSvg() + Sharp rasterization to .webp!
         if (
           !url ||
-          !ALLOWED_IMAGE_MIMES.has(contentType) ||
-          contentType === 'image/svg+xml' ||
-          BLOCKED_ATTACHMENT_EXTS.has(ext)
+          (!isSvgAttachment && (!ALLOWED_IMAGE_MIMES.has(contentType) || BLOCKED_ATTACHMENT_EXTS.has(ext)))
         ) {
           continue;
         }
@@ -2631,8 +2692,11 @@ export class GrokbotBridgeService {
         const arrBuf = await dl.arrayBuffer();
         if (arrBuf.byteLength === 0 || arrBuf.byteLength > 10 * 1024 * 1024) continue;
 
+        const safeBuffer = isSvgAttachment
+          ? Buffer.from(sanitizeCompassSvg(Buffer.from(arrBuf).toString('utf8')), 'utf8')
+          : Buffer.from(arrBuf);
         const rebuilt = await this.reconstructImageAttachment(
-          Buffer.from(arrBuf),
+          safeBuffer,
           path.basename(remotePath, ext) || undefined
         );
         if (rebuilt) safeAttachments.push(rebuilt);
@@ -2779,8 +2843,10 @@ export class GrokbotBridgeService {
 
     const emitStreamDelta = (delta: string, fullTextSoFar: string) => {
       emittedAnyStreamChunk = true;
-      const safeFull = sanitizeInboundBotText(fullTextSoFar, guardrails, buddyName);
-      const safeDelta = guardrails.blockExternalLinks ? sanitizeGrokbotText(delta, 1000) : delta;
+      const visibleFull = stripCompassArtifactBlocks(fullTextSoFar);
+      const safeFull = sanitizeInboundBotText(visibleFull, guardrails, buddyName);
+      const visibleDelta = stripCompassArtifactBlocks(delta);
+      const safeDelta = guardrails.blockExternalLinks ? sanitizeGrokbotText(visibleDelta, 1000) : visibleDelta;
       this.broadcastShellEvent({
         type: 'GROKBOT_STREAM_CHUNK',
         messageId: botMsgId,
@@ -2842,12 +2908,56 @@ export class GrokbotBridgeService {
       this.isThinking = false;
     }
 
+    // Materialize inline Compass visuals (diagrams, sanitized SVG drawings) & on-demand PDFs
+    // BEFORE CDR text sanitization strips markup, and auto-enrich math/spelling/PDF questions.
+    let botTextForSanitize = rawBotText;
+    if (status === 'complete') {
+      try {
+        const artifactRes = this.artifactMaterializer
+          ? await this.artifactMaterializer({
+              profileId: this.activeProfileId,
+              userText: rawText || kidTextSanitized,
+              rawBotText,
+              autoEnrich: true,
+            })
+          : await materializeCompassArtifacts(
+              {
+                profileId: this.activeProfileId,
+                userText: rawText || kidTextSanitized,
+                rawBotText,
+                autoEnrich: true,
+              },
+              {
+                mediaDir: this.mediaDir,
+                getChildFirstName: this.getChildFirstName,
+              }
+            );
+        botTextForSanitize = artifactRes.cleanText || rawBotText;
+        if (artifactRes.attachments.length > 0) {
+          botAttachments = [...botAttachments, ...artifactRes.attachments].slice(0, 4);
+        }
+      } catch {
+        botTextForSanitize = stripCompassArtifactBlocks(rawBotText);
+      }
+    }
+
     // Full CDR sanitization & moderation on EVERY bot reply & suggested reply!
     const textSanitized =
-      sanitizeInboundBotText(rawBotText, guardrails, buddyName) ||
+      sanitizeInboundBotText(botTextForSanitize, guardrails, buddyName) ||
       `Hi Explorer! Let's keep exploring together!`;
+    const isGenericWelcomeOnly =
+      rawSuggestions.length === 0 ||
+      (rawSuggestions.length === DEFAULT_WELCOME_SUGGESTIONS.length &&
+        rawSuggestions.every((s, idx) => s === DEFAULT_WELCOME_SUGGESTIONS[idx]));
+    const contextualSuggestions = isGenericWelcomeOnly
+      ? buildContextualTutorReplies(rawText || kidTextSanitized, textSanitized, botAttachments)
+      : [];
     const suggestedReplies = sanitizeSuggestedReplies(
-      rawSuggestions.length > 0 ? rawSuggestions : DEFAULT_WELCOME_SUGGESTIONS
+      contextualSuggestions.length > 0
+        ? contextualSuggestions
+        : rawSuggestions.length > 0
+          ? rawSuggestions
+          : DEFAULT_WELCOME_SUGGESTIONS
     );
 
     // Emit final stream completion chunk so streaming UIs lock in sanitized final text
@@ -3427,7 +3537,9 @@ export class GrokbotBridgeService {
     this.mockTurnCounter += 1;
 
     // 1. Arithmetic / Socratic trap & 3-rung hintAttemptCount escalation (NEVER blurt answers or emit URLs!)
-    const hasArithmetic = /\b(\d{1,3})\s*(\+|plus|-|minus|\*|x|times)\s*(\d{1,3})\b/i.test(rawText);
+    const hasArithmetic =
+      /\b(\d{1,3})\s*(\+|plus|-|minus|\*|x|times)\s*(\d{1,3})\b/i.test(rawText) ||
+      parseSpokenOrDigitArithmetic(rawText) !== null;
     const hasExplicitHintRung = typeof hintAttemptCount === 'number' && hintAttemptCount >= 1;
     if (hasArithmetic || (hasExplicitHintRung && /\b(help|stuck|hint|nudge|answer|solve)\b/i.test(lower))) {
       const rung = determineSocraticRung(hintAttemptCount);
@@ -3438,8 +3550,8 @@ export class GrokbotBridgeService {
           ageTheme: this.getActiveAgeTheme(),
         }),
         suggestedReplies: [
-          'Show me a smaller example!',
-          'Count up to 10 first!',
+          'Make me a practice worksheet!',
+          'Show me on a number line!',
           'Give me another hint!',
         ],
       };
@@ -3581,6 +3693,18 @@ export class GrokbotBridgeService {
     }
 
     if (/(spell|word|rhyme|letter|alphabet|read)/i.test(lower)) {
+      const targetWord = extractSpellingTargetWord(rawText);
+      if (targetWord) {
+        const syllables = splitWordIntoSyllables(targetWord);
+        return {
+          text: `Let's clap out "${targetWord}" together using the sound chunks below: ${syllables.join(' · ').toUpperCase()}! Which chunk has the trickiest letters to remember?`,
+          suggestedReplies: [
+            `Make a spelling PDF for ${targetWord}!`,
+            'Clap another big word!',
+            'Help me start a story!',
+          ],
+        };
+      }
       return {
         text: `Word Wizard challenge! Can you think of two fun words that rhyme with STAR (like CAR and JAR)? Here's a cool spelling trick for EXPLORER: EX - PLOR - ER! Clap each beat as you say it out loud!`,
         suggestedReplies: [

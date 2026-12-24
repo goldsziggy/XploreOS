@@ -1,0 +1,507 @@
+/* ==========================================================================
+   Level 2 — LaunchBox-Style Open Box Inspector
+   ========================================================================== */
+
+.xgl-openbox-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xgl-openbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--xplore-border-hairline);
+  background: var(--xgl-panel-bg);
+  flex-shrink: 0;
+}
+
+[data-visual-theme='toybox'] .xgl-openbox-header {
+  border-bottom: 2px solid #1e293b;
+}
+
+.xgl-openbox-body {
+  display: grid;
+  grid-template-columns: minmax(320px, 46%) minmax(0, 54%);
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xgl-stage-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 12px 12px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.06) 0%, transparent 65%),
+    linear-gradient(var(--xgl-stage-grid) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, var(--xgl-stage-grid) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--xgl-stage-bg);
+  border-right: 1px solid var(--xplore-border-hairline);
+  position: relative;
+  overflow: hidden;
+}
+
+[data-visual-theme='toybox'] .xgl-stage-col {
+  border-right: 2px solid #1e293b;
+}
+
+.xgl-inspector-col {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.xgl-section-card {
+  padding: 11px 13px;
+  border-radius: var(--xgl-card-radius);
+  background: var(--xgl-panel-bg);
+  border: 1px solid var(--xgl-card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+[data-visual-theme='toybox'] .xgl-section-card {
+  border: 2px solid #1e293b;
+  box-shadow: 3px 3px 0 #1e293b;
+}
+
+.xgl-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--xplore-text-muted);
+}
+
+/* Controls Map Keycaps */
+.xgl-screenshots-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.xgl-screenshot-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0d121d;
+  border: 1px solid var(--xplore-border-hairline);
+}
+
+.xgl-screenshot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.xgl-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.xgl-control-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--xgl-card-bg);
+  border: 1px solid var(--xplore-border-hairline);
+}
+
+.xgl-keycap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--xgl-keycap-bg);
+  border: 1px solid var(--xgl-keycap-border);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.25);
+  color: var(--xgl-keycap-text);
+  font-family: var(--xplore-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  width: fit-content;
+}
+
+[data-visual-theme='toybox'] .xgl-keycap {
+  border-width: 1.5px;
+  box-shadow: 2px 2px 0 #1e293b;
+}
+
+.xgl-control-action {
+  font-size: 11.5px;
+  color: var(--xplore-text-secondary);
+  line-height: 1.25;
+}
+
+/* Tier & Save Slots */
+.xgl-tier-row {
+  display: flex;
+  gap: 6px;
+}
+
+.xgl-tier-btn {
+  flex: 1;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--xplore-border-strong);
+  background: var(--xgl-card-bg);
+  color: var(--xplore-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.xgl-tier-btn.active {
+  background: var(--xplore-accent);
+  color: #0f172a;
+  border-color: var(--xplore-accent);
+}
+
+[data-visual-theme='maker'] .xgl-tier-btn.active {
+  background: #ff5a1f;
+  color: #ffffff;
+  border-color: #ff5a1f;
+}
+
+[data-visual-theme='fieldcraft'] .xgl-tier-btn.active {
+  background: #1c2a24;
+  color: #f4f1ea;
+  border-color: #1c2a24;
+}
+
+[data-visual-theme='toybox'] .xgl-tier-btn {
+  border: 2px solid #1e293b;
+}
+
+[data-visual-theme='toybox'] .xgl-tier-btn.active {
+  background: #fef08a;
+  color: #0f172a;
+  box-shadow: 2px 2px 0 #1e293b;
+}
+
+.xgl-slots-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.xgl-slot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 9px;
+  background: var(--xgl-card-bg);
+  border: 1px solid var(--xplore-border-hairline);
+  cursor: pointer;
+  text-align: left;
+  color: var(--xplore-text-primary);
+  position: relative;
+}
+
+.xgl-slot-card.active {
+  border-color: var(--xplore-accent);
+  box-shadow: 0 0 0 1px var(--xplore-accent);
+}
+
+[data-visual-theme='toybox'] .xgl-slot-card {
+  border: 2px solid #1e293b;
+}
+
+.xgl-slot-thumb {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #111827;
+  display: grid;
+  place-items: center;
+}
+
+.xgl-slot-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ==========================================================================
+   60fps Hardware-Accelerated CSS-3D Physical Media Stage
+   ========================================================================== */
+
+.xgl-3d-viewport {
+  flex: 1;
+  width: 100%;
+  min-height: 292px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 1100px;
+  cursor: grab;
+  touch-action: none;
+  position: relative;
+}
+
+.xgl-3d-viewport.dragging {
+  cursor: grabbing;
+}
+
+.xgl-3d-assembly {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xgl-3d-assembly.dragging {
+  transition: none;
+}
+
+.xgl-3d-shadow {
+  position: absolute;
+  bottom: 12px;
+  width: 220px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.38) 0%, transparent 72%);
+  pointer-events: none;
+}
+
+/* ---- Assembly 1: Cardboard Flap Box + Sliding Molded Cartridge ---- */
+.xgl-cartbox {
+  width: 204px;
+  height: 278px;
+  position: relative;
+  transform-style: preserve-3d;
+}
+
+.xgl-box-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.xgl-box-front {
+  transform: translateZ(16px);
+  background: #141923;
+  display: flex;
+  flex-direction: column;
+}
+
+.xgl-box-back {
+  transform: rotateY(180deg) translateZ(17px);
+  background: #161d29;
+  color: #e5e7eb;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.xgl-box-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -16px;
+  width: 32px;
+  transform: rotateY(-90deg);
+  background: #0d121a;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  writing-mode: vertical-rl;
+  text-transform: uppercase;
+}
+
+.xgl-box-right-flap {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -16px;
+  width: 32px;
+  transform-origin: center left;
+  transform: rotateY(90deg);
+  background: #1d2534;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backface-visibility: hidden;
+  transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xgl-cartbox.flipped .xgl-box-right-flap,
+.xgl-cartbox.flipped .xgl-box-spine {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.xgl-cartbox.open .xgl-box-right-flap {
+  transform: rotateY(195deg) translateX(4px);
+}
+
+.xgl-box-top {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -16px;
+  height: 32px;
+  transform: rotateX(90deg);
+  background: #232c3e;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.xgl-box-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -16px;
+  height: 32px;
+  transform: rotateX(-90deg);
+  background: #0b0f17;
+}
+
+/* Molded Cartridge Sliding Out */
+.xgl-molded-cart {
+  position: absolute;
+  left: 22px;
+  top: 42px;
+  width: 142px;
+  height: 154px;
+  border-radius: 10px 10px 4px 4px;
+  background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%);
+  border: 2px solid #334155;
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.32), 0 12px 24px rgba(0, 0, 0, 0.42);
+  transform: translate3d(0, 0, 2px);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 10px 8px;
+  gap: 6px;
+}
+
+.xgl-molded-cart.snes-cart {
+  background: linear-gradient(180deg, #cbd5e1 0%, #94a3b8 100%);
+  border-color: #475569;
+}
+
+.xgl-molded-cart.nes-cart {
+  background: linear-gradient(180deg, #64748b 0%, #475569 100%);
+  border-radius: 4px;
+}
+
+.xgl-molded-cart.gba-cart {
+  height: 112px;
+  top: 66px;
+  background: linear-gradient(180deg, #4338ca 0%, #312e81 100%);
+  border-color: #1e1b4b;
+}
+
+.xgl-molded-cart.n64-cart {
+  border-radius: 36px 36px 6px 6px;
+  background: linear-gradient(180deg, #94a3b8 0%, #64748b 100%);
+}
+
+.xgl-molded-cart.genesis-cart {
+  border-radius: 18px 18px 4px 4px;
+  background: linear-gradient(180deg, #1f2937 0%, #0f172a 100%);
+  border-color: #374151;
+}
+
+.xgl-cartbox.open .xgl-molded-cart {
+  transform: translate3d(104px, 6px, 22px) rotateZ(4deg);
+  opacity: 1;
+}
+
+.xgl-cartbox.launching .xgl-molded-cart {
+  transform: translate3d(104px, 78px, 36px) scale(0.94);
+  transition: transform 280ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.xgl-cart-grip {
+  width: 82%;
+  height: 7px;
+  border-radius: 3px;
+  background: repeating-linear-gradient(90deg, rgba(15, 23, 42, 0.28) 0 4px, transparent 4px 8px);
+}
+
+.xgl-cart-sticker {
+  width: 100%;
+  flex: 1;
+  border-radius: 5px;
+  overflow: hidden;
+  border: 1.5px solid rgba(15, 23, 42, 0.45);
+  background: #0f172a;
+  position: relative;
+}
+
+.xgl-cart-sticker img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.xgl-cart-pins {
+  width: 72%;
+  height: 10px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(90deg, #d97706 0 4px, #1e293b 4px 7px);
+}
+
+/* Mini Manual Peeking Out */
+.xgl-mini-manual {
+  position: absolute;
+  left: 34px;
+  top: 72px;
+  width: 112px;
+  height: 146px;
+  border-radius: 4px;
+  background: #faf7f0;
+  color: #18181b;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.3);
+  padding: 8px;
+  transform: translate3d(0, 0, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.xgl-cartbox.open .xgl-mini-manual {
+  transform: translate3d(72px, 52px, 8px) rotateZ(-5deg);
+  opacity: 1;
+}

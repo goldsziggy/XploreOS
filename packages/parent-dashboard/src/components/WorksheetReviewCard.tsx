@@ -385,6 +385,7 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
               type="button"
               className="ws-followup-gen-btn ws-followup-gen-btn-amber"
               data-testid="ws-followup-same"
+              data-mcp-callout="worksheet-adaptive-followup"
               disabled={!connected || generatingMode !== null}
               onClick={() => void handleGenerateFollowup('same_challenge')}
             >
@@ -415,6 +416,7 @@ export const WorksheetReviewCard: React.FC<WorksheetReviewCardProps> = ({
               type="button"
               className="ws-followup-gen-btn ws-followup-gen-btn-blue"
               data-testid="ws-followup-harder"
+              data-mcp-callout="worksheet-adaptive-followup"
               disabled={!connected || generatingMode !== null}
               onClick={() => void handleGenerateFollowup('harder')}
             >

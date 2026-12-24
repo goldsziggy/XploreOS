@@ -83,6 +83,7 @@ export const DictationHud: React.FC<DictationHudProps> = React.memo(({
   return (
     <div
       data-testid="dictation-waveform-hud"
+      data-mcp-callout="voice-right-cmd"
       data-dictation-status={dictation.status}
       data-silent-warning={isSilentWarning ? 'true' : 'false'}
       className={`xploreos-dictation-hud ${statusClass}${showFallbackActions ? ' has-actions' : ''}`}

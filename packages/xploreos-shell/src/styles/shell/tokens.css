@@ -1,0 +1,162 @@
+/* XploreOS v0.4 — Multi-Theme Shell Chrome & Tactile Interaction Physics
+   ZERO backdrop-filter on windows, TODAY drawer, Control Center, or popovers/menus!
+   ZERO infinite multi-drop-shadow animations — 60fps Intel i915 Retina native */
+
+/* ============================================================
+   Top Menu Bar & Telemetry Pills
+   ============================================================ */
+
+.xploreos-menubar {
+  height: var(--xplore-menubar-h, 36px);
+  background: var(--xplore-surface-chrome);
+
+  border-bottom: 1px solid var(--xplore-border-hairline);
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 4px;
+  color: var(--xplore-chrome-text);
+  z-index: 80;
+  position: relative;
+  user-select: none;
+}
+
+.xploreos-menu-item {
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-weight: 500;
+  font-size: 13.5px;
+  color: var(--xplore-chrome-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.xploreos-menu-item.brand {
+  font-weight: 700;
+  color: var(--xplore-chrome-text);
+  letter-spacing: -0.01em;
+}
+
+.xploreos-menu-item:hover,
+.xploreos-menu-item:focus-visible,
+.xploreos-menu-item.open {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--xplore-chrome-text);
+  outline: none;
+}
+
+.xploreos-menu-item:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.xploreos-topbar-clock {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--xplore-chrome-text);
+  min-width: 58px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.xploreos-telemetry-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--xplore-border-hairline);
+  background: rgba(30, 38, 52, 0.72);
+  color: var(--xplore-chrome-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease, box-shadow 90ms ease;
+}
+
+.xploreos-telemetry-pill:hover,
+.xploreos-telemetry-pill:focus-visible {
+  background: rgba(44, 54, 72, 0.88);
+  border-color: var(--xplore-border-strong);
+  outline: none;
+}
+
+.xploreos-telemetry-pill:active {
+  transform: scale(0.97);
+}
+
+.xploreos-telemetry-pill.ok {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #a7f3d0;
+}
+
+.xploreos-telemetry-pill.warn {
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.15);
+  color: #fde68a;
+}
+
+.xploreos-telemetry-pill.danger {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+}
+
+.xploreos-timer-icon {
+  color: var(--xplore-chrome-muted);
+}
+
+.xploreos-timer-icon.ok {
+  color: var(--xplore-semantic-ok);
+}
+
+.xploreos-timer-icon.warn {
+  color: var(--xplore-semantic-warn);
+}
+
+.xploreos-qs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--xplore-chrome-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease, box-shadow 90ms ease;
+}
+
+.xploreos-qs-btn:hover,
+.xploreos-qs-btn:focus-visible,
+.xploreos-qs-btn.open {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: var(--xplore-border-hairline);
+}
+
+.xploreos-qs-btn.battery-charging {
+  color: #6ee7b7;
+}
+
+.xploreos-qs-btn.battery-low {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.14);
+}

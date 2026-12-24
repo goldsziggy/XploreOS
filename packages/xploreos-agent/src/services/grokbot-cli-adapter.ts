@@ -311,7 +311,8 @@ export function buildKidSafePromptEnvelope(
 
   const directives = [
     `[XploreOS ${alias} Kid-Safe Guide] ${AGE_TIER_GUIDANCE[safeTheme]}`,
-    'Rules: Reply in plain text only. Never include external links, URLs, or domains (no YouTube or Google). Never ask for personal information (full name, address, phone, school, email). Never blurt final homework answers or promise coins/unlocks. Ask at most 1 guiding question per turn. Keep everything kind, encouraging, and age-appropriate.',
+    'Rules: Keep prose concise and kid-friendly. Never include external links, URLs, or domains (no YouTube or Google). Never ask for personal information (full name, address, phone, school, email). Never blurt final homework answers or promise coins/unlocks. Ask at most 1 guiding question per turn. Keep everything kind, encouraging, and age-appropriate.',
+    'Visuals & PDFs: When showing math, spelling, drawings, or when asked for a picture/diagram/worksheet/PDF, append a fenced ```xplore-visual``` JSON block (kinds: ten_frame_pair, number_line_hops, base_ten_regroup, integer_bars, fraction_bars, analog_clock, balance_scale_equation, elkonin_sound_boxes, syllable_word_sum, custom_svg) or ```xplore-pdf``` JSON block (kinds: guide_pdf, coloring_pdf, practice_pdf) without spoiling the final answer.',
   ];
   if (rung === 1) {
     directives.push('Socratic Rung 1: Highlight the mismatch and ask 1 concrete observation question.');
@@ -1337,6 +1338,93 @@ export class GrokBotCliAdapter {
     }
 
     return skills;
+  }
+
+  async addSkill(
+    skillPath: string,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotSkill> {
+    const cleanPath = String(skillPath ?? '').trim();
+    if (!cleanPath) {
+      throw new Error('Skill file or directory path is required');
+    }
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['skills', 'add'];
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json', cleanPath);
+
+    const res = await this.runCommandWithRouteRecovery(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 20_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot skills add failed')
+      );
+    }
+
+    const parsed = parseJsonFromStdout(res.stdout);
+    const rec = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
+    const id = String(rec.id ?? rec.name ?? path.basename(path.dirname(cleanPath))).trim();
+    const name = String(rec.name ?? id).trim() || id;
+    const source = String(rec.source ?? 'workflow').trim() || 'workflow';
+    const description =
+      typeof rec.description === 'string' && rec.description.trim() ? rec.description.trim() : undefined;
+    return {
+      id,
+      name,
+      source,
+      ...(description !== undefined ? { description } : {}),
+    };
+  }
+
+  async removeSkill(
+    skillRef: string,
+    creds?: GrokBotCliCredentials,
+    signal?: AbortSignal,
+    opts?: GrokBotCliStoreOptions
+  ): Promise<GrokbotSkill> {
+    const cleanRef = validateBotRef(skillRef);
+    const resolvedCreds = this.resolveCredentials(creds);
+    const filesDir = this.resolveFilesDir(opts);
+    const args = ['skills', 'remove'];
+    if (filesDir) {
+      args.push('--files', '--dir', filesDir);
+    }
+    args.push('--json', cleanRef);
+
+    const res = await this.runCommandWithRouteRecovery(args, {
+      signal,
+      timeoutMs: opts?.timeoutMs ?? 15_000,
+      creds: resolvedCreds,
+    });
+
+    if (res.exitCode !== 0) {
+      throw new Error(
+        extractGbotError(res.stdout, res.stderr, res.exitCode, resolvedCreds, 'gbot skills remove failed')
+      );
+    }
+
+    const parsed = parseJsonFromStdout(res.stdout);
+    const rec = (parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>;
+    const id = String(rec.id ?? cleanRef).trim() || cleanRef;
+    const name = String(rec.name ?? cleanRef).trim() || cleanRef;
+    const source = String(rec.source ?? 'workflow').trim() || 'workflow';
+    const description =
+      typeof rec.description === 'string' && rec.description.trim() ? rec.description.trim() : undefined;
+    return {
+      id,
+      name,
+      source,
+      ...(description !== undefined ? { description } : {}),
+    };
   }
 
   async fetchThread(

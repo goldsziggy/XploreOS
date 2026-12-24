@@ -415,6 +415,7 @@ export const WeeklySchedulePacing: React.FC<WeeklySchedulePacingProps> = ({
                 type="button"
                 className="btn btn-secondary btn-sm"
                 data-testid="auto-balance-mcp-btn"
+                data-mcp-callout="store-mcp-rebalance"
                 disabled={!connected || balancing || loadTotal === 0}
                 onClick={() => void autoBalance()}
               >

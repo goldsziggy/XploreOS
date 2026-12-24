@@ -1,0 +1,129 @@
+{
+  "capturedAt": "2026-12-24T14:47:25.480Z",
+  "totalFiles": 321,
+  "totalBytes": 8365645,
+  "totalTokens": 2260996,
+  "overCeilingCount": 140,
+  "top20": [
+    {
+      "rel": "packages/xploreos-shell/src/components/ParentMode.tsx",
+      "bytes": 376369,
+      "lines": 8177,
+      "tokens": 101721
+    },
+    {
+      "rel": "packages/xploreos-agent/src/index.ts",
+      "bytes": 295898,
+      "lines": 8068,
+      "tokens": 79972
+    },
+    {
+      "rel": "packages/xploreos-shell/src/App.tsx",
+      "bytes": 255783,
+      "lines": 6395,
+      "tokens": 69131
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/grokbot-bridge.ts",
+      "bytes": 133183,
+      "lines": 3641,
+      "tokens": 35995
+    },
+    {
+      "rel": "packages/parent-dashboard/src/styles/gateway.css",
+      "bytes": 127782,
+      "lines": 6683,
+      "tokens": 34536
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/curriculum-mcp.ts",
+      "bytes": 122193,
+      "lines": 2898,
+      "tokens": 33025
+    },
+    {
+      "rel": "packages/parent-dashboard/src/api.ts",
+      "bytes": 121092,
+      "lines": 3400,
+      "tokens": 32728
+    },
+    {
+      "rel": "packages/xploreos-shell/src/utils/api.ts",
+      "bytes": 118462,
+      "lines": 3567,
+      "tokens": 32017
+    },
+    {
+      "rel": "packages/xploreos-shell/src/apps/XplorePreview.tsx",
+      "bytes": 108978,
+      "lines": 2840,
+      "tokens": 29454
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/worksheet-pdf-builder.ts",
+      "bytes": 108794,
+      "lines": 3111,
+      "tokens": 29404
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/worksheet-svg-primitives.ts",
+      "bytes": 101232,
+      "lines": 2876,
+      "tokens": 27360
+    },
+    {
+      "rel": "packages/xploreos-agent/src/seeds/grades-1-2-honors-oer.ts",
+      "bytes": 95760,
+      "lines": 2231,
+      "tokens": 25881
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/worksheet-generator.ts",
+      "bytes": 92032,
+      "lines": 2509,
+      "tokens": 24874
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/worksheet-ingest.ts",
+      "bytes": 90365,
+      "lines": 2656,
+      "tokens": 24423
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/worksheet-store.ts",
+      "bytes": 89224,
+      "lines": 2454,
+      "tokens": 24115
+    },
+    {
+      "rel": "packages/xploreos-shell/src/apps/MakerQuestSnap.tsx",
+      "bytes": 84749,
+      "lines": 1652,
+      "tokens": 22905
+    },
+    {
+      "rel": "packages/parent-dashboard/src/components/GrokbotOnboardingWizard.tsx",
+      "bytes": 84172,
+      "lines": 2345,
+      "tokens": 22749
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/emubrowser.ts",
+      "bytes": 84139,
+      "lines": 2405,
+      "tokens": 22740
+    },
+    {
+      "rel": "packages/xploreos-shell/src/components/GrokbotOnboardingWizard.tsx",
+      "bytes": 83240,
+      "lines": 2121,
+      "tokens": 22497
+    },
+    {
+      "rel": "packages/xploreos-agent/src/services/curriculum-store.ts",
+      "bytes": 82677,
+      "lines": 1839,
+      "tokens": 22345
+    }
+  ]
+}

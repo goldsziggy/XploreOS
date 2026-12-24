@@ -891,6 +891,7 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
                   type="button"
                   className="edu-review-chip edu-review-chip-amber"
                   data-testid="today-inline-reinforce-chip"
+                  data-mcp-callout="worksheet-adaptive-followup"
                   disabled={!connected || followupBusy !== null}
                   onClick={() =>
                     void handleInlineQuickFollowup(detail, attempt, missedList, 'reinforce')
@@ -909,6 +910,7 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
                   type="button"
                   className="edu-review-chip edu-review-chip-blue"
                   data-testid="today-inline-levelup-chip"
+                  data-mcp-callout="worksheet-adaptive-followup"
                   disabled={!connected || followupBusy !== null}
                   onClick={() =>
                     void handleInlineQuickFollowup(detail, attempt, missedList, 'levelup')

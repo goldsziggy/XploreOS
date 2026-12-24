@@ -14,7 +14,7 @@ import type { AdminOverview } from '../api';
 import { encodeQrMatrix } from '../utils/qr-svg';
 import { CertTrustHelp } from './CertTrustHelp';
 import { DeviceControlsStrip } from './DeviceControlsStrip';
-import { ParentTerminalWindow } from './ParentTerminalWindow';
+import { ParentTerminalGate } from './ParentTerminalGate';
 import type { ToastSender } from './PiggyBankCard';
 import { PrintersDriversCard } from './PrintersDriversCard';
 import { SystemAccessPanel } from './SystemAccessPanel';
@@ -196,7 +196,7 @@ export const MacTailscaleWorkspace: React.FC<MacTailscaleWorkspaceProps> = ({
     <div className="gw-v09-stack" data-testid="mac-logs-cli-segment">
       <div className="gw-v09-section">
         <h2 className="gw-v09-section-label">PARENT GBOT CLI TERMINAL</h2>
-        <ParentTerminalWindow initialMode="gbot" onToast={onToast} />
+        <ParentTerminalGate initialMode="gbot" onToast={onToast} />
       </div>
 
       <SystemAccessPanel

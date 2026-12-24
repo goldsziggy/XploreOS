@@ -8,6 +8,7 @@ import {
   type PinKeypadKey,
 } from '@xploreos/shared';
 import { ArrowLeft } from 'lucide-react';
+import { useCapabilities } from '../context/TransportContext';
 import { uiSfx } from '../utils/sound-fx';
 import '../styles/gates-grid.css';
 
@@ -32,6 +33,7 @@ export const PinPad: React.FC<PinPadProps> = ({
   onSubmit,
   onCancel,
 }) => {
+  const capabilities = useCapabilities();
   const [pin, setPin] = useState('');
   const [rattleKey, setRattleKey] = useState(0);
   const lastErrorRef = useRef<string | null | undefined>(null);
@@ -136,6 +138,25 @@ export const PinPad: React.FC<PinPadProps> = ({
       <div className="xg-pin-header">
         <h2 className="xg-pin-title">{title}</h2>
         {detail ? <p className="xg-pin-detail">{detail}</p> : null}
+        {capabilities.isWebDemo ? (
+          <div
+            className="xg-demo-pin-helper"
+            data-testid="demo-pin-helper"
+            style={{
+              marginTop: 6,
+              padding: '4px 10px',
+              borderRadius: 999,
+              background: 'rgba(16, 185, 129, 0.14)',
+              border: '1px solid rgba(16, 185, 129, 0.35)',
+              color: '#047857',
+              fontSize: '0.78rem',
+              fontWeight: 700,
+              display: 'inline-block',
+            }}
+          >
+            Demo Parent PIN: 1234
+          </div>
+        ) : null}
       </div>
 
       <div
@@ -243,6 +264,7 @@ export interface NewPinFormProps {
 }
 
 export const NewPinForm: React.FC<NewPinFormProps> = ({ error, busy = false, onSubmit, onCancel }) => {
+  const capabilities = useCapabilities();
   const [pin, setPin] = useState('');
   const [again, setAgain] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);

@@ -1,0 +1,391 @@
+/* ============================================================
+   THEME 4: MAKER BENCH (Mock 20) — Braun Industrial Putty, Graphite Bezels & Signal Orange
+   ============================================================ */
+
+[data-visual-theme='maker'] .xploreos-menubar {
+  background: #202328;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid #14171b;
+  color: #f3f4f6;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-visual-theme='maker'] .xploreos-menu-item {
+  color: #d1d5db;
+}
+
+[data-visual-theme='maker'] .xploreos-menu-item.brand {
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-menu-item:hover,
+[data-visual-theme='maker'] .xploreos-menu-item:focus-visible,
+[data-visual-theme='maker'] .xploreos-menu-item.open {
+  background: #2e333c;
+  color: #ffffff;
+}
+
+[data-visual-theme='maker'] .xploreos-telemetry-pill {
+  background: #2b3038;
+  border: 1px solid #3c424e;
+  color: #f3f4f6;
+  border-radius: 999px;
+}
+
+/* Mock 20 Signature Bright Signal Orange Coins Pill */
+[data-visual-theme='maker'] [data-testid='piggy-bank-pill'] {
+  background: #ff5a1f;
+  border-color: #ff7a47;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+[data-visual-theme='maker'] [data-testid='piggy-bank-pill']:hover,
+[data-visual-theme='maker'] [data-testid='piggy-bank-pill']:focus-visible {
+  background: #ff6b35;
+  border-color: #ff946b;
+}
+
+[data-visual-theme='maker'] .xploreos-qs-btn {
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-qs-btn:hover,
+[data-visual-theme='maker'] .xploreos-qs-btn.open {
+  background: #2e333c;
+  border-color: #3f4652;
+}
+
+/* Maker Dock (Mock 20 — Graphite Tray with Brushed Light-Putty Sculpted Keycaps) */
+[data-visual-theme='maker'] .xploreos-dock {
+  background: #202328;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid #353b45;
+  border-radius: 18px;
+  box-shadow: 0 14px 34px rgba(15, 18, 24, 0.34);
+}
+
+[data-visual-theme='maker'] .xploreos-dock-divider {
+  background: #3a404a;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-btn .dock-tile {
+  background: linear-gradient(180deg, #f2f4f7 0%, #dfe2e9 100%);
+  border: 1px solid #b8bec9;
+  border-radius: 12px;
+  color: #202328;
+  box-shadow: inset 0 1px 0 #ffffff, 0 2px 0 #14171b;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-btn.compass-tile .dock-tile {
+  background: linear-gradient(180deg, #f5f7fa 0%, #e4e7ee 100%);
+  border-color: #b8bec9;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-btn:not(.compass-tile):not(.wayland-tile) .dock-tile svg {
+  color: #202328;
+  stroke: #202328;
+}
+
+[data-visual-theme='maker'] [data-testid='dock-icon-finder'] .dock-tile svg rect,
+[data-visual-theme='maker'] [data-testid='dock-icon-finder'] .dock-tile svg path {
+  stroke: #202328;
+}
+
+[data-visual-theme='maker'] [data-testid='dock-icon-finder'] .dock-tile svg circle {
+  fill: #202328;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-btn:hover .dock-tile,
+[data-visual-theme='maker'] .xploreos-dock-btn:focus-visible .dock-tile {
+  background: linear-gradient(180deg, #ffffff 0%, #e8ebf1 100%);
+  border-color: #ff5a1f;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-btn .dock-tooltip {
+  background: #202328;
+  color: #f3f4f6;
+  border: 1px solid #3c424e;
+}
+
+[data-visual-theme='maker'] .xploreos-dock-dot.running {
+  background: #ff5a1f;
+}
+
+/* Maker Desktop Icons */
+[data-visual-theme='maker'] .xploreos-desktop-icon > span {
+  font-weight: 600;
+}
+
+[data-visual-theme='maker'] .xploreos-desktop-icon:hover,
+[data-visual-theme='maker'] .xploreos-desktop-icon:focus-visible {
+  background: rgba(24, 27, 32, 0.08);
+  border-color: rgba(24, 27, 32, 0.18);
+}
+
+[data-visual-theme='maker'] .xploreos-desktop-icon.selected {
+  background: rgba(37, 99, 235, 0.14);
+  border-color: rgba(37, 99, 235, 0.52);
+}
+
+/* Maker Windows (Mock 20 — Molded Light-Putty Body & Brushed-Silver Titlebar) */
+[data-visual-theme='maker'] .xploreos-window {
+  background: #f2f3f5;
+  border: 1px solid #c4c9d2;
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(24, 27, 32, 0.16);
+}
+
+[data-visual-theme='maker'] .xploreos-window.focused {
+  border-color: #9aa2b1;
+  box-shadow: 0 18px 36px rgba(24, 27, 32, 0.22);
+}
+
+[data-visual-theme='maker'] .xploreos-window-titlebar {
+  background: linear-gradient(180deg, #eaedf2 0%, #dfe3ea 100%);
+  border-bottom: 1px solid #c4c9d2;
+}
+
+[data-visual-theme='maker'] .xploreos-traffic-gem {
+  border: 1px solid rgba(24, 27, 32, 0.16);
+}
+
+[data-visual-theme='maker'] .xploreos-traffic-gem.close {
+  background: #ff5f56;
+}
+
+[data-visual-theme='maker'] .xploreos-traffic-gem.minimize {
+  background: #ffbd2e;
+}
+
+[data-visual-theme='maker'] .xploreos-traffic-gem.zoom {
+  background: #27c93f;
+}
+
+/* Maker Control Center (Mock 20 — Matte Dark-Graphite Instrument Bezel + Notched Signal-Orange Faders) */
+[data-visual-theme='maker'] .xploreos-control-center {
+  --xplore-text-primary: #f3f4f6;
+  --xplore-text-secondary: #d1d5db;
+  --xplore-text-muted: #9ca3af;
+  --xplore-surface-tile: #2a2e35;
+  --xplore-surface-tile-hover: #343942;
+  --xplore-surface-input: #171a1f;
+  --xplore-border-hairline: #3a404a;
+  --xplore-border-strong: #525a68;
+  --xplore-box-bg: #2a2e35;
+  --xplore-box-bg-hover: #343942;
+  --xplore-box-border: #3a404a;
+  --xplore-box-border-strong: #525a68;
+  --xplore-icon-emerald-bg: rgba(16, 185, 129, 0.18);
+  --xplore-icon-emerald-ink: #34d399;
+  --xplore-icon-amber-bg: rgba(255, 90, 31, 0.22);
+  --xplore-icon-amber-ink: #fb923c;
+  --xplore-icon-sky-bg: rgba(56, 189, 248, 0.20);
+  --xplore-icon-sky-ink: #7dd3fc;
+  --xplore-icon-purple-bg: rgba(167, 139, 250, 0.20);
+  --xplore-icon-purple-ink: #c4b5fd;
+  --xplore-pill-ok-bg: rgba(16, 185, 129, 0.18);
+  --xplore-pill-ok-border: rgba(16, 185, 129, 0.46);
+  --xplore-pill-ok-ink: #6ee7b7;
+  --xplore-pill-warn-bg: rgba(255, 90, 31, 0.22);
+  --xplore-pill-warn-border: rgba(255, 90, 31, 0.54);
+  --xplore-pill-warn-ink: #fdba74;
+  --xplore-pill-neutral-bg: #1e2228;
+  --xplore-pill-neutral-border: #434a56;
+  --xplore-pill-neutral-ink: #cbd5e1;
+  --xplore-accent-cyan: #60a5fa;
+  --xplore-scrollbar-thumb: rgba(243, 244, 246, 0.26);
+  --xplore-scrollbar-thumb-hover: rgba(243, 244, 246, 0.46);
+  background: #202328;
+  border: 1px solid #353b45;
+  border-radius: 16px;
+  box-shadow: 0 18px 42px rgba(15, 18, 24, 0.44);
+  color: #f3f4f6;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-tile,
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-wifi-btn,
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box {
+  background: #2a2e35;
+  border: 1px solid #3a404a;
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box:hover,
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box:focus-visible {
+  background: #343942;
+  border-color: #525a68;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box.active-warn {
+  border-color: #ff5a1f;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box.active-sky {
+  border-color: #60a5fa;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-cc-toggle-box.active-ok {
+  border-color: #10b981;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-pill-btn {
+  background: #2a2e35;
+  border-color: #434a56;
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-pill-green {
+  background: rgba(16, 185, 129, 0.22);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+}
+
+[data-visual-theme='maker'] .xploreos-control-center .xploreos-pill-amber {
+  background: rgba(255, 90, 31, 0.22);
+  border-color: rgba(255, 90, 31, 0.55);
+  color: #fdba74;
+}
+
+/* Calibrated Notched Horizontal Fader Tracks (0..100 vertical tick marks + center rail) */
+[data-visual-theme='maker'] .xploreos-avionics-slider {
+  height: 18px;
+  border-radius: 4px;
+  background-color: transparent;
+  background-image:
+    linear-gradient(
+      90deg,
+      #9ca3af 0%,
+      #9ca3af var(--slider-pct),
+      #4b525e var(--slider-pct),
+      #4b525e 100%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(243, 244, 246, 0.28) 0 1px,
+      transparent 1px 10%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(243, 244, 246, 0.14) 0 1px,
+      transparent 1px 5%
+    );
+  background-size: 100% 3px, 100% 14px, 100% 8px;
+  background-position: 0 center, 0 center, 0 center;
+  background-repeat: no-repeat;
+}
+
+/* Rectangular Vertical Signal Orange Fader Caps (Mock 20) */
+[data-visual-theme='maker'] .xploreos-avionics-slider::-webkit-slider-thumb {
+  width: 12px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ff7038 0%, #ff5a1f 100%);
+  border: 1px solid #ff946b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.52);
+}
+
+[data-visual-theme='maker'] .xploreos-avionics-slider::-moz-range-thumb {
+  width: 12px;
+  height: 22px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #ff7038 0%, #ff5a1f 100%);
+  border: 1px solid #ff946b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.52);
+}
+
+/* Maker Buttons, Keycaps, Reply Chips, Talk Bar, Hardware HUDs */
+[data-visual-theme='maker'] .xploreos-keycap {
+  background: linear-gradient(180deg, #ffffff 0%, #e5e8ee 100%);
+  border: 1px solid #b8bec9;
+  color: #181b20;
+  box-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgba(24, 27, 32, 0.1);
+}
+
+[data-visual-theme='maker'] .xploreos-keycap:not(:disabled):hover,
+[data-visual-theme='maker'] .xploreos-keycap:not(:disabled):focus-visible {
+  background: linear-gradient(180deg, #ffffff 0%, #dce1ea 100%);
+  border-color: #8c95a6;
+}
+
+[data-visual-theme='maker'] .xploreos-keycap.active {
+  background: #fff1eb;
+  border-color: #ff5a1f;
+  color: #c2410c;
+}
+
+[data-visual-theme='maker'] .xploreos-pill-green {
+  background: #d1fae5;
+  border-color: #10b981;
+  color: #065f46;
+}
+
+[data-visual-theme='maker'] .xploreos-pill-amber,
+[data-visual-theme='maker'] .xploreos-pill-orange {
+  background: #ffedd5;
+  border-color: #ff5a1f;
+  color: #9a3412;
+}
+
+[data-visual-theme='maker'] .xploreos-pill-blue {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1d4ed8;
+}
+
+[data-visual-theme='maker'] .xploreos-pill-danger {
+  background: #fee2e2;
+  border-color: #dc2626;
+  color: #991b1b;
+}
+
+[data-visual-theme='maker'] .xploreos-reply-chip {
+  background: #ffffff;
+  border: 1px solid #c4c9d2;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+[data-visual-theme='maker'] .xploreos-reply-chip:not(:disabled):hover {
+  background: #eff6ff;
+  border-color: #2563eb;
+}
+
+[data-visual-theme='maker'] .xploreos-talk-bar {
+  background: #202328;
+  border: 1px solid #353b45;
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-talk-bar:not(:disabled):hover {
+  background: #2a2e35;
+}
+
+[data-visual-theme='maker'] .xploreos-talk-bar.listening {
+  background: #1f2937;
+  border-color: #ff5a1f;
+}
+
+[data-visual-theme='maker'] .xploreos-hw-osd,
+[data-visual-theme='maker'] .xploreos-dictation-hud {
+  --xplore-text-primary: #f3f4f6;
+  --xplore-text-muted: #9ca3af;
+  --xplore-surface-tile: #2a2e35;
+  --xplore-border-hairline: #3a404a;
+  background: #202328;
+  border-color: #3a404a;
+  color: #f3f4f6;
+}
+
+[data-visual-theme='maker'] .xploreos-snap-ghost {
+  border: 1.5px solid #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+[data-visual-theme='maker'] .xploreos-marquee {
+  border: 1px solid #2563eb;
+  background: rgba(37, 99, 235, 0.12);
+}

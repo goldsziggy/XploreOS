@@ -179,6 +179,11 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
                   data-testid={
                     tileId === 'today-school' ? `edu-segment-${pivot.id}` : `pivot-tab-${pivot.id}`
                   }
+                  data-mcp-callout={
+                    (tileId === 'ask-compass' || tileId === 'ask-sparky') && pivot.id === 'safety_skills'
+                      ? 'compass-skill-packs-tab'
+                      : undefined
+                  }
                   className={`gw-segment-tab ${isActive ? 'active' : ''}`}
                   onClick={() => onSelectTab(pivot.id)}
                 >

@@ -51,10 +51,7 @@ import {
   testParentGrokbotOnboardingPrompt,
   updateParentGrokbotConfig,
 } from '../utils/api';
-
-const LazyParentTerminalWindow = React.lazy(() =>
-  import('./ParentTerminalWindow').then((mod) => ({ default: mod.ParentTerminalWindow }))
-);
+import { ParentTerminalGate } from './ParentTerminalGate';
 
 export const GROKBOT_WIZARD_SKIPPED_KEY = 'xploreos.grokbotOnboardingSkipped';
 
@@ -1242,22 +1239,14 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
       {/* Embedded On-Mac Parent Terminal Window */}
       {terminalOpen ? (
         <div data-testid="wizard-embedded-terminal" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Suspense
-            fallback={
-              <div className="pm-subcard" style={{ textAlign: 'center', padding: 20 }}>
-                Loading Parent CLI Terminal…
-              </div>
-            }
-          >
-            <LazyParentTerminalWindow
-              parentToken={parentToken}
-              initialMode="gbot"
-              initialCommand={terminalCommand}
-              onBackToWizard={handleBackFromTerminal}
-              onStatusNote={onStatusNote}
-              compact
-            />
-          </Suspense>
+          <ParentTerminalGate
+            parentToken={parentToken}
+            initialMode="gbot"
+            initialCommand={terminalCommand}
+            onBackToWizard={handleBackFromTerminal}
+            onStatusNote={onStatusNote}
+            compact
+          />
         </div>
       ) : (
         <>

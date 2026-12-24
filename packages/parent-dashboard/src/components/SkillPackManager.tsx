@@ -253,6 +253,7 @@ export const SkillPackManager: React.FC<SkillPackManagerProps> = ({
     <section
       className="panel-card spm-root"
       aria-label="Compass Skill Pack Manager"
+      data-mcp-callout="compass-skill-packs-tab"
       data-testid="skill-pack-manager"
     >
       {/* Header */}

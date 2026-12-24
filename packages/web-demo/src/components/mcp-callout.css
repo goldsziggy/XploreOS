@@ -1,0 +1,252 @@
+/* Zero backdrop-filter: blur anywhere — crisp hardware-friendly opaque surfaces */
+.xplore-mcp-callout-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 99990;
+  pointer-events: none;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+
+.xplore-mcp-beacon {
+  position: fixed;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid #0e1117;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  pointer-events: auto;
+  padding: 0;
+  color: #0b0f17;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: transform 0.14s ease;
+}
+
+.xplore-mcp-beacon.is-kid {
+  background: #10b981;
+}
+
+.xplore-mcp-beacon.is-parent {
+  background: #f59e0b;
+}
+
+.xplore-mcp-beacon:hover,
+.xplore-mcp-beacon.is-focused {
+  transform: scale(1.18);
+  z-index: 99992;
+}
+
+.xplore-mcp-beacon-pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  opacity: 0.55;
+  animation: xploreMcpPing 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.xplore-mcp-beacon.is-kid .xplore-mcp-beacon-pulse {
+  border-color: #10b981;
+}
+
+.xplore-mcp-beacon.is-parent .xplore-mcp-beacon-pulse {
+  border-color: #f59e0b;
+}
+
+.xplore-mcp-beacon-q {
+  position: relative;
+  z-index: 1;
+}
+
+@keyframes xploreMcpPing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.7;
+  }
+  75%,
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+.xplore-mcp-popover {
+  position: fixed;
+  z-index: 99995;
+  pointer-events: auto;
+  background: #121720;
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 14px;
+  padding: 13px 14px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+}
+
+.xplore-mcp-popover.is-kid {
+  border-top: 3px solid #10b981;
+}
+
+.xplore-mcp-popover.is-parent {
+  border-top: 3px solid #f59e0b;
+}
+
+.xplore-mcp-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.xplore-mcp-plane-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.xplore-mcp-popover.is-kid .xplore-mcp-plane-badge {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.xplore-mcp-popover.is-parent .xplore-mcp-plane-badge {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.xplore-mcp-close {
+  background: #1d2534;
+  color: #cbd5e1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  width: 24px;
+  height: 24px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.xplore-mcp-title {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.xplore-mcp-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.xplore-mcp-tool-chip {
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #1b2230;
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.xplore-mcp-section {
+  margin-bottom: 9px;
+}
+
+.xplore-mcp-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+  margin-bottom: 3px;
+}
+
+.xplore-mcp-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+
+.xplore-mcp-try-btn {
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  color: #0b0f17;
+  background: #10b981;
+}
+
+.xplore-mcp-popover.is-parent .xplore-mcp-try-btn {
+  background: #f59e0b;
+}
+
+.xplore-mcp-try-btn:hover {
+  filter: brightness(1.08);
+}
+
+/* Sample Voice Chips overlay inside kid frame */
+.xplore-voice-chips-bar {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 99988;
+  width: min(560px, calc(100vw - 24px));
+  background: #121720;
+  color: #f3f4f6;
+  border: 1px solid rgba(16, 185, 129, 0.55);
+  border-radius: 14px;
+  padding: 12px 14px;
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.6);
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+
+.xplore-voice-chips-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6ee7b7;
+}
+
+.xplore-voice-chips-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.xplore-voice-chip-btn {
+  background: #1d2534;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.xplore-voice-chip-btn:hover {
+  background: #283348;
+  border-color: #10b981;
+}

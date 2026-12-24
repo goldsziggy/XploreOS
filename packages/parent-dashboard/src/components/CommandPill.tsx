@@ -559,6 +559,7 @@ export const CommandPill: React.FC<CommandPillProps> = ({
 
         <form
           className="gw-command-bar"
+          data-mcp-callout="gateway-command-pill"
           onSubmit={(ev) => {
             ev.preventDefault();
             if (parsed) {

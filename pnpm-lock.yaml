@@ -92,6 +92,49 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  packages/web-demo:
+    dependencies:
+      '@xploreos/shared':
+        specifier: workspace:*
+        version: link:../shared
+      lucide-react:
+        specifier: ^0.469.0
+        version: 0.469.0(react@18.3.1)
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.8
+      '@types/react':
+        specifier: ^18.3.18
+        version: 18.3.33
+      '@types/react-dom':
+        specifier: ^18.3.5
+        version: 18.3.7(@types/react@18.3.33)
+      '@vitejs/plugin-react':
+        specifier: ^4.3.4
+        version: 4.7.0(vite@6.4.6(@types/node@22.20.8)(terser@5.51.4)(tsx@4.23.16))
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.16
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vite:
+        specifier: ^6.0.5
+        version: 6.4.6(@types/node@22.20.8)(terser@5.51.4)(tsx@4.23.16)
+
   packages/xploreos-agent:
     dependencies:
       '@fastify/cors':

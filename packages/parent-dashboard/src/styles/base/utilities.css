@@ -1,0 +1,1101 @@
+/* ============================================================================
+ * Worksheet Review Card (Mock 27 Left)
+ * ============================================================================ */
+
+.ws-section-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  color: var(--gw-ink-muted);
+}
+
+.ws-review-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-review-header {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ws-review-file-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-pdf-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #dc2626;
+  color: #ffffff;
+  font-family: var(--gw-font-mono);
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  flex-shrink: 0;
+}
+
+.ws-review-filename {
+  font-size: 0.9rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-review-score-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  font-size: 0.84rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-score-ok {
+  color: var(--gw-emerald-bright);
+}
+
+.ws-score-sep {
+  color: var(--gw-ink-dim);
+}
+
+.ws-score-hints {
+  color: var(--gw-amber-bright);
+}
+
+/* Daylight Ivory Filled Preview (always warm paper + dark ink) */
+.ws-review-ivory-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ws-review-ivory-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-ivory-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.ws-ivory-ctrl-btn.is-active {
+  background: var(--gw-amber-soft);
+  border-color: var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.ws-review-ivory-paper {
+  border-radius: 12px;
+  background: #faf7f0;
+  color: #111827;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+}
+
+.ws-review-summary-sheet {
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-review-sheet-title {
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #111827;
+}
+
+.ws-review-answers-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+
+@media (max-width: 360px) {
+  .ws-review-answers-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-review-answer-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  color: #111827;
+  min-width: 0;
+}
+
+.ws-review-answer-item.status-missed,
+.ws-review-answer-item.status-blank {
+  background: #fef3c7;
+}
+
+.ws-answer-prompt {
+  color: #374151;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-answer-value {
+  font-family: var(--gw-font-mono);
+  font-weight: 800;
+  color: #1d4ed8;
+  border-bottom: 1.5px solid #94a3b8;
+  padding: 0 3px;
+}
+
+.ws-mark-ok {
+  color: #059669;
+  font-weight: 900;
+  margin-left: auto;
+}
+
+.ws-mark-missed {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f59e0b;
+  color: #1a1204;
+  font-size: 0.66rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ws-mark-review {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.ws-review-page-overlay-stage {
+  position: relative;
+  width: 100%;
+}
+
+.ws-scratch-layer-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ws-review-overlay-box {
+  position: absolute;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--gw-font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  z-index: 3;
+}
+
+.ws-review-overlay-box.status-correct {
+  background: rgba(16, 185, 129, 0.22);
+  border: 1.5px solid #059669;
+  color: #065f46;
+}
+
+.ws-review-overlay-box.status-missed,
+.ws-review-overlay-box.status-blank {
+  background: rgba(245, 158, 11, 0.28);
+  border: 1.5px solid #d97706;
+  color: #92400e;
+}
+
+.ws-review-overlay-box.status-needs_parent_review {
+  background: rgba(59, 130, 246, 0.2);
+  border: 1.5px solid #2563eb;
+  color: #1e40af;
+}
+
+.ws-review-scratch-inline {
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px dashed #d97706;
+  background: #fffbeb;
+}
+
+.ws-review-scratch-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #92400e;
+  margin-bottom: 4px;
+}
+
+.ws-review-scratch-thumb {
+  width: 100%;
+  max-height: 160px;
+  object-fit: contain;
+  display: block;
+}
+
+.ws-review-empty-fields {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #4b5563;
+  padding: 10px 0;
+}
+
+.ws-review-missed-bar {
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--gw-amber-bright);
+}
+
+.ws-review-perfect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--gw-emerald-bright);
+}
+
+/* Full-width Primary Action Pills (>= 48px height) */
+.ws-primary-pill-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 16px;
+  border-radius: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.ws-primary-pill-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.ws-primary-pill-btn:disabled {
+  cursor: not-allowed;
+}
+
+.ws-btn-emerald-solid {
+  background: var(--gw-emerald);
+  border: 1px solid var(--gw-emerald);
+  color: #ffffff;
+}
+
+.ws-btn-emerald-solid:hover:not(:disabled) {
+  background: var(--gw-emerald-bright);
+}
+
+.ws-btn-emerald-approved {
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-btn-surface-solid {
+  background: var(--gw-surface-elevated);
+  border: 1px solid var(--gw-border-strong);
+  color: var(--gw-ink);
+}
+
+.ws-btn-surface-solid:hover:not(:disabled) {
+  background: var(--gw-surface-hover);
+}
+
+/* GROKBOT ADAPTIVE FOLLOW-UP PDF 2-Column Squircle Grid (Mock 27 Left) */
+.ws-followup-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gw-border);
+}
+
+.ws-followup-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--gw-ink-muted);
+}
+
+.ws-followup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ws-followup-grid.ws-followup-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .ws-followup-grid.ws-followup-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-followup-tile {
+  padding: 11px;
+  border-radius: 15px;
+  background: var(--gw-surface-inset);
+  border: 1px solid var(--gw-border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ws-followup-tile.is-recommended.is-rec-emerald {
+  border-color: var(--gw-emerald);
+  box-shadow: 0 0 0 2px var(--gw-emerald-border);
+}
+
+.ws-followup-tile.is-recommended.is-rec-amber {
+  border-color: var(--gw-amber);
+  box-shadow: 0 0 0 2px var(--gw-amber-border);
+}
+
+.ws-followup-tile.is-recommended.is-rec-blue {
+  border-color: var(--gw-blue);
+  box-shadow: 0 0 0 2px var(--gw-blue-border);
+}
+
+.ws-followup-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ws-followup-rec-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.ws-followup-rec-emerald {
+  background: var(--gw-emerald);
+  color: #ffffff;
+}
+
+.ws-followup-rec-amber {
+  background: var(--gw-amber);
+  color: #1a1204;
+}
+
+.ws-followup-rec-blue {
+  background: var(--gw-blue);
+  color: #ffffff;
+}
+
+.ws-followup-tile-title {
+  font-size: 0.86rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+}
+
+.ws-followup-pill {
+  display: inline-block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-followup-pill-emerald {
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-followup-pill-amber {
+  background: var(--gw-amber-soft);
+  border: 1px solid var(--gw-amber-border);
+  color: var(--gw-amber-bright);
+}
+
+.ws-followup-pill-blue {
+  background: var(--gw-blue-soft);
+  border: 1px solid var(--gw-blue-border);
+  color: var(--gw-blue);
+}
+
+.ws-followup-desc {
+  margin: 0;
+  font-size: 0.74rem;
+  color: var(--gw-ink-muted);
+  line-height: 1.35;
+  flex: 1;
+}
+
+.ws-followup-gen-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface-elevated);
+  color: var(--gw-ink);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 750;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ws-followup-gen-btn:hover:not(:disabled) {
+  background: var(--gw-surface-hover);
+}
+
+.ws-followup-gen-btn-emerald {
+  border-color: var(--gw-emerald-border);
+  background: var(--gw-emerald-soft);
+  color: var(--gw-emerald-bright);
+}
+
+.ws-followup-gen-btn-amber {
+  border-color: var(--gw-amber-border);
+  background: var(--gw-amber-soft);
+  color: var(--gw-amber-bright);
+}
+
+.ws-followup-gen-btn-blue {
+  border-color: var(--gw-blue-border);
+  background: var(--gw-blue-soft);
+  color: var(--gw-blue);
+}
+
+.ws-followup-gen-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+ * Compass PDF Blueprint Preview (Mock 27 Right)
+ * ============================================================================ */
+
+.ws-blueprint-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ws-blueprint-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-blueprint-title {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 800;
+  color: var(--gw-ink);
+  letter-spacing: -0.015em;
+}
+
+.ws-blueprint-sub {
+  font-size: 0.78rem;
+  color: var(--gw-ink-muted);
+}
+
+.ws-codex-diff-card {
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--gw-emerald-soft);
+  border: 1px solid var(--gw-emerald-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-codex-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ws-codex-diff-label {
+  font-size: 0.82rem;
+  font-weight: 750;
+  color: var(--gw-ink);
+}
+
+.ws-codex-diff-meta {
+  font-family: var(--gw-font-mono);
+  font-size: 0.74rem;
+  color: var(--gw-ink-secondary);
+}
+
+.ws-codex-diff-ready {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 750;
+  color: var(--gw-emerald-bright);
+}
+
+.ws-codex-diff-rationale {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: var(--gw-ink-secondary);
+  line-height: 1.4;
+}
+
+/* Structured Vector Fallback Sheet (also used in Print Sheet) */
+.ws-vec-sheet {
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: #111827;
+}
+
+.ws-vec-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ws-vec-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  color: #111827;
+}
+
+.ws-vec-subtitle {
+  font-size: 0.74rem;
+  color: #4b5563;
+}
+
+.ws-vec-instructions {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: #374151;
+}
+
+.ws-vec-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ws-vec-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-vec-sec-heading {
+  font-size: 0.82rem;
+  font-weight: 750;
+  color: #111827;
+}
+
+.ws-vec-diagram-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 0;
+}
+
+.ws-vec-tenframe {
+  display: grid;
+  grid-template-columns: repeat(5, 16px);
+  gap: 2px;
+  padding: 3px;
+  border: 1.5px solid #334155;
+  background: #ffffff;
+}
+
+.ws-vec-cell {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.ws-vec-cell.filled-blue {
+  background: #2563eb;
+  border-radius: 50%;
+}
+
+.ws-vec-cell.filled-amber {
+  background: #d97706;
+  border-radius: 50%;
+}
+
+.ws-vec-baseten-rods {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.ws-vec-rod {
+  width: 10px;
+  height: 44px;
+  border-radius: 2px;
+  background: #2563eb;
+  border: 1px solid #1e40af;
+}
+
+.ws-vec-arrow {
+  font-weight: 800;
+  color: #334155;
+}
+
+.ws-vec-baseten-ones {
+  display: grid;
+  grid-template-columns: repeat(4, 10px);
+  gap: 3px;
+}
+
+.ws-vec-unit {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #3b82f6;
+}
+
+.ws-vec-numberline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+}
+
+.ws-vec-hops {
+  display: flex;
+  gap: 14px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #1e40af;
+}
+
+.ws-vec-hop-arc {
+  padding: 2px 10px;
+  border-top: 2px solid #2563eb;
+  border-radius: 999px 999px 0 0;
+}
+
+.ws-vec-axis {
+  width: 90%;
+  height: 2px;
+  background: #334155;
+}
+
+.ws-vec-wordbank-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-vec-wordbank-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #334155;
+}
+
+.ws-vec-wordbank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+}
+
+.ws-vec-word-chip {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #0c4a6e;
+}
+
+.ws-vec-integer-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+}
+
+.ws-vec-int-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-vec-int-label {
+  min-width: 28px;
+  font-family: var(--gw-font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #1e293b;
+  text-align: right;
+}
+
+.ws-vec-int-track {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.ws-vec-int-unit {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.2);
+}
+
+.ws-vec-int-unit.tone-a {
+  background: #38bdf8;
+}
+
+.ws-vec-int-unit.tone-b {
+  background: #fbbf24;
+}
+
+.ws-vec-state-map {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1.5px solid #94a3b8;
+  background: #ffffff;
+}
+
+.ws-vec-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #0f172a;
+}
+
+.ws-vec-compass-rose {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  font-family: var(--gw-font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #334155;
+}
+
+.ws-vec-map-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-vec-map-svg {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  display: block;
+}
+
+.ws-vec-map-callouts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ws-vec-map-callout {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f8fafc;
+  border: 1px dashed #64748b;
+  font-size: 0.7rem;
+  font-weight: 650;
+  color: #334155;
+}
+
+.ws-vec-inline-sentence {
+  justify-content: flex-start;
+  line-height: 1.55;
+}
+
+.ws-vec-inline-blank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 66px;
+  padding: 0 8px;
+  margin: 0 3px;
+  border-bottom: 2px solid #0284c7;
+  background: rgba(56, 189, 248, 0.16);
+  border-radius: 4px 4px 0 0;
+  color: #0369a1;
+  font-family: var(--gw-font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.ws-vec-map-label-item {
+  justify-content: flex-start;
+}
+
+.ws-vec-map-label-item .ws-vec-input-box {
+  margin-left: auto;
+}
+
+.ws-vec-map-pin-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+  font-size: 0.68rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.ws-vec-fracs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ws-vec-frac-bar {
+  display: flex;
+  gap: 2px;
+  height: 18px;
+}
+
+.ws-vec-frac-cell {
+  flex: 1;
+  border: 1.5px solid #334155;
+  background: #ffffff;
+}
+
+.ws-vec-frac-cell.is-filled {
+  background: #93c5fd;
+}
+
+.ws-vec-caption {
+  font-size: 0.74rem;
+  color: #4b5563;
+  text-align: center;
+}
+
+.ws-vec-items-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+
+@media (max-width: 420px) {
+  .ws-vec-items-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ws-vec-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: #111827;
+}
+
+.ws-vec-item.is-wide {
+  grid-column: 1 / -1;
+}
+
+.ws-vec-item-prompt {
+  font-weight: 600;
+}
+
+.ws-vec-input-box {
+  min-width: 48px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1.5px solid #06b6d4;
+  background: rgba(56, 189, 248, 0.16);
+  color: #0369a1;
+  font-family: var(--gw-font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ws-blueprint-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.ws-print-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.ws-print-quick-btn {
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: 1px solid var(--gw-border-strong);
+  background: var(--gw-surface);
+  color: var(--gw-ink-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* CommandPill Blueprint Modal */
+.ws-blueprint-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--gw-surface-overlay);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 14px;
+}
+
+@media (min-width: 640px) {
+  .ws-blueprint-modal-backdrop {
+    align-items: center;
+  }
+}
+
+.ws-blueprint-modal-sheet {
+  width: min(560px, 100%);
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--gw-surface);
+  border: 1px solid var(--gw-border-strong);
+  box-shadow: var(--gw-shadow-float);
+}
+
+.ws-print-key-section {
+  margin-top: 24px;
+  padding-top: 14px;
+  border-top: 2px solid #000000;
+  page-break-before: always;
+}
+
+.ws-print-key-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 16px;
+  margin-top: 10px;
+}
+
+.ws-print-key-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid #d1d5db;
+  font-size: 0.85rem;
+}

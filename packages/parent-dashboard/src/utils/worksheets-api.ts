@@ -1,4 +1,5 @@
 import {
+  getActiveTransport,
   normalizeFollowUpMode,
   type CanonicalFollowUpMode,
   type ParentWorksheetDeliverRequest,
@@ -399,14 +400,17 @@ export async function runWorksheetFollowupCommand(params: {
 }
 
 export function withDashboardToken(url: string): string {
+  let target = url;
   try {
     const token = sessionStorage.getItem('xploreos.dashboardToken');
-    if (!token || /[?&]token=/.test(url)) return url;
-    const sep = url.includes('?') ? '&' : '?';
-    return `${url}${sep}token=${encodeURIComponent(token)}`;
+    if (token && !/[?&]token=/.test(target)) {
+      const sep = target.includes('?') ? '&' : '?';
+      target = `${target}${sep}token=${encodeURIComponent(token)}`;
+    }
   } catch {
-    return url;
+    // Ignore storage failures
   }
+  return getActiveTransport().resolveMediaUrl(target);
 }
 
 export function worksheetPageImageUrl(

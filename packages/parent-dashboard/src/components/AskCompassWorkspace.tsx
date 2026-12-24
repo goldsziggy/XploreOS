@@ -26,6 +26,7 @@ import {
   type DashboardChild,
 } from '../api';
 import { formatShortSkillPackVersion } from '../utils/gateway-tiles';
+import { useCapabilities } from '../context/TransportContext';
 import { GrokbotSessionPanel } from './GrokbotAuthModal';
 import { GrokbotBotsPanel } from './GrokbotBotsPanel';
 import { GrokbotCard } from './GrokbotCard';
@@ -98,6 +99,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
   onRefresh,
   onToast,
 }) => {
+  const capabilities = useCapabilities();
   const config = overview.grokbot.config;
   const session = overview.grokbotSession;
   const aiConfig = overview.aiConfig;
@@ -205,7 +207,18 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
       {/* Top Kill-Switch Strip matching Mock 32 Left */}
       <div className="gw-v09-inline-head">
         <div className="gw-v09-inline-head-copy">
-          <span className="gw-v09-kicker">Parent Gateway · Ask Compass</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="gw-v09-kicker">Parent Gateway · Ask Compass</span>
+            {capabilities.isMockCompass && (
+              <span
+                className="pill-badge pill-emerald"
+                data-testid="demo-mock-mcp-badge"
+                style={{ fontSize: '0.68rem', padding: '2px 7px' }}
+              >
+                DEMO MOCK · LIVE MCP
+              </span>
+            )}
+          </div>
           <span className="gw-v09-sub-meta">
             {config.enabled
               ? `${companionName} active · ${config.mode === 'live' ? 'Live' : 'Local Demo'}`

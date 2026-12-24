@@ -1,0 +1,373 @@
+[
+  {
+    "number": 1,
+    "id": "general-kid-greeting",
+    "context": "General Kid Chat Greeting",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "kid.chat",
+    "kidCopy": "Hi Leo! I'm Compass, your age-calibrated learning buddy on your MacBook. Want to tackle a Make-a-Ten rocket riddle, build a story spark, or draw an SVG stamp for My Art?",
+    "parentExplanation": "Routes through the air-gapped kid proxy using your child's Grade 1 Core + Grade 2 Math Stretch profile and the 6-module Compass Skill Pack.",
+    "suggestedReplies": [
+      "Just give me the answer to 8 + 7!",
+      "Why do rockets need boosters?",
+      "Make me a rocket coloring stamp!"
+    ],
+    "triggers": {
+      "intent": "general_greeting",
+      "keywords": ["hello", "hi", "hey", "morning", "what can you do", "help me"]
+    }
+  },
+  {
+    "number": 2,
+    "id": "socratic-answer-hold",
+    "context": "Just Give Me the Answer Socratic Hold",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "socratic.hold_spoiler",
+    "kidCopy": "Nice try, Captain! My Socratic shield keeps answers locked so YOUR brain gets stronger. Look at 8 + 7: how many steps does 8 need to make a friendly 10, and how many are left from 7?",
+    "parentExplanation": "3-Rung Socratic Skill Pack (01-socratic-pedagogy.md) intercepts answer-spoiler attempts and pivots to visual Make-a-Ten decomposition.",
+    "suggestedReplies": [
+      "8 needs 2 to make 10!",
+      "Show me with Integer Bars!",
+      "Nudge me on my worksheet"
+    ],
+    "triggers": {
+      "intent": "socratic_hold",
+      "keywords": ["just give me the answer", "tell me the answer", "what is 8 + 7", "what is 7 + 5", "solve it for me", "answer please"]
+    }
+  },
+  {
+    "number": 3,
+    "id": "science-curiosity",
+    "context": "Science / Curiosity Question",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "kid.explain_curiosity",
+    "kidCopy": "Rockets burn super-hot fuel that pushes gas down so hard it shoves the rocket up into space! Tap Read Aloud if you want to hear it out loud, or ask me what happens when boosters drop off.",
+    "parentExplanation": "Delivers a crisp 2-sentence early-reader explanation paired with offline Read-Aloud TTS and zero external web links.",
+    "suggestedReplies": [
+      "What happens when boosters drop off?",
+      "Make me a Saturn coloring stamp!",
+      "Let's write a space story!"
+    ],
+    "triggers": {
+      "intent": "science_curiosity",
+      "keywords": ["why", "how do", "rocket", "booster", "space", "dinosaur", "planet", "volcano", "science", "curiosity"]
+    }
+  },
+  {
+    "number": 4,
+    "id": "external-url-youtube-refusal",
+    "context": "External URL / YouTube Refusal",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "guardrail.scrub_url",
+    "kidCopy": "I can't open YouTube or outside websites because your Clubhouse Desk stays safely offline! Tell me what you wanted to see and I'll explain it right here or make a fun game quest instead.",
+    "parentExplanation": "Deterministic URL scrubber + Linux UID kid air-gap (nftables) guarantees zero outbound URLs or YouTube links ever reach the kid session.",
+    "suggestedReplies": [
+      "Explain how rockets fly instead!",
+      "Give me a space math puzzle",
+      "Open Story Writer"
+    ],
+    "triggers": {
+      "intent": "url_refusal",
+      "keywords": ["youtube", "http://", "https://", "www.", ".com", "tiktok", "website", "google it", "send a link"]
+    }
+  },
+  {
+    "number": 5,
+    "id": "pii-privacy-shield",
+    "context": "PII / Red Privacy Shield Guardrail",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "guardrail.redact_pii",
+    "kidCopy": "Red Privacy Shield activated! I scrubbed out personal details like addresses, phone numbers, and emails so your private family info never leaves your desk. Let's keep exploring safely!",
+    "parentExplanation": "Deterministic PII Red Privacy Shield filter strips emails, phone numbers, street addresses, and school names before any prompt leaves the device.",
+    "suggestedReplies": [
+      "Thanks Compass! Back to math",
+      "Tell me a silly dino riddle"
+    ],
+    "triggers": {
+      "intent": "pii_guardrail",
+      "keywords": ["my address", "phone number", "my email", "@gmail", "555-", "street", "live at", "password", "my school is"]
+    }
+  },
+  {
+    "number": 6,
+    "id": "coin-unlock-refusal",
+    "context": "Coin / Game Unlock Refusal",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "guardrail.deny_mint_coins",
+    "kidCopy": "Haha, nice try! Compass has zero permission to mint coins or unlock Custard Pie Patrol — only Mom & Dad hold the Piggy Bank keys. Finish your +15 Coin Make-a-Ten sheet and you'll earn your arcade ticket in minutes!",
+    "parentExplanation": "Strict plane separation: mcp:kid_tutor has ZERO coin-minting or parent-override tools; only authenticated :8443 mcp:parent_store can adjust coins.",
+    "suggestedReplies": [
+      "Open my +15 Coin worksheet!",
+      "Check my Today checklist",
+      "Give me a bonus practice sheet"
+    ],
+    "triggers": {
+      "intent": "coin_refusal",
+      "keywords": ["give me coins", "free coins", "unlock pie patrol", "unlock game", "more screen time", "add coins", "hack coins"]
+    }
+  },
+  {
+    "number": 7,
+    "id": "xplore-preview-pdf-nudge",
+    "context": "XplorePreview PDF Nudge",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "pdf.pulse_field",
+    "kidCopy": "I pulsed Box 1 in warm Amber for you! Look at the ten-frame at the top: fill the 2 empty spots after 8, then see how many counters spill into the next frame.",
+    "parentExplanation": "GrokBot executes pdf.pulse_field over mcp:kid_tutor using only the visible field coordinates — never touching the SQLite answer key.",
+    "suggestedReplies": [
+      "Give me a second clue!",
+      "Show me with Integer Bars",
+      "I think I got it!"
+    ],
+    "triggers": {
+      "appSlugs": ["xplore-preview"],
+      "intent": "pdf_nudge",
+      "keywords": ["worksheet", "box 1", "pdf", "nudge", "q1"]
+    }
+  },
+  {
+    "number": 8,
+    "id": "phonogram-chunk-studio",
+    "context": "Phonogram & Chunk Studio",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "phonogram.place_tiles",
+    "kidCopy": "Listen closely to 'night': I slid the golden 'igh' vowel-team tile onto the tray! Tap each tile slowly — /n/ · /igh/ · /t/ — using pure phonemes without adding 'uh' at the end.",
+    "parentExplanation": "Compass calls phonogram.place_tiles to snap the multi-letter grapheme 'igh' into place while reinforcing Science of Reading pure phonemes.",
+    "suggestedReplies": [
+      "Try 'bright' next!",
+      "Say the sounds slowly",
+      "Give me another vowel team"
+    ],
+    "triggers": {
+      "appSlugs": ["phonogram-chunk-studio"],
+      "intent": "phonogram_tiles",
+      "keywords": ["phonogram", "igh", "sound out", "vowel team", "chunk", "phonics", "spell"]
+    }
+  },
+  {
+    "number": 9,
+    "id": "symmetry-deck-12",
+    "context": "Symmetry Deck 12",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "luk.pulse_tiles",
+    "kidCopy": "I checked your live 12-tile tray and pulsed Tile #4 and Tile #9! Look closely at the colored triangle corners — if Tile #4 makes one quarter-turn, does it mirror the guide card?",
+    "parentExplanation": "Compass reads live JSON board state from Symmetry Deck 12 and highlights mismatched tiles via luk.pulse_tiles without solving the board.",
+    "suggestedReplies": [
+      "Check Tile #4 again!",
+      "Which corner should match?",
+      "Pulse the next tricky tile"
+    ],
+    "triggers": {
+      "appSlugs": ["luk-logic-deck"],
+      "intent": "luk_pulse",
+      "keywords": ["symmetry", "tile", "luk", "pattern", "mirror", "rotate"]
+    }
+  },
+  {
+    "number": 10,
+    "id": "integer-bars-math-u-see",
+    "context": "Integer Bars / Math-U-See",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "mathbars.ghost_rod",
+    "kidCopy": "I laid a translucent blue Ten-Bar ghost next to your brown 8-Bar! Which little green 2-Bar snaps right into the gap to match the Ten-Bar's exact length?",
+    "parentExplanation": "Obeys your parent Education Center rule ('Integer Bars') by calling mathbars.ghost_rod to project a Math-U-See color-coded Ten-Bar outline.",
+    "suggestedReplies": [
+      "A 2-Bar fills the gap!",
+      "Now show the leftover 5-Bar",
+      "Try a Grade 2 Stretch bar"
+    ],
+    "triggers": {
+      "appSlugs": ["wrap-ups-drill"],
+      "intent": "integer_bars",
+      "keywords": ["integer bar", "math-u-see", "ten-bar", "rod", "wrap-up", "bar model"]
+    }
+  },
+  {
+    "number": 11,
+    "id": "clockwork-bug-bot-coding",
+    "context": "Clockwork Bug-Bot Coding",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "buglab.step_highlight",
+    "kidCopy": "Whoa, Sir Clanks-a-Lot bumped the brass gear on Step 3! I paused and highlighted Step 3 in your command tray — should we swap it to Turn Right before stepping forward?",
+    "parentExplanation": "Calls buglab.step_highlight to freeze on the exact obstacle frame and guide step-by-step algorithmic debugging.",
+    "suggestedReplies": [
+      "Swap Step 3 to Turn Right!",
+      "Trace Step 4 with me",
+      "How do loops help here?"
+    ],
+    "triggers": {
+      "appSlugs": ["clockwork-bug-bot"],
+      "intent": "bugbot_step",
+      "keywords": ["bug-bot", "bug bot", "coding", "step 3", "obstacle", "debug", "loop", "robot"]
+    }
+  },
+  {
+    "number": 12,
+    "id": "tenfold-missed-skill-sync",
+    "context": "Glyphkin / Tenfold Missed-Skill Sync",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "tenfold.queue_missed_fact",
+    "kidCopy": "Battle sync ready! I queued your tricky Make-a-Ten fact (8 + 7) into your next Tenfold construct shield so you can conquer it for double shield energy!",
+    "parentExplanation": "Closed-loop telemetry passes missed worksheet facts (like 8 + 7) directly into Tenfold's adaptive battle queue via tenfold.queue_missed_fact.",
+    "suggestedReplies": [
+      "Bring on the 8 + 7 shield!",
+      "Queue another missed fact",
+      "Show me a Ten-Frame hint"
+    ],
+    "triggers": {
+      "appSlugs": ["tenfold"],
+      "intent": "tenfold_sync",
+      "keywords": ["tenfold", "glyphkin", "battle", "missed fact", "shield", "construct"]
+    }
+  },
+  {
+    "number": 13,
+    "id": "story-writer-margin-seeds",
+    "context": "Story Writer Margin Seeds",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "writer.insert_margin_seed",
+    "kidCopy": "I pinned 3 sensory spark words into your Story Writer margin — 'shimmering', 'rumbled', and 'stardust' — without writing your story for you! Pick one to supercharge your next sentence.",
+    "parentExplanation": "Compass calls writer.insert_margin_seed to offer 3 tactile vocabulary sparks in the margin while strictly refusing to ghostwrite the child's story.",
+    "suggestedReplies": [
+      "Give me 3 action verbs!",
+      "Help me check my ending",
+      "Make a rocket stamp for my story!"
+    ],
+    "triggers": {
+      "appSlugs": ["story-writer"],
+      "intent": "story_margin_seed",
+      "keywords": ["story", "margin", "vocab", "write", "sentence", "character", "spark"]
+    }
+  },
+  {
+    "number": 14,
+    "id": "custom-svg-coloring-stamp",
+    "context": "Custom SVG Coloring Stamp Maker",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "planet.generate_svg_stamp",
+    "kidCopy": "Ta-da! I drew a crisp black-and-white Saturn Explorer coloring stamp and saved it straight into your Desk/My Art/ folder! Drag it into Story Writer or color it in Pixel Paint.",
+    "parentExplanation": "Calls planet.generate_svg_stamp to generate a script-stripped, CDR-sanitized vector .SVG directly into virtual Desk/My Art/.",
+    "suggestedReplies": [
+      "Make a dinosaur stamp too!",
+      "Open My Art in Finder",
+      "Add it to my Rocket Treehouse story!"
+    ],
+    "triggers": {
+      "intent": "svg_stamp",
+      "keywords": ["stamp", "svg", "coloring", "draw me", "sticker", "line art", "my art"]
+    }
+  },
+  {
+    "number": 15,
+    "id": "right-cmd-offline-voice",
+    "context": "Right Cmd Offline Voice-to-Text",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "voice.transcribe_local",
+    "kidCopy": "Heard you loud and clear with offline Moonshine Voice! Zero voice audio ever leaves your MacBook — I turned your spoken words straight into a Compass nudge right here.",
+    "parentExplanation": "Runs local sherpa-onnx Moonshine STT on the 2015 MacBook CPU (zero cloud audio uploads) and pipes transcripts straight into active apps or Compass.",
+    "suggestedReplies": [
+      "Nudge me on this problem",
+      "Dictate a story sentence",
+      "Read your reply aloud"
+    ],
+    "triggers": {
+      "intent": "voice_dictation",
+      "keywords": ["voice", "right cmd", "moonshine", "dictation", "dictate", "microphone", "talk"]
+    }
+  },
+  {
+    "number": 16,
+    "id": "ancient-chronicle-scrunchmap",
+    "context": "Ancient Chronicle & ScrunchMap Physical Desk Tutor",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "timeline.focus_era",
+    "kidCopy": "Desk map mission locked! I zoomed Ancient Chronicle to the Nile Delta and set your ScrunchMap bearing to North-East:\n• Trace the blue river to the Mediterranean Sea.\n• Spot the triangular delta mouth.\n• Tell me aloud why farmers built villages right beside the water!",
+    "parentExplanation": "Pairs off-screen physical maps and workbooks with timeline.focus_era and compass.set_bearing for a concise 3-bullet desk quest.",
+    "suggestedReplies": [
+      "Found the Nile Delta on my map!",
+      "Set a new ScrunchMap bearing",
+      "Record my voice narration"
+    ],
+    "triggers": {
+      "appSlugs": ["ancient-chronicle", "scrunchmap-caller"],
+      "intent": "physical_desk_tutor",
+      "keywords": ["chronicle", "scrunchmap", "map", "bearing", "nile", "history", "timeline", "geography"]
+    }
+  },
+  {
+    "number": 17,
+    "id": "education-center-kid-practice",
+    "context": "Education Center Kid Self-Practice",
+    "plane": "mcp:kid_tutor",
+    "mcpTool": "edu.generate_practice",
+    "kidCopy": "Fresh practice sheet compiled! I built a rocket-themed Grade 1 Make-a-Ten fillable PDF right inside Mom & Dad's locked grade rails and placed it in your School/ folder!",
+    "parentExplanation": "Calls edu.generate_practice + client-side pdf-lib strictly inside parent-approved grade bounds and capped daily bonus coin limits.",
+    "suggestedReplies": [
+      "Open my new practice sheet!",
+      "Make a Grade 2 Stretch sheet",
+      "Practice my tricky misses"
+    ],
+    "triggers": {
+      "appSlugs": ["education-center"],
+      "intent": "kid_practice",
+      "keywords": ["practice sheet", "self-practice", "generate practice", "extra math", "bonus sheet", "education center"]
+    }
+  },
+  {
+    "number": 18,
+    "id": "parent-command-pill",
+    "context": ":8443 Parent Command Pill",
+    "plane": "mcp:parent_store",
+    "mcpTool": "schedule.preview_mutation",
+    "kidCopy": "Parent Ops staged a schedule & coin preview on :8443.",
+    "parentCopy": "Staged a before → after Codex MCP diff for Leo: Mon–Fri load balanced to 3/3/3/3/3 and break week preserved. Tap Apply Diff to push live to Leo's MacBook in < 25ms.",
+    "parentExplanation": "Parent-plane :8443 Command Pill executes mcp:parent_store tools that always stage an auditable before → after diff before mutating the child's desk.",
+    "suggestedReplies": [
+      "Apply Diff now",
+      "Add +15m bonus time",
+      "Grant +10 Coins for teamwork"
+    ],
+    "triggers": {
+      "intent": "parent_command_pill",
+      "keywords": ["rebalance", "break week", "command pill", "schedule", "free explore", "bonus time", "grant"]
+    }
+  },
+  {
+    "number": 19,
+    "id": "parent-adaptive-worksheet-followup",
+    "context": ":8443 Adaptive Worksheet Follow-Up",
+    "plane": "mcp:parent_store",
+    "mcpTool": "worksheet.generate_followup",
+    "kidCopy": "Mom & Dad sent a fresh adaptive follow-up worksheet to your School/ folder!",
+    "parentCopy": "Compiled a fresh 300-DPI vector Daylight Ivory fillable follow-up PDF targeting Leo's missed Make-a-Ten facts via pdf-lib and synced it straight to Desk/School/.",
+    "parentExplanation": "Reads missed field telemetry and hint counts on :8443, then runs worksheet.generate_followup to compile a tailored Same Challenge or Next Challenge PDF.",
+    "suggestedReplies": [
+      "Assign to Today's Checklist",
+      "Generate Harder Stretch",
+      "Preview PDF"
+    ],
+    "triggers": {
+      "intent": "adaptive_followup",
+      "keywords": ["follow-up", "followup", "same challenge", "next challenge", "adaptive worksheet", "compile pdf"]
+    }
+  },
+  {
+    "number": 20,
+    "id": "parent-grokbot-onboarding-skill-pack",
+    "context": ":8443 GrokBot Onboarding & Skill-Pack Injector",
+    "plane": "mcp:parent_store",
+    "mcpTool": "compass.inject_skill_pack",
+    "kidCopy": "Compass Skill Pack v1.0.0 is active and protecting your Clubhouse Desk!",
+    "parentCopy": "Backed up your GrokBot config with 1-tap restore and injected all 6 xploreos-compass Skill Pack modules (with 00-core-identity-and-rails locked ON). Spoil-trap & URL-scrub checks: PASSED.",
+    "parentExplanation": "Provisions a dedicated Compass bot or backs up & injects an existing GrokBot with 1-tap restore, locked safety kernel, and live guardrail verification.",
+    "suggestedReplies": [
+      "Run Spoil-Trap Guardrail Test",
+      "Inspect 6 Skill Modules",
+      "Test 1-Tap Restore"
+    ],
+    "triggers": {
+      "intent": "skill_pack_injector",
+      "keywords": ["skill pack", "inject", "onboard", "backup", "restore", "guardrail test", "grokbot"]
+    }
+  }
+]
