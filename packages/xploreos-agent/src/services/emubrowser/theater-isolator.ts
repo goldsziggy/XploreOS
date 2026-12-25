@@ -44,7 +44,7 @@ export function buildEmulatorJsIndexHtml(opts: {
 
   return `<!doctype html>
 <!-- xploreos-emu-v2 -->
-<html lang="en" data-visual-theme="obsidian">
+<html lang="en" data-visual-theme="xplore">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -237,7 +237,7 @@ export function buildJsDosIndexHtml(opts: {
   const bgProp = opts.coverFilename ? `          background: ${safeJsonInline(`./${opts.coverFilename}`)},\n` : '';
 
   return `<!doctype html>
-<html lang="en" data-visual-theme="obsidian">
+<html lang="en" data-visual-theme="xplore">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

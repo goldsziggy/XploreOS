@@ -60,7 +60,7 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
       display_name TEXT NOT NULL,
       avatar_url TEXT NOT NULL,
       theme TEXT NOT NULL DEFAULT 'explorers',
-      visual_theme TEXT NOT NULL DEFAULT 'obsidian',
+      visual_theme TEXT NOT NULL DEFAULT 'xplore',
       mac_keyboard_mode INTEGER NOT NULL DEFAULT 1,
       daily_limit_minutes INTEGER NOT NULL DEFAULT 90,
       apps_restricted INTEGER NOT NULL DEFAULT 0,
@@ -85,7 +85,7 @@ export function ensureProfileWorld(sqlite: SqlDb): ProfileMigrationResult {
     sqlite,
     'profiles',
     'visual_theme',
-    "ALTER TABLE profiles ADD COLUMN visual_theme TEXT NOT NULL DEFAULT 'obsidian';"
+    "ALTER TABLE profiles ADD COLUMN visual_theme TEXT NOT NULL DEFAULT 'xplore';"
   );
   addColumn(
     sqlite,

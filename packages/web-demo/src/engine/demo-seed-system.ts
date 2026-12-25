@@ -20,7 +20,7 @@ export function buildDemoSystemDefaults(
   mayaId: string
 ): Omit<DemoStoreState, 'childrenState' | 'worksheets'> {
   return {
-    version: 1,
+    version: 2,
     seededAt: nowIso,
     parentPin: '1234',
     mustChangePin: false,
@@ -32,7 +32,7 @@ export function buildDemoSystemDefaults(
         displayName: 'Leo',
         avatarUrl: '/games/guides/tumble/sheet.png',
         theme: 'explorers',
-        visualTheme: 'obsidian',
+        visualTheme: 'xplore',
         macKeyboardMode: true,
         dailyLimitMinutes: 90,
         appsRestricted: false,

@@ -240,7 +240,7 @@ export function computeLiveTileSummaries(params: {
 
   // 7. Theme & Keys
   const visualTheme = resolveVisualTheme(activeChild?.visualTheme);
-  const themeLabel = VISUAL_THEME_META[visualTheme]?.label ?? 'Obsidian';
+  const themeLabel = VISUAL_THEME_META[visualTheme]?.label ?? 'XploreOS Logo Glass';
   const themeSummary: LiveTileSummary = {
     id: 'theme-keys',
     statusText: themeLabel,

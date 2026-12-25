@@ -1,6 +1,6 @@
 # `@xploreos/shell` — Architecture
 
-The Kid Desktop OS shell (React + Vite + Tauri in `src-tauri/`). Implements an authentic macOS-style desktop paradigm (`MacWindow`, top menu bar, dock, Cmd+Tab switcher, Control Center, 4 visual themes) backed by `XploreTransport`.
+The Kid Desktop OS shell (React + Vite + Tauri in `src-tauri/`). Implements an authentic macOS-style desktop paradigm (`MacWindow`, top menu bar, dock, Cmd+Tab switcher, Control Center, 5 visual themes) backed by `XploreTransport`.
 
 ## Directory Layout
 
@@ -13,7 +13,7 @@ The Kid Desktop OS shell (React + Vite + Tauri in `src-tauri/`). Implements an a
   - OS & Play: `XploreFinder.tsx`, `XplorePreview.tsx`, `ClubhouseMail.tsx`, `GamesLibrary.tsx`, `GameOpenBox.tsx`, `RewardStore.tsx`.
 - `src/components/` — Chrome & overlays: `MacWindow.tsx`, `AppsLauncher.tsx`, `CompassCoPilotBar.tsx`, `ControlCenter.tsx`, `DailyChecklist.tsx`, `DictationHud.tsx`, `ProfilePicker.tsx`, `BootSplashOverlay.tsx`, `TimeUpOverlay.tsx`, `PinPad.tsx`, `SaveFileDialog.tsx`.
 - `src/components/parent-mode/` — Embedded on-device Parent Mode modular tabs (`OverviewTab`, `ChildrenTab`, `EconomyTab`, `EducationTab`, `CompassTab`, `AppsGamesTab`, `MailTab`, `ScreenTimeTab`, `HardwareTab`, `SystemTab`, `ParentWorksheetLab`, `useParentModeState`, `useParentModeController`).
-- `src/styles/shell/` & `src/styles/games-shelf/` — Modular CSS tokens, 4 theme sheets (`Obsidian`, `Toybox`, `Fieldcraft`, `Maker`), and window/dock rules.
+- `src/styles/shell/` & `src/styles/games-shelf/` — Modular CSS tokens, 5 theme sheets (`XploreOS Logo Glass` default, `Obsidian`, `Toybox`, `Fieldcraft`, `Maker`), and window/dock rules.
 
 ## Hard Invariants
 

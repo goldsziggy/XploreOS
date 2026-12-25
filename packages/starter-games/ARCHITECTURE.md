@@ -7,7 +7,7 @@ Standalone, offline-first HTML5/ES-module educational games hosted at `/games/<s
 - `_sdk/` — Shared game runtime & design system:
   - `xploreos-sdk.js`: PostMessage bridge to Kid Shell (`sdk.ready()`, `sdk.report()`, `sdk.queue()`, `sdk.completeMilestone()`, `sdk.speak()`, `sdk.sfx()`, `sdk.save()/load()`, `sdk.exportDeskFile()`, `sdk.getTelemetry()`, `sdk.mcp`, `sdk.onThemeChange()`).
   - `procedural-director.js`: Seeded RNG (`createRng`), `AntiRepeatRing`, `DifficultyDirector` (`core` / `medium` / `hard` tiers), and `mountModeBar()`.
-  - `game-theme.css` & `meadow.css`: 4-theme parity tokens (`obsidian`, `toybox`, `fieldcraft`, `maker`) with zero `backdrop-filter: blur`.
+  - `game-theme.css` & `meadow.css`: 5-theme parity tokens (`xplore` default, `obsidian`, `toybox`, `fieldcraft`, `maker`) with zero `backdrop-filter: blur`.
   - `ui.js`, `shortcuts.js`, `guide-pack.js`, `legacy-theme.js`.
 - `guides/` — Illustrated companion guide sprite packs (`bramble`, `juniper`, `pebble`, `tumble`, `wren`).
 - Game directories (`<slug>/`), each containing `manifest.json`, `index.html`, `generator.js`, `app.js`, plus modular `data/*.js` and `src/*.js`:

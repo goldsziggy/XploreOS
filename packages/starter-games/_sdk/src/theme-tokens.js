@@ -1,4 +1,4 @@
-export const VALID_VISUAL_THEMES = ['obsidian', 'xplore', 'toybox', 'fieldcraft', 'maker'];
+export const VALID_VISUAL_THEMES = ['xplore', 'obsidian', 'toybox', 'fieldcraft', 'maker'];
 
 export const VISUAL_THEME_TOKENS = {
   xplore: {
@@ -114,7 +114,7 @@ export const VISUAL_THEME_TOKENS = {
 };
 
 export function resolveVisualTheme(value) {
-  return typeof value === 'string' && VALID_VISUAL_THEMES.includes(value) ? value : 'obsidian';
+  return typeof value === 'string' && VALID_VISUAL_THEMES.includes(value) ? value : 'xplore';
 }
 
 export function buildVisualThemeTokens(ageTheme, visualTheme) {

@@ -45,7 +45,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
 }) => {
   const [saving, setSaving] = useState(false);
 
-  const activeMeta = VISUAL_THEME_META[visualTheme] ?? VISUAL_THEME_META.obsidian;
+  const activeMeta = VISUAL_THEME_META[visualTheme] ?? VISUAL_THEME_META.xplore;
 
   const handleSelectVisualTheme = async (vt: VisualTheme) => {
     const meta = VISUAL_THEME_META[vt];

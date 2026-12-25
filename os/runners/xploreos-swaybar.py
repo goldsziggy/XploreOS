@@ -419,7 +419,7 @@ def resolve_visual_theme(bootstrap: dict | None) -> str:
             raw = bootstrap.get("visualTheme")
         if isinstance(raw, str) and raw in THEME_PALETTES:
             return raw
-    return "obsidian"
+    return "xplore"
 
 
 def pill(

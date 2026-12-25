@@ -301,7 +301,7 @@ export async function createAndPersistDemoSeed(): Promise<DemoStoreState> {
     extensionMinutes: 0,
     grants: [],
     guideId: 'tumble',
-    wallpaper: 'aurora',
+    wallpaper: 'orbital-emblem',
     gradeBySubject: { math: '2', reading: '1', writing: '1', science: '1', logic: '1', typing: '1' },
     unlockedSlugs: [],
     ledger: [

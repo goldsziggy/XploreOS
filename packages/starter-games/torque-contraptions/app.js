@@ -28,7 +28,7 @@ const ctx2d = els.canvas.getContext('2d');
 
 const state = {
   ctx: null,
-  visualTheme: 'obsidian',
+  visualTheme: 'xplore',
   director: null,
   modeBar: null,
   round: null,
@@ -241,7 +241,7 @@ window.addEventListener('keydown', (e) => {
 
 async function boot() {
   state.ctx = await sdk.ready();
-  state.visualTheme = state.ctx?.visualTheme || 'obsidian';
+  state.visualTheme = state.ctx?.visualTheme || 'xplore';
   state.director = new DifficultyDirector({ slug: SLUG, sdk });
   await state.director.hydrate(state.ctx, 'science');
 

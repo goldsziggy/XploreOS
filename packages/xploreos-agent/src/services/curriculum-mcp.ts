@@ -992,7 +992,7 @@ export class CurriculumMcpHost {
             appSlug: osCtx.activeAppSlug ?? snap?.appSlug ?? ctx.appSlug,
             activeWindow: osCtx.activeWindow ?? snap?.appTitle ?? ctx.appSlug,
             ageTheme: osCtx.ageTheme ?? 'explorers',
-            visualTheme: osCtx.visualTheme ?? 'obsidian',
+            visualTheme: osCtx.visualTheme ?? 'xplore',
             hasCanvasSnapshot: Boolean(snap),
             hintAttemptCount: socraticRung,
           },

@@ -33,7 +33,7 @@ XploreOS is a kid-safe, offline-first educational appliance OS (Fedora/Sway + Ta
    - **Warn:** `> 375 LOC or > 15 KB`
    - **Hard Error:** `> 525 LOC or > 22 KB` (fails CI unless allowlisted for burn-down).
 3. **Two-Paradigm UX & 60fps CSS:**
-   - **Kid Shell (`:4000`):** Authentic macOS desktop (`MacWindow`, top menu bar, dock, 4 visual themes: Obsidian, Toybox, Fieldcraft, Maker).
+   - **Kid Shell (`:4000`):** Authentic macOS desktop (`MacWindow`, top menu bar, dock, 5 visual themes: XploreOS Logo Glass default, Obsidian, Toybox, Fieldcraft, Maker).
    - **Parent Gateway (`:8443`):** Metro × Codex squircle grid-box, capped at `<= 3` fixed segments per tile (`gateway-segments.test.ts`).
    - **Zero Blur on Moving Surfaces:** NEVER add `backdrop-filter: blur(...)` to windows, sheets, cards, or game overlays (`ui-alignment.test.ts` & `v05-suite.test.ts` fail on blur).
 4. **Web Demo Security Gate:** Gate ALL terminal, PTY, SSH, Flatpak, hardware thermal, and Tailscale mutations behind:

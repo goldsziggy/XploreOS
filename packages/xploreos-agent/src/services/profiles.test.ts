@@ -169,7 +169,7 @@ test('visual_theme migrates idempotently on older DBs, persists per child, and s
   assert.ok(cols.some((c) => c.name === 'visual_theme'));
 
   const legacyExplorer = getChild(sqlite, FIRST_CHILD_ID);
-  assert.equal(legacyExplorer?.visualTheme, 'obsidian');
+  assert.equal(legacyExplorer?.visualTheme, 'xplore');
 
   const xploreChild = createChild(sqlite, { displayName: 'Orbit', theme: 'explorers', visualTheme: 'xplore' }, []);
   const toyboxChild = createChild(sqlite, { displayName: 'Sunny', theme: 'little', visualTheme: 'toybox' }, []);

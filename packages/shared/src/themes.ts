@@ -3,9 +3,9 @@ import { XPLORE_VISUAL_THEME_META } from './themes-xplore.js';
 export const AGE_THEMES = ['little', 'explorers', 'adventurers'] as const;
 export type AgeTheme = (typeof AGE_THEMES)[number];
 
-export const VISUAL_THEMES = ['obsidian', 'xplore', 'toybox', 'fieldcraft', 'maker'] as const;
+export const VISUAL_THEMES = ['xplore', 'obsidian', 'toybox', 'fieldcraft', 'maker'] as const;
 export type VisualTheme = (typeof VISUAL_THEMES)[number];
-export const DEFAULT_VISUAL_THEME: VisualTheme = 'obsidian';
+export const DEFAULT_VISUAL_THEME: VisualTheme = 'xplore';
 
 export interface ThemeWallpaperOption {
   id: string;

@@ -28,7 +28,7 @@ export function installSdk() {
   const macKeyListeners = new Set();
   const pendingState = { job: null };
   let currentTheme = 'explorers';
-  let currentVisualTheme = 'obsidian';
+  let currentVisualTheme = 'xplore';
   let macKeyboardMode = true;
   const alone = typeof window !== 'undefined' ? window.parent === window : true;
 

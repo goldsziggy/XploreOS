@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  DEFAULT_VISUAL_THEME,
   MCP_CALLOUT_REGISTRY,
   VISUAL_THEMES,
   type McpCalloutId,
@@ -29,7 +30,7 @@ export const DemoStageShell: React.FC = () => {
     typeof window !== 'undefined' && window.innerWidth >= 1180 ? 'split' : 'kid'
   );
   const [calloutsEnabled, setCalloutsEnabled] = useState(true);
-  const [theme, setTheme] = useState<VisualTheme>('obsidian');
+  const [theme, setTheme] = useState<VisualTheme>(DEFAULT_VISUAL_THEME);
   const [timeUpActive, setTimeUpActive] = useState(false);
   const [tourIdx, setTourIdx] = useState(0);
   const [liveSpots, setLiveSpots] = useState<Record<'kid' | 'parent', McpCalloutId[]>>({
@@ -48,6 +49,9 @@ export const DemoStageShell: React.FC = () => {
         setLiveSpots((prev) => ({ ...prev, [msg.surface]: msg.spotIds }));
       } else if (msg.type === 'ws_event') {
         setSyncPulse(`Live Sync · ${msg.event.type}`);
+        if (msg.event.type === 'PROFILE_UPDATED' && msg.event.visualTheme) {
+          setTheme(msg.event.visualTheme);
+        }
       }
     });
   }, []);
@@ -117,7 +121,7 @@ export const DemoStageShell: React.FC = () => {
   const handleResetDemo = useCallback(async () => {
     setSyncPulse('Resetting sandbox IndexedDB…');
     await resetAndReseedDemo();
-    setTheme('obsidian');
+    setTheme(DEFAULT_VISUAL_THEME);
     setTimeUpActive(false);
     setTourIdx(0);
     handleAdjustZoom('reset');
@@ -181,7 +185,7 @@ export const DemoStageShell: React.FC = () => {
             type="button"
             className="xplore-stage-btn"
             onClick={handleCycleTheme}
-            title="Cycle Visual Theme (Obsidian · Xplore Glass · Toybox · Fieldcraft · Maker)"
+            title="Cycle Visual Theme (Xplore Glass · Obsidian · Toybox · Fieldcraft · Maker)"
           >
             Theme: {THEME_LABELS[theme]}
           </button>

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import { setActiveTransport } from '@xploreos/shared';
+import { setActiveTransport, VISUAL_THEME_META } from '@xploreos/shared';
 import { App as ShellApp } from '@xploreos/shell-src/App';
 import { DemoVoiceChips } from '../components/DemoVoiceChips.tsx';
 import { installKidPinchZoomBridge } from '../components/kid-pinch-zoom.ts';
@@ -24,8 +24,9 @@ installKidPinchZoomBridge();
 subscribeDemoBus((msg) => {
   if (msg.type === 'stage_theme') {
     void ensureDemoState().then(async (state) => {
-      const { profile } = getActiveChild(state);
+      const { profile, child } = getActiveChild(state);
       profile.visualTheme = msg.visualTheme;
+      child.wallpaper = VISUAL_THEME_META[msg.visualTheme].defaultWallpaper;
       broadcastWsEvent({
         type: 'PROFILE_UPDATED',
         profileId: profile.id,

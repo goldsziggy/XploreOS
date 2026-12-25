@@ -35,7 +35,7 @@ let seedPromise: Promise<DemoStoreState> | null = null;
 
 export async function ensureDemoState(): Promise<DemoStoreState> {
   const existing = await loadDemoState();
-  if (existing && existing.version === 1) return existing;
+  if (existing && existing.version === 2) return existing;
   if (!seedPromise) {
     seedPromise = createAndPersistDemoSeed().finally(() => {
       seedPromise = null;

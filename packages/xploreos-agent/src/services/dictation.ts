@@ -105,9 +105,10 @@ export function resolveThemeDictationSfxPath(
   cue: DictationSfxCue
 ): string | null {
   const theme = resolveVisualTheme(visualTheme);
-  const candidates = [path.join('sfx', theme, `${cue}.ogg`)];
-  if (theme !== DEFAULT_VISUAL_THEME) {
-    candidates.push(path.join('sfx', DEFAULT_VISUAL_THEME, `${cue}.ogg`));
+  const sfxBank = theme === 'xplore' ? 'obsidian' : theme;
+  const candidates = [path.join('sfx', sfxBank, `${cue}.ogg`)];
+  if (sfxBank !== 'obsidian') {
+    candidates.push(path.join('sfx', 'obsidian', `${cue}.ogg`));
   }
   candidates.push(path.join('sfx', `${cue}.ogg`));
 

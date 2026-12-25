@@ -14,7 +14,7 @@ const WEB_DEMO_ROOT = path.resolve(__dirname, '..');
 const PACKAGES_ROOT = path.resolve(WEB_DEMO_ROOT, '..');
 const PUBLIC_DIR = path.join(WEB_DEMO_ROOT, 'public');
 
-const SKIP_NAMES = new Set(['node_modules', '.git', '.vite', 'tests', 'test', 'package.json', 'tsconfig.json']);
+const SKIP_NAMES = new Set(['node_modules', '.git', '.vite', 'tests', 'test', 'package.json', 'tsconfig.json', 'pdfjs']);
 
 function ensureDir(dir) {
   try {
