@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import { setActiveTransport } from '@xploreos/shared';
 import { App as ShellApp } from '@xploreos/shell-src/App';
 import { DemoVoiceChips } from '../components/DemoVoiceChips.tsx';
+import { installKidPinchZoomBridge } from '../components/kid-pinch-zoom.ts';
 import { McpDemoCalloutOverlay } from '../components/McpDemoCallout.tsx';
 import { broadcastWsEvent, subscribeDemoBus } from '../engine/demo-bus.ts';
 import { commitDemoState, computeScreenTime, getActiveChild } from '../engine/sandbox-helpers.ts';
@@ -17,6 +18,7 @@ globalThis.__XPLOREOS_WEB_DEMO__ = true;
 const transport = new SandboxDemoTransport('kid');
 setActiveTransport(transport);
 installDemoFetchShim(transport);
+installKidPinchZoomBridge();
 
 // Wire outer stage controls (Theme cycler & Simulate Time-Up) into live sandbox state
 subscribeDemoBus((msg) => {

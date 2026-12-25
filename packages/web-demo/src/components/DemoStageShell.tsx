@@ -7,6 +7,7 @@ import {
 } from '@xploreos/shared';
 import { postDemoBus, subscribeDemoBus } from '../engine/demo-bus.ts';
 import { resetAndReseedDemo } from '../engine/sandbox-transport.ts';
+import { useKidDesktopZoom } from './kid-pinch-zoom.ts';
 import './demo-stage.css';
 
 type ViewMode = 'split' | 'kid' | 'parent';
@@ -36,30 +37,9 @@ export const DemoStageShell: React.FC = () => {
   });
   const [syncPulse, setSyncPulse] = useState<string>('Ready · <25ms BroadcastChannel');
   const [frameNonce, setFrameNonce] = useState(0);
-  const [kidScale, setKidScale] = useState<{ scale: number; width: number; height: number } | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const macBezelRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    const el = macBezelRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
-      if (rect.width < 1220) {
-        const logicalW = 1280;
-        const scale = rect.width / logicalW;
-        const logicalH = Math.max(760, Math.round(rect.height / scale));
-        setKidScale({ scale, width: logicalW, height: logicalH });
-      } else {
-        setKidScale(null);
-      }
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [viewMode]);
+  const { kidScale, userZoom, adjustZoom: handleAdjustZoom } = useKidDesktopZoom(macBezelRef, viewMode);
 
   useEffect(() => {
     return subscribeDemoBus((msg) => {
@@ -139,6 +119,7 @@ export const DemoStageShell: React.FC = () => {
     setTheme('obsidian');
     setTimeUpActive(false);
     setTourIdx(0);
+    handleAdjustZoom('reset');
     setFrameNonce((n) => n + 1);
     postDemoBus({ type: 'stage_reset', ts: Date.now() });
     setSyncPulse('Sandbox Reset · Fresh Seed Ready');
@@ -228,26 +209,72 @@ export const DemoStageShell: React.FC = () => {
           <section className="xplore-device-desktop" aria-label="Kid Desktop">
             <div className="xplore-device-caption">
               <span>XploreOS Desktop · Kid Surface (:4000 Sandbox)</span>
-              <span className="xplore-sync-pill">{syncPulse}</span>
+              <div className="xplore-caption-right">
+                {kidScale && (
+                  <div className="xplore-zoom-controls" aria-label="Desktop zoom controls">
+                    <button
+                      type="button"
+                      className="xplore-zoom-btn"
+                      onClick={() => handleAdjustZoom(-0.5)}
+                      disabled={userZoom <= 1.01}
+                      aria-label="Zoom out desktop"
+                    >
+                      −
+                    </button>
+                    <button
+                      type="button"
+                      className="xplore-zoom-btn is-readout"
+                      onClick={() => handleAdjustZoom('reset')}
+                      title="Reset zoom to fit screen"
+                    >
+                      {userZoom <= 1.01 ? 'Fit' : `${Math.round(userZoom * 100)}%`}
+                    </button>
+                    <button
+                      type="button"
+                      className="xplore-zoom-btn"
+                      onClick={() => handleAdjustZoom(0.5)}
+                      aria-label="Zoom in desktop"
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+                <span className="xplore-sync-pill">{syncPulse}</span>
+              </div>
             </div>
             <div className="xplore-desktop-bezel" ref={macBezelRef}>
-              <iframe
-                key={`kid-${frameNonce}`}
-                src="./kid.html"
-                title="XploreOS Kid Desktop"
-                className="xplore-frame-kid"
-                allow="autoplay"
-                style={
-                  kidScale
-                    ? {
-                        width: `${kidScale.width}px`,
-                        height: `${kidScale.height}px`,
-                        transform: `scale(${kidScale.scale})`,
-                        transformOrigin: 'top left',
-                      }
-                    : { width: '100%', height: '100%' }
-                }
-              />
+              {kidScale ? (
+                <div
+                  className="xplore-kid-zoom-sizer"
+                  style={{
+                    width: `${Math.round(kidScale.width * kidScale.scale * userZoom)}px`,
+                    height: `${Math.round(kidScale.height * kidScale.scale * userZoom)}px`,
+                  }}
+                >
+                  <iframe
+                    key={`kid-${frameNonce}`}
+                    src="./kid.html"
+                    title="XploreOS Kid Desktop"
+                    className="xplore-frame-kid"
+                    allow="autoplay"
+                    style={{
+                      width: `${kidScale.width}px`,
+                      height: `${kidScale.height}px`,
+                      transform: `scale(${kidScale.scale * userZoom})`,
+                      transformOrigin: 'top left',
+                    }}
+                  />
+                </div>
+              ) : (
+                <iframe
+                  key={`kid-${frameNonce}`}
+                  src="./kid.html"
+                  title="XploreOS Kid Desktop"
+                  className="xplore-frame-kid"
+                  allow="autoplay"
+                  style={{ width: '100%', height: '100%' }}
+                />
+              )}
             </div>
           </section>
         )}
