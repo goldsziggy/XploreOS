@@ -78,7 +78,10 @@ case "${ACTION}" in
       XDG_RUNTIME_DIR="/run/user/${KID_UID}" \
       WAYLAND_DISPLAY="${WAYLAND_DISPLAY}" \
       SWAYSOCK="${SWAYSOCK}" \
-      grim "${OUT_PATH}"
+      grim - > "${OUT_PATH}"
+    if [[ -n "${SUDO_USER:-}" ]]; then
+      chown "${SUDO_USER}" "${OUT_PATH}" 2>/dev/null || true
+    fi
     chmod 0644 "${OUT_PATH}"
     echo "SCREENSHOT_SAVED=${OUT_PATH}"
     ;;
@@ -101,29 +104,84 @@ case "${ACTION}" in
       echo "wayvnc is already running."
       exit 0
     fi
-    # Bind strictly to 127.0.0.1 so VNC is only reachable over an SSH tunnel (never exposed on LAN).
-    rm -f /tmp/xploreos-wayvnc.log
+    # Run wayvnc on a kid-owned AF_UNIX socket (preserving UID kid's strict nftables IP air-gap)
+    # and bridge strictly to 127.0.0.1:${PORT} in root namespace for SSH-tunneled VNC access.
+    UNIX_SOCK="/run/user/${KID_UID}/xploreos-wayvnc.sock"
+    PROXY_PID_FILE="/run/xploreos-wayvnc-proxy.pid"
+    rm -f "${UNIX_SOCK}" "${PROXY_PID_FILE}" /tmp/xploreos-wayvnc.log
     nohup runuser -u kid -- env \
       XDG_RUNTIME_DIR="/run/user/${KID_UID}" \
       WAYLAND_DISPLAY="${WAYLAND_DISPLAY}" \
       SWAYSOCK="${SWAYSOCK}" \
-      wayvnc 127.0.0.1 "${PORT}" >/tmp/xploreos-wayvnc.log 2>&1 </dev/null &
-    sleep 1
-    if pgrep -x wayvnc >/dev/null 2>&1; then
+      wayvnc -u "${UNIX_SOCK}" >/tmp/xploreos-wayvnc.log 2>&1 </dev/null &
+    for _ in $(seq 1 25); do
+      [[ -S "${UNIX_SOCK}" ]] && break
+      sleep 0.1
+    done
+    if ! pgrep -x wayvnc >/dev/null 2>&1 || [[ ! -S "${UNIX_SOCK}" ]]; then
+      echo "ERROR: wayvnc failed to start. Log:" >&2
+      cat /tmp/xploreos-wayvnc.log 2>&1 || true
+      exit 1
+    fi
+    nohup /usr/bin/python3 -c '
+import asyncio, sys
+port, sock_path = int(sys.argv[1]), sys.argv[2]
+async def pipe(r, w):
+    try:
+        while True:
+            data = await r.read(65536)
+            if not data:
+                break
+            w.write(data)
+            await w.drain()
+    except Exception:
+        pass
+    finally:
+        try:
+            w.close()
+        except Exception:
+            pass
+async def handle(cr, cw):
+    try:
+        ur, uw = await asyncio.open_unix_connection(sock_path)
+    except Exception:
+        cw.close()
+        return
+    await asyncio.gather(pipe(cr, uw), pipe(ur, cw))
+async def main():
+    srv = await asyncio.start_server(handle, "127.0.0.1", port)
+    async with srv:
+        await srv.serve_forever()
+asyncio.run(main())
+' "${PORT}" "${UNIX_SOCK}" >>/tmp/xploreos-wayvnc.log 2>&1 </dev/null &
+    echo "$!" > "${PROXY_PID_FILE}"
+    sleep 0.4
+    if pgrep -x wayvnc >/dev/null 2>&1 && kill -0 "$(cat "${PROXY_PID_FILE}")" 2>/dev/null; then
       echo "WAYVNC_LISTENING=127.0.0.1:${PORT}"
       echo "Connect via SSH tunnel: ssh -N -L ${PORT}:127.0.0.1:${PORT} parentadmin@<MAC_IP>"
     else
-      echo "ERROR: wayvnc failed to start. Log:" >&2
+      pkill -x wayvnc 2>/dev/null || true
+      rm -f "${UNIX_SOCK}" "${PROXY_PID_FILE}"
+      echo "ERROR: wayvnc loopback proxy failed to bind 127.0.0.1:${PORT}. Log:" >&2
       cat /tmp/xploreos-wayvnc.log 2>&1 || true
       exit 1
     fi
     ;;
 
   stop)
+    PROXY_PID_FILE="/run/xploreos-wayvnc-proxy.pid"
+    if [[ -f "${PROXY_PID_FILE}" ]]; then
+      kill "$(cat "${PROXY_PID_FILE}")" 2>/dev/null || true
+      rm -f "${PROXY_PID_FILE}"
+    fi
+    pkill -f 'xploreos-wayvnc\.sock' 2>/dev/null || true
     if pkill -x wayvnc 2>/dev/null; then
       echo "WAYVNC_STOPPED"
     else
       echo "wayvnc was not running."
+    fi
+    if [[ -n "${KID_UID}" ]]; then
+      rm -f "/run/user/${KID_UID}/xploreos-wayvnc.sock"
     fi
     ;;
 

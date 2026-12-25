@@ -748,7 +748,7 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
     'unplugged = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 64, "acConnected": False, "batteryStatus": "discharging"}}, checklist, {"status": "transcribing"})',
     'sent = mod.build_blocks({"balance": 45, "deviceControls": {"batteryPercent": 50, "acConnected": False}}, checklist, {"status": "injected"})',
     'themes = {}',
-    'for vt in ("obsidian", "toybox", "fieldcraft", "maker"):',
+    'for vt in ("obsidian", "xplore", "toybox", "fieldcraft", "maker"):',
     '  themes[vt] = mod.build_blocks({"profile": {"visualTheme": vt}, "balance": 60, "screenTime": {"remainingMinutes": 42}, "deviceControls": {"batteryPercent": 80, "acConnected": False}}, checklist, {"status": "idle"})',
     'print(json.dumps({"charging": charging, "unplugged": unplugged, "sent": sent, "paletteKeys": sorted(mod.THEME_PALETTES.keys()), "themes": themes}, ensure_ascii=False))',
   ].join('\n');
@@ -783,7 +783,7 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
     unplugged: SwayBlock[];
     sent: SwayBlock[];
     paletteKeys: string[];
-    themes: Record<'obsidian' | 'toybox' | 'fieldcraft' | 'maker', SwayBlock[]>;
+    themes: Record<'obsidian' | 'xplore' | 'toybox' | 'fieldcraft' | 'maker', SwayBlock[]>;
   };
 
   const home = parsed.charging.find((b) => b.name === 'home');
@@ -801,19 +801,28 @@ test('xploreos-swaybar.py contains only ASCII source bytes and emits valid UTF-8
   assert.ok(dictTranscribe?.full_text.includes('\u25cc Dictation: Transcribing...'));
   assert.ok(dictSent?.full_text.includes('\u2713 Dictation: Sent'));
 
-  // Verify all 4 visual theme palettes exist and produce distinct backgrounds/borders
-  assert.deepEqual(parsed.paletteKeys, ['fieldcraft', 'maker', 'obsidian', 'toybox']);
+  // Verify all 5 visual theme palettes exist and produce distinct backgrounds/borders
+  assert.deepEqual(parsed.paletteKeys, ['fieldcraft', 'maker', 'obsidian', 'toybox', 'xplore']);
   const byName = (blocks: SwayBlock[], name: string) => blocks.find((b) => b.name === name);
 
   const obsApp = byName(parsed.themes.obsidian, 'active_app');
+  const xplApp = byName(parsed.themes.xplore, 'active_app');
+  const xplToday = byName(parsed.themes.xplore, 'today');
+  const xplCoins = byName(parsed.themes.xplore, 'coins');
   const toyApp = byName(parsed.themes.toybox, 'active_app');
   const fldApp = byName(parsed.themes.fieldcraft, 'active_app');
   const mkrApp = byName(parsed.themes.maker, 'active_app');
   assert.equal(obsApp?.background, '#141922');
+  assert.equal(xplApp?.background, '#10161F');
+  assert.equal(xplToday?.color, '#7DD3FC');
+  assert.equal(xplCoins?.color, '#F97316');
   assert.equal(toyApp?.background, '#FFFFFF');
   assert.equal(fldApp?.background, '#1C2A24');
   assert.equal(mkrApp?.background, '#202328');
-  assert.equal(new Set([obsApp?.background, toyApp?.background, fldApp?.background, mkrApp?.background]).size, 4);
+  assert.equal(
+    new Set([obsApp?.background, xplApp?.background, toyApp?.background, fldApp?.background, mkrApp?.background]).size,
+    5
+  );
 
   // Toybox: 2px #1E293B borders, butter-yellow Home, mint Today, marigold Coins, sky Time, dark ink
   const toyHome = byName(parsed.themes.toybox, 'home');

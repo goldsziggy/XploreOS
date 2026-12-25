@@ -70,7 +70,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
 
   return (
     <div data-testid="personalize-window" style={{ display: 'flex', flexDirection: 'column', gap: 18, padding: 4 }}>
-      {/* Visual & Sound Theme 4-Card Switcher */}
+      {/* Visual & Sound Theme 5-Card Switcher */}
       <section style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--xplore-text-primary)' }}>
@@ -78,7 +78,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
           </span>
           {saving && <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>Saving...</span>}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: 8 }}>
           {VISUAL_THEMES.map((vt) => {
             const meta = VISUAL_THEME_META[vt];
             const p = meta.previewPalette;
@@ -94,7 +94,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
                 style={{
                   border: `2px solid ${active ? 'var(--xplore-accent)' : 'var(--xplore-border-hairline)'}`,
                   borderRadius: 13,
-                  padding: 7,
+                  padding: 6,
                   background: active ? 'var(--xplore-surface-tile-hover)' : 'var(--xplore-surface-tile)',
                   color: 'var(--xplore-text-primary)',
                   cursor: 'pointer',
@@ -230,7 +230,7 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
                 </div>
 
                 <div style={{ padding: '0 2px' }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.25 }}>{meta.label}</div>
+                  <div style={{ fontSize: 12, fontWeight: 700, lineHeight: 1.22 }}>{meta.label}</div>
                   <div style={{ fontSize: 10.5, color: 'var(--xplore-text-muted)', lineHeight: 1.3 }}>
                     {meta.tagline}
                   </div>

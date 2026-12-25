@@ -1,7 +1,9 @@
+import { XPLORE_VISUAL_THEME_META } from './themes-xplore.js';
+
 export const AGE_THEMES = ['little', 'explorers', 'adventurers'] as const;
 export type AgeTheme = (typeof AGE_THEMES)[number];
 
-export const VISUAL_THEMES = ['obsidian', 'toybox', 'fieldcraft', 'maker'] as const;
+export const VISUAL_THEMES = ['obsidian', 'xplore', 'toybox', 'fieldcraft', 'maker'] as const;
 export type VisualTheme = (typeof VISUAL_THEMES)[number];
 export const DEFAULT_VISUAL_THEME: VisualTheme = 'obsidian';
 
@@ -51,6 +53,7 @@ export const XPLORE_V3_TOKENS = {
 } as const;
 
 export const VISUAL_THEME_META: Record<VisualTheme, VisualThemeMeta> = {
+  xplore: XPLORE_VISUAL_THEME_META,
   obsidian: {
     id: 'obsidian',
     label: 'Obsidian',
@@ -458,7 +461,13 @@ export function isAgeTheme(value: unknown): value is AgeTheme {
 }
 
 export function isVisualTheme(value: unknown): value is VisualTheme {
-  return value === 'obsidian' || value === 'toybox' || value === 'fieldcraft' || value === 'maker';
+  return (
+    value === 'obsidian' ||
+    value === 'xplore' ||
+    value === 'toybox' ||
+    value === 'fieldcraft' ||
+    value === 'maker'
+  );
 }
 
 export function resolveVisualTheme(value: unknown): VisualTheme {

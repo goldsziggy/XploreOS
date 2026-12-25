@@ -171,14 +171,17 @@ test('visual_theme migrates idempotently on older DBs, persists per child, and s
   const legacyExplorer = getChild(sqlite, FIRST_CHILD_ID);
   assert.equal(legacyExplorer?.visualTheme, 'obsidian');
 
+  const xploreChild = createChild(sqlite, { displayName: 'Orbit', theme: 'explorers', visualTheme: 'xplore' }, []);
   const toyboxChild = createChild(sqlite, { displayName: 'Sunny', theme: 'little', visualTheme: 'toybox' }, []);
   const fieldcraftChild = createChild(sqlite, { displayName: 'Rowan', theme: 'explorers', visualTheme: 'fieldcraft' }, []);
   const makerChild = createChild(sqlite, { displayName: 'Ada', theme: 'adventurers', visualTheme: 'maker' }, []);
+  assert.equal(xploreChild.ok, true);
   assert.equal(toyboxChild.ok, true);
   assert.equal(fieldcraftChild.ok, true);
   assert.equal(makerChild.ok, true);
-  if (!toyboxChild.ok || !fieldcraftChild.ok || !makerChild.ok) return;
+  if (!xploreChild.ok || !toyboxChild.ok || !fieldcraftChild.ok || !makerChild.ok) return;
 
+  assert.equal(getChild(sqlite, xploreChild.child.id)?.visualTheme, 'xplore');
   assert.equal(getChild(sqlite, toyboxChild.child.id)?.visualTheme, 'toybox');
   assert.equal(getChild(sqlite, fieldcraftChild.child.id)?.visualTheme, 'fieldcraft');
   assert.equal(getChild(sqlite, makerChild.child.id)?.visualTheme, 'maker');
@@ -187,6 +190,10 @@ test('visual_theme migrates idempotently on older DBs, persists per child, and s
   assert.equal(updated.ok, true);
   if (updated.ok) assert.equal(updated.child.visualTheme, 'maker');
   assert.equal(getChild(sqlite, FIRST_CHILD_ID)?.visualTheme, 'maker');
+
+  const toXplore = updateChild(sqlite, FIRST_CHILD_ID, { visualTheme: 'xplore' });
+  assert.equal(toXplore.ok, true);
+  assert.equal(getChild(sqlite, FIRST_CHILD_ID)?.visualTheme, 'xplore');
 
   const backToObsidian = updateChild(sqlite, FIRST_CHILD_ID, { visualTheme: 'obsidian' });
   assert.equal(backToObsidian.ok, true);
@@ -198,6 +205,7 @@ test('visual_theme migrates idempotently on older DBs, persists per child, and s
   const picker = listPickerProfiles(sqlite);
   const byId = new Map(picker.map((p) => [p.id, p]));
   assert.equal(byId.get(FIRST_CHILD_ID)?.visualTheme, 'obsidian');
+  assert.equal(byId.get(xploreChild.child.id)?.visualTheme, 'xplore');
   assert.equal(byId.get(toyboxChild.child.id)?.visualTheme, 'toybox');
   assert.equal(byId.get(fieldcraftChild.child.id)?.visualTheme, 'fieldcraft');
   assert.equal(byId.get(makerChild.child.id)?.visualTheme, 'maker');

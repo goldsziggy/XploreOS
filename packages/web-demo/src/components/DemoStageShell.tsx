@@ -14,6 +14,7 @@ type ViewMode = 'split' | 'kid' | 'parent';
 
 const THEME_LABELS: Record<VisualTheme, string> = {
   obsidian: 'Obsidian',
+  xplore: 'Xplore Glass',
   toybox: 'Toybox',
   fieldcraft: 'Fieldcraft',
   maker: 'Maker',
@@ -180,7 +181,7 @@ export const DemoStageShell: React.FC = () => {
             type="button"
             className="xplore-stage-btn"
             onClick={handleCycleTheme}
-            title="Cycle Visual Theme (Obsidian · Toybox · Fieldcraft · Maker)"
+            title="Cycle Visual Theme (Obsidian · Xplore Glass · Toybox · Fieldcraft · Maker)"
           >
             Theme: {THEME_LABELS[theme]}
           </button>

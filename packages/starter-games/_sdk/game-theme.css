@@ -35,6 +35,29 @@
   --xg-target: 44px;
 }
 
+[data-visual-theme="xplore"] {
+  --xg-canvas: #0e1117;
+  --xg-surface: #121924;
+  --xg-surface-2: #172130;
+  --xg-surface-elev: #1d293b;
+  --xg-paper: #faf7f0;
+  --xg-paper-ink: #18181b;
+  --xg-paper-line: rgba(168, 152, 124, 0.28);
+  --xg-ink: #f3f4f6;
+  --xg-muted: #94a3b8;
+  --xg-border: rgba(56, 189, 248, 0.24);
+  --xg-border-strong: rgba(56, 189, 248, 0.44);
+  --xg-border-width: 1px;
+  --xg-shadow: 0 8px 22px rgba(2, 6, 15, 0.42);
+  --xg-btn-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  --xg-accent: #38bdf8;
+  --xg-accent-ink: #082f49;
+  --xg-ok: #10b981;
+  --xg-warn: #f97316;
+  --xg-stop: #ef4444;
+  --xg-radius: 12px;
+}
+
 [data-visual-theme="toybox"] {
   --xg-canvas: #eef6ff;
   --xg-surface: #ffffff;

@@ -90,11 +90,12 @@ export const WriterBanners: React.FC<WriterBannersProps> = ({
 );
 
 export const WriterStatusBar: React.FC<{
+  visualTheme?: VisualTheme;
   wordCount: number;
   sentenceCount: number;
   saveFolder: SaveableDeskFolder;
   onSelectFolder: (f: SaveableDeskFolder) => void;
-}> = ({ wordCount, sentenceCount, saveFolder, onSelectFolder }) => (
+}> = ({ visualTheme, wordCount, sentenceCount, saveFolder, onSelectFolder }) => (
   <div
     data-testid="writer-status-bar"
     style={{
@@ -103,7 +104,7 @@ export const WriterStatusBar: React.FC<{
       justifyContent: 'space-between',
       gap: 10,
       padding: '5px 14px',
-      background: 'var(--xplore-surface-titlebar)',
+      background: visualTheme === 'xplore' ? 'rgba(10, 14, 21, 0.34)' : 'var(--xplore-surface-titlebar)',
       borderTop: '1px solid var(--xplore-border-hairline)',
       fontSize: 11.5,
       color: 'var(--xplore-text-muted)',

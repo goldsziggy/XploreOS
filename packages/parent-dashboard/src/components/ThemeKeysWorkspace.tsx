@@ -28,6 +28,7 @@ import {
   Moon,
   Plus,
   RefreshCw,
+  Sparkles,
   Sun,
   Tent,
   ToyBrick,
@@ -87,6 +88,8 @@ function renderVisualThemeIcon(vt: VisualTheme): React.ReactNode {
   switch (vt) {
     case 'obsidian':
       return <Moon size={22} />;
+    case 'xplore':
+      return <Sparkles size={22} />;
     case 'toybox':
       return <ToyBrick size={22} />;
     case 'fieldcraft':

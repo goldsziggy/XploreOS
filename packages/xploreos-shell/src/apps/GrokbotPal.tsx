@@ -40,7 +40,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
     onNotify,
   });
 
-  const isObsidian = visualTheme === 'obsidian';
+  const isDarkTheme = visualTheme === 'obsidian' || visualTheme === 'xplore';
 
   return (
     <div
@@ -50,7 +50,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
         height: '100%',
         display: 'flex',
         flexDirection: 'row',
-        background: 'var(--xplore-surface-window)',
+        background: visualTheme === 'xplore' ? 'transparent' : 'var(--xplore-surface-window)',
         color: 'var(--xplore-text-primary)',
         position: 'relative',
         overflow: 'hidden',
@@ -293,7 +293,7 @@ export const GrokbotPal: React.FC<GrokbotPalProps> = React.memo(({
             style={{
               position: 'absolute',
               inset: 0,
-              background: isObsidian ? 'rgba(14, 17, 23, 0.94)' : 'rgba(248, 250, 252, 0.94)',
+              background: isDarkTheme ? 'rgba(14, 17, 23, 0.9)' : 'rgba(248, 250, 252, 0.94)',
               display: 'grid',
               placeItems: 'center',
               padding: 24,

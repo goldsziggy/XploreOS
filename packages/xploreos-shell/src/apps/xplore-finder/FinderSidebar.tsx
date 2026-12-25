@@ -46,6 +46,7 @@ export const FinderSidebar: React.FC<FinderSidebarProps> = ({
 }) => {
   return (
     <aside
+      className="xploreos-finder-sidebar"
       style={{
         width: 152,
         flexShrink: 0,

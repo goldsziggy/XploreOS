@@ -33,7 +33,8 @@ export const ChildThemeCard: React.FC<{
   const visualMeta = VISUAL_THEME_META[activeVisualTheme];
   const palette = visualMeta.previewPalette;
   const isToybox = activeVisualTheme === 'toybox';
-  const accentTextColor = activeVisualTheme === 'obsidian' || isToybox ? '#0F172A' : '#FFFFFF';
+  const accentTextColor =
+    activeVisualTheme === 'obsidian' || activeVisualTheme === 'xplore' || isToybox ? '#0F172A' : '#FFFFFF';
 
   const saveTheme = async (theme: AgeTheme) => {
     try {
@@ -192,7 +193,7 @@ export const ChildThemeCard: React.FC<{
               data-age-theme={child.theme}
               style={{
                 ...themeCssVars(child.theme, activeVisualTheme),
-                background: palette.canvas,
+                background: visualMeta.wallpapers[0]?.preview ?? palette.canvas,
                 color: palette.ink,
                 border: `${isToybox ? 2 : 1}px solid ${palette.border}`,
                 borderRadius: tokens.radius.card,

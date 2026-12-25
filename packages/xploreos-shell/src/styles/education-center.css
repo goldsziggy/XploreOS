@@ -19,6 +19,32 @@
 
 /* ---------------- Theme Tokens ---------------- */
 
+.edu-root[data-visual-theme='xplore'] {
+  --edu-bg: transparent;
+  --edu-topbar-bg: rgba(12, 17, 25, 0.34);
+  --edu-rail-bg: rgba(10, 14, 21, 0.28);
+  --edu-panel-bg: rgba(14, 20, 30, 0.42);
+  --edu-card-bg: rgba(18, 26, 40, 0.56);
+  --edu-card-hover: rgba(28, 40, 60, 0.72);
+  --edu-chip-bg: rgba(20, 29, 44, 0.58);
+  --edu-chip-hover: rgba(30, 44, 66, 0.74);
+  --edu-input-bg: rgba(12, 17, 25, 0.62);
+  --edu-border: rgba(56, 189, 248, 0.2);
+  --edu-border-strong: rgba(56, 189, 248, 0.4);
+  --edu-border-w: 1px;
+  --edu-text: #f3f4f6;
+  --edu-text-soft: #dbe4f0;
+  --edu-muted: #94a3b8;
+  --edu-accent: #10b981;
+  --edu-accent-bg: rgba(16, 185, 129, 0.16);
+  --edu-accent-border: rgba(16, 185, 129, 0.62);
+  --edu-accent-ink: #a7f3d0;
+  --edu-cyan: #38bdf8;
+  --edu-cyan-bg: rgba(56, 189, 248, 0.16);
+  --edu-cyan-border: rgba(56, 189, 248, 0.62);
+  --edu-cyan-ink: #bae6fd;
+}
+
 .edu-root[data-visual-theme='obsidian'] {
   --edu-bg: #111620;
   --edu-topbar-bg: #161d29;

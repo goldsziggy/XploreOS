@@ -143,7 +143,7 @@ export const SaveFileDialog: React.FC<SaveFileDialogProps> = ({
   if (!open) return null;
 
   const isToybox = visualTheme === 'toybox';
-  const isObsidian = visualTheme === 'obsidian';
+  const isDarkTheme = visualTheme === 'obsidian' || visualTheme === 'xplore';
 
   const handleSubmit = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -172,7 +172,7 @@ export const SaveFileDialog: React.FC<SaveFileDialogProps> = ({
       style={{
         position: 'absolute',
         inset: 0,
-        background: isObsidian ? 'rgba(6, 9, 14, 0.72)' : 'rgba(15, 23, 42, 0.45)',
+        background: isDarkTheme ? 'rgba(6, 9, 14, 0.72)' : 'rgba(15, 23, 42, 0.45)',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',

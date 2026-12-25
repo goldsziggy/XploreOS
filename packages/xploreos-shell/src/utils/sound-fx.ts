@@ -44,7 +44,9 @@ const IDLE_SUSPEND_MS = 2500;
 const HOVER_COOLDOWN_MS = 45;
 
 export function sfxUrlFor(theme: VisualTheme, cue: SfxCue): string {
-  return `/assets/sfx/${resolveVisualTheme(theme)}/${cue}.ogg`;
+  const resolved = resolveVisualTheme(theme);
+  const bank = resolved === 'xplore' ? 'obsidian' : resolved;
+  return `/assets/sfx/${bank}/${cue}.ogg`;
 }
 
 class MultiThemeSoundEngine {

@@ -301,7 +301,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
     // Level 2: LaunchBox Open Box Detail Inspector
     if (inspectedApp) {
       return (
-        <div className="xgl-root" data-testid="games-library-root">
+        <div className="xgl-root" data-visual-theme={visualTheme} data-testid="games-library-root">
           <GameOpenBox
             app={inspectedApp}
             visualTheme={visualTheme}
@@ -336,7 +336,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
     ];
 
     return (
-      <div className="xgl-root" data-testid="games-library-root">
+      <div className="xgl-root" data-visual-theme={visualTheme} data-testid="games-library-root">
         <div className="xgl-library-layout">
           {/* Left Console / Category Sidebar */}
           <aside className="xgl-sidebar" aria-label="Games Library Categories">
@@ -440,7 +440,9 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
             <div className="xgl-sidebar-footer">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>Piggy Bank</span>
-                <strong style={{ color: 'var(--xgl-sidebar-text)' }}>{coins} Coins</strong>
+                <strong style={{ color: visualTheme === 'xplore' ? '#fdba74' : 'var(--xgl-sidebar-text)' }}>
+                  {coins} Coins
+                </strong>
               </div>
               {freeExploreMode && (
                 <span className="xgl-badge ok" style={{ justifyContent: 'center' }}>

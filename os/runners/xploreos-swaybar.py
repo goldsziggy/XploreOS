@@ -41,8 +41,41 @@ SEMANTIC_WARN = "#F59E0B"
 SEMANTIC_CYAN = "#38BDF8"
 SEMANTIC_STOP = "#EF4444"
 
-# 4-Theme Native Swaybar Palettes (Obsidian, Toybox Pop, Fieldcraft Atlas, Maker Bench)
+# 5-Theme Native Swaybar Palettes (Obsidian, XploreOS Logo Glass, Toybox Pop, Fieldcraft Atlas, Maker Bench)
 THEME_PALETTES: dict[str, dict[str, object]] = {
+    "xplore": {
+        "bg_surface": "#10161F",
+        "bg_elevated": "#161F2C",
+        "bg_home": "#122232",
+        "text_home": "#E0F2FE",
+        "border_home": "#38BDF8",
+        "bg_today": "#0E2536",
+        "text_today": "#7DD3FC",
+        "bg_today_done": "#0D2920",
+        "text_today_done": "#10B981",
+        "border_today_done": "#10B981",
+        "bg_coins": "#2B190E",
+        "text_coins": "#F97316",
+        "border_coins": "#F97316",
+        "bg_time": "#10161F",
+        "text_time": "#F3F4F6",
+        "border_default": "#1E3A52",
+        "border_width": 1,
+        "text_primary": "#F3F4F6",
+        "text_muted": "#94A3B8",
+        "ok": "#10B981",
+        "warn": "#F97316",
+        "cyan": "#38BDF8",
+        "stop": "#EF4444",
+        "bg_ok_tint": "#0D2920",
+        "bg_warn_tint": "#2B190E",
+        "bg_cyan_tint": "#0E2536",
+        "bg_stop_tint": "#331217",
+        "text_on_ok_tint": "#34D399",
+        "text_on_warn_tint": "#FB923C",
+        "text_on_cyan_tint": "#38BDF8",
+        "text_on_stop_tint": "#F87171",
+    },
     "obsidian": {
         "bg_surface": "#141922",
         "bg_elevated": "#1C2330",

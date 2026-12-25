@@ -43,6 +43,54 @@
   contain: layout style;
 }
 
+/* XploreOS Logo Glass Theme (Mock 39 — Semi-Transparent Slate Glass + Logo Sky Blue / Warm Orange / Emerald) */
+[data-visual-theme='xplore'] .xgl-root {
+  --xgl-sidebar-bg: rgba(10, 14, 21, 0.3);
+  --xgl-sidebar-text: #e5ecf5;
+  --xgl-sidebar-muted: #94a3b8;
+  --xgl-sidebar-active-bg: rgba(56, 189, 248, 0.2);
+  --xgl-sidebar-active-border: rgba(56, 189, 248, 0.52);
+  --xgl-sidebar-active-text: #f8fafc;
+  --xgl-main-bg: transparent;
+  --xgl-hero-bg: rgba(18, 27, 42, 0.56);
+  --xgl-card-bg: rgba(18, 26, 40, 0.56);
+  --xgl-card-border: rgba(56, 189, 248, 0.2);
+  --xgl-card-shadow: 0 8px 22px rgba(2, 6, 15, 0.36);
+  --xgl-card-radius: 12px;
+  --xgl-stage-bg: rgba(12, 17, 25, 0.44);
+  --xgl-stage-grid: rgba(56, 189, 248, 0.08);
+  --xgl-panel-bg: rgba(16, 23, 35, 0.54);
+  --xgl-keycap-bg: rgba(24, 34, 50, 0.68);
+  --xgl-keycap-border: rgba(56, 189, 248, 0.24);
+  --xgl-keycap-text: #f3f4f6;
+  --xgl-cta-bg: #10b981;
+  --xgl-cta-text: #ffffff;
+  --xgl-cta-shadow: 0 6px 18px rgba(16, 185, 129, 0.32);
+  --xgl-progress-track: rgba(148, 163, 184, 0.18);
+  --xgl-progress-fill: #38bdf8;
+  --xgl-case-shell: rgba(22, 31, 45, 0.88);
+  --xgl-case-accent: #38bdf8;
+  --xgl-case-text: #f3f4f6;
+}
+
+[data-visual-theme='xplore'] .xgl-badge.warn {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: #f97316;
+  color: #fdba74;
+}
+
+[data-visual-theme='xplore'] .xgl-poster-economy.locked {
+  background: rgba(154, 52, 18, 0.88);
+  color: #ffedd5;
+  border: 1px solid #f97316;
+}
+
+[data-visual-theme='xplore'] .xgl-poster-economy.earn {
+  background: rgba(6, 95, 70, 0.9);
+  color: #ecfdf5;
+  border: 1px solid #10b981;
+}
+
 /* Toybox Pop Theme (Mock 18 — 2px ink borders + 3px hard offset shadows) */
 [data-visual-theme='toybox'] .xgl-root {
   --xgl-sidebar-bg: #ffffff;
@@ -152,8 +200,8 @@
   border-right: 1px solid var(--xplore-border-hairline);
   display: flex;
   flex-direction: column;
-  padding: 12px 10px;
-  gap: 10px;
+  padding: 10px 10px 14px;
+  gap: 7px;
   overflow-y: auto;
 }
 
@@ -249,7 +297,7 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -348,7 +396,7 @@
   box-shadow: 2px 2px 0 #1e293b;
 }
 
-.xgl-hero-poster img {
+.xgl-hero-poster > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -600,7 +648,7 @@
   z-index: 1;
 }
 
-.xgl-poster-art-wrap img {
+.xgl-poster-art-wrap > img {
   width: 100%;
   height: 100%;
   object-fit: cover;

@@ -121,14 +121,7 @@ export const WriterToolbar: React.FC<WriterToolbarProps> = ({
   const isToybox = visualTheme === 'toybox';
   const isFieldcraft = visualTheme === 'fieldcraft';
   const isMaker = visualTheme === 'maker';
-
-  const toolbarBase: React.CSSProperties = {
-    display: 'flex',
-    alignItems: 'center',
-    gap: 6,
-    padding: '8px 10px',
-    flexWrap: 'wrap',
-  };
+  const toolbarBase: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', flexWrap: 'wrap' };
 
   const toolbarStyle: React.CSSProperties = isToybox
     ? { ...toolbarBase, background: '#FFFBEB', borderBottom: '2px solid #1E293B', color: '#0F172A' }
@@ -138,7 +131,7 @@ export const WriterToolbar: React.FC<WriterToolbarProps> = ({
         ? { ...toolbarBase, background: '#E5E8EE', borderBottom: '1px solid #C4C9D2', color: '#181B20' }
         : {
             ...toolbarBase,
-            background: 'var(--xplore-surface-titlebar)',
+            background: visualTheme === 'xplore' ? 'rgba(10, 14, 21, 0.34)' : 'var(--xplore-surface-titlebar)',
             borderBottom: '1px solid var(--xplore-border-hairline)',
             color: 'var(--xplore-titlebar-text)',
           };

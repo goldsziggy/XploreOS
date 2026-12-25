@@ -45,7 +45,7 @@ export const MenuBarFileMenu: React.FC = () => {
 
   return (
     <>
-        <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-chrome-text)', padding: '0 8px' }}>
+        <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--xplore-chrome-text)', padding: '0 6px', whiteSpace: 'nowrap', flexShrink: 0 }}>
           {activeMenuTitle}
         </span>
 

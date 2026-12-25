@@ -877,7 +877,13 @@ export function useShellController() {
       id: 'games',
       label: 'Games',
       testId: 'dock-icon-games',
-      icon: <Gamepad2 size={22} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#38BDF8' : 'currentColor'} />,
+      icon: (
+        <Gamepad2
+          size={22}
+          strokeWidth={1.75}
+          color={visualTheme === 'obsidian' || visualTheme === 'xplore' ? '#38BDF8' : 'currentColor'}
+        />
+      ),
       running: openWindows.includes('games') || openWindows.includes('active-game'),
       minimized: openWindows.includes('games') && minimizedWindows.includes('games'),
       onPreload: preloadGames,
@@ -888,7 +894,13 @@ export function useShellController() {
       id: 'store',
       label: 'Store',
       testId: 'dock-icon-store',
-      icon: <ShoppingBag size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#F59E0B' : 'currentColor'} />,
+      icon: (
+        <ShoppingBag
+          size={21}
+          strokeWidth={1.75}
+          color={visualTheme === 'xplore' ? '#F97316' : visualTheme === 'obsidian' ? '#F59E0B' : 'currentColor'}
+        />
+      ),
       running: openWindows.includes('store'),
       minimized: openWindows.includes('store') && minimizedWindows.includes('store'),
       onPreload: preloadStore,
@@ -899,7 +911,13 @@ export function useShellController() {
       id: 'writer',
       label: 'Writer',
       testId: 'dock-icon-writer',
-      icon: <PenLine size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'} />,
+      icon: (
+        <PenLine
+          size={21}
+          strokeWidth={1.75}
+          color={visualTheme === 'xplore' ? '#38BDF8' : visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'}
+        />
+      ),
       running: openWindows.includes('writer'),
       minimized: minimizedWindows.includes('writer'),
       onPreload: preloadWriter,
@@ -910,7 +928,13 @@ export function useShellController() {
       id: 'paint',
       label: 'Paint',
       testId: 'dock-icon-paint',
-      icon: <Palette size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'} />,
+      icon: (
+        <Palette
+          size={21}
+          strokeWidth={1.75}
+          color={visualTheme === 'xplore' ? '#F97316' : visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'}
+        />
+      ),
       running: openWindows.includes('finder') && finderFolder === 'My Art',
       minimized: false,
       onPreload: preloadFinder,
@@ -948,7 +972,13 @@ export function useShellController() {
       id: 'xplore-preview',
       label: 'XplorePreview',
       testId: 'dock-icon-xplore-preview',
-      icon: <FileText size={21} strokeWidth={1.75} color={visualTheme === 'obsidian' ? '#38BDF8' : 'currentColor'} />,
+      icon: (
+        <FileText
+          size={21}
+          strokeWidth={1.75}
+          color={visualTheme === 'obsidian' || visualTheme === 'xplore' ? '#38BDF8' : 'currentColor'}
+        />
+      ),
       running: true,
       minimized: minimizedWindows.includes('xplore-preview'),
       onPreload: preloadPreview,

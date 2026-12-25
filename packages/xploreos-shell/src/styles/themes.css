@@ -1,6 +1,5 @@
-/* XploreOS v0.4 — Multi-Theme Visual Tokens, Static Canvas Layers, Scrollbars & TODAY Drawer
-   4 Built-in Visual Themes: obsidian | toybox | fieldcraft | maker
-   Performance Guardrail: Zero backdrop-filter on panels/windows; GPU-cached static ::before canvas */
+/* XploreOS v0.4+ — Multi-Theme Visual Tokens, Static Canvas Layers, Scrollbars & TODAY Drawer
+   5 Built-in Visual Themes: obsidian | xplore | toybox | fieldcraft | maker */
 
 :root,
 [data-visual-theme='obsidian'] {
@@ -114,6 +113,89 @@
   --desk-games-front: #2a3548;
   --desk-games-pad: #e5c07b;
   --desk-games-detail: #18202c;
+}
+
+[data-visual-theme='xplore'] {
+  --xplore-canvas-bg: #0e1117;
+  --xplore-surface-glass: rgba(18, 24, 34, 0.68);
+  --xplore-surface-chrome: rgba(14, 17, 23, 0.74);
+  --xplore-surface-window: rgba(16, 22, 31, 0.72);
+  --xplore-surface-titlebar: rgba(12, 17, 25, 0.78);
+  --xplore-surface-elevated: rgba(18, 24, 34, 0.76);
+  --xplore-surface-tile: rgba(22, 31, 45, 0.56);
+  --xplore-surface-tile-hover: rgba(32, 45, 65, 0.72);
+  --xplore-surface-input: rgba(12, 17, 25, 0.66);
+  --xplore-border-hairline: rgba(56, 189, 248, 0.22);
+  --xplore-border-strong: rgba(56, 189, 248, 0.44);
+  --xplore-paper-ivory: #faf7f0;
+  --xplore-paper-ink: #18181b;
+  --xplore-text-primary: #f3f4f6;
+  --xplore-text-secondary: #dbe4f0;
+  --xplore-text-muted: #94a3b8;
+  --xplore-chrome-text: #f3f4f6;
+  --xplore-chrome-muted: #94a3b8;
+  --xplore-titlebar-text: #f8fafc;
+  --xplore-titlebar-muted: #94a3b8;
+  --xplore-accent-primary: #38bdf8;
+  --xplore-accent-cyan: #38bdf8;
+  --xplore-accent: #38bdf8;
+  --xplore-semantic-ok: #10b981;
+  --xplore-semantic-warn: #f97316;
+  --xplore-semantic-stop: #ef4444;
+  --xplore-slider-track: rgba(56, 189, 248, 0.16);
+  --xplore-slider-fill-sound: #f97316;
+  --xplore-slider-fill-display: #f97316;
+  --xplore-slider-fill-kbd: #38bdf8;
+  --xplore-scrollbar-thumb: rgba(56, 189, 248, 0.26);
+  --xplore-scrollbar-thumb-hover: rgba(56, 189, 248, 0.46);
+  --xplore-desktop-label: #f3f4f6;
+  --xplore-desktop-label-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+
+  /* Gateway Semantic Box, Icon Squircle & Pill Tokens (XploreOS Logo Glass) */
+  --xplore-box-bg: rgba(16, 23, 35, 0.54);
+  --xplore-box-bg-hover: rgba(26, 38, 56, 0.7);
+  --xplore-box-border: rgba(56, 189, 248, 0.2);
+  --xplore-box-border-strong: rgba(56, 189, 248, 0.42);
+  --xplore-box-border-w: 1px;
+  --xplore-box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  --xplore-icon-emerald-bg: rgba(16, 185, 129, 0.18);
+  --xplore-icon-emerald-ink: #34d399;
+  --xplore-icon-amber-bg: rgba(249, 115, 22, 0.18);
+  --xplore-icon-amber-ink: #fb923c;
+  --xplore-icon-blue-bg: rgba(56, 189, 248, 0.18);
+  --xplore-icon-blue-ink: #7dd3fc;
+  --xplore-icon-sky-bg: rgba(56, 189, 248, 0.18);
+  --xplore-icon-sky-ink: #7dd3fc;
+  --xplore-pill-ok-bg: rgba(16, 185, 129, 0.16);
+  --xplore-pill-ok-border: rgba(16, 185, 129, 0.42);
+  --xplore-pill-ok-ink: #34d399;
+  --xplore-pill-warn-bg: rgba(249, 115, 22, 0.17);
+  --xplore-pill-warn-border: rgba(249, 115, 22, 0.45);
+  --xplore-pill-warn-ink: #fdba74;
+  --xplore-pill-neutral-bg: rgba(56, 189, 248, 0.12);
+  --xplore-pill-neutral-border: rgba(56, 189, 248, 0.28);
+  --xplore-pill-neutral-ink: #bae6fd;
+
+  /* Desktop Icon Vector Palette (Mock 39 — Sky Blue Stories, Warm Orange My Art, Emerald Games) */
+  --desk-stroke: rgba(255, 255, 255, 0.28);
+  --desk-stroke-w: 1.25px;
+  --desk-hd-top: #64748b;
+  --desk-hd-top-end: #334155;
+  --desk-hd-body: #1e293b;
+  --desk-hd-slot: rgba(255, 255, 255, 0.3);
+  --desk-hd-led: #10b981;
+  --desk-stories-back: #0284c7;
+  --desk-stories-front: #38bdf8;
+  --desk-stories-accent: #e0f2fe;
+  --desk-stories-line: #ffffff;
+  --desk-art-back: #c2410c;
+  --desk-art-front: #f97316;
+  --desk-art-accent: #fff7ed;
+  --desk-art-dot: #38bdf8;
+  --desk-games-back: #047857;
+  --desk-games-front: #10b981;
+  --desk-games-pad: #ecfdf5;
+  --desk-games-detail: #064e3b;
 }
 
 [data-visual-theme='toybox'] {
@@ -486,6 +568,49 @@ body {
   background-image:
     radial-gradient(ellipse 55% 52% at 64% 40%, rgba(16, 185, 129, 0.13) 0%, transparent 70%),
     radial-gradient(ellipse 58% 54% at 30% 48%, rgba(56, 189, 248, 0.14) 0%, transparent 72%);
+}
+
+/* XploreOS Logo Glass Canvas & Orbital Emblem Wallpapers (Mock 39 — Static GPU-Cached SVG + Radial Glows) */
+[data-visual-theme='xplore'] [data-testid='xploreos-desktop-root'],
+[data-testid='xploreos-desktop-root'][data-visual-theme='xplore'] {
+  background-color: #0e1117;
+}
+
+[data-visual-theme='xplore'] [data-testid='xploreos-desktop-root']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='xplore']::before {
+  background-color: #0e1117;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 1000' preserveAspectRatio='xMidYMid slice' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='ob' x1='180' y1='810' x2='1420' y2='190' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%2338BDF8' stop-opacity='0.88'/%3E%3Cstop offset='38%25' stop-color='%237DD3FC' stop-opacity='0.45'/%3E%3Cstop offset='72%25' stop-color='%230284C7' stop-opacity='0.32'/%3E%3Cstop offset='100%25' stop-color='%2338BDF8' stop-opacity='0.72'/%3E%3C/linearGradient%3E%3ClinearGradient id='oo' x1='240' y1='220' x2='1360' y2='810' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23F97316' stop-opacity='0.52'/%3E%3Cstop offset='50%25' stop-color='%23FDBA74' stop-opacity='0.35'/%3E%3Cstop offset='100%25' stop-color='%23F97316' stop-opacity='0.86'/%3E%3C/linearGradient%3E%3ClinearGradient id='sn' x1='800' y1='64' x2='800' y2='936' gradientUnits='userSpaceOnUse'%3E%3Cstop offset='0%25' stop-color='%23FDBA74' stop-opacity='0.92'/%3E%3Cstop offset='28%25' stop-color='%23F97316' stop-opacity='0.42'/%3E%3Cstop offset='50%25' stop-color='%23F97316' stop-opacity='0.14'/%3E%3Cstop offset='72%25' stop-color='%23F97316' stop-opacity='0.46'/%3E%3Cstop offset='100%25' stop-color='%23FDBA74' stop-opacity='0.92'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cg transform='rotate(-25 790 515)'%3E%3Cellipse cx='790' cy='515' rx='615' ry='236' stroke='url(%23ob)' stroke-width='3.2'/%3E%3Cellipse cx='790' cy='515' rx='580' ry='208' stroke='%2338BDF8' stroke-opacity='0.24' stroke-width='1.4'/%3E%3C/g%3E%3Cg transform='rotate(24 810 520)'%3E%3Cellipse cx='810' cy='520' rx='595' ry='228' stroke='url(%23oo)' stroke-width='3'/%3E%3Cellipse cx='810' cy='520' rx='555' ry='198' stroke='%23F97316' stroke-opacity='0.22' stroke-width='1.3'/%3E%3C/g%3E%3Cpolygon points='800,72 836,365 800,470 764,365' stroke='url(%23sn)' stroke-width='2.6' fill='%23F97316' fill-opacity='0.09'/%3E%3Cpolygon points='800,928 836,635 800,530 764,635' stroke='url(%23sn)' stroke-width='2.6' fill='%23F97316' fill-opacity='0.09'/%3E%3Cline x1='800' y1='78' x2='800' y2='922' stroke='url(%23sn)' stroke-width='1.8'/%3E%3Ccircle cx='248' cy='732' r='4.5' fill='%237DD3FC' fill-opacity='0.85'/%3E%3Ccircle cx='1274' cy='248' r='4' fill='%23FDBA74' fill-opacity='0.85'/%3E%3Ccircle cx='1296' cy='748' r='4' fill='%23FB923C' fill-opacity='0.78'/%3E%3Ccircle cx='355' cy='318' r='3.5' fill='%2338BDF8' fill-opacity='0.65'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse 46% 38% at 24% 76%, rgba(56, 189, 248, 0.24) 0%, rgba(56, 189, 248, 0.06) 52%, transparent 78%),
+    radial-gradient(ellipse 44% 38% at 77% 28%, rgba(249, 115, 22, 0.22) 0%, rgba(249, 115, 22, 0.05) 52%, transparent 78%),
+    radial-gradient(ellipse 36% 48% at 50% 50%, rgba(249, 115, 22, 0.14) 0%, rgba(56, 189, 248, 0.08) 48%, transparent 76%),
+    radial-gradient(ellipse 44% 34% at 76% 76%, rgba(249, 115, 22, 0.16) 0%, transparent 72%);
+  background-size: cover, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+[data-visual-theme='xplore'] [data-testid='xploreos-desktop-root'][data-wallpaper='dual-aurora']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='xplore'][data-wallpaper='dual-aurora']::before {
+  background-image:
+    radial-gradient(ellipse 58% 52% at 28% 36%, rgba(56, 189, 248, 0.28) 0%, transparent 72%),
+    radial-gradient(ellipse 58% 52% at 72% 68%, rgba(249, 115, 22, 0.26) 0%, transparent 72%),
+    radial-gradient(ellipse 45% 40% at 52% 48%, rgba(16, 185, 129, 0.12) 0%, transparent 70%);
+}
+
+[data-visual-theme='xplore'] [data-testid='xploreos-desktop-root'][data-wallpaper='sky-orbit']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='xplore'][data-wallpaper='sky-orbit']::before {
+  background-image:
+    radial-gradient(ellipse 62% 54% at 32% 64%, rgba(56, 189, 248, 0.3) 0%, transparent 74%),
+    radial-gradient(ellipse 52% 46% at 68% 28%, rgba(16, 185, 129, 0.18) 0%, transparent 70%),
+    radial-gradient(ellipse 42% 36% at 78% 76%, rgba(249, 115, 22, 0.14) 0%, transparent 68%);
+}
+
+[data-visual-theme='xplore'] [data-testid='xploreos-desktop-root'][data-wallpaper='solar-flare']::before,
+[data-testid='xploreos-desktop-root'][data-visual-theme='xplore'][data-wallpaper='solar-flare']::before {
+  background-image:
+    radial-gradient(ellipse 60% 52% at 68% 64%, rgba(249, 115, 22, 0.28) 0%, transparent 74%),
+    radial-gradient(ellipse 54% 48% at 28% 34%, rgba(56, 189, 248, 0.24) 0%, transparent 72%);
 }
 
 /* Toybox Pop Canvas & Wallpaper Variants (Mock 18 — Crisp 24px Static White Polka-Dot Pattern) */

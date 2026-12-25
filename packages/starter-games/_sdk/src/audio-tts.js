@@ -80,7 +80,9 @@ export function createAudioBridge({ alone, nextSeq, waiters, getVisualTheme }) {
     const gain = outputGain();
     if (!(gain > 0)) return;
     const ctx = ensureAudioCtx();
-    const url = `/assets/sfx/${getVisualTheme()}/${cue}.ogg`;
+    const rawTheme = getVisualTheme();
+    const bankTheme = rawTheme === 'xplore' ? 'obsidian' : rawTheme;
+    const url = `/assets/sfx/${bankTheme}/${cue}.ogg`;
     if (!ctx) return;
 
     const playBuf = (buffer) => {

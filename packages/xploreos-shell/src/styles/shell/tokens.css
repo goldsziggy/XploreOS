@@ -13,8 +13,8 @@
   border-bottom: 1px solid var(--xplore-border-hairline);
   display: flex;
   align-items: center;
-  padding: 0 14px;
-  gap: 4px;
+  padding: 0 12px;
+  gap: 2px;
   color: var(--xplore-chrome-text);
   z-index: 80;
   position: relative;
@@ -24,7 +24,7 @@
 .xploreos-menu-item {
   border: 1px solid transparent;
   background: transparent;
-  padding: 4px 9px;
+  padding: 4px 7px;
   border-radius: 7px;
   font-weight: 500;
   font-size: 13.5px;
@@ -32,7 +32,9 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 110ms ease, color 110ms ease, border-color 110ms ease;
 }
 

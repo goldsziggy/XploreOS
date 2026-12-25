@@ -386,7 +386,7 @@ export const StoryWriter: React.FC<{
         flexDirection: 'column',
         height: '100%',
         position: 'relative',
-        background: 'var(--xplore-surface-window)',
+        background: visualTheme === 'xplore' ? 'transparent' : 'var(--xplore-surface-window)',
         color: 'var(--xplore-text-primary)',
       }}
     >
@@ -490,6 +490,7 @@ export const StoryWriter: React.FC<{
       </div>
 
       <WriterStatusBar
+        visualTheme={visualTheme}
         wordCount={wordCount}
         sentenceCount={sentences.length}
         saveFolder={saveFolder}

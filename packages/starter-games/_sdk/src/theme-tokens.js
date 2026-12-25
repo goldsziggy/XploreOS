@@ -1,6 +1,28 @@
-export const VALID_VISUAL_THEMES = ['obsidian', 'toybox', 'fieldcraft', 'maker'];
+export const VALID_VISUAL_THEMES = ['obsidian', 'xplore', 'toybox', 'fieldcraft', 'maker'];
 
 export const VISUAL_THEME_TOKENS = {
+  xplore: {
+    color: {
+      bg: '#0E1117',
+      bgAccent: '#10161F',
+      parchment: '#FAF7F0',
+      ink: '#F3F4F6',
+      inkMuted: '#94A3B8',
+      gold: '#F97316',
+      goldDeep: '#C2410C',
+      dock: '#0E1117',
+      accent: '#38BDF8',
+      danger: '#EF4444',
+    },
+    palette: {
+      canvas: '#0E1117',
+      chrome: 'rgba(14, 17, 23, 0.74)',
+      titlebar: 'rgba(12, 17, 25, 0.78)',
+      window: 'rgba(16, 22, 31, 0.72)',
+      accent: '#38BDF8',
+      border: 'rgba(56, 189, 248, 0.22)',
+    },
+  },
   obsidian: {
     color: {
       bg: '#0E1117',

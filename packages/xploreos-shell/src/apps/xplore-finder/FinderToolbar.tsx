@@ -38,6 +38,7 @@ export const FinderToolbar: React.FC<FinderToolbarProps> = ({
 }) => {
   return (
     <div
+      className="xploreos-finder-toolbar"
       style={{
         display: 'flex',
         alignItems: 'center',

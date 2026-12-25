@@ -292,7 +292,12 @@ export const MenuBar: React.FC = () => {
             style={
               mcpLive
                 ? {
-                    color: visualTheme === 'toybox' ? '#14532D' : visualTheme === 'obsidian' ? '#34D399' : '#047857',
+                    color:
+                      visualTheme === 'toybox'
+                        ? '#14532D'
+                        : visualTheme === 'obsidian' || visualTheme === 'xplore'
+                          ? '#34D399'
+                          : '#047857',
                     background: visualTheme === 'toybox' ? '#BBF7D0' : 'rgba(16, 185, 129, 0.14)',
                     borderColor: visualTheme === 'toybox' ? '#1F2937' : 'rgba(16, 185, 129, 0.45)',
                   }
@@ -326,8 +331,11 @@ export const MenuBar: React.FC = () => {
                 width: 12,
                 height: 12,
                 borderRadius: '50%',
-                background: 'radial-gradient(circle at 35% 30%, #FDE68A, #D97706)',
-                border: '1px solid #F59E0B',
+                background:
+                  visualTheme === 'xplore'
+                    ? 'radial-gradient(circle at 35% 30%, #FED7AA, #F97316)'
+                    : 'radial-gradient(circle at 35% 30%, #FDE68A, #D97706)',
+                border: visualTheme === 'xplore' ? '1px solid #FB923C' : '1px solid #F59E0B',
               }}
             />
             <span data-testid="piggy-bank-balance">{coins} Coins</span>

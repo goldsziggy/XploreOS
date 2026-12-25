@@ -20,6 +20,31 @@
 
 /* ---------------- Theme Tokens ---------------- */
 
+.xpv-root[data-visual-theme='xplore'] {
+  --xpv-bg: transparent;
+  --xpv-toolbar-bg: rgba(12, 17, 25, 0.34);
+  --xpv-rail-bg: rgba(10, 14, 21, 0.28);
+  --xpv-stage-bg: rgba(10, 14, 21, 0.24);
+  --xpv-footer-bg: rgba(12, 17, 25, 0.34);
+  --xpv-border: rgba(56, 189, 248, 0.2);
+  --xpv-border-strong: rgba(56, 189, 248, 0.4);
+  --xpv-border-w: 1px;
+  --xpv-text: #f3f4f6;
+  --xpv-muted: #94a3b8;
+  --xpv-btn-bg: rgba(24, 34, 50, 0.62);
+  --xpv-btn-hover: rgba(34, 48, 70, 0.76);
+  --xpv-btn-active-bg: rgba(56, 189, 248, 0.2);
+  --xpv-btn-active-border: #38bdf8;
+  --xpv-btn-active-text: #7dd3fc;
+  --xpv-turnin-bg: #059669;
+  --xpv-turnin-border: #10b981;
+  --xpv-turnin-text: #ecfdf5;
+  --xpv-paper-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(56, 189, 248, 0.14);
+  --xpv-thumb-ring: #38bdf8;
+  --xpv-field-idle-border: rgba(56, 189, 248, 0.58);
+  --xpv-field-idle-bg: rgba(250, 247, 240, 0.88);
+}
+
 .xpv-root[data-visual-theme='obsidian'] {
   --xpv-bg: #121720;
   --xpv-toolbar-bg: #18202d;

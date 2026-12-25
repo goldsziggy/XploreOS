@@ -79,6 +79,7 @@ export const CompassMessageList: React.FC<CompassMessageListProps> = ({
   const isToybox = visualTheme === 'toybox';
   const isFieldcraft = visualTheme === 'fieldcraft';
   const isMaker = visualTheme === 'maker';
+  const isXplore = visualTheme === 'xplore';
 
   const sentenceHighlightBg = isToybox
     ? 'rgba(254, 240, 138, 0.78)'
@@ -132,8 +133,8 @@ export const CompassMessageList: React.FC<CompassMessageListProps> = ({
             margin: 0,
             padding: '10px 15px',
             borderRadius: '18px 18px 5px 18px',
-            background: '#1E293B',
-            border: '1px solid rgba(56, 189, 248, 0.26)',
+            background: isXplore ? 'rgba(28, 42, 64, 0.68)' : '#1E293B',
+            border: isXplore ? '1px solid rgba(56, 189, 248, 0.34)' : '1px solid rgba(56, 189, 248, 0.26)',
             fontSize: 15,
             fontWeight: 500,
             lineHeight: 1.45,

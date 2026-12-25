@@ -28,6 +28,7 @@ export const CompassThreadSidebar: React.FC<CompassThreadSidebarProps> = ({
   const isToybox = visualTheme === 'toybox';
   const isFieldcraft = visualTheme === 'fieldcraft';
   const isMaker = visualTheme === 'maker';
+  const isXplore = visualTheme === 'xplore';
 
   const sidebarBg = isToybox
     ? '#FEF9C3'
@@ -35,7 +36,9 @@ export const CompassThreadSidebar: React.FC<CompassThreadSidebarProps> = ({
       ? '#EFE9DC'
       : isMaker
         ? '#F1F3F6'
-        : '#0B1018';
+        : isXplore
+          ? 'rgba(10, 14, 21, 0.30)'
+          : '#0B1018';
 
   const sidebarBorder = isToybox ? '2px solid #1E293B' : '1px solid var(--xplore-border-hairline)';
 
