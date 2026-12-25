@@ -31,7 +31,7 @@ EOF
 
   # Build non-destructive initramfs cpio overlay replacing the Fedora Plymouth watermark
   # right where the Fedora logo appears during early kernel boot (uses stock two-step.so),
-  # and ensure fast/quiet 2015 MacBook Pro boot args (iommu=pt) on the active BLS entry.
+  # and ensure fast/quiet boot args (iommu=pt) on the active BLS entry.
   if [[ -f "${INSTALL_ROOT}/plymouth/xploreos/watermark.png" ]] && command -v cpio >/dev/null 2>&1 && [[ -d /boot/loader/entries ]]; then
     local PLY_STAGE="/tmp/xploreos-plymouth-overlay-root"
     local PLY_IMG="/tmp/xploreos-plymouth-overlay.img"
@@ -309,7 +309,7 @@ install_bluetooth_and_network_configs() {
     grep -q '^publish-aaaa-on-ipv4=' /etc/avahi/avahi-daemon.conf || sed -i '/^\[publish\]/a publish-aaaa-on-ipv4=no' /etc/avahi/avahi-daemon.conf 2>/dev/null || true
     systemctl restart avahi-daemon 2>/dev/null || true
   fi
-  # Disable CS4208 idle codec power-save live to eliminate mic wakeup DC pops on 2015 MacBook Pro
+  # Disable Intel HDA idle codec power-save live to eliminate mic wakeup DC pops
   if [[ -w /sys/module/snd_hda_intel/parameters/power_save ]]; then
     echo 0 > /sys/module/snd_hda_intel/parameters/power_save 2>/dev/null || true
   fi

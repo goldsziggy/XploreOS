@@ -74,10 +74,10 @@ export const Step2SignIn: React.FC<Step2SignInProps> = ({
         onClick={onStartLocalSignIn}
       >
         <div className="gw-box-top">
-          <h3 className="gw-box-title">Sign In on MacBook Screen</h3>
+          <h3 className="gw-box-title">Sign In on XploreOS Screen</h3>
         </div>
         <div className="gw-wizard-check-sub">
-          Open GrokBot on the MacBook display (Workspace 9 · press F12 when done)
+          Open GrokBot on the XploreOS display (Workspace 9 · press F12 when done)
         </div>
         <div className="gw-box-bottom">
           <span className="gw-tile-icon accent-purple" aria-hidden="true">
@@ -87,8 +87,8 @@ export const Step2SignIn: React.FC<Step2SignInProps> = ({
             {authActionBusy === 'local'
               ? 'Opening…'
               : localWindowOpened
-                ? 'Open on Mac'
-                : 'MacBook Screen'}
+                ? 'Open on Screen'
+                : 'Device Screen'}
           </span>
         </div>
       </button>
@@ -105,7 +105,7 @@ export const Step2SignIn: React.FC<Step2SignInProps> = ({
           <Monitor size={14} /> GrokBot is open on Workspace 9
         </div>
         <span className="gw-wizard-check-sub">
-          Finish signing in on the MacBook screen, then press <strong>F12</strong> to return to
+          Finish signing in on the XploreOS screen, then press <strong>F12</strong> to return to
           XploreOS. Checking every 3 seconds automatically.
         </span>
       </div>

@@ -64,7 +64,7 @@ fn configure_linux_wayland_environment() {
         std::env::set_var("GDK_BACKEND", "wayland");
     }
 
-    // Safe WebKitGTK default on 2015 Intel i915 unless explicitly opted into XPLOREOS_DMABUF=1.
+    // Safe WebKitGTK default on older Intel i915 GPUs unless explicitly opted into XPLOREOS_DMABUF=1.
     let dmabuf_enabled = std::env::var("XPLOREOS_DMABUF")
         .map(|v| v.trim() == "1")
         .unwrap_or(false);

@@ -1,6 +1,6 @@
 # **XploreOS v0.3 — SpaceX & xAI Design Principles, OS Unification & Engineering Spec**
 
-**Target Appliance:** `192.168.1.156` (`xploreos.local`) — 2015 Retina MacBook Pro (`MacBookPro12,1` 13" / `MacBookPro11,4–11,5` 15")
+**Target Appliance:** `xploreos.local` — Generic x86_64 UEFI laptop or desktop appliance
 
 **Base Stack:** Fedora 45 Atomic (`bootc` / Universal Blue) \+ Sway Wayland \+ Tauri v2 (`@xploreos/shell`) \+ Fastify/SQLite/MCP (`@xploreos/agent`) \+ Parent Console (`@xploreos/parent-dashboard` on `:8443`)
 
@@ -54,7 +54,7 @@ Rather than literal space props (no rockets, spacesuits, or porthole frames), Xp
 
 * **One Desktop, Not Five Portals:** Remove overlapping portal widgets from the root desktop. Present one clean spatial desktop (`Xplore HD`, `My Stories`, `My Art`, `Games`), one collapsible left `Today` checklist drawer, and one unified `Apps` launcher (absorbing curriculum worlds cleanly without nested launcher confusion).  
 * **Fix Fallback Kiosk Asset Resolution:** Update `xploreos-shell-fallback.sh` to load from `http://127.0.0.1:4000/shell/` (served by `xploreos-agent`) rather than `file:///usr/share/xploreos/shell-dist/index.html`, fixing broken root-relative `/assets/...` and `/games/guides/...` paths.  
-* **60fps Retina Graphics & Dynamic 13"/15" Scaling:** Remove continuous infinite multi-drop-shadow CSS keyframe loops that bog down 2015 Intel `i915` rendering, validate WebKitGTK/Wayland GPU flags, and dynamically detect active Sway output dimensions (`2560x1600` on 13" vs. `2880x1800` on 15") in `retro-runner.sh` instead of hardcoding `2560x1600`.  
+* **60fps HiDPI Graphics & Dynamic Display Scaling:** Remove continuous infinite multi-drop-shadow CSS keyframe loops that bog down integrated Intel `i915` rendering, validate WebKitGTK/Wayland GPU flags, and dynamically detect active Sway output dimensions in `retro-runner.sh` instead of hardcoding `2560x1600`.  
 * **Per-Child POSIX Filesystem & Flatpak Art Sync:** Namespace `Desk/` and game saves per active child profile (`/var/home/kid/profiles/<childId>/Desk/` symlinked or bind-mounted on profile switch) and bind-mount/watch Tux Paint's saved drawings directly into `Desk/My Art/` via `inotify` so saved art appears in `XploreFinder` immediately.  
 * **Fix Double-TTS Bug (`xploreos-sdk.js`) & Cohesive Audio:** Return immediately after `window.parent.postMessage({ type: 'XPLOREOS_SPEAK', text: line }, '*')` when running inside the shell (`!alone`) so browser `speechSynthesis` never double-speaks over `piper-tts` / ElevenLabs clips. Use ElevenLabs for missing UI voiceovers and subtle instrumentation sound effects.
 

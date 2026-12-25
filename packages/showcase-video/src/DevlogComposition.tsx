@@ -808,7 +808,7 @@ export const DevlogComposition: React.FC<DevlogVideoProps> = ({ layout }) => {
             }}
           >
             <span>Fedora 45 Atomic · Sway Wayland · Intel i915 60fps</span>
-            <span style={{ color: '#7DD3FC' }}>UID kid nftables Air-Gap · 2015 Retina MacBook Pro</span>
+            <span style={{ color: '#7DD3FC' }}>UID kid nftables Air-Gap · Immutable Bootc Appliance</span>
           </div>
         </div>
       </div>

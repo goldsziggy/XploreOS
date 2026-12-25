@@ -182,7 +182,7 @@ function normalizeTelemetry(raw) {
     dispW: Math.round(Number(t.displayWidth) || 2560),
     dispH: Math.round(Number(t.displayHeight) || 1600),
     cpuTempC: Number.isFinite(Number(t.cpuTempC)) ? Math.round(Number(t.cpuTempC)) : 46,
-    hwModel: String(t.hardwareModel || 'MacBookPro12,1 (Retina 13")'),
+    hwModel: String(t.hardwareModel || 'XploreOS Appliance (HiDPI)'),
   };
 }
 

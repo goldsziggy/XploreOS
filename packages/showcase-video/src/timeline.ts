@@ -85,7 +85,7 @@ export interface CaptionCue {
 }
 
 export const CAPTIONS: CaptionCue[] = [
-  { startSec: 0.2, endSec: 3.3, text: 'Console boot sequence on Fedora 45 Atomic + Wayland (2015 Retina MacBook Pro)' },
+  { startSec: 0.2, endSec: 3.3, text: 'Console boot sequence on Fedora 45 Atomic + Wayland (Immutable x86_64 Appliance)' },
   { startSec: 3.3, endSec: 6.0, text: 'Multi-child ProfilePicker (Leo & Maximilian) -> obsidian desktop + nftables air-gap' },
   { startSec: 6.0, endSec: 11.8, text: 'Real spatial windows: StoryWriter ivory pages, Finder My Art stamps & ClubhouseMail' },
   { startSec: 11.8, endSec: 18.0, text: 'Mac keyboard shortcuts (⌘S, Cmd+Arrows) + offline Right Cmd speech-to-text via Moonshine' },

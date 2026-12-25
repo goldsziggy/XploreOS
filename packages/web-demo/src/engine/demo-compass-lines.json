@@ -5,7 +5,7 @@
     "context": "General Kid Chat Greeting",
     "plane": "mcp:kid_tutor",
     "mcpTool": "kid.chat",
-    "kidCopy": "Hi Leo! I'm Compass, your age-calibrated learning buddy on your MacBook. Want to tackle a Make-a-Ten rocket riddle, build a story spark, or draw an SVG stamp for My Art?",
+    "kidCopy": "Hi Leo! I'm Compass, your age-calibrated learning buddy on XploreOS. Want to tackle a Make-a-Ten rocket riddle, build a story spark, or draw an SVG stamp for My Art?",
     "parentExplanation": "Routes through the air-gapped kid proxy using your child's Grade 1 Core + Grade 2 Math Stretch profile and the 6-module Compass Skill Pack.",
     "suggestedReplies": [
       "Just give me the answer to 8 + 7!",
@@ -263,8 +263,8 @@
     "context": "Right Cmd Offline Voice-to-Text",
     "plane": "mcp:kid_tutor",
     "mcpTool": "voice.transcribe_local",
-    "kidCopy": "Heard you loud and clear with offline Moonshine Voice! Zero voice audio ever leaves your MacBook — I turned your spoken words straight into a Compass nudge right here.",
-    "parentExplanation": "Runs local sherpa-onnx Moonshine STT on the 2015 MacBook CPU (zero cloud audio uploads) and pipes transcripts straight into active apps or Compass.",
+    "kidCopy": "Heard you loud and clear with offline Moonshine Voice! Zero voice audio ever leaves your device — I turned your spoken words straight into a Compass nudge right here.",
+    "parentExplanation": "Runs local sherpa-onnx Moonshine STT on the local CPU (zero cloud audio uploads) and pipes transcripts straight into active apps or Compass.",
     "suggestedReplies": [
       "Nudge me on this problem",
       "Dictate a story sentence",
@@ -320,7 +320,7 @@
     "plane": "mcp:parent_store",
     "mcpTool": "schedule.preview_mutation",
     "kidCopy": "Parent Ops staged a schedule & coin preview on :8443.",
-    "parentCopy": "Staged a before → after Codex MCP diff for Leo: Mon–Fri load balanced to 3/3/3/3/3 and break week preserved. Tap Apply Diff to push live to Leo's MacBook in < 25ms.",
+    "parentCopy": "Staged a before → after Codex MCP diff for Leo: Mon–Fri load balanced to 3/3/3/3/3 and break week preserved. Tap Apply Diff to push live to Leo's Desk in < 25ms.",
     "parentExplanation": "Parent-plane :8443 Command Pill executes mcp:parent_store tools that always stage an auditable before → after diff before mutating the child's desk.",
     "suggestedReplies": [
       "Apply Diff now",

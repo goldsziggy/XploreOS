@@ -162,7 +162,7 @@ export const DemoStageShell: React.FC = () => {
             className={`xplore-stage-btn ${viewMode === 'kid' ? 'is-active' : ''}`}
             onClick={() => setViewMode('kid')}
           >
-            💻 Kid MacBook OS
+            💻 Kid Desktop OS
           </button>
           <button
             type="button"
@@ -225,16 +225,16 @@ export const DemoStageShell: React.FC = () => {
 
       <main className={`xplore-stage-canvas mode-${viewMode}`}>
         {(viewMode === 'split' || viewMode === 'kid') && (
-          <section className="xplore-device-macbook" aria-label="Kid MacBook Desktop">
+          <section className="xplore-device-desktop" aria-label="Kid Desktop">
             <div className="xplore-device-caption">
-              <span>MacBook Pro 2015 · Kid Surface (:4000 Sandbox)</span>
+              <span>XploreOS Desktop · Kid Surface (:4000 Sandbox)</span>
               <span className="xplore-sync-pill">{syncPulse}</span>
             </div>
-            <div className="xplore-macbook-bezel" ref={macBezelRef}>
+            <div className="xplore-desktop-bezel" ref={macBezelRef}>
               <iframe
                 key={`kid-${frameNonce}`}
                 src="./kid.html"
-                title="XploreOS Kid MacBook Desktop"
+                title="XploreOS Kid Desktop"
                 className="xplore-frame-kid"
                 allow="autoplay"
                 style={

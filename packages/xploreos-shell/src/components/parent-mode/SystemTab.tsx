@@ -102,7 +102,7 @@ export const SystemTab: React.FC = () => {
                         </button>
                       </div>
                       <div style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
-                        This PIN unlocks Parent Mode on this MacBook and authenticates your phone over HTTPS (:8443).
+                        This PIN unlocks Parent Mode on this computer and authenticates your phone over HTTPS (:8443).
                       </div>
                     </div>
                   </div>

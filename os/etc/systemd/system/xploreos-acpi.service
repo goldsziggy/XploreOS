@@ -1,5 +1,5 @@
 [Unit]
-Description=Configure 2015 MacBook Pro ACPI Wakeups, Apple Function Keys, and Discrete GPU Power-Off
+Description=Configure XploreOS ACPI Wakeups, Media Function Keys, and Discrete GPU Power-Off
 After=multi-user.target
 
 [Service]

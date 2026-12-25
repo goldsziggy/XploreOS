@@ -1,11 +1,11 @@
 ---
 name: xploreos-remote-desktop
-description: View or capture the live XploreOS Sway/Wayland screen on a 2015 MacBook Pro over SSH using the optional Remote Desktop view package (wayvnc + grim). Use when visually debugging boot issues, fullscreen sizing, HiDPI scaling, UI layout, or hotkeys on real Mac hardware.
+description: View or capture the live XploreOS Sway/Wayland screen over SSH using the optional Remote Desktop view package (wayvnc + grim). Use when visually debugging boot issues, fullscreen sizing, HiDPI scaling, UI layout, or hotkeys on real appliance hardware.
 ---
 
 # XploreOS Remote Desktop View (Optional)
 
-XploreOS supports an **optional, localhost-only** Wayland Remote Desktop view (`wayvnc` + `grim`) for visually inspecting the live `kid` Sway desktop on real MacBook Pro hardware.
+XploreOS supports an **optional, localhost-only** Wayland Remote Desktop view (`wayvnc` + `grim`) for visually inspecting the live `kid` Sway desktop on real appliance hardware.
 
 - **Off by default:** `INSTALL_REMOTE_DESKTOP=0` in `os/Containerfile` and `install_remote_desktop: false` in `.github/workflows/build-xploreos-os.yml`. Production kid appliances do **not** include VNC/screenshot tooling unless explicitly opted in.
 - **Security model:** `wayvnc` is **never** auto-started on boot and always binds strictly to **`127.0.0.1:5900`**. Always access it through an SSH tunnel and stop it when finished.
@@ -66,7 +66,7 @@ sudo runuser -u kid -- env SWAYSOCK="${SWAYSOCK}" swaymsg -t get_tree
 
 ## 5. How to Build an Image With Remote Desktop Enabled
 
-- **GitHub Actions (`workflow_dispatch`):** Run *Build XploreOS bootc Image & 2015 MacBook Pro USB ISO* manually and check **`install_remote_desktop`**.
+- **GitHub Actions (`workflow_dispatch`):** Run *Build XploreOS bootc Image & USB Installer ISO* manually and check **`install_remote_desktop`**.
   ```bash
   gh workflow run build-xploreos-os.yml --repo goldsziggy/XploreOS -f install_remote_desktop=true
   ```

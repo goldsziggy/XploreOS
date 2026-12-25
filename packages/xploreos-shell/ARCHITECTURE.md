@@ -18,6 +18,6 @@ The Kid Desktop OS shell (React + Vite + Tauri in `src-tauri/`). Implements an a
 ## Hard Invariants
 
 1. **Transport-Only I/O:** Use `src/utils/api/*` or `useTransport()`. Never call raw `fetch('/api/...')` or `new WebSocket(...)` in components.
-2. **Zero Moving Blur:** Never add `backdrop-filter: blur(...)` in `src/styles/`—keeps Intel Broadwell / 2015 MacBook Pro at a locked 60fps.
+2. **Zero Moving Blur:** Never add `backdrop-filter: blur(...)` in `src/styles/`—keeps integrated Intel i915 laptops at a locked 60fps.
 3. **Web Demo Gate:** Guard `ParentTerminalWindow`, PTY, and hardware-only tabs with `capabilities.hasPtyTerminal && import.meta.env.VITE_WEB_DEMO !== '1'`.
 4. **Callout Anchors:** Preserve Kid Shell `data-mcp-callout` attributes (`menubar-ask-compass`, `copilot-nudge-me`, `edu-generate-practice`, `writer-compass-seed`, `compass-svg-stamp`, `voice-right-cmd`).

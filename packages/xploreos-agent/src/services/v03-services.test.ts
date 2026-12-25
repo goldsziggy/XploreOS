@@ -914,7 +914,7 @@ test('Sway binary IPC framing and /proc/stat CPU delta math handle split frames 
 });
 
 // ============================================================================
-// 7. v0.3.2 Performance Invariants (2015 MacBook Pro Kernel, STT Thread Cap, Poll Cleanup)
+// 7. v0.3.2 Performance Invariants (Kernel Boot Args, STT Thread Cap, Poll Cleanup)
 // ============================================================================
 
 test('os/iso/config.toml sets iommu=pt alongside intel_iommu=on and hid_apple.fnmode=1', () => {
@@ -1147,7 +1147,7 @@ test('STT capture uses clean .wav file path (never PipeWire stdout), repairs hea
   assert.equal(arecordSpec.args[arecordSpec.args.length - 1], '/tmp/xploreos-rec-test.wav');
   assert.ok(!arecordSpec.args.includes('-'));
 
-  // 2. ALSA card detection skips HDMI (Card 0) and picks MacBook Pro PCH / CS4208 (Card 1)
+  // 2. ALSA card detection skips HDMI (Card 0) and picks Intel PCH analog audio (Card 1)
   const macCards = [
     ' 0 [HDMI           ]: HDA-Intel - HDA Intel HDMI',
     '                      HDA Intel HDMI at 0xc1810000 irq 63',

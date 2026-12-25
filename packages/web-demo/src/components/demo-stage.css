@@ -118,7 +118,7 @@ body,
   overflow: auto;
 }
 
-.xplore-device-macbook {
+.xplore-device-desktop {
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -161,7 +161,7 @@ body,
   font-size: 11px;
 }
 
-.xplore-macbook-bezel {
+.xplore-desktop-bezel {
   position: relative;
   flex: 1;
   min-height: 0;

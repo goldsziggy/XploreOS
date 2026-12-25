@@ -1447,7 +1447,7 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
                 >
                   <div>
                     <strong style={{ fontSize: 14.5, display: 'block' }}>
-                      Sign In on MacBook Screen
+                      Sign In on XploreOS Screen
                     </strong>
                     <span style={{ fontSize: 12.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                       Launches GrokBot on Workspace 9 right on this display (press F12 when done).

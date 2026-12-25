@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-XploreOS Silent 2015 MacBook Pro Fan Controller (xploreos-fand)
+XploreOS Silent Hardware Fan Controller (xploreos-fand)
 
-Controls Apple SMC fans on 2015 Retina MacBook Pros (MacBookPro12,1 13" and
-MacBookPro11,4 / 11,5 15") using ONLY Intel on-die coretemp CPU temperatures.
+Controls Apple SMC fans when applesmc sensors are present using ONLY Intel
+on-die coretemp CPU temperatures.
 
 Why this exists:
-  2015 MacBook Pros frequently develop failed Apple SMC proximity thermistors
+  Older Intel Apple laptops frequently develop failed SMC proximity thermistors
   (TA0P, TC0P, TM0P, etc. reading -128 C). When left in SMC automatic mode
   (pwm1_enable=2), the SMC pegs the fan at 6200 RPM even while the CPU die is
   43 C. xploreos-fand ignores broken applesmc thermistors completely, drives a
@@ -389,7 +389,7 @@ def _get_mtime_ns(path: str) -> int | None:
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="XploreOS Silent 2015 MacBook Pro Fan Controller"
+        description="XploreOS Silent Hardware Fan Controller"
     )
     parser.add_argument(
         "--once",

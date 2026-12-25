@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# XploreOS macOS USB Installer Flasher for 2015 Retina MacBook Pro
+# XploreOS macOS USB Installer Flasher (x86_64 UEFI)
 # Usage: ./scripts/flash-xploreos-usb-macos.sh [path/to/install.iso]
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
@@ -22,7 +22,7 @@ if [[ ! -s "${ISO_PATH}" ]]; then
 fi
 
 echo "=================================================================="
-echo "  XploreOS 2015 Retina MacBook Pro USB Installer Flasher (macOS)"
+echo "  XploreOS USB Installer Flasher (macOS)"
 echo "=================================================================="
 echo "ISO Image: ${ISO_PATH}"
 echo ""
@@ -107,20 +107,19 @@ cat <<'EOF'
 
 ==================================================================
   XploreOS USB Installer Ready!
-  2015 Retina MacBook Pro EFI Startup Manager Boot Steps
+  UEFI USB Boot Steps
 ==================================================================
-1. Power off your 2015 Retina MacBook Pro (MacBookPro12,1 / 11,4 / 11,5).
-2. Plug this XploreOS USB drive into a USB-A port on the MacBook Pro.
-3. Press the Power button, then IMMEDIATELY press and hold the
-   Option (⌥) key until the Apple EFI Startup Manager icons appear.
-4. Use the arrow keys to select "EFI Boot" (orange external USB drive)
-   and press Return.
+1. Power off your target x86_64 computer.
+2. Plug this XploreOS USB drive into a USB port on the target device.
+3. Power on and open your firmware UEFI boot menu (e.g., F12, F2, Esc,
+   or hold Option (⌥) on Apple UEFI hardware).
+4. Select "EFI Boot" (external USB drive) and press Return.
 5. The unattended XploreOS Kickstart installer will automatically:
    - Partition the internal SSD with GPT + EFI System Partition + ext4
    - Deploy the immutable Fedora Atomic / bootc XploreOS image
    - Provision UID 1000 'kid' (auto-login) and 'parentadmin' (wheel)
    - Reboot automatically when installation completes.
-6. Remove the USB drive once the MacBook restarts into XploreOS.
+6. Remove the USB drive once the computer restarts into XploreOS.
 7. Connect to your home Wi-Fi / LAN and open https://xploreos.local:8443
    from a parent device to configure Clubhouse Mail & apps.
 ==================================================================

@@ -215,7 +215,7 @@ export function computePcm16Rms(chunk: Buffer): number {
 
 /**
  * Parses `/proc/asound/cards` to find the non-HDMI analog capture card index
- * (e.g. Card 1 `HDA Intel PCH` / `Cirrus Logic CS4208` on 2015 MacBook Pro, skipping Card 0 HDMI).
+ * (e.g. Card 1 `HDA Intel PCH` / `Cirrus Logic CS4208` analog mic, skipping Card 0 HDMI).
  */
 export function parseAlsaPchCardIndex(procAsoundCards: string): number | null {
   const lines = procAsoundCards.split(/\r?\n/);
@@ -577,7 +577,7 @@ function detectWaylandDisplay(runtimeDir: string): string {
 /**
  * Resolves offline STT worker thread count, capping default concurrency to 2
  * so background transcription never starves Sway/Chromium 60fps UI threads on
- * dual-core 2015 MacBook Pro hardware. Configurable via `XPLOREOS_STT_THREADS`.
+ * dual-core laptop hardware. Configurable via `XPLOREOS_STT_THREADS`.
  */
 export function resolveSttThreads(
   envValue = process.env.XPLOREOS_STT_THREADS,
@@ -1632,7 +1632,7 @@ export class HandyDictationService {
   }
 
   /**
-   * Ensures the PipeWire default audio source and 2015 MacBook Pro CS4208 internal mic
+   * Ensures the PipeWire default audio source and HDA PCH internal mic
    * are unmuted with healthy capture gain. Runs on boot and lazily before recording (cached 30s)
    * so there is ZERO idle subprocess churn.
    */
@@ -1706,7 +1706,7 @@ export class HandyDictationService {
           await execFileAsync(amixerBin, ['-c', String(pchCard), 'sset', 'Capture', 'cap'], {
             timeout: 1_500,
           }).catch(() => {});
-          // 85% (~+3dB) gives clear speech pickup on 2015 MacBook Pro without +12dB preamp clipping
+          // 85% (~+3dB) gives clear speech pickup on laptop internal mics without +12dB preamp clipping
           await execFileAsync(amixerBin, ['-c', String(pchCard), 'sset', 'Capture', '85%'], {
             timeout: 1_500,
           }).catch(() => {});

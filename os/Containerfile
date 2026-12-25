@@ -1,4 +1,4 @@
-# XploreOS Immutable OS Image for 2015 Retina MacBook Pro (MacBookPro12,1 / 11,4 / 11,5)
+# XploreOS Immutable OS Image (x86_64 Fedora Atomic bootc)
 # Build from monorepo root after `pnpm install && pnpm -r build` and compiling xploreos-shell:
 #   podman build -f os/Containerfile \
 #     --build-arg AGENT_DIR=build/xploreos-agent \
@@ -37,7 +37,7 @@ ARG GROKBOT_FALLBACK_RPM_URL="https://downloads.cursor.com/grokbot/stable/ca06e6
 # Strictly OFF by default to keep production kid appliances minimal and locked down.
 ARG INSTALL_REMOTE_DESKTOP=0
 
-# 1. Install core runtime packages & 2015 MacBook Pro hardware support
+# 1. Install core runtime packages & laptop hardware support
 #    Guard optional RPMs that vary across Fedora 45 / RPM Fusion / ublue repos.
 RUN set -eu; \
     dnf5 install -y --setopt=install_weak_deps=False \
@@ -178,7 +178,7 @@ COPY os/etc/sway/config /etc/sway/config
 COPY os/etc/chromium/policies/managed/xploreos.json /etc/chromium/policies/managed/xploreos.json
 COPY os/etc/systemd/logind.conf.d/xploreos.conf /etc/systemd/logind.conf.d/xploreos.conf
 COPY os/etc/tmpfiles.d/xploreos.conf /usr/lib/tmpfiles.d/xploreos.conf
-COPY os/etc/systemd/system/mbp2015-acpi.service /etc/systemd/system/mbp2015-acpi.service
+COPY os/etc/systemd/system/xploreos-acpi.service /etc/systemd/system/xploreos-acpi.service
 COPY os/etc/systemd/system/xploreos-prochot-guard.service /etc/systemd/system/xploreos-prochot-guard.service
 COPY os/etc/systemd/system/xploreos-fand.service /etc/systemd/system/xploreos-fand.service
 COPY os/etc/systemd/system/xploreos-grokbot-app.service /etc/systemd/system/xploreos-grokbot-app.service
@@ -252,7 +252,7 @@ RUN set -eu; \
       xploreos-agent.service \
       xploreos-grokbot-app.service \
       xploreos-firstboot.service \
-      mbp2015-acpi.service \
+      xploreos-acpi.service \
       xploreos-prochot-guard.service \
       nftables.service \
       thermald.service; \

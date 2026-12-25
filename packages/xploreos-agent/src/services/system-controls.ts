@@ -694,7 +694,7 @@ export class SystemControlsService {
             batteryPercent = clampInt((chargeNow / chargeFull) * 100, 0, 100);
           }
 
-          // Estimate time remaining (MacBook Pro BAT0 typically exposes charge_now/charge_full/current_now)
+          // Estimate time remaining (Linux BAT0 typically exposes charge_now/charge_full/current_now)
           let nowUnit: number | null = null;
           let fullUnit: number | null = null;
           let rateUnit: number | null = null;

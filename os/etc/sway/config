@@ -1,4 +1,4 @@
-# XploreOS v0.3 Locked Wayland Compositor Configuration (2015 Retina MacBook Pro)
+# XploreOS v0.3 Locked Wayland Compositor Configuration
 # Matte Obsidian substrate (#0E1117) + centered hero splash for zero-blink Plymouth -> Sway handoff
 output * scale 2 bg /usr/local/share/xploreos/branding/boot-splash-2560x1600.png center #0E1117
 seat * xcursor_theme Adwaita 32
@@ -124,7 +124,7 @@ bindsym XF86OpenURL nop
 bindgesture swipe:4:left workspace number 2; bar xploreos-native-bar mode dock
 bindgesture swipe:4:right workspace number 1; bar xploreos-native-bar mode hide; exec curl -fsS -m 1 -o /dev/null -X POST http://127.0.0.1:4000/api/kid/windows/home
 
-# 2015 MacBook Pro Hardware Media, Display Brightness & Keyboard Backlight Keys
+# Hardware Media, Display Brightness & Keyboard Backlight Keys
 # (Requires hid_apple.fnmode=1 so F1/F2, F5/F6, F10-F12 emit XF86* directly like macOS)
 # Routed through xploreos-agent loopback (:4000) to enforce Parent Volume Ceiling & sync HUD/OSD
 bindsym --locked XF86AudioRaiseVolume exec curl -fsS -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"delta":5}' http://127.0.0.1:4000/api/kid/controls/volume

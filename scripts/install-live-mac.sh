@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Live overlay installer for XploreOS v0.3 on Fedora Atomic (bootc) 2015 MacBook Pro.
+# Live overlay installer for XploreOS v0.3 on Fedora Atomic (bootc).
 # Installs into mutable /opt/xploreos-v03, /usr/local/libexec/xploreos, and /etc without
 # modifying read-only /usr, preserving Fedora 45 native addons (better-sqlite3, sharp).
 

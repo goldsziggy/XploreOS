@@ -1,5 +1,5 @@
-# XploreOS bootc-image-builder Configuration for 2015 Retina MacBook Pro
-# Target hardware: MacBookPro12,1 (13-inch) and MacBookPro11,4 / MacBookPro11,5 (15-inch)
+# XploreOS bootc-image-builder Configuration (x86_64 UEFI)
+# Generic immutable x86_64 appliance installer image
 #
 # Invoked via image-builder-cli (pinned digest), inside the KVM guest
 # started by os/iso/launch-builder-vm.sh:
@@ -21,20 +21,20 @@ enable = [
 
 [customizations.installer.kickstart]
 contents = """
-# XploreOS Unattended Anaconda Kickstart — 2015 Retina MacBook Pro
+# XploreOS Unattended Anaconda Kickstart (x86_64 UEFI)
 text
 
-# Kernel parameters for 2015 Retina MacBook Pro:
-#   hid_apple.fnmode=1 : Use Mac media/hardware keys by default (F1/F2 brightness, F5/F6 keyboard
+# Kernel parameters:
+#   hid_apple.fnmode=1 : Use media/hardware keys by default on Apple-layout keyboards (F1/F2 brightness, F5/F6 keyboard
 #                        backlight, F10-F12 mute/volume; hold Fn for F1-F12, Fn+F12 or F3 = Home)
-#   intel_iommu=on     : Enable Intel VT-d DMA isolation on Haswell/Broadwell hardware
+#   intel_iommu=on     : Enable Intel VT-d DMA isolation on supported Intel CPUs
 #   iommu=pt           : Passthrough DMA for host Intel i915 GPU and PCIe SSD I/O to eliminate
-#                        VT-d page-table overhead on Haswell/Broadwell MacBooks
+#                        VT-d page-table overhead on integrated-graphics laptops
 #   quiet splash ...   : Silent console cold-boot into XploreOS Plymouth theme with hidden VT cursor
 #
-# DUAL-GPU 15-INCH MACBOOK PRO (MacBookPro11,5 with discrete AMD Radeon R9 M370X):
-# Add `radeon.modeset=0 amdgpu.modeset=0` to disable the hot discrete Radeon
-# and run on integrated Intel Iris Pro (i915).
+# DUAL-GPU LAPTOPS (optional discrete AMD Radeon disable):
+# Add `radeon.modeset=0 amdgpu.modeset=0` to disable the discrete Radeon GPU
+# and run cool on integrated Intel graphics (i915).
 bootloader --append="hid_apple.fnmode=1 intel_iommu=on iommu=pt quiet splash loglevel=3 rd.systemd.show_status=auto rd.udev.log_level=3 vt.global_cursor_default=0"
 
 lang en_US.UTF-8

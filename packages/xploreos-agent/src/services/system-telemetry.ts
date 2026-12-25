@@ -547,7 +547,7 @@ async function readLinuxBatteryDetails(): Promise<LinuxBatteryDetails> {
       const status = (statusRaw ?? 'unknown').toLowerCase().replace(/\s+/g, '_');
       result.status = status || 'unknown';
 
-      // Apple MacBook Pro BAT0 exposes either energy_full* or charge_full*
+      // Linux BAT0 exposes either energy_full* or charge_full*
       if (energyFull !== null && energyDesign !== null && energyDesign > 0) {
         result.healthPercent = Math.round(clamp((energyFull / energyDesign) * 100, 0, 100));
       } else if (chargeFull !== null && chargeDesign !== null && chargeDesign > 0) {

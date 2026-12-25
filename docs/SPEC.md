@@ -4,25 +4,25 @@
 > **v0.3 Superseding Notice:** XploreOS v0.3 supersedes the v0.2 stitched-parchment / gold holographic visual theme, legacy Launchpad portal layout, and pre-unification shell notes below. See **[docs/SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md)** for the authoritative v0.3 specification covering the **SpaceX/xAI obsidian-glass design system**, **Wayland/Swaybar OS unification**, **`grok-bot-cli` Ask Sparky integration**, **Handy `Right Cmd` offline Speech-to-Text**, **Parent Console (`:8443`) Master Overrides**, and **Tailscale + dynamic TLS SANs**.
 
 **Target User:** Ages 5–11 (`little`, `explorers`, and `adventurers` age tiers; Early Computer Literacy)  
-**Target Hardware:** 2015 Retina MacBook Pro (`MacBookPro12,1` 13-inch / `MacBookPro11,4–11,5` 15-inch)  
+**Target Hardware:** Generic x86_64 UEFI laptops and desktops (HiDPI & standard displays)  
 **Architecture Paradigm:** Immutable Fedora 45 Atomic (bootc / Universal Blue) \+ Sway Wayland Jail \+ Obsidian-Glass Kids-macOS Shell (`@xploreos/shell`, Fedora 45 Wayland Chromium Ozone default with Tauri v2 fallback) \+ Node.js/TypeScript Control Daemon & MCP Server
 
 # **1\. Executive Summary & Design Philosophy**
 
-XploreOS transforms a dedicated 2015 Retina MacBook Pro into a tamper-proof, ad-free educational appliance grounded in three core pillars (updated in **[SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md)**):
+XploreOS transforms a dedicated laptop or desktop computer into a tamper-proof, ad-free educational appliance grounded in three core pillars (updated in **[SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md)**):
 
 * **90s Edutainment Charm:** Effortless execution of classic JumpStart CD-ROMs, Humongous Entertainment adventures, GCompris, Tux Paint, and sideloaded HTML5 learning apps.  
 * **SpaceX/xAI Avionics Calm & Earned Play Economy (v0.3):** Subtractive matte-obsidian glass (`#0E1117`), `1px` hairlines, Color-by-Exception telemetry (`Emerald`, `Amber`, `Crimson`), daylight ivory paper (`#FAF7F0`) for reading/writing, and a "No Work, No Play" Magic Coin Piggy Bank loop with 1-click Parent **Free Explore Mode**.  
 * **Authentic Kids-macOS Computer Literacy:** Real spatial desktop conventions—top context-aware Menu Bar, persistent Workspace 2+ Swaybar (`xploreos-swaybar.py`), top-left red/yellow/green traffic-light window controls with 8-edge resize and snapping, per-child POSIX `Desk` Finder, floating translucent Dock, `Cmd+Tab` unified app switching, `Right Cmd` global offline dictation, Command-key shortcuts (`Cmd+S`, `Cmd+Z`, `Cmd+Space`), `About This Mac · System Telemetry`, and a Story Writer word processor.
 
-# **2\. Base OS & 2015 MacBook Pro Hardware Layer**
+# **2\. Base OS & Hardware Compatibility Layer**
 
 Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declaratively as an OCI bootable container image (`Containerfile`) built on **Universal Blue (`ghcr.io/ublue-os/base-main:45-20261211`, Fedora 45 Atomic `bootc`)** via GitHub Actions (`ghcr.io/<owner>/xploreos:latest`). Tag `41` is no longer published. The date tag is pinned; `latest` and bare `45` float.
 
 * **Immutable Root (`/usr`):** Mounted strictly read-only. A child cannot corrupt OS binaries or system configs. OS updates stage atomically in the background (`bootc upgrade`) with automatic GRUB rollback.  
 * **Retina HiDPI & Classic 4:3 Scaling:** Wayland output runs at integer scale `2` (1280x800 logical on 13-inch 2560x1600; 1440x900 logical on 15-inch 2880x1800) for razor-sharp UI typography. Classic 640x480 games run inside `gamescope -f -W 2560 -H 1600 -w 640 -h 480 --scaler integer`.  
 * **Broadcom BCM43602 Wi-Fi Stability:** Bake `/etc/modprobe.d/brcmfmac.conf` with `options brcmfmac feature_disable=0x82000` to prevent 5GHz roaming stalls after wake.  
-* **Thermals, Power, Lid Sleep & GPU:** Enable `mbpfan`, `thermald`, and `upower` (`CriticalPowerAction=Suspend` at 5% via `/etc/UPower/UPower.conf`). Disable spurious `XHC1` and `LID0` wakeups and enforce `hid_apple.fnmode=1` (Mac media/brightness/keyboard-backlight/volume hotkeys by default) via `/etc/modprobe.d/hid_apple.conf` and `mbp2015-acpi.service`. Configure `logind` (`HandlePowerKey=suspend`, `HandleLidSwitch=suspend`). On 15-inch dual-GPU (`MacBookPro11,5`) units, disable the discrete Radeon GPU via kernel args to run cool on Intel Iris Pro (`i915`). Omit out-of-tree `facetimehd` webcam modules for hardware-level camera disablement.
+* **Thermals, Power, Lid Sleep & GPU:** Enable `thermald`, `upower` (`CriticalPowerAction=Suspend` at 5% via `/etc/UPower/UPower.conf`), and optional `mbpfan` on Apple SMC hardware. Configure ACPI wakeups and media function keys via `/etc/modprobe.d/hid_apple.conf` and `xploreos-acpi.service`. Configure `logind` (`HandlePowerKey=suspend`, `HandleLidSwitch=suspend`). On dual-GPU Intel/Radeon laptops, optionally disable the discrete Radeon GPU via kernel args to run cool on integrated Intel (`i915`). Omit out-of-tree `facetimehd` webcam modules for hardware-level camera disablement where applicable.
 
 # **3\. Walled Garden & Kernel-Level Containment**
 
@@ -36,7 +36,7 @@ Instead of maintaining a fragile custom Linux ISO, XploreOS is defined declarati
 
 > *Updated for v0.3 — full layout & token details in [SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md).*
 
-Built with **React \+ TypeScript** (`@xploreos/shell`, served over `http://127.0.0.1:4000/` in Wayland Chromium Ozone by default on Fedora 45 via `/usr/libexec/xploreos/shell.env`, with the native Tauri v2 `/usr/bin/xploreos-shell` binary selectable via `XPLOREOS_PREFER_WEB_SHELL=0`), the shell wraps the entire user workspace in calm, avionics-grade macOS conventions matching the physical MacBook Pro hardware:
+Built with **React \+ TypeScript** (`@xploreos/shell`, served over `http://127.0.0.1:4000/` in Wayland Chromium Ozone by default on Fedora 45 via `/usr/libexec/xploreos/shell.env`, with the native Tauri v2 `/usr/bin/xploreos-shell` binary selectable via `XPLOREOS_PREFER_WEB_SHELL=0`), the shell wraps the entire user workspace in calm, avionics-grade desktop conventions:
 
 * **Context-Aware Top Menu Bar & Persistent Native Swaybar:** Displays the `XploreOS` system menu (*About This Mac / Telemetry*, *Personalize...*, *Wi-Fi Setup*, *Sleep*, *Switch Explorer*, *Parent Mode*), active app menus (`Ask Sparky`, `Apps`, `Finder`, `Story Writer`, `Clubhouse Mail`), and right-side semantic telemetry pills (**`Today X/Y` progress pill**, **Coin Balance**, **Time Left / Free Explore**, **Quick Find**, **Control Center** with wide Crew-Dragon sliders, Battery, Clock). When native Wayland/Flatpak/`gamescope` apps run on Workspace 2+, `os/runners/xploreos-swaybar.py` keeps `Home (F12)`, Dictation status, Today progress, Coins, Time Left, Battery, and Clock persistently visible.  
 * **Per-Child POSIX Finder & Cohesive Spatial Desktop:** Strictly jailed per child to `/var/home/kid/profiles/<childId>/Desk/` (`My Stories`, `My Art`, `School`, `Trash`) with live Tux Paint `inotify` art sync. Right-aligned desktop icons (`Xplore HD`, `My Stories`, `My Art`, `Games`), collapsible left `TODAY` checklist drawer, top-left Red/Yellow/Green traffic lights, 8-edge resize, double-click zoom, edge/half snapping, age-tier safe spawn corridors (`little` auto-collapses `TODAY` on `<= 1366px` viewports for wide workspaces), right-click context menus, rubber-band marquee selection, and `Spacebar` **Quick Look** previews.  
@@ -96,8 +96,8 @@ Running on Fastify \+ Drizzle SQLite (`/var/lib/xploreos/xploreos.sqlite`) \+ `@
 
 # **10\. Monorepo Layout**
 
-* `os/Containerfile` — Fedora Atomic `bootc` OS definition for 2015 MacBook Pro  
-* `os/etc/` — `keyd`, `nftables/xploreos-sandbox.nft`, `brcmfmac.conf`, `sway`, `greetd`, `chromium/policies/managed/xploreos.json`, `xploreos-agent.service`, and `mbp2015-acpi.service`  
+* `os/Containerfile` — Fedora Atomic `bootc` OS definition  
+* `os/etc/` — `keyd`, `nftables/xploreos-sandbox.nft`, `brcmfmac.conf`, `sway`, `greetd`, `chromium/policies/managed/xploreos.json`, `xploreos-agent.service`, and `xploreos-acpi.service`  
 * `os/runners/` — `retro-runner.sh`, `webapp-runner.sh`, `flatpak-runner.sh`, `xdg-open-sinkhole.sh`  
 * `packages/shared/` (`@xploreos/shared`) — Unified TypeScript schemas (Zod manifests, IPC payloads, economy & mail types)  
 * `packages/xploreos-agent/` (`@xploreos/agent`) — Root control daemon, Drizzle SQLite DB, CDR Mail service, Earned Play tracker, Parent REST/WS API, and Streamable HTTP MCP Server  
@@ -109,7 +109,7 @@ Running on Fastify \+ Drizzle SQLite (`/var/lib/xploreos/xploreos.sqlite`) \+ `@
 
 > *Superseded v0.2 gold-bevel/holographic card physics; see [SPEC-v0.3-xai-unification.md](SPEC-v0.3-xai-unification.md) for full v0.3 token tables.*
 
-To deliver immediate physical feedback at a locked 60fps on 2015 Intel `i915` hardware without visual clutter or infinite CSS animations, every interactive surface in `xploreos-shell` (`.xploreos-*` in `tactile.css` & `themes.css`) implements a calm 4-state avionics interaction model (`idle`, `hover`, `active`, `focus-visible`) paired with subtle `-16 LUFS` ElevenLabs Opus cues (`sound-fx.ts` -> `public/assets/sfx/*.ogg`):
+To deliver immediate physical feedback at a locked 60fps on integrated Intel `i915` hardware without visual clutter or infinite CSS animations, every interactive surface in `xploreos-shell` (`.xploreos-*` in `tactile.css` & `themes.css`) implements a calm 4-state avionics interaction model (`idle`, `hover`, `active`, `focus-visible`) paired with subtle `-16 LUFS` ElevenLabs Opus cues (`sound-fx.ts` -> `public/assets/sfx/*.ogg`):
 
 | UI Surface | Idle State | Hover / Focus State | Click / Active (Pressed) State | Audio Cue |
 | :---- | :---- | :---- | :---- | :---- |
@@ -142,13 +142,13 @@ XploreOS ships with four offline, zero-dependency HTML5 games pre-registered in 
 * **Drag-and-Drop App Sideloader:** Drag-and-drop `.zip` HTML5 bundle uploader (`POST /api/admin/apps/sideload-zip` unpacking offline to `/var/lib/xploreos/apps/<slug>/`), remote domain-allowlisted WebApp registrar (updating `/etc/chromium/policies/managed/xploreos.json`), and instant Launchpad shelf visibility toggles.  
 * **CDR Quarantine Moderator:** Displays held inbound/outbound mail with raw sender address and stripped-HTML/link preview (`[link hidden by Parent]`), offering 1-click `Approve & Whitelist`, `Approve Once`, `Block`, and a `Simulate Inbound Email` CDR pipeline test button.
 
-# **14\. GitHub Actions `bootc` Container & 2015 MacBook Pro USB Installer Pipeline**
+# **14\. GitHub Actions `bootc` Container & USB Installer Pipeline**
 
 5. **Workflow (`.github/workflows/build-xploreos-os.yml`):**  
    * **Job 1 (`build-bootc-container`):** Compiles `@xploreos/shared`, `@xploreos/parent-dashboard`, `@xploreos/agent`, and `@xploreos/shell`, builds `os/Containerfile` (`ghcr.io/ublue-os/base-main:45-20261211`, Fedora 45) via Podman, runs `bootc container lint`, and pushes `ghcr.io/<owner>/xploreos:latest`.  
-   * **Job 2 (`build-macbook-usb-iso`):** Loads the built OCI image into rootful Podman storage, builds the Anaconda live environment from `os/iso/Containerfile` (`localhost/xploreos-installer:iso`), and invokes `ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8 build --in-vm --bootc-ref localhost/xploreos-installer:iso --bootc-installer-payload-ref <xploreos image> ... bootc-installer` (KVM via `/dev/kvm`) with `os/iso/config.toml` (`--bootc-default-fs ext4`) to publish `install.iso`. `bootc-image-builder:latest` rejects `--in-vm`, and `anaconda-iso` is refused for a bootc source. The pinned builder deploys `--bootc-ref` as the installer root instead of depsolving Anaconda RPMs, so the kids' image is only the payload. Hosted runners reject osbuild's Podman-store mount and `setgroups` while deploying the container, and image-builder cannot virtualize that build pipeline. The job publishes both images and runs image-builder inside its own KVM guest (`os/iso/launch-builder-vm.sh`), where those operations succeed. `bootc-image-builder:latest` rejects `--in-vm`, and `anaconda-iso` is refused for a bootc source.  
-6. **2015 MacBook Pro Kickstart (`os/iso/config.toml`):**  
-   * Injects `hid_apple.fnmode=1 intel_iommu=on` through the kickstart `bootloader --append` line (enabling native Mac top-row Brightness/Keyboard-Backlight/Volume hotkeys without holding `Fn`, plus a documented `radeon.modeset=0 amdgpu.modeset=0` toggle for dual-GPU 15-inch `MacBookPro11,5` units). `bootc-installer` rejects `customizations.kernel.append` when kickstart contents are set.  
+   * **Job 2 (`build-usb-installer-iso`):** Loads the built OCI image into rootful Podman storage, builds the Anaconda live environment from `os/iso/Containerfile` (`localhost/xploreos-installer:iso`), and invokes `ghcr.io/osbuild/image-builder-cli@sha256:f2e7b53ece78943f58afa15d6bae020f96643d7a51dce8e1bed2c463dbf094b8 build --in-vm --bootc-ref localhost/xploreos-installer:iso --bootc-installer-payload-ref <xploreos image> ... bootc-installer` (KVM via `/dev/kvm`) with `os/iso/config.toml` (`--bootc-default-fs ext4`) to publish `install.iso`. `bootc-image-builder:latest` rejects `--in-vm`, and `anaconda-iso` is refused for a bootc source. The pinned builder deploys `--bootc-ref` as the installer root instead of depsolving Anaconda RPMs, so the kids' image is only the payload. Hosted runners reject osbuild's Podman-store mount and `setgroups` while deploying the container, and image-builder cannot virtualize that build pipeline. The job publishes both images and runs image-builder inside its own KVM guest (`os/iso/launch-builder-vm.sh`), where those operations succeed. `bootc-image-builder:latest` rejects `--in-vm`, and `anaconda-iso` is refused for a bootc source.  
+6. **Unattended Kickstart (`os/iso/config.toml`):**  
+   * Injects `hid_apple.fnmode=1 intel_iommu=on iommu=pt` through the kickstart `bootloader --append` line (enabling top-row Brightness/Keyboard-Backlight/Volume hotkeys on Apple-layout keyboards without holding `Fn`, plus a documented `radeon.modeset=0 amdgpu.modeset=0` toggle for dual-GPU laptops). `bootc-installer` rejects `customizations.kernel.append` when kickstart contents are set.  
    * Automates GPT \+ EFI System Partition layout (`clearpart --all --initlabel --disklabel=gpt`, `reqpart --add-boot`), locks direct root password console login, provisions air-gapped UID 1000 (`kid`) and `wheel` (`parentadmin`), and initializes `/var/home/kid/Desk` and `/var/lib/xploreos`.  
 7. **macOS USB Flasher (`scripts/flash-xploreos-usb-macos.sh`):**  
-   * Verifies target disk is an external physical USB device (refusing `disk0`/`disk1`), flashes `install.iso` via raw `/dev/rdiskN` (`bs=4m status=progress`), and prints **Option (`⌥`)** EFI Startup Manager boot steps for the 2015 Retina MacBook Pro.
+   * Verifies target disk is an external physical USB device (refusing `disk0`/`disk1`), flashes `install.iso` via raw `/dev/rdiskN` (`bs=4m status=progress`), and prints UEFI USB boot steps for installing XploreOS on target hardware.

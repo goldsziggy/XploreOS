@@ -24,7 +24,7 @@ if command -v curl >/dev/null 2>&1; then
   done
 fi
 
-# Safe default for 2015 Intel Haswell/Broadwell i915 Wayland; allow opt-in DMABUF testing
+# Safe default for integrated Intel i915 Wayland GPUs; allow opt-in DMABUF testing
 if [[ "${XPLOREOS_DMABUF:-0}" == "1" ]]; then
   unset WEBKIT_DISABLE_DMABUF_RENDERER || true
 else

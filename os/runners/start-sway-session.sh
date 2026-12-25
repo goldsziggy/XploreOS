@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# XploreOS Wayland Session Launcher for 2015 Retina MacBook Pro (via greetd)
+# XploreOS Wayland Session Launcher (via greetd)
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=sway
 export MOZ_ENABLE_WAYLAND=1

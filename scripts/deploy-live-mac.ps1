@@ -126,7 +126,7 @@ try {
   Copy-Item -Force "os\etc\udev\rules.d\71-xploreos-gamepads.rules" "$stageDir\etc\udev\rules.d\71-xploreos-gamepads.rules"
   Copy-Item -Force "os\etc\bluetooth\main.conf" "$stageDir\etc\bluetooth\main.conf"
   Copy-Item -Force "os\etc\sysctl.d\90-xploreos-net.conf" "$stageDir\etc\sysctl.d\90-xploreos-net.conf"
-  Copy-Item -Force "os\etc\systemd\system\mbp2015-acpi.service" "$stageDir\etc\systemd\system\mbp2015-acpi.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-acpi.service" "$stageDir\etc\systemd\system\xploreos-acpi.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-fand.service" "$stageDir\etc\systemd\system\xploreos-fand.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-grokbot-app.service" "$stageDir\etc\systemd\system\xploreos-grokbot-app.service"

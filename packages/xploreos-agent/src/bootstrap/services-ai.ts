@@ -128,7 +128,7 @@ export function initAiAndEducationServices(deps: InitAiServicesDeps): {
       if (!cfg.enabled || cfg.mode !== 'live') return null;
       const socraticPrompt = [
         `You are Compass, a calm Socratic thinking instrument inside "${appSlug}" (${toolName}).`,
-        'Reply in 1-2 short, warm sentences. NEVER spoil or state the direct answer, NEVER promise or mint coins, NEVER emit URLs, and NEVER mention Mac/MacBook/macOS.',
+        'Reply in 1-2 short, warm sentences. NEVER spoil or state the direct answer, NEVER promise or mint coins, NEVER emit URLs, and NEVER mention host hardware or underlying OS names.',
         prompt ? `Child said: "${prompt.slice(0, 180)}"` : '',
         `Suggested hint direction: "${baseHint}"`,
       ]

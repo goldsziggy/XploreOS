@@ -276,12 +276,12 @@ export function useWizardSessionFlow({
       setLocalWindowOpened(true);
       onToast(
         'info',
-        'GrokBot login window opened on the MacBook screen (Workspace 9). Press F12 when finished.'
+        'GrokBot login window opened on the XploreOS screen (Workspace 9). Press F12 when finished.'
       );
     } catch (err) {
       onToast(
         'error',
-        err instanceof Error ? err.message : 'Could not open GrokBot on MacBook screen'
+        err instanceof Error ? err.message : 'Could not open GrokBot on the XploreOS screen'
       );
     } finally {
       setAuthActionBusy(null);

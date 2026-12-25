@@ -2,7 +2,7 @@
  * XploreOS v0.5 Unified 4-Theme Starter Game Design System
  * Supports orthogonal [data-visual-theme="obsidian|toybox|fieldcraft|maker"]
  * and age ergonomics [data-theme="little|explorers|adventurers"].
- * Zero backdrop-filter blur on game surfaces -> locked 60fps on 2015 Intel i915.
+ * Zero backdrop-filter blur on game surfaces -> locked 60fps on integrated Intel i915 GPUs.
  * ============================================================================ */
 
 :root,

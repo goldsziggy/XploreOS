@@ -1,6 +1,6 @@
 # XploreOS v0.3 — Kids-macOS Appliance, SpaceX/xAI Obsidian UI, `grok-bot-cli` & Offline STT
 
-**Target Hardware:** 2015 Retina MacBook Pro (`MacBookPro12,1` 13" / `MacBookPro11,4`–`11,5` 15") running immutable Fedora 45 Atomic (`bootc`) + Sway Wayland  
+**Target Hardware:** Generic x86_64 UEFI laptops & desktops running immutable Fedora 45 Atomic (`bootc`) + Sway Wayland  
 **Target Users:** Ages 5–11 (`little`, `explorers`, and `adventurers` age-tier scaling) learning authentic desktop computing inside a kernel-hardened walled garden  
 **Design & Architecture Spec:** [docs/SPEC-v0.3-xai-unification.md](docs/SPEC-v0.3-xai-unification.md) (supersedes v0.2 visual sections in [docs/SPEC.md](docs/SPEC.md))
 
@@ -48,7 +48,7 @@ pnpm -r build
 $env:PATH = "C:\Program Files\Git\usr\bin;" + $env:PATH
 pnpm test
 
-# Deploy live overlay to 2015 MacBook Pro over SSH
+# Deploy live overlay to an XploreOS appliance over SSH
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\deploy-live-mac.ps1
 # Then on the Mac: sudo bash /tmp/install-live-mac.sh /tmp/xploreos-v03-live.tar.gz
 

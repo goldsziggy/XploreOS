@@ -203,7 +203,7 @@ describe('PrinterService parsers, validation, and mock/linux workflows', () => {
     const calls: Array<{ file: string; args: string[] }> = [];
     const svc = new PrinterService({
       mode: 'linux',
-      hostname: 'xploreos-mbp',
+      hostname: 'xploreos-host',
       execCommand: async (file, args) => {
         calls.push({ file, args });
         if (file === 'systemctl' && args[0] === 'is-active') {

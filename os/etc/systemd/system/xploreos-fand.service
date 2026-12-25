@@ -1,6 +1,6 @@
 [Unit]
-Description=XploreOS Silent 2015 MacBook Pro Fan Controller
-After=multi-user.target mbp2015-acpi.service
+Description=XploreOS Silent Hardware Fan Controller
+After=multi-user.target xploreos-acpi.service
 
 [Service]
 Type=simple

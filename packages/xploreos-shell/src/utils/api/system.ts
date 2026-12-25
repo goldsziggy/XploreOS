@@ -92,7 +92,7 @@ export const FALLBACK_TELEMETRY: SystemTelemetry = {
   hostname: 'xploreos.local',
   osVersion: 'XploreOS 0.3 · Fedora 45 Atomic (Sway)',
   bootcImage: 'ghcr.io/goldsziggy/xploreos:v0.3',
-  hardwareModel: 'MacBookPro12,1 (Retina, 13-inch, Early 2015)',
+  hardwareModel: 'XploreOS x86_64 Laptop (HiDPI)',
   cpuModel: 'Intel Core i5-5257U @ 2.70GHz',
   cpuLoadPercent: 14,
   memoryUsedMb: 2140,

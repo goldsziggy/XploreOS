@@ -1,5 +1,5 @@
 [Unit]
-Description=XploreOS 2015 MacBook Pro False BD PROCHOT Thermal Safety Guard
+Description=XploreOS False BD PROCHOT Thermal Safety Guard
 DefaultDependencies=no
 After=systemd-modules-load.service local-fs.target
 Before=sysinit.target basic.target systemd-resolved.service xploreos-firstboot.service xploreos-agent.service greetd.service

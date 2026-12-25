@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """
-XploreOS 2015 MacBook Pro False BD PROCHOT Guard (v0.3.2)
+XploreOS False BD PROCHOT Thermal Safety Guard (v0.3.2)
 
-Certain 2015 Retina MacBook Pros (e.g. MacBookPro12,1 / 11,4 / 11,5) develop
-disconnected Apple SMC ambient/proximity thermistors (TA0P / TC0P reading -128 C)
-or aged battery cells that cause the SMC to assert external BD PROCHOT#
-continuously, hard-clamping the Intel CPU to 500 MHz even while the CPU die
-(coretemp) is ~45 C.
+Certain older Intel Apple laptops develop disconnected SMC ambient/proximity
+thermistors (TA0P / TC0P reading -128 C) or aged battery cells that cause the
+SMC to assert external BD PROCHOT# continuously, hard-clamping the Intel CPU
+to 500 MHz even while the CPU die (coretemp) is ~45 C.
 
 This oneshot guard checks four strict thermal safety preconditions before
 clearing bit 0 (Enable Bidirectional PROCHOT#) of MSR_POWER_CTL (0x1FC):
-  1. Hardware is an Apple MacBook with Intel CPU.
+  1. Hardware vendor is Apple with an Intel CPU.
   2. Intel on-die coretemp package temperature is readable and < 75.0 C.
   3. Battery temperature (if present) is < 55.0 C.
   4. IA32_THERM_STATUS (0x19C) bit 0 (on-die thermal throttle) == 0,
@@ -66,10 +65,9 @@ def read_text(path: str) -> str:
         return ""
 
 
-def is_apple_macbook() -> bool:
+def is_apple_hardware() -> bool:
     vendor = read_text("/sys/class/dmi/id/sys_vendor")
-    product = read_text("/sys/class/dmi/id/product_name")
-    return "Apple" in vendor and ("MacBook" in product or "Mac" in product)
+    return "Apple" in vendor
 
 
 def read_coretemp_pkg_mc() -> int | None:
@@ -121,7 +119,7 @@ def ensure_kernel_modules() -> None:
 
 
 def main() -> int:
-    if not is_apple_macbook():
+    if not is_apple_hardware():
         print("[xploreos-prochot-guard] Non-Apple hardware; skipping.")
         return 0
 

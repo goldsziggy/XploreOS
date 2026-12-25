@@ -102,7 +102,7 @@ export const MCP_CALLOUT_REGISTRY: Record<McpCalloutId, McpCalloutDescriptor> = 
     title: 'Right Cmd · Local Voice Dictation',
     tools: ['voice.transcribe_local', 'kid.chat'],
     demoActionSummary: 'Opens sample voice-to-MCP prompt chips in the browser so you can trigger hands-free nudges without mic permissions.',
-    hardwareBehavior: 'Runs local sherpa-onnx Moonshine STT on the 2015 MacBook CPU so voice never leaves your home network.',
+    hardwareBehavior: 'Runs local sherpa-onnx Moonshine STT on the local CPU so voice never leaves your home network.',
     tourOrder: 6,
   },
   'gateway-command-pill': {

@@ -624,7 +624,7 @@ test('EmuBrowserService upgrades installed PS1 bundles to native DuckStation (mo
     const installedApps = new Map<string, AppManifest>();
     const broadcasts: Array<string | undefined> = [];
 
-    // Seed two previously-installed webapp PS1 games on disk (simulating existing MacBook Pro state)
+    // Seed two previously-installed webapp PS1 games on disk (simulating existing appliance state)
     for (const [slug, title, pagePath] of [
       ['psx-myst', 'Myst', '/games/psx/myst'],
       ['psx-spyro-dragon', 'Spyro the Dragon', '/games/psx/spyro-dragon'],

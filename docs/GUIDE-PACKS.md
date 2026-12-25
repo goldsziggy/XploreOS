@@ -24,7 +24,7 @@ A guide pack is one folder under `packages/starter-games/guides/<id>/`. Games lo
 
 ## Sheet
 
-The source sheets are a 6 by 6 grid of 512px cells (3072px square) plus a half-size sheet of 256px cells. The game shows the guide at about 112px in the panel and 128px on the valley map. On a 2015 Retina MacBook Pro that is roughly 224 to 256 device pixels, so the 256px cells are the ones we ship. The 512px sheets and the preview GIFs stay out of the bundle. A decoded 1536px sheet is about 9MB; the 3072px sheet is about 36MB.
+The source sheets are a 6 by 6 grid of 512px cells (3072px square) plus a half-size sheet of 256px cells. The game shows the guide at about 112px in the panel and 128px on the valley map. On a 2x HiDPI display that is roughly 224 to 256 device pixels, so the 256px cells are the ones we ship. The 512px sheets and the preview GIFs stay out of the bundle. A decoded 1536px sheet is about 9MB; the 3072px sheet is about 36MB.
 
 `atlas.json` lists `idle`, `talk`, `wave`, `cheer`, `think`, and `walk`. Each animation has `frames` (names into the TexturePacker `frames` hash, or `{x,y,w,h}` rects), `fps`, and `loop`. Feet sit on the anchor in `meta.anchor` (centered, y = 480 of a 512 source cell, including on the half-size sheet). Walk faces right. The hub flips the sprite when the guide walks left.
 

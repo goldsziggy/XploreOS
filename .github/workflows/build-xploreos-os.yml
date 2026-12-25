@@ -1,4 +1,4 @@
-name: Build XploreOS bootc Image & 2015 MacBook Pro USB ISO
+name: Build XploreOS bootc Image & USB Installer ISO
 
 on:
   push:
@@ -129,8 +129,8 @@ jobs:
           podman push "${{ steps.meta.outputs.image_sha_ref }}"
           podman push "${{ steps.meta.outputs.image_latest_ref }}"
 
-  build-macbook-usb-iso:
-    name: Build 2015 MacBook Pro USB Installer ISO
+  build-usb-installer-iso:
+    name: Build XploreOS USB Installer ISO
     runs-on: ubuntu-latest
     needs: build-bootc-container
 
@@ -219,10 +219,10 @@ jobs:
           sha256sum output/bootiso/install.iso > output/bootiso/install.iso.sha256
           ls -lh output/bootiso/
 
-      - name: Upload XploreOS 2015 MacBook Pro Installer ISO artifact
+      - name: Upload XploreOS USB Installer ISO artifact
         uses: actions/upload-artifact@v4
         with:
-          name: xploreos-mbp2015-install-iso
+          name: xploreos-install-iso
           path: |
             output/bootiso/install.iso
             output/bootiso/install.iso.sha256

@@ -193,13 +193,13 @@ EOF
     firewall-cmd --reload >/dev/null 2>&1 || true
   fi
 
-  # Install updated 2015 MacBook Pro ACPI + discrete Radeon power-off service
-  if [[ -f "${INSTALL_ROOT}/etc/systemd/system/mbp2015-acpi.service" ]]; then
-    cp -f "${INSTALL_ROOT}/etc/systemd/system/mbp2015-acpi.service" /etc/systemd/system/mbp2015-acpi.service
-    chmod 0644 /etc/systemd/system/mbp2015-acpi.service
+  # Install updated ACPI + discrete GPU power-off service
+  if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-acpi.service" ]]; then
+    cp -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-acpi.service" /etc/systemd/system/xploreos-acpi.service
+    chmod 0644 /etc/systemd/system/xploreos-acpi.service
   fi
 
-  # Install Silent 2015 MacBook Pro Fan Controller (xploreos-fand.service) when mbpfan < 2.5.0 or missing
+  # Install Silent Hardware Fan Controller (xploreos-fand.service) when mbpfan < 2.5.0 or missing
   local USE_XPLOREOS_FAND="1"
   if command -v mbpfan >/dev/null 2>&1; then
     local MBP_VER
@@ -225,7 +225,7 @@ EOF
     chmod 0644 /etc/systemd/system/xploreos-grokbot-app.service
   fi
 
-  # Install 2015 MacBook Pro false BD PROCHOT thermal-safety guard & post-sleep fan restart hook
+  # Install false BD PROCHOT thermal-safety guard & post-sleep fan restart hook
   if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]]; then
     sed \
       -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
@@ -246,7 +246,7 @@ EOF
 
   # Restart thermal, Grokbot headless session & xploreos-agent services
   systemctl daemon-reload
-  systemctl restart mbp2015-acpi.service 2>/dev/null || true
+  systemctl restart xploreos-acpi.service 2>/dev/null || true
   if [[ -f /etc/systemd/system/xploreos-prochot-guard.service ]]; then
     # Migrate from old multi-user.target.wants -> early sysinit.target.wants so 3.1 GHz CPU unlocks at t=1.5s
     rm -f /etc/systemd/system/multi-user.target.wants/xploreos-prochot-guard.service
