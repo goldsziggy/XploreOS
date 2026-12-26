@@ -246,4 +246,37 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
       frame_ws: 2,
     });
   });
+
+  it('ships Broadcom brcmfmac sleep/resume recovery, VM sysctl tuning, and clean Chromium kiosk flags', () => {
+    const wifiConf = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf'),
+      'utf8'
+    );
+    assert.match(wifiConf, /wifi\.powersave\s*=\s*2/);
+    assert.match(wifiConf, /wifi\.scan-rand-mac-address\s*=\s*no/);
+
+    const wifiSuspendUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-wifi-suspend.service'),
+      'utf8'
+    );
+    assert.match(wifiSuspendUnit, /Before=sleep\.target/);
+    assert.match(wifiSuspendUnit, /modprobe -r brcmfmac/);
+
+    const resumeUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-prochot-resume.service'),
+      'utf8'
+    );
+    assert.match(resumeUnit, /modprobe brcmfmac/);
+    assert.match(resumeUnit, /try-restart xploreos-fand\.service\r?\n/);
+
+    const vmSysctl = fs.readFileSync(path.join(REPO_ROOT, 'os/etc/sysctl.d/90-xploreos-vm.conf'), 'utf8');
+    assert.match(vmSysctl, /vm\.swappiness\s*=\s*10/);
+    assert.match(vmSysctl, /vm\.vfs_cache_pressure\s*=\s*50/);
+
+    const fallbackSh = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/runners/xploreos-shell-fallback.sh'),
+      'utf8'
+    );
+    assert.match(fallbackSh, /\/usr\/lib64\/chromium-browser\/chromium-browser/);
+  });
 });

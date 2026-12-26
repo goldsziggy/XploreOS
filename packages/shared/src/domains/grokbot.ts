@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { GBOT_AVATAR_COLORS, GBOT_AVATAR_SHAPES } from '../constants/grokbot.js';
+
+export * from '../constants/grokbot.js';
 
 export const GrokbotAppSessionCheckSchema = z.object({
   present: z.boolean().default(false),
@@ -72,44 +75,9 @@ export const GrokbotCloudHardeningSchema = z.object({
 });
 export type GrokbotCloudHardening = z.infer<typeof GrokbotCloudHardeningSchema>;
 
-export const GBOT_AVATAR_COLORS = [
-  'black',
-  'brown',
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'cyan',
-  'blue',
-  'violet',
-  'magenta',
-  'gray',
-] as const;
 export const GrokbotAvatarColorSchema = z.enum(GBOT_AVATAR_COLORS);
-export type GrokbotAvatarColor = z.infer<typeof GrokbotAvatarColorSchema>;
 
-export const GBOT_AVATAR_SHAPES = [
-  'blob',
-  'pebble',
-  'bean',
-  'egg',
-  'squircle',
-  'tablet',
-  'capsule',
-  'cylinder',
-  'hex',
-  'gem',
-  'crystal',
-  'wedge',
-  'shield',
-  'dome',
-  'arch',
-  'cloud',
-  'teardrop',
-  'leaf',
-] as const;
 export const GrokbotAvatarShapeSchema = z.enum(GBOT_AVATAR_SHAPES);
-export type GrokbotAvatarShape = z.infer<typeof GrokbotAvatarShapeSchema>;
 
 export const GrokbotConfigSchema = z.object({
   enabled: z.boolean(),

@@ -58,7 +58,15 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
-CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
+# Prefer the native Chromium binary directly so Fedora's /usr/bin/chromium-browser wrapper
+# cannot inject conflicting --enable-extensions/--enable-sync/duplicate --enable-features flags
+# or extra cat subshell wrappers.
+if [[ -x /usr/lib64/chromium-browser/chromium-browser ]]; then
+  CHROMIUM_BIN="/usr/lib64/chromium-browser/chromium-browser"
+else
+  CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
+  export CHROMIUM_USER_FLAGS=" "
+fi
 exec "${CHROMIUM_BIN}" \
   --ozone-platform=wayland \
   --force-dark-mode \

@@ -87,7 +87,44 @@ const simCtrl = createSimulationController({
   updateStatsBar,
 });
 
+let rafId = 0;
+let hostPaused = false;
+let lastDrawTs = 0;
+let dirtyFrame = true;
+
+function markDirtyAndEnsureLoop() {
+  dirtyFrame = true;
+  ensureRenderLoop();
+}
+
+function stopRenderLoop() {
+  if (!rafId) return;
+  cancelAnimationFrame(rafId);
+  rafId = 0;
+}
+
+function ensureRenderLoop() {
+  if (hostPaused || document.hidden) {
+    stopRenderLoop();
+    return;
+  }
+  if (rafId) return;
+  state.lastFrameTs = 0;
+  rafId = requestAnimationFrame(renderCanvas);
+}
+
 function renderCanvas(ts) {
+  rafId = 0;
+  if (hostPaused || document.hidden) return;
+  const activeAnim = Boolean(state.simRunning || state.circuitActive);
+  // Throttle ambient idle scenes to ~15fps while keeping full 60fps during simulation/active circuit
+  if (!activeAnim && !dirtyFrame && lastDrawTs && ts - lastDrawTs < 66) {
+    rafId = requestAnimationFrame(renderCanvas);
+    return;
+  }
+  dirtyFrame = false;
+  lastDrawTs = ts;
+
   const dt = Math.min(0.05, (ts - (state.lastFrameTs || ts)) / 1000);
   state.lastFrameTs = ts;
   state.animTime += dt;
@@ -111,7 +148,7 @@ function renderCanvas(ts) {
   if (state.simRunning && elapsed >= state.simDuration) {
     simCtrl.finishSimulation();
   }
-  requestAnimationFrame(renderCanvas);
+  rafId = requestAnimationFrame(renderCanvas);
 }
 
 function loadNextRound() {
@@ -145,6 +182,7 @@ function loadNextRound() {
   setFeedback('Tune your controls on the right, then press RUN (Space) to test!');
   renderRailUi();
   updateStatsBar();
+  markDirtyAndEnsureLoop();
   if (state.ctx?.readAloud) void sdk.speak(state.round.spokenPrompt);
 }
 
@@ -215,11 +253,13 @@ els.railControls.addEventListener('click', (e) => {
     return;
   }
   renderRailUi();
+  markDirtyAndEnsureLoop();
 });
 
 els.railControls.addEventListener('change', (e) => {
   if (e.target.id === 'selC0') state.ruleDraft.c0Choice = e.target.value;
   if (e.target.id === 'selC1') state.ruleDraft.c1Choice = e.target.value;
+  markDirtyAndEnsureLoop();
 });
 
 window.addEventListener('keydown', (e) => {
@@ -251,11 +291,29 @@ async function boot() {
   });
 
   sdk.onThemeChange((update) => {
-    if (update?.visualTheme) state.visualTheme = update.visualTheme;
+    if (update?.visualTheme) {
+      state.visualTheme = update.visualTheme;
+      markDirtyAndEnsureLoop();
+    }
+  });
+  sdk.onPauseChange((isPaused) => {
+    hostPaused = Boolean(isPaused);
+    if (hostPaused) {
+      stopRenderLoop();
+    } else {
+      markDirtyAndEnsureLoop();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopRenderLoop();
+    } else {
+      markDirtyAndEnsureLoop();
+    }
   });
 
   loadNextRound();
-  requestAnimationFrame(renderCanvas);
+  ensureRenderLoop();
 }
 
 void boot();

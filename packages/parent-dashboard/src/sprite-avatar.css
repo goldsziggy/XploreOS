@@ -23,12 +23,13 @@
   border-radius: 0 !important;
   pointer-events: none;
   display: block;
-  will-change: transform;
   transform: translate3d(0%, 0%, 0);
 }
 
+/* Pause continuous idle looping on Parent Gateway so mobile/tablet browsers stay at 0% idle GPU;
+   interactive talk, wave, cheer, think, walk, and hover-to-wave animations remain active. */
 .xplore-sprite-avatar--idle .xplore-sprite-avatar-sheet {
-  animation: xplore-sprite-row-0 800ms steps(4, end) infinite;
+  animation: none;
 }
 
 .xplore-sprite-avatar--talk .xplore-sprite-avatar-sheet {

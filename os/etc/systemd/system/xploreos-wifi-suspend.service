@@ -1,0 +1,11 @@
+[Unit]
+Description=XploreOS Pre-Suspend Broadcom brcmfmac Clean Teardown
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/bash -c 'if [ -d /sys/module/brcmfmac ]; then touch /run/xploreos-brcmfmac-suspended && modprobe -r brcmfmac || true; fi'
+
+[Install]
+WantedBy=sleep.target

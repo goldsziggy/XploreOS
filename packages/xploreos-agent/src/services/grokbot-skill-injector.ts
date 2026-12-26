@@ -563,6 +563,7 @@ export class GrokbotSkillInjector {
   private readonly recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
 
   private cachedManifest: SkillPackManifest | null = null;
+  private cachedConfig: CompassAiConfig | null = null;
 
   constructor(deps: GrokbotSkillInjectorDeps) {
     this.sqlite = deps.sqlite;
@@ -688,14 +689,25 @@ export class GrokbotSkillInjector {
     };
   }
 
+  private cloneConfig(cfg: CompassAiConfig): CompassAiConfig {
+    return {
+      ...cfg,
+      enabledSkillModules: [...cfg.enabledSkillModules],
+      customFamilyRules: [...cfg.customFamilyRules],
+    };
+  }
+
   getConfig(): CompassAiConfig {
+    if (this.cachedConfig) {
+      return this.cloneConfig(this.cachedConfig);
+    }
     this.ensureDefaultRow();
     const row = this.sqlite
       .prepare('SELECT * FROM compass_ai_config WHERE id = ?')
       .get('default') as CompassConfigRow | undefined;
 
     if (!row) {
-      return { ...DEFAULT_COMPASS_AI_CONFIG };
+      return this.cloneConfig(DEFAULT_COMPASS_AI_CONFIG);
     }
 
     const rawEnabled = safeParseStringArray(row.enabled_skill_modules_json, [
@@ -704,7 +716,7 @@ export class GrokbotSkillInjector {
     const enabledSkillModules = normalizeEnabledSkillModules(rawEnabled);
     const customFamilyRules = safeParseStringArray(row.custom_family_rules_json, []);
 
-    return CompassAiConfigSchema.parse({
+    const parsed = CompassAiConfigSchema.parse({
       activeBotId: row.active_bot_id,
       botName: row.bot_name || COMPASS_DEFAULT_ALIAS,
       displayAlias: row.display_alias || COMPASS_DEFAULT_ALIAS,
@@ -718,6 +730,8 @@ export class GrokbotSkillInjector {
       customFamilyRules,
       injectedAt: row.injected_at ?? null,
     });
+    this.cachedConfig = this.cloneConfig(parsed);
+    return parsed;
   }
 
   saveConfig(patch: Partial<CompassAiConfig>): CompassAiConfig {
@@ -783,6 +797,7 @@ export class GrokbotSkillInjector {
         Date.now()
       );
 
+    this.cachedConfig = this.cloneConfig(next);
     this.onConfigUpdated?.(next);
     return next;
   }

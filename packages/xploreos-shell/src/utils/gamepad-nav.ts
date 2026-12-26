@@ -84,7 +84,17 @@ export function installShellGamepadNav(opts?: {
     }
   };
 
+  const shouldPausePolling = () => {
+    if (typeof document === 'undefined') return false;
+    if (document.hidden) return true;
+    return document.activeElement?.tagName === 'IFRAME';
+  };
+
   const poll = () => {
+    if (shouldPausePolling()) {
+      rafId = null;
+      return;
+    }
     const pads = navigator.getGamepads();
     let anyConnected = false;
     const now = performance.now();
@@ -119,7 +129,7 @@ export function installShellGamepadNav(opts?: {
       if (justPressed(16)) dispatchSyntheticKey('F12');
     }
 
-    if (anyConnected) {
+    if (anyConnected && !shouldPausePolling()) {
       rafId = window.requestAnimationFrame(poll);
     } else {
       rafId = null;
@@ -129,9 +139,9 @@ export function installShellGamepadNav(opts?: {
   const syncLoop = () => {
     const connected = listBrowserGamepads();
     opts?.onChange?.(connected);
-    if (connected.length > 0 && rafId === null) {
+    if (connected.length > 0 && !shouldPausePolling() && rafId === null) {
       rafId = window.requestAnimationFrame(poll);
-    } else if (connected.length === 0 && rafId !== null) {
+    } else if ((connected.length === 0 || shouldPausePolling()) && rafId !== null) {
       window.cancelAnimationFrame(rafId);
       rafId = null;
     }
@@ -144,15 +154,24 @@ export function installShellGamepadNav(opts?: {
   const onDisconnected = () => {
     syncLoop();
   };
+  const onFocusOrVisibility = () => {
+    syncLoop();
+  };
 
   window.addEventListener('gamepadconnected', onConnected);
   window.addEventListener('gamepaddisconnected', onDisconnected);
+  window.addEventListener('focus', onFocusOrVisibility);
+  window.addEventListener('blur', onFocusOrVisibility);
+  document.addEventListener('visibilitychange', onFocusOrVisibility);
   // Check once on mount in case a USB/BT controller was already connected before page load
   syncLoop();
 
   return () => {
     window.removeEventListener('gamepadconnected', onConnected);
     window.removeEventListener('gamepaddisconnected', onDisconnected);
+    window.removeEventListener('focus', onFocusOrVisibility);
+    window.removeEventListener('blur', onFocusOrVisibility);
+    document.removeEventListener('visibilitychange', onFocusOrVisibility);
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
       rafId = null;

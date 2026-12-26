@@ -33,6 +33,10 @@ export function initDatabase(dbPath: string): InitializedDatabase {
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('synchronous = NORMAL');
   sqlite.pragma('journal_size_limit = 16777216');
+  sqlite.pragma('busy_timeout = 5000');
+  sqlite.pragma('temp_store = MEMORY');
+  sqlite.pragma('cache_size = -16000');
+  sqlite.pragma('mmap_size = 67108864');
   const db = drizzle(sqlite, { schema });
 
   sqlite.exec(`
@@ -179,8 +183,10 @@ export function initDatabase(dbPath: string): InitializedDatabase {
   sqlite.exec(`
     CREATE INDEX IF NOT EXISTS idx_coin_ledger_profile_created ON coin_ledger(profile_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_grokbot_messages_profile_thread ON grokbot_messages(profile_id, thread_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_grokbot_threads_profile_updated ON grokbot_threads(profile_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_mail_messages_profile_status ON mail_messages(profile_id, status, read_by_kid);
     CREATE INDEX IF NOT EXISTS idx_activity_sessions_profile_status ON activity_sessions(profile_id, status);
+    CREATE INDEX IF NOT EXISTS idx_activity_sessions_profile_slug ON activity_sessions(profile_id, app_slug, started_at DESC);
   `);
   ensureLearningSchema(sqlite);
   ensureHomeschoolSchema(sqlite);
@@ -241,57 +247,59 @@ export function initDatabase(dbPath: string): InitializedDatabase {
     // Ignore if checklist seeding encounters an unexpected legacy state
   }
 
-  for (const g of BUNDLED_STARTER_GAMES) {
-    db.insert(schema.apps)
+  sqlite.transaction(() => {
+    for (const g of BUNDLED_STARTER_GAMES) {
+      db.insert(schema.apps)
+        .values({
+          slug: g.slug,
+          title: g.title,
+          runner: g.runner,
+          economyTier: g.economyTier,
+          visible: g.visible,
+          earnCoinsPer15Min: g.earnCoinsPer15Min,
+          dailyEarnCap: g.dailyEarnCap,
+          unlockCostCoins: g.unlockCostCoins,
+          sessionBlockMinutes: g.sessionBlockMinutes,
+          manifestJson: JSON.stringify(g),
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+    syncBundledManifests(sqlite);
+
+    for (const c of DEFAULT_MAIL_CONTACTS) {
+      db.insert(schema.mailContacts)
+        .values({
+          id: c.id,
+          displayName: c.displayName,
+          emailAddress: c.emailAddress.toLowerCase(),
+          avatarUrl: c.avatarUrl,
+          alwaysReviewInbound: c.alwaysReviewInbound,
+          alwaysReviewOutbound: c.alwaysReviewOutbound,
+          maxOutboundPerHour: c.maxOutboundPerHour,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+
+    db.insert(schema.mailMessages)
+      .values({ ...WELCOME_QUEST_POSTCARD, createdAt: new Date() })
+      .onConflictDoNothing()
+      .run();
+
+    db.insert(schema.systemPolicies)
       .values({
-        slug: g.slug,
-        title: g.title,
-        runner: g.runner,
-        economyTier: g.economyTier,
-        visible: g.visible,
-        earnCoinsPer15Min: g.earnCoinsPer15Min,
-        dailyEarnCap: g.dailyEarnCap,
-        unlockCostCoins: g.unlockCostCoins,
-        sessionBlockMinutes: g.sessionBlockMinutes,
-        manifestJson: JSON.stringify(g),
+        id: 1,
+        bedtimeStart: DEFAULT_SYSTEM_POLICIES.bedtimeStart,
+        bedtimeEnd: DEFAULT_SYSTEM_POLICIES.bedtimeEnd,
+        maxVolumePercent: DEFAULT_SYSTEM_POLICIES.maxVolumePercent,
+        dailyScreenLimitMinutes: DEFAULT_SYSTEM_POLICIES.dailyScreenLimitMinutes,
+        macKeyboardMode: DEFAULT_SYSTEM_POLICIES.macKeyboardMode,
+        updatedAt: new Date(),
       })
       .onConflictDoNothing()
       .run();
-  }
-  syncBundledManifests(sqlite);
-
-  for (const c of DEFAULT_MAIL_CONTACTS) {
-    db.insert(schema.mailContacts)
-      .values({
-        id: c.id,
-        displayName: c.displayName,
-        emailAddress: c.emailAddress.toLowerCase(),
-        avatarUrl: c.avatarUrl,
-        alwaysReviewInbound: c.alwaysReviewInbound,
-        alwaysReviewOutbound: c.alwaysReviewOutbound,
-        maxOutboundPerHour: c.maxOutboundPerHour,
-      })
-      .onConflictDoNothing()
-      .run();
-  }
-
-  db.insert(schema.mailMessages)
-    .values({ ...WELCOME_QUEST_POSTCARD, createdAt: new Date() })
-    .onConflictDoNothing()
-    .run();
-
-  db.insert(schema.systemPolicies)
-    .values({
-      id: 1,
-      bedtimeStart: DEFAULT_SYSTEM_POLICIES.bedtimeStart,
-      bedtimeEnd: DEFAULT_SYSTEM_POLICIES.bedtimeEnd,
-      maxVolumePercent: DEFAULT_SYSTEM_POLICIES.maxVolumePercent,
-      dailyScreenLimitMinutes: DEFAULT_SYSTEM_POLICIES.dailyScreenLimitMinutes,
-      macKeyboardMode: DEFAULT_SYSTEM_POLICIES.macKeyboardMode,
-      updatedAt: new Date(),
-    })
-    .onConflictDoNothing()
-    .run();
+  })();
 
   return { sqlite, db, screenTime, rewardStore };
 }

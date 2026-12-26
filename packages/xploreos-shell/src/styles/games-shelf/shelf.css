@@ -608,7 +608,6 @@
   text-align: left;
   color: var(--xplore-text-primary);
   transition: transform 110ms ease, border-color 110ms ease;
-  will-change: transform;
 }
 
 [data-visual-theme='toybox'] .xgl-poster-card {

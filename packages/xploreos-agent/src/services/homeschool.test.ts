@@ -254,3 +254,43 @@ test('records roll up subject time, rounds, checklist items, and approved work',
   assert.equal(empty.subjects.length, 0);
   sqlite.close();
 });
+
+test('steady-state loadChecklist performs zero SQLite writes on an already-materialized day', () => {
+  const sqlite = openDb();
+  const pay = payWith(sqlite, now);
+  saveWeekdayTemplate(sqlite, 'child-a', weekday, 10, [
+    { kind: 'app_goal', title: 'Millstone Math 10 min', subject: 'math', coins: 5, appSlug: 'greenhollow', targetMinutes: 10 },
+    { kind: 'offline', title: 'Read aloud', subject: 'reading', coins: 5 },
+  ]);
+
+  let writeCount = 0;
+  const countingDb = {
+    exec(sql: string) {
+      writeCount += 1;
+      return sqlite.exec(sql);
+    },
+    prepare(sql: string) {
+      const stmt = sqlite.prepare(sql);
+      return {
+        all: (...args: unknown[]) => stmt.all(...args),
+        get: (...args: unknown[]) => stmt.get(...args),
+        run: (...args: unknown[]) => {
+          writeCount += 1;
+          return stmt.run(...args);
+        },
+      };
+    },
+  };
+
+  // First load materializes the day
+  const first = loadChecklist(countingDb, 'child-a', day, { now, pay });
+  assert.ok(!('error' in first));
+  assert.ok(writeCount > 0);
+
+  // Second steady-state read with unchanged progress performs zero writes
+  writeCount = 0;
+  const second = loadChecklist(countingDb, 'child-a', day, { now, pay });
+  assert.ok(!('error' in second));
+  assert.equal(writeCount, 0, `Expected 0 writes on steady-state checklist read, got ${writeCount}`);
+  sqlite.close();
+});

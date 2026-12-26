@@ -8,7 +8,6 @@ import {
 } from '@xploreos/shared';
 import './styles/auth-keypad.css';
 import './styles/gateway.css';
-import './styles/today-school-v09.css';
 import {
   DEFAULT_DEVICE_CONTROLS,
   DEFAULT_GROKBOT_SESSION,

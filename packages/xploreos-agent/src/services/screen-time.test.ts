@@ -113,3 +113,46 @@ test('ScreenTimeStore.ping stops accruing past 0 remaining and grant clears hist
   assert.equal(bedtimeGrant.status.remainingMinutes, 75);
   db.close();
 });
+
+test('ScreenTimeStore.ping skips redundant status queries when no whole minute accrued', () => {
+  const db = new Database(':memory:');
+  db.exec(`
+    CREATE TABLE profiles (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      daily_limit_minutes INTEGER NOT NULL DEFAULT 90
+    );
+    INSERT INTO profiles (id, kind, daily_limit_minutes) VALUES ('child-1', 'child', 90);
+  `);
+  let prepareCount = 0;
+  const spyDb = {
+    exec: (sql: string) => db.exec(sql),
+    prepare: (sql: string) => {
+      prepareCount += 1;
+      return db.prepare(sql);
+    },
+  };
+  const store = new ScreenTimeStore(spyDb);
+  store.ensureSchema();
+
+  const t0 = new Date(2026, 11, 20, 14, 0, 0);
+  // First ping initializes lastPingMs (no minute accrued -> single status() pass = 3 SELECTs)
+  prepareCount = 0;
+  const s0 = store.ping('child-1', true, bedtimeStart, bedtimeEnd, t0);
+  assert.equal(s0.usedAwakeMinutes, 0);
+  assert.equal(prepareCount, 3);
+
+  // +30s sub-minute ping -> still no whole minute accrued -> still 3 SELECTs
+  prepareCount = 0;
+  const s1 = store.ping('child-1', true, bedtimeStart, bedtimeEnd, new Date(t0.getTime() + 30_000));
+  assert.equal(s1.usedAwakeMinutes, 0);
+  assert.equal(prepareCount, 3);
+
+  // +35s -> crosses 60s -> writes 1 minute and refreshes status
+  prepareCount = 0;
+  const s2 = store.ping('child-1', true, bedtimeStart, bedtimeEnd, new Date(t0.getTime() + 65_000));
+  assert.equal(s2.usedAwakeMinutes, 1);
+  assert.equal(s2.remainingMinutes, 89);
+  assert.equal(prepareCount, 7);
+  db.close();
+});

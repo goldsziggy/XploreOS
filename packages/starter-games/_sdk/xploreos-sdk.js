@@ -6,7 +6,7 @@
  */
 
 import { installMacKeymap } from './shortcuts.js';
-import { applyAudioSettings, createAudioBridge, outputGain, speak } from './src/audio-tts.js';
+import { applyAudioSettings, createAudioBridge, outputGain, speak, suspendAudioCtx } from './src/audio-tts.js';
 import {
   demoContext,
   getConnectedGamepads,
@@ -26,10 +26,12 @@ export function installSdk() {
   const themeListeners = new Set();
   const dictationListeners = new Set();
   const macKeyListeners = new Set();
+  const pauseListeners = new Set();
   const pendingState = { job: null };
   let currentTheme = 'explorers';
   let currentVisualTheme = 'xplore';
   let macKeyboardMode = true;
+  let hostPaused = false;
   const alone = typeof window !== 'undefined' ? window.parent === window : true;
 
   if (typeof document !== 'undefined') {
@@ -86,6 +88,22 @@ export function installSdk() {
         };
         if (!job) finish(null);
         else economy.report(job.round, true).then(finish);
+        return;
+      }
+      if (data.type === 'XPLOREOS_PAUSE') {
+        const nextPaused = Boolean(data.paused);
+        if (nextPaused !== hostPaused) {
+          hostPaused = nextPaused;
+          if (hostPaused) {
+            suspendAudioCtx();
+          }
+          for (const fn of pauseListeners) {
+            try { fn(hostPaused); } catch {}
+          }
+          if (typeof CustomEvent === 'function') {
+            window.dispatchEvent(new CustomEvent('xploreos:pause', { detail: { paused: hostPaused } }));
+          }
+        }
         return;
       }
       if (data.type === 'XPLOREOS_AUDIO') {
@@ -156,6 +174,12 @@ export function installSdk() {
     return context;
   }
 
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) suspendAudioCtx();
+    });
+  }
+
   installGameGamepadBridge();
 
   const api = {
@@ -181,6 +205,12 @@ export function installSdk() {
       macKeyListeners.add(listener);
       return () => macKeyListeners.delete(listener);
     },
+    onPauseChange(listener) {
+      if (typeof listener !== 'function') return () => {};
+      pauseListeners.add(listener);
+      return () => pauseListeners.delete(listener);
+    },
+    isPaused: () => hostPaused,
     isMacKeyboardMode: () => macKeyboardMode,
     getConnectedGamepads,
     gameSlug,

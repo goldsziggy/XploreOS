@@ -189,6 +189,7 @@ export function ensureHomeschoolSchema(sqlite: SqlDb): void {
       decided_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS work_submission_profile ON work_submission(profile_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS work_submission_profile_day ON work_submission(profile_id, day);
   `);
 
   // Safe idempotent column migration for existing databases
@@ -272,6 +273,18 @@ export function saveWeekdayTemplate(
        ON CONFLICT(profile_id, weekday) DO UPDATE SET bonus_coins = excluded.bonus_coins`
     )
     .run(profileId, weekday, bonus);
+  // Invalidate any uncustomized, untouched materialized days for this weekday so the next read rebuilds from template
+  const uncustomizedDays = sqlite
+    .prepare('SELECT day FROM checklist_day WHERE profile_id = ? AND customized = 0')
+    .all(profileId) as Array<{ day: string }>;
+  for (const row of uncustomizedDays) {
+    if (dayBounds(row.day)?.weekday !== weekday) continue;
+    const existingItems = dayItems(sqlite, profileId, row.day);
+    if (existingItems.every((it) => it.status === 'open')) {
+      sqlite.prepare('DELETE FROM checklist_day_item WHERE profile_id = ? AND day = ?').run(profileId, row.day);
+      sqlite.prepare('DELETE FROM checklist_day WHERE profile_id = ? AND day = ?').run(profileId, row.day);
+    }
+  }
   return { ok: true, weekday, bonusCoins: bonus, items: cleaned.items };
 }
 
@@ -741,14 +754,10 @@ function recordsCsv(
 
 function materialize(sqlite: SqlDb, profileId: string, bounds: DayBounds, now: number): void {
   const header = dayHeader(sqlite, profileId, bounds.day);
-  const items = dayItems(sqlite, profileId, bounds.day);
-  const untouched = !header || (!header.customized && items.every((item) => item.status === 'open'));
-  if (header && !untouched) return;
-  if (header) sqlite.prepare('DELETE FROM checklist_day_item WHERE profile_id = ? AND day = ?').run(profileId, bounds.day);
+  if (header) return;
   const bonusRow = sqlite
     .prepare('SELECT bonus_coins FROM checklist_weekday_bonus WHERE profile_id = ? AND weekday = ?')
     .get(profileId, bounds.weekday) as { bonus_coins: number } | undefined;
-  ensureDayRow(sqlite, profileId, bounds, bonusRow?.bonus_coins ?? 0, 0);
   const templates = sqlite
     .prepare('SELECT * FROM checklist_template WHERE profile_id = ? AND weekday = ? ORDER BY sort_order, title')
     .all(profileId, bounds.weekday) as Array<Record<string, unknown>>;
@@ -757,25 +766,33 @@ function materialize(sqlite: SqlDb, profileId: string, bounds: DayBounds, now: n
       (id, profile_id, day, template_id, sort_order, kind, title, subject, coins, app_slug, skill_id, target_minutes, target_count, tool, status, progress_minutes, progress_count, coins_awarded, submission_id, parent_note, sticker_id, announce, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 0, 0, 0, NULL, NULL, NULL, NULL, ?)`
   );
-  templates.forEach((row, index) => {
-    insert.run(
-      crypto.randomUUID(),
-      profileId,
-      bounds.day,
-      row.id,
-      index,
-      row.kind,
-      row.title,
-      row.subject,
-      row.coins,
-      row.app_slug ?? null,
-      row.skill_id ?? null,
-      row.target_minutes ?? null,
-      row.target_count ?? null,
-      row.tool ?? null,
-      now
-    );
-  });
+  sqlite.exec('SAVEPOINT xplore_materialize');
+  try {
+    ensureDayRow(sqlite, profileId, bounds, bonusRow?.bonus_coins ?? 0, 0);
+    templates.forEach((row, index) => {
+      insert.run(
+        crypto.randomUUID(),
+        profileId,
+        bounds.day,
+        row.id,
+        index,
+        row.kind,
+        row.title,
+        row.subject,
+        row.coins,
+        row.app_slug ?? null,
+        row.skill_id ?? null,
+        row.target_minutes ?? null,
+        row.target_count ?? null,
+        row.tool ?? null,
+        now
+      );
+    });
+    sqlite.exec('RELEASE SAVEPOINT xplore_materialize');
+  } catch (err) {
+    sqlite.exec('ROLLBACK TO SAVEPOINT xplore_materialize; RELEASE SAVEPOINT xplore_materialize');
+    throw err;
+  }
 }
 
 function syncAppGoals(sqlite: SqlDb, profileId: string, bounds: DayBounds, options: HomeschoolOptions): void {
@@ -785,9 +802,11 @@ function syncAppGoals(sqlite: SqlDb, profileId: string, bounds: DayBounds, optio
     const progress = measure(sqlite, profileId, bounds, item);
     const met = progress.minutes >= (item.target_minutes ?? 0) && progress.count >= (item.target_count ?? (item.target_minutes ? 0 : 1));
     if (!met) {
-      sqlite
-        .prepare('UPDATE checklist_day_item SET progress_minutes = ?, progress_count = ?, updated_at = ? WHERE id = ?')
-        .run(progress.minutes, progress.count, now, item.id);
+      if (progress.minutes !== item.progress_minutes || progress.count !== item.progress_count) {
+        sqlite
+          .prepare('UPDATE checklist_day_item SET progress_minutes = ?, progress_count = ?, updated_at = ? WHERE id = ?')
+          .run(progress.minutes, progress.count, now, item.id);
+      }
       continue;
     }
     const changed = sqlite
@@ -812,20 +831,34 @@ function measure(
   let minutes = 0;
   let count = 0;
   let eventMinutes = 0;
+  const startSec = Math.floor(bounds.start / 1000);
+  const endSec = Math.floor(bounds.end / 1000);
   if (item.app_slug) {
     for (const session of safeAll<{ active_minutes: number; started_at: number }>(
       sqlite,
-      'SELECT active_minutes, started_at FROM activity_sessions WHERE profile_id = ? AND app_slug = ?',
+      `SELECT active_minutes, started_at FROM activity_sessions
+       WHERE profile_id = ? AND app_slug = ?
+         AND ((started_at >= ? AND started_at < ?) OR (started_at >= ? AND started_at < ?))`,
       profileId,
-      item.app_slug
+      item.app_slug,
+      bounds.start,
+      bounds.end,
+      startSec,
+      endSec
     )) {
       if (inRange(session.started_at, bounds.start, bounds.end)) minutes += Number(session.active_minutes) || 0;
     }
     for (const event of safeAll<{ payload_json: string; at: number; kind: string }>(
       sqlite,
-      `SELECT payload_json, at, kind FROM learning_event WHERE profile_id = ? AND game_slug = ?`,
+      `SELECT payload_json, at, kind FROM learning_event
+       WHERE profile_id = ? AND game_slug = ?
+         AND ((at >= ? AND at < ?) OR (at >= ? AND at < ?))`,
       profileId,
-      item.app_slug
+      item.app_slug,
+      bounds.start,
+      bounds.end,
+      startSec,
+      endSec
     )) {
       if (!inRange(event.at, bounds.start, bounds.end)) continue;
       if (event.kind === 'round' && !item.skill_id) count += 1;
@@ -839,11 +872,29 @@ function measure(
     if (minutes === 0) minutes = eventMinutes;
   }
   if (item.skill_id === 'verse' || item.skill_id === 'bible.verse') {
-    count = safeAll<{ created_at: number }>(sqlite, 'SELECT created_at FROM verse_recital WHERE profile_id = ?', profileId).filter((row) =>
-      inRange(row.created_at, bounds.start, bounds.end)
-    ).length;
+    count = safeAll<{ created_at: number }>(
+      sqlite,
+      `SELECT created_at FROM verse_recital
+       WHERE profile_id = ?
+         AND ((created_at >= ? AND created_at < ?) OR (created_at >= ? AND created_at < ?))`,
+      profileId,
+      bounds.start,
+      bounds.end,
+      startSec,
+      endSec
+    ).filter((row) => inRange(row.created_at, bounds.start, bounds.end)).length;
   } else if (item.skill_id) {
-    count = safeAll<{ skill_id: string; at: number }>(sqlite, 'SELECT skill_id, at FROM attempt_log WHERE profile_id = ?', profileId).filter(
+    count = safeAll<{ skill_id: string; at: number }>(
+      sqlite,
+      `SELECT skill_id, at FROM attempt_log
+       WHERE profile_id = ?
+         AND ((at >= ? AND at < ?) OR (at >= ? AND at < ?))`,
+      profileId,
+      bounds.start,
+      bounds.end,
+      startSec,
+      endSec
+    ).filter(
       (row) => inRange(row.at, bounds.start, bounds.end) && (row.skill_id === item.skill_id || row.skill_id.startsWith(`${item.skill_id}.`))
     ).length;
   }
@@ -909,23 +960,31 @@ function takeAnnouncements(sqlite: SqlDb, profileId: string, day: string): Guide
     cues.push({ lineId: header.bonus_announce as HomeschoolLineId });
     sqlite.prepare('UPDATE checklist_day SET bonus_announce = NULL WHERE profile_id = ? AND day = ?').run(profileId, day);
   }
+  let hadItemAnnounce = false;
   for (const item of dayItems(sqlite, profileId, day)) {
     if (!item.announce) continue;
+    hadItemAnnounce = true;
     cues.push({
       lineId: item.announce as HomeschoolLineId,
       itemId: item.id,
       note: item.announce === LINE.sentBack ? item.parent_note ?? undefined : undefined,
     });
   }
-  sqlite.prepare(`UPDATE checklist_day_item SET announce = NULL WHERE profile_id = ? AND day = ? AND announce IS NOT NULL`).run(profileId, day);
+  if (hadItemAnnounce) {
+    sqlite.prepare(`UPDATE checklist_day_item SET announce = NULL WHERE profile_id = ? AND day = ? AND announce IS NOT NULL`).run(profileId, day);
+  }
+  let hadWorkAnnounce = false;
   for (const row of workForDay(sqlite, profileId, day)) {
     if (!row.announce || row.day_item_id) continue;
+    hadWorkAnnounce = true;
     cues.push({
       lineId: row.announce as HomeschoolLineId,
       note: row.announce === LINE.sentBack ? row.parent_note ?? undefined : undefined,
     });
   }
-  sqlite.prepare(`UPDATE work_submission SET announce = NULL WHERE profile_id = ? AND day = ? AND announce IS NOT NULL AND day_item_id IS NULL`).run(profileId, day);
+  if (hadWorkAnnounce) {
+    sqlite.prepare(`UPDATE work_submission SET announce = NULL WHERE profile_id = ? AND day = ? AND announce IS NOT NULL AND day_item_id IS NULL`).run(profileId, day);
+  }
   const seen = new Set<string>();
   return cues.filter((cue) => {
     const key = `${cue.lineId}:${cue.itemId ?? ''}:${cue.note ?? ''}`;

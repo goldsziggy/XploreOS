@@ -149,7 +149,6 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     listProfiles: () => listChildren(sqlite).map((c) => ({ id: c.id, displayName: c.displayName })),
     recordLog: (level, scope, message) => recordSystemLog(scope, level, message),
   });
-  await deskCloudSync.init();
 
   const staticMedia = createStaticMediaHelpers(config);
   let bridge!: XploreOsStateBridge;
@@ -165,7 +164,6 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
   const mailWorker = new MailWorker(async (rawMime) => {
     await mailHelpers.ingestInboundMime(rawMime);
   });
-  await mailWorker.start();
 
   const kidScreenTime = (profileId = sessionChildId) => {
     const policies = bridge.getPolicies();
@@ -329,7 +327,22 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     },
   });
   grokbotBridgeRef = grokbotBridge;
-  await grokbotBridge.init();
+
+  const systemControls = new SystemControlsService({
+    sqlite,
+    adminPort: config.adminPort,
+    getMaxVolumePercent: () => bridge.getPolicies().maxVolumePercent,
+  });
+  systemControlsRef = systemControls;
+
+  // Run independent async service initializers in parallel so :4000 binds faster on cold boot
+  const [, , , , adminSessionSecret] = await Promise.all([
+    deskCloudSync.init(),
+    mailWorker.start(),
+    grokbotBridge.init(),
+    systemControls.init(),
+    loadOrCreateSessionSecret(path.join(config.tlsDir, 'session.secret')),
+  ]);
 
   bindGrokbotProfile = (profileId: string) => {
     const child = getChild(sqlite, profileId);
@@ -363,14 +376,6 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     recordSystemLog,
   });
 
-  const systemControls = new SystemControlsService({
-    sqlite,
-    adminPort: config.adminPort,
-    getMaxVolumePercent: () => bridge.getPolicies().maxVolumePercent,
-  });
-  systemControlsRef = systemControls;
-  await systemControls.init();
-
   syncMacKeyboardForProfile = (profileId: string) => {
     const child = getChild(sqlite, profileId);
     const enabled = child?.macKeyboardMode ?? bridge.getPolicies().macKeyboardMode ?? true;
@@ -396,7 +401,7 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
   dictationServiceRef = dictationService;
   void dictationService.start();
 
-  // TLS & Admin session secret
+  // TLS certificate material (uses initialLanIp populated by systemControls.init())
   const initialLanIp = systemControls.getLanIp();
   const initialNetIps = collectLocalNetworkSanIps();
   let tlsMaterial: TlsMaterial = await loadOrCreateTls(config.tlsDir, [
@@ -404,7 +409,6 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     ...initialNetIps.allIps.map((ip) => `IP:${ip}`),
   ]);
   deviceTls = describeCertificate(tlsMaterial.cert);
-  const adminSessionSecret = await loadOrCreateSessionSecret(path.join(config.tlsDir, 'session.secret'));
   const configuredCorsOrigins = [
     ...(process.env.XPLOREOS_CORS_ORIGINS ?? '')
       .split(',')

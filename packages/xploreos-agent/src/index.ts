@@ -115,10 +115,12 @@ registerAdminCompassRoutes(adminServer, ctx);
 registerAdminMailRoutes(adminServer, ctx);
 registerAdminSystemRoutes(adminServer, ctx);
 
-// 4. Start Background Timers & Sync EmuBrowser Bundles
+// 4. Listen on Kid Loopback (:4000) First, Then Admin HTTPS (:8443) & Background Tasks
+await kidServer.listen({ host: '127.0.0.1', port: ctx.config.kidPort });
 const timers = startAgentBackgroundTimers(ctx);
 
-await ctx.emuBrowserService.syncInstalledBundles().catch((err) => {
+// Sync EmuBrowser bundles asynchronously so :4000 is immediately responsive on cold boot
+void ctx.emuBrowserService.syncInstalledBundles().catch((err) => {
   ctx.recordSystemLog(
     'emubrowser',
     'warn',
@@ -126,8 +128,7 @@ await ctx.emuBrowserService.syncInstalledBundles().catch((err) => {
   );
 });
 
-// 5. Listen & Wire Graceful Shutdown
-await kidServer.listen({ host: '127.0.0.1', port: ctx.config.kidPort });
+// 5. Bind Parent Control Plane (:8443) & Wire Graceful Shutdown
 adminServer.server.on('tlsClientError', (err: Error, tlsSocket: { remoteAddress?: string }) => {
   const peer = tlsSocket?.remoteAddress ?? 'unknown';
   ctx.recordSystemLog('tls', 'warn', `TLS handshake error from ${peer}: ${err.message}`);

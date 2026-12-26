@@ -1,14 +1,19 @@
 import { z } from 'zod';
+import {
+  WORKSHEET_CHALLENGE_MODES,
+  WORKSHEET_FIELD_KINDS,
+  WORKSHEET_FOLLOWUP_MODES,
+  WORKSHEET_GRADE_BANDS,
+  WORKSHEET_OCR_ENGINES,
+  WORKSHEET_ORIGINS,
+  WORKSHEET_SOURCE_TYPES,
+  WORKSHEET_STATUSES,
+  WORKSHEET_VISUAL_SCAFFOLD_CHOICES,
+} from './constants/worksheets.js';
 
-export const WORKSHEET_FIELD_KINDS = [
-  'number_box',
-  'carry_box',
-  'text_line',
-  'multiline_notes',
-  'choice_bubble',
-] as const;
+export * from './constants/worksheets.js';
+
 export const WorksheetFieldKindSchema = z.enum(WORKSHEET_FIELD_KINDS);
-export type WorksheetFieldKind = z.infer<typeof WorksheetFieldKindSchema>;
 
 export const WorksheetRectPctSchema = z.object({
   x: z.number().min(0).max(1),
@@ -38,84 +43,15 @@ export const WorksheetFieldSpecSchema = z.object({
 });
 export type WorksheetFieldSpec = z.infer<typeof WorksheetFieldSpecSchema>;
 
-export const WORKSHEET_GRADE_BANDS = ['K', '1', '2', '3', '4'] as const;
 export const WorksheetGradeBandSchema = z.enum(WORKSHEET_GRADE_BANDS);
-export type WorksheetGradeBand = z.infer<typeof WorksheetGradeBandSchema>;
-
-export const WORKSHEET_ORIGINS = [
-  'parent_assigned',
-  'subject_shelf',
-  'kid_practice',
-  'starter_oer',
-] as const;
 export const WorksheetOriginSchema = z.enum(WORKSHEET_ORIGINS);
-export type WorksheetOrigin = z.infer<typeof WorksheetOriginSchema>;
-
-export const WORKSHEET_SOURCE_TYPES = [
-  'camera_upload',
-  'pdf_upload',
-  'grokbot_generated',
-] as const;
 export const WorksheetSourceTypeSchema = z.enum(WORKSHEET_SOURCE_TYPES);
-export type WorksheetSourceType = z.infer<typeof WorksheetSourceTypeSchema>;
-
-export const WORKSHEET_CHALLENGE_MODES = [
-  'baseline',
-  'easier',
-  'same_challenge',
-  'harder',
-  'next_challenge',
-] as const;
 export const WorksheetChallengeModeSchema = z.enum(WORKSHEET_CHALLENGE_MODES);
-export type WorksheetChallengeMode = z.infer<typeof WorksheetChallengeModeSchema>;
-
-export const WORKSHEET_FOLLOWUP_MODES = ['easier', 'same_challenge', 'harder', 'next_challenge'] as const;
 export const WorksheetFollowUpModeSchema = z.enum(WORKSHEET_FOLLOWUP_MODES);
-export type WorksheetFollowUpMode = z.infer<typeof WorksheetFollowUpModeSchema>;
-
-export type CanonicalFollowUpMode = 'easier' | 'same_challenge' | 'harder';
-
-export function normalizeFollowUpMode(mode: unknown): CanonicalFollowUpMode {
-  if (mode === 'easier') return 'easier';
-  if (mode === 'same_challenge') return 'same_challenge';
-  return 'harder';
-}
-
-export const WORKSHEET_OCR_ENGINES = [
-  'tesseract_native',
-  'tesseract_wasm',
-  'pdf_acroform',
-  'fallback',
-] as const;
 export const WorksheetOcrEngineSchema = z.enum(WORKSHEET_OCR_ENGINES);
-export type WorksheetOcrEngine = z.infer<typeof WorksheetOcrEngineSchema>;
-
-export const WORKSHEET_STATUSES = [
-  'draft_confirm',
-  'saved_library',
-  'queued_tomorrow',
-  'assigned',
-  'in_progress',
-  'submitted',
-  'approved',
-] as const;
 export const WorksheetStatusSchema = z.enum(WORKSHEET_STATUSES);
-export type WorksheetStatus = z.infer<typeof WorksheetStatusSchema>;
-
-export const WORKSHEET_VISUAL_SCAFFOLD_CHOICES = [
-  'auto',
-  'ten_frame',
-  'number_line',
-  'base_ten',
-  'state_map',
-  'word_bank',
-] as const;
 export const WorksheetVisualScaffoldChoiceSchema = z.enum(WORKSHEET_VISUAL_SCAFFOLD_CHOICES);
-export type WorksheetVisualScaffoldChoice = z.infer<typeof WorksheetVisualScaffoldChoiceSchema>;
-
-export const WORKSHEET_LENGTH_CHOICES = [5, 10, 15] as const;
 export const WorksheetLengthChoiceSchema = z.union([z.literal(5), z.literal(10), z.literal(15)]);
-export type WorksheetLengthChoice = z.infer<typeof WorksheetLengthChoiceSchema>;
 
 export const WORKSHEET_SMART_SPARK_CATEGORIES = [
   'missed_items',

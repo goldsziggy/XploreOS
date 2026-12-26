@@ -113,4 +113,13 @@ describe('glass-capability low-spec detector & manual override', () => {
       /\[data-reduced-transparency='true'\]\s+\.xplore-sprite-avatar--idle\s+\.xplore-sprite-avatar-sheet\s*\{\s*animation:\s*none;\s*\}/
     );
   });
+
+  it('avoids full-viewport root CSS filter and mix-blend-mode readbacks in App.tsx and ShellOverlays.tsx', () => {
+    const dir = path.dirname(fileURLToPath(import.meta.url));
+    const appSrc = fs.readFileSync(path.resolve(dir, '../App.tsx'), 'utf8');
+    const overlaysSrc = fs.readFileSync(path.resolve(dir, '../components/ShellOverlays.tsx'), 'utf8');
+
+    assert.equal(/\bfilter\s*:/.test(appSrc), false, 'App.tsx must not apply a root viewport CSS filter');
+    assert.equal(/mixBlendMode/.test(overlaysSrc), false, 'ShellOverlays.tsx must not use mix-blend-mode');
+  });
 });

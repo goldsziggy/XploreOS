@@ -10,7 +10,6 @@ import { getToday } from '../services/curriculum-store.js';
 import { computeAllGameProgress } from '../services/game-packaging.js';
 import { readTodayChecklistSummary } from '../services/homeschool.js';
 import {
-  appAllowed,
   getChild,
   isChildId,
   listPickerProfiles,
@@ -84,7 +83,12 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
     const sessionChildId = ctx.getSessionChildId();
     const piggyBank = ctx.bridge.getPiggyBankStatus();
     const child = getChild(ctx.sqlite, sessionChildId);
-    const apps = ctx.bridge.listApps().filter((app) => app.visible && appAllowed(ctx.sqlite, sessionChildId, app.slug));
+    const allowedSlugs = child?.appsRestricted ? new Set(child.allowedAppSlugs) : null;
+    const apps = child
+      ? ctx.bridge
+          .listApps()
+          .filter((app) => app.visible && (!allowedSlugs || allowedSlugs.has(app.slug)))
+      : [];
     const policies = ctx.bridge.getPolicies();
     const screenTimeStatus = ctx.kidScreenTime();
     const gameProgress = computeAllGameProgress(
@@ -145,6 +149,13 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
         ? pubCfg.displayName
         : COMPASS_DEFAULT_ALIAS);
     const visualTheme = child?.visualTheme ?? DEFAULT_VISUAL_THEME;
+    let checklist: { done: number; total: number } = { done: 0, total: 0 };
+    try {
+      const summary = readTodayChecklistSummary(ctx.sqlite, sessionChildId);
+      checklist = { done: summary.done, total: summary.total };
+    } catch {
+      // Ignore if checklist schema is not yet populated
+    }
 
     return {
       ok: true,
@@ -161,6 +172,7 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
       balance: coins,
       freeExploreMode: policies.freeExploreMode,
       screenTime: st,
+      checklist,
       grokbot: {
         displayName,
         configured: pubCfg.hasCredentials,

@@ -239,6 +239,7 @@ function startNextWave(resetRun = false) {
 
   updateWindHud();
   updateStats();
+  ensureFrameLoop();
 }
 
 function stepPhysics() {
@@ -582,7 +583,30 @@ function drawArena() {
   }
 }
 
+let rafId = 0;
+let hostPaused = false;
+
+function stopFrameLoop() {
+  if (!rafId) return;
+  cancelAnimationFrame(rafId);
+  rafId = 0;
+}
+
+function ensureFrameLoop() {
+  if (paused || gameOver || hostPaused || document.hidden) {
+    stopFrameLoop();
+    if (!document.hidden && !hostPaused) drawArena();
+    return;
+  }
+  if (rafId) return;
+  lastTs = 0;
+  accum = 0;
+  rafId = requestAnimationFrame(frameLoop);
+}
+
 function frameLoop(ts) {
+  rafId = 0;
+  if (hostPaused || document.hidden) return;
   if (!lastTs) lastTs = ts;
   const elapsed = Math.min(0.1, (ts - lastTs) / 1000);
   lastTs = ts;
@@ -592,7 +616,9 @@ function frameLoop(ts) {
     accum -= FIXED_DT;
   }
   drawArena();
-  requestAnimationFrame(frameLoop);
+  if (!paused && !gameOver && !hostPaused && !document.hidden) {
+    rafId = requestAnimationFrame(frameLoop);
+  }
 }
 
 canvas.addEventListener('pointermove', (e) => {
@@ -615,6 +641,7 @@ window.addEventListener('keydown', (e) => {
       paused = !paused;
       sdk.sfx('press-detent');
       pauseBtn.textContent = paused ? '▶️ Resume' : '⏸ Pause';
+      ensureFrameLoop();
     }
   }
 });
@@ -637,12 +664,33 @@ pauseBtn.addEventListener('click', () => {
   paused = !paused;
   sdk.sfx('press-detent');
   pauseBtn.textContent = paused ? '▶️ Resume' : '⏸ Pause';
+  ensureFrameLoop();
+});
+
+sdk.onPauseChange((isPaused) => {
+  hostPaused = Boolean(isPaused);
+  if (hostPaused) {
+    stopFrameLoop();
+  } else {
+    ensureFrameLoop();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopFrameLoop();
+  } else {
+    ensureFrameLoop();
+  }
 });
 
 async function boot() {
   ctx = await sdk.ready();
   applyCanvasPalette(ctx.visualTheme);
-  sdk.onThemeChange((update) => applyCanvasPalette(update.visualTheme));
+  sdk.onThemeChange((update) => {
+    applyCanvasPalette(update.visualTheme);
+    if (!rafId && !document.hidden) drawArena();
+  });
 
   director = new DifficultyDirector({ slug: 'pie-patrol', sdk });
   await director.hydrate(ctx, 'logic');
@@ -660,7 +708,7 @@ async function boot() {
   });
 
   startNextWave(true);
-  requestAnimationFrame(frameLoop);
+  ensureFrameLoop();
 }
 
 void boot();

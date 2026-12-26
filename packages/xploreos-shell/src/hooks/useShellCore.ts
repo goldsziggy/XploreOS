@@ -49,7 +49,6 @@ import type {
   EducationCenterMenuCommand,
   EducationCenterNavState,
 } from '../apps/EducationCenter';
-import type { GrokbotStreamUpdate } from '../apps/GrokbotPal';
 import { useCapabilities, useTransport } from '../context/TransportContext';
 import {
   AGENT_HTTP,
@@ -77,7 +76,9 @@ import { installShellMacKeymap } from '../utils/mac-keymap';
 import { uiSfx } from '../utils/sound-fx';
 import {
   collectBrowserGlassSignals,
+  getCachedWebGlRenderer,
   isLowSpecForGlass,
+  probeWebGlRendererOnce,
   readStoredGlassBlurMode,
   writeStoredGlassBlurMode,
   type GlassBlurMode,
@@ -179,13 +180,21 @@ export function useShellCore() {
   const macKeyboardModeRef = useRef<boolean>(macKeyboardMode);
   macKeyboardModeRef.current = macKeyboardMode;
   const [glassBlurMode, setGlassBlurMode] = useState<GlassBlurMode>(() => readStoredGlassBlurMode());
+  const [webglRenderer, setWebglRenderer] = useState<string | null>(() => getCachedWebGlRenderer());
   const handleChangeGlassBlurMode = useCallback((next: GlassBlurMode) => {
     setGlassBlurMode(next);
     writeStoredGlassBlurMode(next);
   }, []);
   const autoLowSpecGlass = useMemo(
-    () => isLowSpecForGlass(collectBrowserGlassSignals(telemetrySnapshot)),
+    () =>
+      isLowSpecForGlass(
+        collectBrowserGlassSignals(telemetrySnapshot, {
+          allowWebGlProbe: false,
+          rendererOverride: webglRenderer,
+        })
+      ),
     [
+      webglRenderer,
       telemetrySnapshot?.cpuModel,
       telemetrySnapshot?.memoryTotalMb,
       telemetrySnapshot?.displayScale,
@@ -193,6 +202,34 @@ export function useShellCore() {
       telemetrySnapshot?.thermal?.cpuTempC,
     ]
   );
+  useEffect(() => {
+    if (glassBlurMode !== 'auto' || autoLowSpecGlass || webglRenderer !== null) return;
+    let cancelled = false;
+    const runProbe = () => {
+      if (cancelled) return;
+      setWebglRenderer(probeWebGlRendererOnce());
+    };
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          })
+        : null;
+    if (!win) return;
+    if (typeof win.requestIdleCallback === 'function') {
+      const idleId = win.requestIdleCallback(runProbe, { timeout: 1200 });
+      return () => {
+        cancelled = true;
+        win.cancelIdleCallback?.(idleId);
+      };
+    }
+    const timer = win.setTimeout(runProbe, 600);
+    return () => {
+      cancelled = true;
+      win.clearTimeout(timer);
+    };
+  }, [glassBlurMode, autoLowSpecGlass, webglRenderer]);
   const reducedTransparency =
     glassBlurMode === 'off' ? true : glassBlurMode === 'on' ? false : autoLowSpecGlass;
 
@@ -205,7 +242,6 @@ export function useShellCore() {
   const [aiConfig, setAiConfig] = useState<CompassAiConfig | null>(null);
   const [grokbotDisplayName, setGrokbotDisplayName] = useState<string>('Compass');
   const [grokbotRefreshNonce, setGrokbotRefreshNonce] = useState<number>(0);
-  const [grokbotStreamUpdate, setGrokbotStreamUpdate] = useState<GrokbotStreamUpdate | null>(null);
   const aiDisplayName = aiConfig?.displayAlias?.trim() || grokbotDisplayName?.trim() || 'Compass';
 
   // Apps Launcher, Games & Writer Title
@@ -1428,7 +1464,7 @@ export function useShellCore() {
     openOrFocus,
     toggleWindowFullscreen,
     minimizeWindow,
-    closeWindow: rawCloseWindow,
+    closeWindow,
     zIndexFor,
     handleWindowSnapOrMaximize,
     vpW,
@@ -1533,8 +1569,6 @@ export function useShellCore() {
     setGrokbotDisplayName,
     grokbotRefreshNonce,
     setGrokbotRefreshNonce,
-    grokbotStreamUpdate,
-    setGrokbotStreamUpdate,
     aiDisplayName,
     appsFilter,
     setAppsFilter,

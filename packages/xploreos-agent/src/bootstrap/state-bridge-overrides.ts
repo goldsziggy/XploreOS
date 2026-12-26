@@ -177,20 +177,27 @@ export function createOverridesAndControlsBridgePart(
 
     broadcastShellEvent(event: ShellWsEvent) {
       const payload = JSON.stringify(event);
-      for (const client of wsClients) {
+      const MAX_WS_BUFFERED_BYTES = 512 * 1024;
+      const safeSend = (pool: Set<WsClientLike>, client: WsClientLike): void => {
+        if (typeof client.readyState === 'number' && client.readyState !== 1) {
+          if (client.readyState >= 2) pool.delete(client);
+          return;
+        }
+        if (typeof client.bufferedAmount === 'number' && client.bufferedAmount > MAX_WS_BUFFERED_BYTES) {
+          return;
+        }
         try {
           client.send(payload);
         } catch {
-          wsClients.delete(client);
+          pool.delete(client);
         }
+      };
+      for (const client of wsClients) {
+        safeSend(wsClients, client);
       }
       if (ADMIN_MIRRORED_WS_EVENTS.has(event.type)) {
         for (const client of adminWsClients) {
-          try {
-            client.send(payload);
-          } catch {
-            adminWsClients.delete(client);
-          }
+          safeSend(adminWsClients, client);
         }
       }
     },

@@ -54,7 +54,7 @@ RUN set -eu; \
     for optional_pkg in \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
-      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc \
+      bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp \
       libheif libheif-tools poppler-utils \
       cups cups-filters cups-filters-driverless cups-browsed gutenprint-cups hplip printer-driver-brlaser ipp-usb avahi avahi-tools \
       libXScrnSaver libsecret-tools squashfs-tools; do \
@@ -168,6 +168,7 @@ COPY os/etc/mbpfan.conf /etc/mbpfan.conf
 COPY os/etc/udev/rules.d/71-xploreos-gamepads.rules /etc/udev/rules.d/71-xploreos-gamepads.rules
 COPY os/etc/bluetooth/main.conf /etc/bluetooth/main.conf
 COPY os/etc/sysctl.d/90-xploreos-net.conf /etc/sysctl.d/90-xploreos-net.conf
+COPY os/etc/sysctl.d/90-xploreos-vm.conf /etc/sysctl.d/90-xploreos-vm.conf
 COPY os/etc/UPower/UPower.conf /etc/UPower/UPower.conf
 COPY os/etc/greetd/config.toml /etc/greetd/config.toml
 COPY os/etc/pam.d/greetd-greeter /etc/pam.d/greetd-greeter
@@ -182,6 +183,7 @@ COPY os/etc/tmpfiles.d/xploreos.conf /usr/lib/tmpfiles.d/xploreos.conf
 COPY os/etc/systemd/system/xploreos-acpi.service /etc/systemd/system/xploreos-acpi.service
 COPY os/etc/systemd/system/xploreos-prochot-guard.service /etc/systemd/system/xploreos-prochot-guard.service
 COPY os/etc/systemd/system/xploreos-prochot-resume.service /etc/systemd/system/xploreos-prochot-resume.service
+COPY os/etc/systemd/system/xploreos-wifi-suspend.service /etc/systemd/system/xploreos-wifi-suspend.service
 COPY os/etc/systemd/system/xploreos-fand.service /etc/systemd/system/xploreos-fand.service
 COPY os/etc/systemd/system/xploreos-grokbot-app.service /etc/systemd/system/xploreos-grokbot-app.service
 COPY os/etc/systemd/system/xploreos-agent.service /etc/systemd/system/xploreos-agent.service
@@ -245,7 +247,8 @@ RUN set -eu; \
     fi; \
     systemctl set-default graphical.target; \
     systemctl disable getty@tty1.service || true; \
-    systemctl mask getty@tty1.service || true; \
+    systemctl mask getty@tty1.service ModemManager.service || true; \
+    systemctl disable cups.service cups-browsed.service || true; \
     systemctl enable -f \
       greetd.service \
       xploreos-agent.service \
@@ -255,9 +258,10 @@ RUN set -eu; \
       xploreos-fand.service \
       xploreos-prochot-guard.service \
       xploreos-prochot-resume.service \
+      xploreos-wifi-suspend.service \
       nftables.service \
       thermald.service; \
-    for optional_unit in keyd.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.service cups-browsed.service; do \
+    for optional_unit in keyd.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.socket; do \
       if systemctl list-unit-files "${optional_unit}" >/dev/null 2>&1; then \
         systemctl enable "${optional_unit}"; \
       fi; \

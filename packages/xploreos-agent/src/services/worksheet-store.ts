@@ -143,6 +143,7 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
       coins_awarded INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS worksheet_attempts_ws ON worksheet_attempts(worksheet_id, submitted_at);
+    CREATE INDEX IF NOT EXISTS idx_worksheet_attempts_child_submitted ON worksheet_attempts(child_id, submitted_at DESC);
 
     CREATE TABLE IF NOT EXISTS worksheet_hint_counters (
       worksheet_id TEXT NOT NULL,
@@ -620,7 +621,58 @@ export function listWorksheetsAdmin(sqlite: SqlDb, childId?: string): WorksheetA
     : sqlite
         .prepare(`SELECT ${WORKSHEET_LIST_COLUMNS} FROM worksheets ORDER BY updated_at DESC`)
         .all()) as WorksheetRow[];
-  return rows.map((r) => buildAdminDetail(sqlite, r, false));
+  if (rows.length === 0) return [];
+
+  const allKeyRows = (childId
+    ? sqlite
+        .prepare(
+          `SELECT * FROM worksheet_answer_keys
+           WHERE worksheet_id IN (SELECT id FROM worksheets WHERE child_id = ?)`
+        )
+        .all(childId)
+    : sqlite.prepare('SELECT * FROM worksheet_answer_keys').all()) as AnswerKeyRow[];
+  const keysByWorksheet = new Map<string, AnswerKeyRow[]>();
+  for (const keyRow of allKeyRows) {
+    const list = keysByWorksheet.get(keyRow.worksheet_id);
+    if (list) {
+      list.push(keyRow);
+    } else {
+      keysByWorksheet.set(keyRow.worksheet_id, [keyRow]);
+    }
+  }
+
+  const latestAttemptRows = (childId
+    ? sqlite
+        .prepare(
+          `SELECT ${ATTEMPT_LIST_COLUMNS}
+           FROM (
+             SELECT ${ATTEMPT_LIST_COLUMNS},
+                    ROW_NUMBER() OVER (PARTITION BY worksheet_id ORDER BY submitted_at DESC, rowid DESC) AS rn
+             FROM worksheet_attempts
+             WHERE worksheet_id IN (SELECT id FROM worksheets WHERE child_id = ?)
+           )
+           WHERE rn = 1`
+        )
+        .all(childId)
+    : sqlite
+        .prepare(
+          `SELECT ${ATTEMPT_LIST_COLUMNS}
+           FROM (
+             SELECT ${ATTEMPT_LIST_COLUMNS},
+                    ROW_NUMBER() OVER (PARTITION BY worksheet_id ORDER BY submitted_at DESC, rowid DESC) AS rn
+             FROM worksheet_attempts
+           )
+           WHERE rn = 1`
+        )
+        .all()) as AttemptRow[];
+  const attemptByWorksheet = new Map<string, AttemptRow>();
+  for (const attemptRow of latestAttemptRows) {
+    attemptByWorksheet.set(attemptRow.worksheet_id, attemptRow);
+  }
+
+  return rows.map((row) =>
+    assembleAdminDetail(row, keysByWorksheet.get(row.id) ?? [], attemptByWorksheet.get(row.id))
+  );
 }
 
 export function getWorksheetKidSafe(sqlite: SqlDb, id: string): WorksheetDocument | null {
@@ -667,19 +719,11 @@ export function getActiveWorksheetForChild(sqlite: SqlDb, childId: string): Work
   return latest ? toKidSafeDocument(latest, 'kid') : null;
 }
 
-function buildAdminDetail(
-  sqlite: SqlDb,
+function assembleAdminDetail(
   row: WorksheetRow,
-  includeScratchwork = true
+  keyRows: AnswerKeyRow[],
+  attemptRow: AttemptRow | undefined
 ): WorksheetAdminDetail {
-  const keyRows = sqlite
-    .prepare('SELECT * FROM worksheet_answer_keys WHERE worksheet_id = ?')
-    .all(row.id) as AnswerKeyRow[];
-  const attemptCols = includeScratchwork ? '*' : ATTEMPT_LIST_COLUMNS;
-  const attemptRow = sqlite
-    .prepare(`SELECT ${attemptCols} FROM worksheet_attempts WHERE worksheet_id = ? ORDER BY submitted_at DESC LIMIT 1`)
-    .get(row.id) as AttemptRow | undefined;
-
   const blueprint = row.blueprint_json
     ? safeJsonParse<WorksheetBlueprint | null>(row.blueprint_json, null)
     : null;
@@ -702,6 +746,22 @@ function buildAdminDetail(
       : {}),
     warnings,
   };
+}
+
+function buildAdminDetail(
+  sqlite: SqlDb,
+  row: WorksheetRow,
+  includeScratchwork = true
+): WorksheetAdminDetail {
+  const keyRows = sqlite
+    .prepare('SELECT * FROM worksheet_answer_keys WHERE worksheet_id = ?')
+    .all(row.id) as AnswerKeyRow[];
+  const attemptCols = includeScratchwork ? '*' : ATTEMPT_LIST_COLUMNS;
+  const attemptRow = sqlite
+    .prepare(`SELECT ${attemptCols} FROM worksheet_attempts WHERE worksheet_id = ? ORDER BY submitted_at DESC LIMIT 1`)
+    .get(row.id) as AttemptRow | undefined;
+
+  return assembleAdminDetail(row, keyRows, attemptRow);
 }
 
 export function getWorksheetAdminDetail(sqlite: SqlDb, id: string): WorksheetAdminDetail | null {

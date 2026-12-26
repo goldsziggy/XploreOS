@@ -740,6 +740,7 @@ export class GrokbotBridgeService {
   private readonly activeThreadByProfile = new Map<string, string>();
   private readonly lastDispatchedThreadByProfile = new Map<string, string>();
   private threadSchemaReady = false;
+  private readonly migratedDefaultThreadProfiles = new Set<string>();
   private readonly temporalAgentIds = new Set<string>();
   private cliProbe: GrokBotCliProbeResult | null = null;
   private envXdgConfigHome: string | undefined;
@@ -867,20 +868,23 @@ export class GrokbotBridgeService {
   private ensureDefaultThread(profileId = this.activeProfileId): string {
     this.ensureThreadSchema();
     const mainId = this.defaultThreadIdFor(profileId);
-    // Migrate any pre-multi-thread rows ('default' or '') onto this profile's main thread
-    try {
-      this.db
-        .update(schema.grokbotMessages)
-        .set({ threadId: mainId })
-        .where(
-          and(
-            eq(schema.grokbotMessages.profileId, profileId),
-            sql`(${schema.grokbotMessages.threadId} = 'default' OR ${schema.grokbotMessages.threadId} = '')`
+    // Migrate any pre-multi-thread rows ('default' or '') onto this profile's main thread once per process
+    if (!this.migratedDefaultThreadProfiles.has(profileId)) {
+      try {
+        this.db
+          .update(schema.grokbotMessages)
+          .set({ threadId: mainId })
+          .where(
+            and(
+              eq(schema.grokbotMessages.profileId, profileId),
+              sql`(${schema.grokbotMessages.threadId} = 'default' OR ${schema.grokbotMessages.threadId} = '')`
+            )
           )
-        )
-        .run();
-    } catch {
-      // Ignore if table not ready
+          .run();
+        this.migratedDefaultThreadProfiles.add(profileId);
+      } catch {
+        // Ignore if table not ready
+      }
     }
 
     const existing = this.db
@@ -1239,15 +1243,13 @@ export class GrokbotBridgeService {
         .run();
     }
 
-    // Probe installed grok-bot-cli asynchronously (bounded to 300ms on cold boot so :4000 binds instantaneously)
-    const probePromise = this.cliAdapter.probeCli(this.buildCliCredentials()).catch(() => null);
-    this.cliProbe = await Promise.race([
-      probePromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 300)),
-    ]);
-    void probePromise.then((p) => {
-      if (p) this.cliProbe = p;
-    });
+    // Probe installed grok-bot-cli asynchronously so cold boot binds :4000 without a 300ms stall
+    void this.cliAdapter
+      .probeCli(this.buildCliCredentials())
+      .then((p) => {
+        if (p) this.cliProbe = p;
+      })
+      .catch(() => {});
     this.ensureWelcomeGreeting();
   }
 

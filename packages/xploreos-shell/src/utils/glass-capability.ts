@@ -42,6 +42,10 @@ export function writeStoredGlassBlurMode(mode: GlassBlurMode): void {
 
 let cachedWebGlRenderer: string | null = null;
 
+export function getCachedWebGlRenderer(): string | null {
+  return cachedWebGlRenderer;
+}
+
 export function probeWebGlRendererOnce(): string {
   if (cachedWebGlRenderer !== null) return cachedWebGlRenderer;
   if (typeof document === 'undefined') return '';
@@ -113,13 +117,16 @@ export function shouldReduceTransparency(mode: GlassBlurMode, signals: GlassCapa
   return isLowSpecForGlass(signals);
 }
 
-export function collectBrowserGlassSignals(telemetry?: {
-  cpuModel?: string | null;
-  memoryTotalMb?: number | null;
-  displayScale?: number | null;
-  cpuTempC?: number | null;
-  thermal?: { cpuTempC?: number | null } | null;
-} | null): GlassCapabilitySignals {
+export function collectBrowserGlassSignals(
+  telemetry?: {
+    cpuModel?: string | null;
+    memoryTotalMb?: number | null;
+    displayScale?: number | null;
+    cpuTempC?: number | null;
+    thermal?: { cpuTempC?: number | null } | null;
+  } | null,
+  options?: { allowWebGlProbe?: boolean; rendererOverride?: string | null }
+): GlassCapabilitySignals {
   const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
   const prefersReduced =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -131,8 +138,14 @@ export function collectBrowserGlassSignals(telemetry?: {
       : typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number'
         ? window.devicePixelRatio
         : null;
+  const renderer =
+    options?.rendererOverride !== undefined
+      ? options.rendererOverride
+      : options?.allowWebGlProbe === false
+        ? cachedWebGlRenderer
+        : probeWebGlRendererOnce();
   return {
-    renderer: probeWebGlRendererOnce(),
+    renderer,
     cpuModel: telemetry?.cpuModel ?? null,
     hardwareConcurrency: nav?.hardwareConcurrency ?? null,
     deviceMemoryGb: typeof nav?.deviceMemory === 'number' ? nav.deviceMemory : null,

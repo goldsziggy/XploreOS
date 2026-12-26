@@ -687,31 +687,13 @@
   line-height: 1.4;
 }
 
-/* Socratic MCP Pulse Highlight (`pdf.pulse_field`) */
-@keyframes xpvPulseAmber {
+/* Socratic MCP Pulse Highlight (`pdf.pulse_field`) — compositor-only opacity pulse (zero box-shadow repaint) */
+@keyframes xpvPulseOpacity {
   0%, 100% {
-    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55), 0 0 12px rgba(245, 158, 11, 0.38);
+    opacity: 1;
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.35), 0 0 18px rgba(245, 158, 11, 0.58);
-  }
-}
-
-@keyframes xpvPulseCyan {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.6), 0 0 12px rgba(56, 189, 248, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.35), 0 0 18px rgba(56, 189, 248, 0.55);
-  }
-}
-
-@keyframes xpvPulseEmerald {
-  0%, 100% {
-    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.6), 0 0 12px rgba(16, 185, 129, 0.35);
-  }
-  50% {
-    box-shadow: 0 0 0 5px rgba(16, 185, 129, 0.35), 0 0 18px rgba(16, 185, 129, 0.55);
+    opacity: 0.72;
   }
 }
 
@@ -719,21 +701,24 @@
 .xpv-choice-btn.is-pulsing-amber {
   border: 2px solid #f59e0b !important;
   background: #fffbeb !important;
-  animation: xpvPulseAmber 1.5s ease-in-out infinite;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.48), 0 0 14px rgba(245, 158, 11, 0.42);
+  animation: xpvPulseOpacity 1.5s ease-in-out infinite;
 }
 
 .xpv-input.is-pulsing-cyan,
 .xpv-choice-btn.is-pulsing-cyan {
   border: 2px solid #38bdf8 !important;
   background: #f0f9ff !important;
-  animation: xpvPulseCyan 1.5s ease-in-out infinite;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.5), 0 0 14px rgba(56, 189, 248, 0.4);
+  animation: xpvPulseOpacity 1.5s ease-in-out infinite;
 }
 
 .xpv-input.is-pulsing-emerald,
 .xpv-choice-btn.is-pulsing-emerald {
   border: 2px solid #10b981 !important;
   background: #ecfdf5 !important;
-  animation: xpvPulseEmerald 1.5s ease-in-out infinite;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.5), 0 0 14px rgba(16, 185, 129, 0.4);
+  animation: xpvPulseOpacity 1.5s ease-in-out infinite;
 }
 
 /* Accessible Choice Bubbles (Mock 28 Part B) */

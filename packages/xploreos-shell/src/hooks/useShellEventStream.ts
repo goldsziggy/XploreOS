@@ -20,6 +20,7 @@ import {
 import {
   uiSfx,
 } from '../utils/sound-fx';
+import { emitCompassStreamUpdate } from '../utils/compass-stream-bus';
 import {
   rememberSession,
   writeStoredVisualTheme,
@@ -54,7 +55,6 @@ export function useShellEventStream(
     setMacKeyboardMode,
     setGrokbotDisplayName,
     setGrokbotRefreshNonce,
-    setGrokbotStreamUpdate,
     setPreviewRefreshNonce,
     setEducationCenterRefreshNonce,
     setPhase,
@@ -224,7 +224,7 @@ export function useShellEventStream(
             break;
           }
           case 'GROKBOT_STREAM_CHUNK': {
-            setGrokbotStreamUpdate({
+            emitCompassStreamUpdate({
               messageId: msg.messageId,
               threadId: msg.threadId,
               chunk: msg.chunk,
