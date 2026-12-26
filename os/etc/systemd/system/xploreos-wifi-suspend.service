@@ -5,7 +5,7 @@ StopWhenUnneeded=yes
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/bash -c 'if [ -d /sys/module/brcmfmac ]; then touch /run/xploreos-brcmfmac-suspended && modprobe -r brcmfmac || true; fi'
+ExecStart=/usr/bin/bash -c 'if [ -d /sys/module/brcmfmac ]; then for h in /sys/module/brcmfmac/holders/*; do [ -e "$h" ] && modprobe -r "$(basename "$h")" 2>/dev/null || true; done; if modprobe -r brcmfmac; then touch /run/xploreos-brcmfmac-suspended; fi; fi'
 
 [Install]
 WantedBy=sleep.target

@@ -7,7 +7,7 @@ Type=oneshot
 ExecStart=/usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py
 ExecStart=-/usr/bin/bash -c 'if [ -f /run/xploreos-brcmfmac-suspended ]; then rm -f /run/xploreos-brcmfmac-suspended && modprobe brcmfmac || true; fi'
 ExecStart=-/usr/bin/systemctl try-restart xploreos-fand.service
-ExecStart=-/usr/bin/systemctl try-restart mbpfan.service
+ExecStart=-/usr/bin/bash -c 'systemctl is-active --quiet mbpfan.service 2>/dev/null && systemctl restart mbpfan.service || true'
 RemainAfterExit=no
 
 [Install]
