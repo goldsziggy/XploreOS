@@ -1528,7 +1528,7 @@ export class HandyDictationService {
 
     // Use a single lightweight Python select() watcher instead of Node fs.createReadStream
     // so blocking character-device reads on /dev/input/event* NEVER saturate libuv's threadpool.
-    // Rescans /proc/bus/input/devices every 2.0s for hot-plugged USB/uinput keyboards while
+    // Rescans /proc/bus/input/devices every 10.0s for hot-plugged USB/uinput keyboards while
     // keeping idle CPU at ~0% and preserving <1ms blocking wakeup latency on attached keyboards.
     const python3Bin = findBinary(['/usr/bin/python3', '/usr/local/bin/python3'], 'python3');
     if (!python3Bin) return;
@@ -1578,15 +1578,15 @@ export class HandyDictationService {
       'last_scan = time.monotonic()',
       'while True:',
       '  now = time.monotonic()',
-      '  if now - last_scan >= 2.0:',
+      '  if now - last_scan >= 10.0:',
       '    sync_devices()',
       '    last_scan = now',
       '  fd_list = list(fds.values())',
       '  if not fd_list:',
-      '    time.sleep(2.0)',
+      '    time.sleep(10.0)',
       '    continue',
       '  try:',
-      '    r, _, _ = select.select(fd_list, [], [], 2.0)',
+      '    r, _, _ = select.select(fd_list, [], [], 10.0)',
       '  except Exception:',
       '    sync_devices()',
       '    time.sleep(0.2)',

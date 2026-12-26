@@ -19,9 +19,31 @@ const execFileAsync = promisify(execFile);
 const MIN_BRIGHTNESS_PERCENT = 15;
 const MAX_BRIGHTNESS_PERCENT = 100;
 const SLOW_CLI_TTL_MS = 20_000;
-const POWER_STATE_TTL_MS = 12_000;
+const BATTERY_TTL_AC_FULL_MS = 120_000;
+const BATTERY_TTL_NORMAL_MS = 60_000;
+const BATTERY_TTL_LOW_DISCHARGING_MS = 15_000;
 const POWER_SUPPLY_ENTRIES_TTL_MS = 5 * 60_000;
 const LAN_IP_TTL_MS = 30_000;
+
+export function computeBatteryPollTtlMs(state: {
+  acConnected: boolean;
+  batteryPresent: boolean;
+  batteryStatus: BatteryStatus;
+  batteryPercent: number | null;
+}): number {
+  if (state.acConnected && state.batteryStatus === 'full') {
+    return BATTERY_TTL_AC_FULL_MS;
+  }
+  if (
+    !state.acConnected &&
+    state.batteryPresent &&
+    state.batteryPercent !== null &&
+    state.batteryPercent <= 25
+  ) {
+    return BATTERY_TTL_LOW_DISCHARGING_MS;
+  }
+  return BATTERY_TTL_NORMAL_MS;
+}
 
 type AudioBackend = 'wpctl' | 'pactl' | 'amixer' | null;
 
@@ -669,10 +691,6 @@ export class SystemControlsService {
     }
 
     const now = Date.now();
-    if (!force && this.lastPowerRefreshAtMs > 0 && now - this.lastPowerRefreshAtMs < POWER_STATE_TTL_MS) {
-      return { changed: false, acChanged: false };
-    }
-
     const root = '/sys/class/power_supply';
 
     const prevPresent = this.batteryPresent;
@@ -690,14 +708,34 @@ export class SystemControlsService {
 
     try {
       const entries = this.resolvePowerSupplyEntries(root, now);
+      // Read Mains (ADP1/online) first: 0 ACPI EC interrupts on Apple hardware, giving instant
+      // plug/unplug detection while avoiding unnecessary 160+ IRQ BAT0 EC refreshes.
       for (const { dir, type } of entries) {
         if (type === 'mains') {
           foundMains = true;
           const online = readSysfsNumber(path.join(dir, 'online'));
           if (online === 1) mainsOnline = true;
-          continue;
         }
+      }
 
+      const acChangedFromMains = foundMains && mainsOnline !== prevAc;
+      const batteryTtlMs = computeBatteryPollTtlMs({
+        acConnected: prevAc,
+        batteryPresent: prevPresent,
+        batteryStatus: prevStatus,
+        batteryPercent: prevPercent,
+      });
+
+      if (
+        !force &&
+        !acChangedFromMains &&
+        this.lastPowerRefreshAtMs > 0 &&
+        now - this.lastPowerRefreshAtMs < batteryTtlMs
+      ) {
+        return { changed: false, acChanged: false };
+      }
+
+      for (const { dir, type } of entries) {
         if (type === 'battery' && !foundBattery) {
           const present = readSysfsNumber(path.join(dir, 'present'));
           if (present === 0) continue;
@@ -706,12 +744,17 @@ export class SystemControlsService {
           batteryStatus = normalizeBatteryStatus(readSysfsText(path.join(dir, 'status')));
 
           const rawCap = readSysfsNumber(path.join(dir, 'capacity'));
-          const energyNow = readSysfsNumber(path.join(dir, 'energy_now'));
-          const energyFull = readSysfsNumber(path.join(dir, 'energy_full'));
-          const powerNow = readSysfsNumber(path.join(dir, 'power_now'));
-          const chargeNow = readSysfsNumber(path.join(dir, 'charge_now'));
-          const chargeFull = readSysfsNumber(path.join(dir, 'charge_full'));
-          const currentNow = readSysfsNumber(path.join(dir, 'current_now'));
+          const needEnergyOrCharge =
+            rawCap === null || batteryStatus === 'discharging' || batteryStatus === 'charging';
+
+          const energyNow = needEnergyOrCharge ? readSysfsNumber(path.join(dir, 'energy_now')) : null;
+          const energyFull = needEnergyOrCharge ? readSysfsNumber(path.join(dir, 'energy_full')) : null;
+          const powerNow = needEnergyOrCharge ? readSysfsNumber(path.join(dir, 'power_now')) : null;
+          const useChargeFallback =
+            needEnergyOrCharge && (energyNow === null || energyFull === null || energyFull <= 0);
+          const chargeNow = useChargeFallback ? readSysfsNumber(path.join(dir, 'charge_now')) : null;
+          const chargeFull = useChargeFallback ? readSysfsNumber(path.join(dir, 'charge_full')) : null;
+          const currentNow = useChargeFallback ? readSysfsNumber(path.join(dir, 'current_now')) : null;
 
           if (rawCap !== null) {
             batteryPercent = clampInt(rawCap, 0, 100);

@@ -12,6 +12,9 @@ and Clock stay persistently visible and clickable across all 4 visual themes
 import http.client
 import json
 import os
+import signal
+import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -23,7 +26,17 @@ AGENT_BASE = os.environ.get("XPLOREOS_AGENT_URL", "http://127.0.0.1:4000").rstri
 BAR_ID = "xploreos-native-bar"
 FAST_POLL_SEC = 1.5
 SLOW_POLL_SEC = 5.0
+IDLE_WS1_FALLBACK_POLL_SEC = 30.0
 HTTP_TIMEOUT_SEC = 1.0
+SWAY_IPC_MAGIC = b"i3-ipc"
+SWAY_IPC_HEADER_SIZE = 14
+SWAY_IPC_GET_WORKSPACES = 1
+SWAY_IPC_SUBSCRIBE = 2
+SWAY_IPC_EVENT_WORKSPACE = 0x80000000
+
+_WORKSPACE_LOCK = threading.Lock()
+_WORKSPACE_STATE: dict[str, object] = {"num": 1, "ipc_connected": False}
+_IPC_READY_EVENT = threading.Event()
 
 # Default Obsidian Palette Tokens (preserved for backwards compatibility)
 BG_SURFACE = "#141922"
@@ -718,13 +731,154 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
     return blocks
 
 
+def sway_ipc_encode(msg_type: int, payload: str = "") -> bytes:
+    raw = payload.encode("utf-8")
+    return struct.pack("<6sII", SWAY_IPC_MAGIC, len(raw), msg_type) + raw
+
+
+def _recv_exact(sock: socket.socket, size: int) -> bytes | None:
+    chunks: list[bytes] = []
+    remaining = size
+    while remaining > 0:
+        chunk = sock.recv(remaining)
+        if not chunk:
+            return None
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def sway_ipc_read_frame(sock: socket.socket) -> tuple[int, str] | None:
+    header = _recv_exact(sock, SWAY_IPC_HEADER_SIZE)
+    if header is None or header[:6] != SWAY_IPC_MAGIC:
+        return None
+    payload_len, msg_type = struct.unpack("<II", header[6:14])
+    if payload_len == 0:
+        return msg_type, ""
+    body = _recv_exact(sock, payload_len)
+    if body is None:
+        return None
+    return msg_type, body.decode("utf-8", errors="replace")
+
+
+def should_poll_bar(ipc_connected: bool, active_workspace: int) -> bool:
+    """Return False on Workspace 1 when Sway IPC confirms the native bar is hidden."""
+    return not (ipc_connected and active_workspace == 1)
+
+
+def get_workspace_snapshot() -> tuple[bool, int]:
+    with _WORKSPACE_LOCK:
+        return bool(_WORKSPACE_STATE["ipc_connected"]), int(_WORKSPACE_STATE["num"])
+
+
+def set_workspace_snapshot(ipc_connected: bool, active_workspace: int | None = None) -> bool:
+    with _WORKSPACE_LOCK:
+        prev_ipc = bool(_WORKSPACE_STATE["ipc_connected"])
+        prev_ws = int(_WORKSPACE_STATE["num"])
+        _WORKSPACE_STATE["ipc_connected"] = ipc_connected
+        if active_workspace is not None:
+            _WORKSPACE_STATE["num"] = active_workspace
+        return (prev_ipc != bool(_WORKSPACE_STATE["ipc_connected"])) or (
+            prev_ws != int(_WORKSPACE_STATE["num"])
+        )
+
+
+def workspace_event_loop() -> None:
+    """Subscribe to Sway IPC workspace events so Workspace 1 uses 0% CPU and 0 HTTP polls."""
+    sock_path = os.environ.get("SWAYSOCK", "").strip()
+    if not sock_path:
+        _IPC_READY_EVENT.set()
+        return
+
+    while True:
+        if not os.path.exists(sock_path):
+            set_workspace_snapshot(False)
+            _IPC_READY_EVENT.set()
+            return
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(2.0)
+            sock.connect(sock_path)
+            sock.sendall(sway_ipc_encode(SWAY_IPC_GET_WORKSPACES))
+            frame = sway_ipc_read_frame(sock)
+            initial_ws = 1
+            if frame is not None and frame[0] == SWAY_IPC_GET_WORKSPACES:
+                try:
+                    workspaces = json.loads(frame[1])
+                    if isinstance(workspaces, list):
+                        for ws in workspaces:
+                            if isinstance(ws, dict) and ws.get("focused") and isinstance(ws.get("num"), int):
+                                initial_ws = int(ws["num"])
+                                break
+                except Exception:
+                    pass
+
+            sock.sendall(sway_ipc_encode(SWAY_IPC_SUBSCRIBE, '["workspace"]'))
+            sub_reply = sway_ipc_read_frame(sock)
+            if sub_reply is None:
+                raise OSError("Sway IPC subscribe failed")
+
+            sock.settimeout(None)
+            set_workspace_snapshot(True, initial_ws)
+            _IPC_READY_EVENT.set()
+            if initial_ws != 1:
+                FORCE_REFRESH_EVENT.set()
+                WAKE_EVENT.set()
+
+            while True:
+                ev_frame = sway_ipc_read_frame(sock)
+                if ev_frame is None:
+                    break
+                ev_type, ev_payload = ev_frame
+                if ev_type != SWAY_IPC_EVENT_WORKSPACE:
+                    continue
+                try:
+                    ev = json.loads(ev_payload)
+                except Exception:
+                    continue
+                if not isinstance(ev, dict):
+                    continue
+                if ev.get("change") not in ("focus", "init", "move", "empty"):
+                    continue
+                cur = ev.get("current")
+                if isinstance(cur, dict) and isinstance(cur.get("num"), int):
+                    ws_num = int(cur["num"])
+                    changed = set_workspace_snapshot(True, ws_num)
+                    if changed or ws_num != 1:
+                        FORCE_REFRESH_EVENT.set()
+                        WAKE_EVENT.set()
+        except Exception:
+            pass
+        finally:
+            try:
+                sock.close()
+            except Exception:
+                pass
+            set_workspace_snapshot(False)
+            _IPC_READY_EVENT.set()
+        time.sleep(5.0)
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    # Start stdin click-event handler thread
+    def _on_sigcont(_signum, _frame) -> None:
+        FORCE_REFRESH_EVENT.set()
+        WAKE_EVENT.set()
+
+    if hasattr(signal, "SIGCONT"):
+        try:
+            signal.signal(signal.SIGCONT, _on_sigcont)
+        except Exception:
+            pass
+
+    # Start stdin click-event handler thread and Sway IPC workspace watcher
     listener = threading.Thread(target=click_event_loop, daemon=True)
     listener.start()
+    ws_watcher = threading.Thread(target=workspace_event_loop, daemon=True)
+    ws_watcher.start()
+    _IPC_READY_EVENT.wait(timeout=0.1)
 
     # Emit Swaybar JSON protocol v1 header with explicit SIGSTOP (19) / SIGCONT (18)
     # so Sway pauses this process completely (0% CPU, 0 HTTP) while hidden on Workspace 1.
@@ -737,6 +891,19 @@ def main() -> None:
     first_frame = True
 
     while True:
+        ipc_connected, active_ws = get_workspace_snapshot()
+        if not should_poll_bar(ipc_connected, active_ws):
+            if first_frame:
+                first_frame = False
+                try:
+                    sys.stdout.write("[]\n")
+                    sys.stdout.flush()
+                except BrokenPipeError:
+                    break
+            WAKE_EVENT.wait()
+            WAKE_EVENT.clear()
+            continue
+
         now = time.monotonic()
         force_refresh = FORCE_REFRESH_EVENT.is_set()
         if force_refresh:
@@ -755,6 +922,18 @@ def main() -> None:
                 fresh_cl = http_get_json("/api/kid/checklist", timeout=HTTP_TIMEOUT_SEC)
                 if fresh_cl is not None:
                     checklist_cache = fresh_cl
+
+        if not ipc_connected and isinstance(bootstrap_cache, dict) and bootstrap_cache.get("activeWorkspace") == 1:
+            if first_frame:
+                first_frame = False
+                try:
+                    sys.stdout.write("[]\n")
+                    sys.stdout.flush()
+                except BrokenPipeError:
+                    break
+            WAKE_EVENT.wait(timeout=IDLE_WS1_FALLBACK_POLL_SEC)
+            WAKE_EVENT.clear()
+            continue
 
         dictation = http_get_json("/api/kid/dictation/state", timeout=HTTP_TIMEOUT_SEC)
         blocks = build_blocks(bootstrap_cache, checklist_cache, dictation)

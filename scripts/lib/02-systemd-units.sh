@@ -227,24 +227,23 @@ EOF
     chmod 0644 /etc/systemd/system/xploreos-grokbot-app.service
   fi
 
-  # Install false BD PROCHOT thermal-safety guard & post-sleep fan restart hook
+  # Install false BD PROCHOT thermal-safety boot guard & post-resume recovery service
   if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]]; then
     sed \
       -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
       "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" \
       > /etc/systemd/system/xploreos-prochot-guard.service
     chmod 0644 /etc/systemd/system/xploreos-prochot-guard.service
-    mkdir -p /etc/systemd/system-sleep
-    cat > /etc/systemd/system-sleep/xploreos-prochot-guard <<EOF
-#!/bin/sh
-if [ "\$1" = "post" ]; then
-  /usr/bin/python3 ${RUNNERS_DIR}/xploreos-prochot-guard.py || true
-  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true
-fi
-exit 0
-EOF
-    chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard
   fi
+  if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-resume.service" ]]; then
+    sed \
+      -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+      "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-resume.service" \
+      > /etc/systemd/system/xploreos-prochot-resume.service
+    chmod 0644 /etc/systemd/system/xploreos-prochot-resume.service
+  fi
+  # Remove legacy ignored /etc/systemd/system-sleep hook (systemd-sleep only reads /usr/lib/systemd/system-sleep)
+  rm -f /etc/systemd/system-sleep/xploreos-prochot-guard
 
   # Restart thermal, Grokbot headless session & xploreos-agent services
   systemctl daemon-reload
@@ -253,6 +252,9 @@ EOF
     # Migrate from old multi-user.target.wants -> early sysinit.target.wants so 3.1 GHz CPU unlocks at t=1.5s
     rm -f /etc/systemd/system/multi-user.target.wants/xploreos-prochot-guard.service
     systemctl enable --now xploreos-prochot-guard.service || true
+  fi
+  if [[ -f /etc/systemd/system/xploreos-prochot-resume.service ]]; then
+    systemctl enable xploreos-prochot-resume.service || true
   fi
   if [[ "${USE_XPLOREOS_FAND}" == "1" && -f /etc/systemd/system/xploreos-fand.service ]]; then
     systemctl disable --now mbpfan.service 2>/dev/null || true

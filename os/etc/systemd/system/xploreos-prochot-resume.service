@@ -1,0 +1,12 @@
+[Unit]
+Description=XploreOS Post-Resume False BD PROCHOT Guard & Fan Recovery
+After=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py
+ExecStart=-/usr/bin/systemctl try-restart xploreos-fand.service mbpfan.service
+RemainAfterExit=no
+
+[Install]
+WantedBy=suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target

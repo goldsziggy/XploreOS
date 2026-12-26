@@ -128,6 +128,7 @@ try {
   Copy-Item -Force "os\etc\sysctl.d\90-xploreos-net.conf" "$stageDir\etc\sysctl.d\90-xploreos-net.conf"
   Copy-Item -Force "os\etc\systemd\system\xploreos-acpi.service" "$stageDir\etc\systemd\system\xploreos-acpi.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-guard.service" "$stageDir\etc\systemd\system\xploreos-prochot-guard.service"
+  Copy-Item -Force "os\etc\systemd\system\xploreos-prochot-resume.service" "$stageDir\etc\systemd\system\xploreos-prochot-resume.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-fand.service" "$stageDir\etc\systemd\system\xploreos-fand.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-grokbot-app.service" "$stageDir\etc\systemd\system\xploreos-grokbot-app.service"
   Copy-Item -Force "os\etc\systemd\system\xploreos-agent.service" "$stageDir\etc\systemd\system\xploreos-agent.service"

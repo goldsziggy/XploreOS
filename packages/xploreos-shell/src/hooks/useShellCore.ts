@@ -185,7 +185,13 @@ export function useShellCore() {
   }, []);
   const autoLowSpecGlass = useMemo(
     () => isLowSpecForGlass(collectBrowserGlassSignals(telemetrySnapshot)),
-    [telemetrySnapshot?.memoryTotalMb, telemetrySnapshot?.cpuTempC, telemetrySnapshot?.thermal?.cpuTempC]
+    [
+      telemetrySnapshot?.cpuModel,
+      telemetrySnapshot?.memoryTotalMb,
+      telemetrySnapshot?.displayScale,
+      telemetrySnapshot?.cpuTempC,
+      telemetrySnapshot?.thermal?.cpuTempC,
+    ]
   );
   const reducedTransparency =
     glassBlurMode === 'off' ? true : glassBlurMode === 'on' ? false : autoLowSpecGlass;

@@ -181,6 +181,7 @@ COPY os/etc/systemd/logind.conf.d/xploreos.conf /etc/systemd/logind.conf.d/xplor
 COPY os/etc/tmpfiles.d/xploreos.conf /usr/lib/tmpfiles.d/xploreos.conf
 COPY os/etc/systemd/system/xploreos-acpi.service /etc/systemd/system/xploreos-acpi.service
 COPY os/etc/systemd/system/xploreos-prochot-guard.service /etc/systemd/system/xploreos-prochot-guard.service
+COPY os/etc/systemd/system/xploreos-prochot-resume.service /etc/systemd/system/xploreos-prochot-resume.service
 COPY os/etc/systemd/system/xploreos-fand.service /etc/systemd/system/xploreos-fand.service
 COPY os/etc/systemd/system/xploreos-grokbot-app.service /etc/systemd/system/xploreos-grokbot-app.service
 COPY os/etc/systemd/system/xploreos-agent.service /etc/systemd/system/xploreos-agent.service
@@ -188,7 +189,7 @@ COPY os/etc/systemd/system/xploreos-firstboot.service /etc/systemd/system/xplore
 
 # 5. Wire nftables include, enable boot services, and enforce bootc / ostree cleanliness
 RUN set -eu; \
-    mkdir -p /etc/sysconfig /etc/systemd/system-sleep /etc/xploreos /etc/plymouth; \
+    mkdir -p /etc/sysconfig /etc/xploreos /etc/plymouth; \
     chmod 0755 /usr/share/plymouth/themes/xploreos /usr/share/plymouth/themes/xploreos/frames /usr/share/xploreos/branding; \
     chmod 0644 /usr/share/plymouth/themes/xploreos/xploreos.plymouth /usr/share/plymouth/themes/xploreos/xploreos.script /usr/share/plymouth/themes/xploreos/frames/*.png /usr/share/xploreos/branding/*; \
     printf 'd /var/usrlocal/share/xploreos 0755 root root -\nL /var/usrlocal/share/xploreos/branding - - - - /usr/share/xploreos/branding\n' \
@@ -234,9 +235,6 @@ RUN set -eu; \
     systemctl mask fedora-atomic-desktop-appstream-cache-refresh.service || true; \
     printf '{"profile":"balanced"}\n' > /etc/xploreos/thermal.json; \
     chmod 0644 /etc/xploreos/thermal.json; \
-    printf '#!/bin/sh\nif [ "$1" = "post" ]; then\n  /usr/bin/python3 /usr/libexec/xploreos/xploreos-prochot-guard.py || true\n  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true\nfi\nexit 0\n' \
-      > /etc/systemd/system-sleep/xploreos-prochot-guard; \
-    chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard; \
     touch /etc/sysconfig/nftables.conf; \
     grep -qxF 'include "/etc/nftables/xploreos-sandbox.nft"' /etc/sysconfig/nftables.conf \
       || echo 'include "/etc/nftables/xploreos-sandbox.nft"' >> /etc/sysconfig/nftables.conf; \
@@ -256,6 +254,7 @@ RUN set -eu; \
       xploreos-acpi.service \
       xploreos-fand.service \
       xploreos-prochot-guard.service \
+      xploreos-prochot-resume.service \
       nftables.service \
       thermald.service; \
     for optional_unit in keyd.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.service cups-browsed.service; do \
