@@ -530,12 +530,13 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
       )}
       <div
         ref={windowElRef}
+        data-testid={windowId ? `window-${windowId}` : undefined}
         data-window-id={windowId}
         data-focused={focused ? 'true' : 'false'}
         data-fullscreen={isFullscreen ? 'true' : 'false'}
         data-print-focus={focused ? 'true' : undefined}
         onPointerDown={onFocus}
-        className={`xploreos-window ${focused ? 'focused' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${isInteracting ? '' : 'animated'}`}
+        className={`xploreos-window ${focused ? 'focused' : ''} ${isFullscreen ? 'is-fullscreen' : ''} ${isInteracting ? (resizeRef.current ? 'is-resizing' : 'is-dragging') : 'animated'}`}
         style={
           isFullscreen
             ? {

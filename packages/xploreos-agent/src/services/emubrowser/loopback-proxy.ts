@@ -77,10 +77,60 @@ export async function getCachedEmuBrowserCover(
   };
 }
 
-export async function resolveRuntimeAsset(
+export interface ResolvedRuntimeAssetFile {
+  filePath: string;
+  size: number;
+  mtimeMs: number;
+  contentType: string;
+  cacheHit: boolean;
+}
+
+async function writeResponseToFileCapped(
+  res: Response,
+  destPath: string,
+  maxBytes: number,
+  tooLargeMsg: string
+): Promise<void> {
+  if (!res.body) {
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length > maxBytes) throw new Error(tooLargeMsg);
+    await fs.writeFile(destPath, buffer);
+    return;
+  }
+
+  const nodeStream = Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream);
+  const out = createWriteStream(destPath);
+  let totalBytes = 0;
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      nodeStream.destroy();
+      out.destroy();
+      reject(err);
+    };
+    nodeStream.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > maxBytes) fail(new Error(tooLargeMsg));
+    });
+    nodeStream.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+    out.on('error', (err) => fail(err instanceof Error ? err : new Error(String(err))));
+    out.on('finish', () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    });
+    nodeStream.pipe(out);
+  });
+}
+
+export async function resolveRuntimeAssetFile(
   ctx: ProxyContext,
   rawWildcard: string
-): Promise<{ buffer: Buffer; contentType: string; cacheHit: boolean }> {
+): Promise<ResolvedRuntimeAssetFile> {
   const validated = validateRuntimeAssetPath(rawWildcard, {
     emubrowserOrigin: ctx.origin,
     jsDosCdnBase: ctx.jsDosCdnBase,
@@ -91,8 +141,16 @@ export async function resolveRuntimeAsset(
   }
 
   if (existsSync(cachePath)) {
-    const buffer = await fs.readFile(cachePath);
-    return { buffer, contentType: validated.contentType, cacheHit: true };
+    const st = await fs.stat(cachePath);
+    if (st.isFile()) {
+      return {
+        filePath: cachePath,
+        size: st.size,
+        mtimeMs: st.mtimeMs,
+        contentType: validated.contentType,
+        cacheHit: true,
+      };
+    }
   }
 
   const candidateUrls = [validated.upstreamUrl, ...validated.fallbackUpstreamUrls];
@@ -121,17 +179,38 @@ export async function resolveRuntimeAsset(
     throw new Error('Runtime asset exceeds maximum size cap');
   }
 
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length > MAX_RUNTIME_ASSET_BYTES) {
-    throw new Error('Runtime asset exceeds maximum size cap');
-  }
-
   await fs.mkdir(path.dirname(cachePath), { recursive: true });
   const tmp = `${cachePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, buffer);
-  await fs.rename(tmp, cachePath);
+  try {
+    await writeResponseToFileCapped(
+      res,
+      tmp,
+      MAX_RUNTIME_ASSET_BYTES,
+      'Runtime asset exceeds maximum size cap'
+    );
+    await fs.rename(tmp, cachePath);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => {});
+    throw err;
+  }
 
-  return { buffer, contentType: validated.contentType, cacheHit: false };
+  const st = await fs.stat(cachePath);
+  return {
+    filePath: cachePath,
+    size: st.size,
+    mtimeMs: st.mtimeMs,
+    contentType: validated.contentType,
+    cacheHit: false,
+  };
+}
+
+export async function resolveRuntimeAsset(
+  ctx: ProxyContext,
+  rawWildcard: string
+): Promise<{ buffer: Buffer; contentType: string; cacheHit: boolean }> {
+  const asset = await resolveRuntimeAssetFile(ctx, rawWildcard);
+  const buffer = await fs.readFile(asset.filePath);
+  return { buffer, contentType: asset.contentType, cacheHit: asset.cacheHit };
 }
 
 export async function prewarmRuntime(
@@ -159,13 +238,13 @@ export async function prewarmRuntime(
     await Promise.all(
       requiredAssets.map(async (asset) => {
         try {
-          await resolveRuntimeAsset(ctx, asset);
+          await resolveRuntimeAssetFile(ctx, asset);
         } catch {
           coreOk = false;
         }
       })
     );
-    await Promise.all(optionalAssets.map((asset) => resolveRuntimeAsset(ctx, asset).catch(() => {})));
+    await Promise.all(optionalAssets.map((asset) => resolveRuntimeAssetFile(ctx, asset).catch(() => {})));
     return coreOk;
   }
 
@@ -178,13 +257,13 @@ export async function prewarmRuntime(
   await Promise.all(
     requiredAssets.map(async (asset) => {
       try {
-        await resolveRuntimeAsset(ctx, asset);
+        await resolveRuntimeAssetFile(ctx, asset);
       } catch {
         coreOk = false;
       }
     })
   );
-  await Promise.all(optionalAssets.map((asset) => resolveRuntimeAsset(ctx, asset).catch(() => {})));
+  await Promise.all(optionalAssets.map((asset) => resolveRuntimeAssetFile(ctx, asset).catch(() => {})));
   return coreOk;
 }
 

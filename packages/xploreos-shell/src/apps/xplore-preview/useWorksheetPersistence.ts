@@ -11,6 +11,8 @@ import {
 import { uiSfx } from '../../utils/sound-fx';
 import type { PulseTone, UndoEntry } from './types';
 
+const MAX_UNDO_SNAPSHOTS = 8;
+
 export function useWorksheetPersistence(opts: {
   worksheet: WorksheetDocument | null;
   setWorksheet: React.Dispatch<React.SetStateAction<WorksheetDocument | null>>;
@@ -286,7 +288,9 @@ export function useWorksheetPersistence(opts: {
       setValues((prev) => {
         const prevVal = prev[fieldId] ?? '';
         if (prevVal === nextVal) return prev;
-        if (recordUndo) setUndoStack((u) => [...u.slice(-39), { kind: 'field', fieldId, prevValue: prevVal }]);
+        if (recordUndo) {
+          setUndoStack((u) => [...u.slice(-(MAX_UNDO_SNAPSHOTS - 1)), { kind: 'field', fieldId, prevValue: prevVal }]);
+        }
         return { ...prev, [fieldId]: nextVal };
       });
       if (pulsingFieldId === fieldId) setPulsingField(null);
@@ -333,7 +337,7 @@ export function useWorksheetPersistence(opts: {
 
   const handleCommitScratchStroke = useCallback(
     (page: number, prevSnapshot: string | null, nextDataUrl: string) => {
-      setUndoStack((u) => [...u.slice(-39), { kind: 'scratch', page, prevDataUrl: prevSnapshot }]);
+      setUndoStack((u) => [...u.slice(-(MAX_UNDO_SNAPSHOTS - 1)), { kind: 'scratch', page, prevDataUrl: prevSnapshot }]);
       setScratchByPage((prev) => ({ ...prev, [String(page)]: nextDataUrl }));
       scheduleAutosave();
     },
@@ -346,7 +350,7 @@ export function useWorksheetPersistence(opts: {
     uiSfx.clickThunk();
     const prevUrl = scratchRef.current[String(currentPage)] ?? null;
     canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
-    setUndoStack((u) => [...u.slice(-39), { kind: 'scratch', page: currentPage, prevDataUrl: prevUrl }]);
+    setUndoStack((u) => [...u.slice(-(MAX_UNDO_SNAPSHOTS - 1)), { kind: 'scratch', page: currentPage, prevDataUrl: prevUrl }]);
     setScratchByPage((prev) => {
       const next = { ...prev };
       delete next[String(currentPage)];

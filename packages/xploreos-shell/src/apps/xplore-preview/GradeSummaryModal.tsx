@@ -108,16 +108,27 @@ const PageThumbnail: React.FC<{
   active: boolean;
   filledCount: number;
   totalCount: number;
-  onSelect: () => void;
+  onSelect: (pageIdx: number) => void;
 }> = React.memo(({ pdfDoc, pageIndex, active, filledCount, totalCount, onSelect }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let task: RenderTask | null = null;
     void (async () => {
+      let page: Awaited<ReturnType<PDFDocumentProxy['getPage']>> | null = null;
       try {
-        const page = await pdfDoc.getPage(pageIndex + 1);
+        page = await pdfDoc.getPage(pageIndex + 1);
         if (cancelled) return;
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -138,6 +149,10 @@ const PageThumbnail: React.FC<{
         await task.promise;
       } catch {
         // Ignore cancelled thumbnail renders
+      } finally {
+        try {
+          page?.cleanup();
+        } catch {}
       }
     })();
     return () => {
@@ -159,7 +174,7 @@ const PageThumbnail: React.FC<{
       className={`xpv-thumb-item ${active ? 'is-active' : ''}`}
       onClick={() => {
         uiSfx.clickThunk();
-        onSelect();
+        onSelect(pageIndex);
       }}
     >
       <div className="xpv-thumb-frame">
@@ -208,7 +223,7 @@ export const PageThumbnailRail: React.FC<PageThumbnailRailProps> = ({
             active={currentPage === pIdx}
             filledCount={pFilled}
             totalCount={pFields.length}
-            onSelect={() => onSelectPage(pIdx)}
+            onSelect={onSelectPage}
           />
         );
       })}

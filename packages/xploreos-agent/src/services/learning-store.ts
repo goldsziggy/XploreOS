@@ -115,6 +115,7 @@ export function ensureLearningSchema(sqlite: SqlDb): void {
     );
     CREATE INDEX IF NOT EXISTS attempt_log_profile_at ON attempt_log(profile_id, at);
     CREATE INDEX IF NOT EXISTS attempt_log_skill ON attempt_log(profile_id, skill_id, id);
+    CREATE INDEX IF NOT EXISTS idx_attempt_log_profile_game ON attempt_log(profile_id, game_slug);
     CREATE TABLE IF NOT EXISTS skill_daily (
       profile_id TEXT NOT NULL,
       skill_id TEXT NOT NULL,

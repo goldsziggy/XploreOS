@@ -150,13 +150,31 @@
     0 18px 40px rgba(2, 6, 15, 0.58);
 }
 
-/* Single-layer shadow during active translate3d drag/resize (zero multi-shadow animation on i915) */
+/* Fullscreen & active-game windows: 100% opaque obsidian backing, zero Gaussian blur behind 60fps games */
+[data-visual-theme='xplore'] .xploreos-window.is-fullscreen,
+[data-visual-theme='xplore'] .xploreos-window[data-testid='window-active-game'],
+[data-visual-theme='xplore'] .xploreos-window[data-window-id='active-game'] {
+  background: #0e1117 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-visual-theme='xplore'] .xploreos-window.is-fullscreen > .xploreos-window-body,
+[data-visual-theme='xplore'] .xploreos-window[data-testid='window-active-game'] > .xploreos-window-body,
+[data-visual-theme='xplore'] .xploreos-window[data-window-id='active-game'] > .xploreos-window-body {
+  background: #0e1117;
+}
+
+/* Zero per-frame blur recomposition & single-layer shadow during active translate3d drag/resize on i915 */
 html.is-dragging [data-visual-theme='xplore'] .xploreos-window,
 html.is-resizing [data-visual-theme='xplore'] .xploreos-window,
 [data-visual-theme='xplore'].is-dragging .xploreos-window,
 [data-visual-theme='xplore'].is-resizing .xploreos-window,
 [data-visual-theme='xplore'] .xploreos-window.is-dragging,
 [data-visual-theme='xplore'] .xploreos-window.is-resizing {
+  background: rgba(16, 22, 31, 0.88);
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.42);
 }
 
@@ -285,8 +303,14 @@ html.is-resizing [data-visual-theme='xplore'] .xploreos-window,
 [data-visual-theme='xplore'][data-reduced-transparency='true'] .daily-checklist,
 [data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-dock,
 [data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-menubar,
-[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-control-center {
-  background: rgba(16, 22, 31, 0.84);
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-control-center,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-context-menu,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-cmdtab-bar,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-hw-osd,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-dictation-hud,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-modal-card,
+[data-visual-theme='xplore'][data-reduced-transparency='true'] .xploreos-profile-card {
+  background: rgba(16, 22, 31, 0.88);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }

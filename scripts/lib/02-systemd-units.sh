@@ -168,6 +168,8 @@ install_and_restart_systemd_units() {
   cat > /etc/systemd/system/xploreos-agent.service.d/v03-live.conf <<EOF
 [Service]
 WorkingDirectory=${INSTALL_ROOT}/agent
+Environment=MALLOC_ARENA_MAX=2
+Environment=NODE_OPTIONS=--max-old-space-size=384
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=XPLOREOS_OCR_DATA_DIR=${OCR_DIR}
 Environment=XPLOREOS_SHELL_DIST_DIR=${INSTALL_ROOT}/shell-dist
@@ -262,8 +264,12 @@ EOF
     systemctl restart mbpfan.service || true
   fi
   if [[ -f /etc/systemd/system/xploreos-grokbot-app.service ]]; then
-    systemctl enable --now xploreos-grokbot-app.service || true
-    systemctl restart xploreos-grokbot-app.service || true
+    if [[ -s "/var/lib/xploreos/grokbot-profile/Grok Bot/sand-secrets.json" ]]; then
+      systemctl disable --now xploreos-grokbot-app.service 2>/dev/null || true
+      systemctl reset-failed xploreos-grokbot-app.service 2>/dev/null || true
+    else
+      systemctl start xploreos-grokbot-app.service 2>/dev/null || true
+    fi
   fi
   systemctl restart xploreos-agent.service
 }

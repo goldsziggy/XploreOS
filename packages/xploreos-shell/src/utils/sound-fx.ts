@@ -43,10 +43,24 @@ export const THEME_SFX_CUES: ReadonlyArray<SfxCue> = [
 const IDLE_SUSPEND_MS = 2500;
 const HOVER_COOLDOWN_MS = 45;
 
-export function sfxUrlFor(theme: VisualTheme, cue: SfxCue): string {
+type SfxBankId = Exclude<VisualTheme, 'xplore'>;
+
+function resolveBankId(theme: VisualTheme): SfxBankId {
   const resolved = resolveVisualTheme(theme);
-  const bank = resolved === 'xplore' ? 'obsidian' : resolved;
-  return `/assets/sfx/${bank}/${cue}.ogg`;
+  return resolved === 'xplore' ? 'obsidian' : resolved;
+}
+
+export function sfxUrlFor(theme: VisualTheme, cue: SfxCue): string {
+  return `/assets/sfx/${resolveBankId(theme)}/${cue}.ogg`;
+}
+
+function attachNodeCleanup(node: AudioScheduledSourceNode, gain: GainNode): void {
+  node.onended = () => {
+    try {
+      node.disconnect();
+      gain.disconnect();
+    } catch {}
+  };
 }
 
 class MultiThemeSoundEngine {
@@ -54,8 +68,8 @@ class MultiThemeSoundEngine {
   private muted = false;
   private volumePercent = 65;
   private activeTheme: VisualTheme = DEFAULT_VISUAL_THEME;
-  private banks = new Map<VisualTheme, Map<SfxCue, AudioBuffer | null>>();
-  private loadingThemes = new Set<VisualTheme>();
+  private banks = new Map<SfxBankId, Map<SfxCue, AudioBuffer | null>>();
+  private loadingBanks = new Set<SfxBankId>();
   private packagingBank = new Map<PackagingSfxCue, AudioBuffer | null>();
   private loadingPackaging = false;
   private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
@@ -75,13 +89,13 @@ class MultiThemeSoundEngine {
   }
 
   preloadTheme(theme: VisualTheme = this.activeTheme): void {
-    const target = resolveVisualTheme(theme);
-    if (this.loadingThemes.has(target)) return;
-    const existing = this.banks.get(target);
+    const bankId = resolveBankId(theme);
+    if (this.loadingBanks.has(bankId)) return;
+    const existing = this.banks.get(bankId);
     if (existing && existing.size >= THEME_SFX_CUES.length) return;
     const c = this.ensure(false);
     if (!c) return;
-    void this.fetchAndDecodeBank(c, target);
+    void this.fetchAndDecodeBank(c, bankId);
   }
 
   preloadPackaging(): void {
@@ -126,7 +140,7 @@ class MultiThemeSoundEngine {
     return Math.max(0.05, Math.min(1, this.volumePercent / 100));
   }
 
-  private ensure(resume = true): AudioContext | null {
+  private ensure(resume = false): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (this.gainScale() <= 0) return null;
     const AudioCtx =
@@ -138,26 +152,28 @@ class MultiThemeSoundEngine {
     }
     if (resume && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
+    } else if (!resume && this.ctx.state === 'running') {
+      this.scheduleIdleSuspend();
     }
-    if (!this.banks.has(this.activeTheme) && !this.loadingThemes.has(this.activeTheme)) {
-      void this.fetchAndDecodeBank(this.ctx, this.activeTheme);
+    const activeBank = resolveBankId(this.activeTheme);
+    if (!this.banks.has(activeBank) && !this.loadingBanks.has(activeBank)) {
+      void this.fetchAndDecodeBank(this.ctx, activeBank);
     }
     return this.ctx;
   }
 
-  private async fetchAndDecodeBank(c: AudioContext, theme: VisualTheme): Promise<void> {
+  private async fetchAndDecodeBank(c: AudioContext, bankId: SfxBankId): Promise<void> {
     if (typeof fetch === 'undefined') return;
-    if (this.loadingThemes.has(theme)) return;
-    this.loadingThemes.add(theme);
-    const bank = this.banks.get(theme) ?? new Map<SfxCue, AudioBuffer | null>();
-    this.banks.set(theme, bank);
+    if (this.loadingBanks.has(bankId)) return;
+    this.loadingBanks.add(bankId);
+    const bank = this.banks.get(bankId) ?? new Map<SfxCue, AudioBuffer | null>();
+    this.banks.set(bankId, bank);
 
-    // Never eagerly resume AudioContext during preload — decodeAudioData works while suspended
-    // and AudioContext is only resumed when an actual cue plays (0.00% idle PipeWire CPU).
+    // Never leave AudioContext running after preload (0.00% idle PipeWire CPU).
     await Promise.all(
       THEME_SFX_CUES.map(async (cue) => {
         if (bank.has(cue)) return;
-        const url = sfxUrlFor(theme, cue);
+        const url = sfxUrlFor(bankId, cue);
         try {
           const res = await fetch(url, { method: 'GET' });
           if (!res.ok) {
@@ -177,7 +193,8 @@ class MultiThemeSoundEngine {
         }
       })
     );
-    this.loadingThemes.delete(theme);
+    this.loadingBanks.delete(bankId);
+    this.scheduleIdleSuspend();
   }
 
   private async fetchAndDecodePackaging(c: AudioContext): Promise<void> {
@@ -206,6 +223,7 @@ class MultiThemeSoundEngine {
       })
     );
     this.loadingPackaging = false;
+    this.scheduleIdleSuspend();
   }
 
   private playPackagingBuffer(cue: PackagingSfxCue, relativeGain = 0.56): boolean {
@@ -228,6 +246,7 @@ class MultiThemeSoundEngine {
       gain.gain.setValueAtTime(Math.min(1, relativeGain * scale), c.currentTime);
       src.connect(gain);
       gain.connect(c.destination);
+      attachNodeCleanup(src, gain);
       src.start();
       this.scheduleIdleSuspend();
       return true;
@@ -243,13 +262,13 @@ class MultiThemeSoundEngine {
   ): boolean {
     const scale = this.gainScale();
     if (scale <= 0) return true; // Muted: handled silently
-    const targetTheme = resolveVisualTheme(opts?.theme ?? this.activeTheme);
-    const bank = this.banks.get(targetTheme);
+    const bankId = resolveBankId(opts?.theme ?? this.activeTheme);
+    const bank = this.banks.get(bankId);
     const buf = bank?.get(cue);
     if (!buf) {
-      if (!this.loadingThemes.has(targetTheme) && (!bank || !bank.has(cue))) {
+      if (!this.loadingBanks.has(bankId) && (!bank || !bank.has(cue))) {
         const c = this.ensure(false);
-        if (c) void this.fetchAndDecodeBank(c, targetTheme);
+        if (c) void this.fetchAndDecodeBank(c, bankId);
       }
       return false;
     }
@@ -270,6 +289,7 @@ class MultiThemeSoundEngine {
       }
       src.connect(gain);
       gain.connect(c.destination);
+      attachNodeCleanup(src, gain);
       src.start();
       this.scheduleIdleSuspend();
       return true;
@@ -302,6 +322,7 @@ class MultiThemeSoundEngine {
     gain.gain.exponentialRampToValueAtTime(0.0008, start + durationSec);
     osc.connect(gain);
     gain.connect(c.destination);
+    attachNodeCleanup(osc, gain);
     osc.start(start);
     osc.stop(start + durationSec + 0.01);
     this.scheduleIdleSuspend();
@@ -439,9 +460,10 @@ class MultiThemeSoundEngine {
     if (this.playBuffer('theme-switch', 0.58, { theme: target })) return;
 
     // If bank wasn't decoded yet, fetch it now and play theme-matched synth motif immediately
+    const bankId = resolveBankId(target);
     const c = this.ensure(true);
-    if (c && !this.loadingThemes.has(target)) {
-      void this.fetchAndDecodeBank(c, target);
+    if (c && !this.loadingBanks.has(bankId)) {
+      void this.fetchAndDecodeBank(c, bankId);
     }
     switch (target) {
       case 'toybox':

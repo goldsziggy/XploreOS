@@ -19,6 +19,9 @@ const execFileAsync = promisify(execFile);
 const MIN_BRIGHTNESS_PERCENT = 15;
 const MAX_BRIGHTNESS_PERCENT = 100;
 const SLOW_CLI_TTL_MS = 20_000;
+const POWER_STATE_TTL_MS = 12_000;
+const POWER_SUPPLY_ENTRIES_TTL_MS = 5 * 60_000;
+const LAN_IP_TTL_MS = 30_000;
 
 type AudioBackend = 'wpctl' | 'pactl' | 'amixer' | null;
 
@@ -214,6 +217,12 @@ export class SystemControlsService {
   private cachedKidRuntimeDir: string | null = null;
   private lastSlowCliRefreshAtMs = 0;
   private slowCliRefreshInFlight: Promise<void> | null = null;
+  private lastPowerRefreshAtMs = 0;
+  private cachedPowerSupplyEntries: {
+    entries: Array<{ name: string; dir: string; type: string }>;
+    cachedAtMs: number;
+  } | null = null;
+  private cachedLanIp: { ip: string; cachedAtMs: number } | null = null;
 
   private volumePercent = 60;
   private muted = false;
@@ -506,7 +515,7 @@ export class SystemControlsService {
       this.keyboardBacklightPercent = sysfsKbd;
     }
 
-    this.refreshPowerState();
+    this.refreshPowerState(forceRefresh);
 
     // 2. Slow CLI reads (wpctl/pactl volume, nmcli Wi-Fi, fallback brightnessctl) behind 20s TTL
     const now = Date.now();
@@ -635,15 +644,36 @@ export class SystemControlsService {
     return this.slowCliRefreshInFlight;
   }
 
-  refreshPowerState(): { changed: boolean; acChanged: boolean } {
-    if (this.mode !== 'linux') {
+  private resolvePowerSupplyEntries(
+    root: string,
+    now: number
+  ): Array<{ name: string; dir: string; type: string }> {
+    if (
+      this.cachedPowerSupplyEntries &&
+      now - this.cachedPowerSupplyEntries.cachedAtMs < POWER_SUPPLY_ENTRIES_TTL_MS
+    ) {
+      return this.cachedPowerSupplyEntries.entries;
+    }
+    const entries = readdirSync(root).map((name) => {
+      const dir = path.join(root, name);
+      const type = (readSysfsText(path.join(dir, 'type')) ?? '').toLowerCase();
+      return { name, dir, type };
+    });
+    this.cachedPowerSupplyEntries = { entries, cachedAtMs: now };
+    return entries;
+  }
+
+  refreshPowerState(force = false): { changed: boolean; acChanged: boolean } {
+    if (this.mode !== 'linux' || !this.hasPowerSupplySysfs) {
+      return { changed: false, acChanged: false };
+    }
+
+    const now = Date.now();
+    if (!force && this.lastPowerRefreshAtMs > 0 && now - this.lastPowerRefreshAtMs < POWER_STATE_TTL_MS) {
       return { changed: false, acChanged: false };
     }
 
     const root = '/sys/class/power_supply';
-    if (!existsSync(root)) {
-      return { changed: false, acChanged: false };
-    }
 
     const prevPresent = this.batteryPresent;
     const prevPercent = this.batteryPercent;
@@ -659,11 +689,8 @@ export class SystemControlsService {
     let timeRemainingMinutes: number | null = null;
 
     try {
-      const entries = readdirSync(root);
-      for (const name of entries) {
-        const dir = path.join(root, name);
-        const type = (readSysfsText(path.join(dir, 'type')) ?? '').toLowerCase();
-
+      const entries = this.resolvePowerSupplyEntries(root, now);
+      for (const { dir, type } of entries) {
         if (type === 'mains') {
           foundMains = true;
           const online = readSysfsNumber(path.join(dir, 'online'));
@@ -723,8 +750,11 @@ export class SystemControlsService {
         }
       }
     } catch {
+      this.cachedPowerSupplyEntries = null;
       return { changed: false, acChanged: false };
     }
+
+    this.lastPowerRefreshAtMs = now;
 
     const acConnected = foundMains
       ? mainsOnline
@@ -802,9 +832,14 @@ export class SystemControlsService {
   }
 
   getLanIp(): string {
+    const now = Date.now();
+    if (this.cachedLanIp && now - this.cachedLanIp.cachedAtMs < LAN_IP_TTL_MS) {
+      return this.cachedLanIp.ip;
+    }
     const ifaces = os.networkInterfaces();
     let tailscaleFallback: string | null = null;
     let linkLocalFallback: string | null = null;
+    let resolvedIp: string | null = null;
     for (const [name, entries] of Object.entries(ifaces)) {
       if (!entries) continue;
       const isTailscaleIface = name.toLowerCase().startsWith('tailscale');
@@ -820,10 +855,14 @@ export class SystemControlsService {
           if (!tailscaleFallback) tailscaleFallback = info.address;
           continue;
         }
-        return info.address;
+        resolvedIp = info.address;
+        break;
       }
+      if (resolvedIp) break;
     }
-    return tailscaleFallback ?? linkLocalFallback ?? '127.0.0.1';
+    const finalIp = resolvedIp ?? tailscaleFallback ?? linkLocalFallback ?? '127.0.0.1';
+    this.cachedLanIp = { ip: finalIp, cachedAtMs: now };
+    return finalIp;
   }
 
   getState(maxVolumeOverride?: number): DeviceControlsState {
@@ -1129,6 +1168,7 @@ export class SystemControlsService {
     if (!cleanSsid || cleanSsid.length > 64 || /[\0\r\n]/.test(cleanSsid)) {
       return { ok: false, error: 'Invalid Wi-Fi network name (SSID)', controls: this.getState() };
     }
+    this.cachedLanIp = null;
 
     if (this.mode === 'linux' && this.hasNmcli) {
       try {
@@ -1182,6 +1222,7 @@ export class SystemControlsService {
   async toggleWifi(enabled: boolean): Promise<DeviceControlsState> {
     const target = Boolean(enabled);
     this.wifiEnabled = target;
+    this.cachedLanIp = null;
 
     if (this.mode === 'linux' && this.hasNmcli) {
       try {

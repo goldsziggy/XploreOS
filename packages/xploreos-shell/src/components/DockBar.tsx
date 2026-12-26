@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AppWindow,
   Trash2,
@@ -18,15 +18,13 @@ export const DockBar: React.FC = () => {
   const {
     openWindows,
     externalWindows,
-    hoveredDockIdx,
-    setHoveredDockIdx,
-    trashDockDropActive,
-    setTrashDockDropActive,
     finderFolder,
     openFinderAt,
     handleDockTrashDrop,
     dockItems,
   } = useShell();
+  const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
+  const [trashDockDropActive, setTrashDockDropActive] = useState<boolean>(false);
 
   return (
       <nav
@@ -128,7 +126,10 @@ export const DockBar: React.FC = () => {
             setTrashDockDropActive(true);
           }}
           onDragLeave={() => setTrashDockDropActive(false)}
-          onDrop={handleDockTrashDrop}
+          onDrop={(e) => {
+            setTrashDockDropActive(false);
+            void handleDockTrashDrop(e);
+          }}
         />
       </nav>
   );

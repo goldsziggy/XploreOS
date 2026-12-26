@@ -56,13 +56,18 @@ const MetricBar: React.FC<{ percent: number; color: string }> = ({ percent, colo
   </div>
 );
 
-export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry | null }> = ({ initialTelemetry }) => {
+export const SystemTelemetryPanel: React.FC<{
+  initialTelemetry?: SystemTelemetry | null;
+  minimized?: boolean;
+}> = ({ initialTelemetry, minimized = false }) => {
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(initialTelemetry ?? null);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
+    if (minimized) return;
     let active = true;
     const load = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       const res = await fetchSystemTelemetry();
       if (!active) return;
       setTelemetry(res.telemetry);
@@ -74,7 +79,7 @@ export const SystemTelemetryPanel: React.FC<{ initialTelemetry?: SystemTelemetry
       active = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [minimized]);
 
   if (!telemetry) {
     return (

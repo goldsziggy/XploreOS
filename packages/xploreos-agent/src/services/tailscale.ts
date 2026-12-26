@@ -165,19 +165,24 @@ export function parseTailscaleStatusJson(
  * Verifies that `nft list table inet xploreos_wall` actively enforces a drop/reject rule
  * for `kid` (so `kid` cannot initiate outbound traffic across `tailscale0` or LAN/WAN).
  */
+let cachedKidUidToken: string | null | undefined = undefined;
+
 function resolveKidUidToken(): string | null {
   if (process.platform !== 'linux') return null;
+  if (cachedKidUidToken !== undefined) return cachedKidUidToken;
   try {
     const passwd = readFileSync('/etc/passwd', 'utf8');
     for (const line of passwd.split(/\r?\n/)) {
       const parts = line.split(':');
       if (parts[0] === 'kid' && parts[2] && /^\d+$/.test(parts[2])) {
-        return parts[2];
+        cachedKidUidToken = parts[2];
+        return cachedKidUidToken;
       }
     }
   } catch {
     // ignore
   }
+  cachedKidUidToken = null;
   return null;
 }
 

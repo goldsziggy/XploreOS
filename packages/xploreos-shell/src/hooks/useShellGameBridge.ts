@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   themeCssVars,
   type AgeTheme,
@@ -48,11 +48,26 @@ export function useShellGameBridge(ctx: ShellCore) {
     launchApp,
   } = ctx;
 
+  const bridgeStateRef = useRef({
+    apps,
+    coins,
+    guideOverride,
+    launchApp,
+    remainingMinutes: screenTime?.remainingMinutes ?? 38,
+  });
+  bridgeStateRef.current = {
+    apps,
+    coins,
+    guideOverride,
+    launchApp,
+    remainingMinutes: screenTime?.remainingMinutes ?? 38,
+  };
+
   // Starter game milestone bridge
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.data?.type !== 'XPLOREOS_MILESTONE') return;
-      const slug = String(e.data.slug ?? activeGame?.slug ?? 'starter-game');
+      const slug = String(e.data.slug ?? activeGameRef.current?.slug ?? 'starter-game');
       const earned = Math.max(1, Number(e.data.coins) || 15);
       const label = String(e.data.label ?? 'Nice work!');
 
@@ -97,7 +112,7 @@ export function useShellGameBridge(ctx: ShellCore) {
       window.removeEventListener('message', onMessage);
       if (pendingMilestoneTimerRef.current !== null) window.clearTimeout(pendingMilestoneTimerRef.current);
     };
-  }, [activeGame, showToast]);
+  }, [activeGameRef, pendingMilestoneTimerRef, recentLocalCoinSyncRef, setCoins, showToast, wsConnectedRef]);
 
   // Game SDK postMessage bridge — with SINGLE-CHANNEL TTS + XPLOREOS_SPOKEN reply!
   useEffect(() => {
@@ -136,6 +151,7 @@ export function useShellGameBridge(ctx: ShellCore) {
       const fallbackContext = () => {
         const effAgeTheme: AgeTheme = child?.theme ?? 'explorers';
         const effVisualTheme: VisualTheme = visualThemeRef.current;
+        const latest = bridgeStateRef.current;
         return {
           displayName: child?.displayName ?? 'Explorer',
           theme: effAgeTheme,
@@ -146,10 +162,10 @@ export function useShellGameBridge(ctx: ShellCore) {
           readAloud: true,
           reducedMotion: false,
           showWpm: 'off',
-          guideId: guideOverride ?? 'tumble',
+          guideId: latest.guideOverride ?? 'tumble',
           stageStart: 'K0',
-          coins,
-          minutesLeft: screenTime?.remainingMinutes ?? 38,
+          coins: latest.coins,
+          minutesLeft: latest.remainingMinutes,
           verses: [],
           earnedStickers: [],
           audio: gameAudio(),
@@ -255,8 +271,8 @@ export function useShellGameBridge(ctx: ShellCore) {
         return;
       }
       if (data.type === 'XPLOREOS_LAUNCH' && data.slug) {
-        const target = apps.find((item) => item.slug === data.slug);
-        if (target) void launchApp(target);
+        const target = bridgeStateRef.current.apps.find((item) => item.slug === data.slug);
+        if (target) void bridgeStateRef.current.launchApp(target);
         reply(source, { type: 'XPLOREOS_LAUNCHED', requestId, result: { ok: Boolean(target) } });
         return;
       }
@@ -392,5 +408,19 @@ export function useShellGameBridge(ctx: ShellCore) {
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [apps, coins, guideOverride, launchApp, refreshDeskList, routeMcpCommand, screenTime?.remainingMinutes, showToast]);
+  }, [
+    activeChildRef,
+    activeGameRef,
+    deviceControlsRef,
+    enrollmentForSlugRef,
+    gameFrameRef,
+    macKeyboardModeRef,
+    recentLocalCoinSyncRef,
+    refreshDeskList,
+    routeMcpCommand,
+    setCoins,
+    setFilesRefreshNonce,
+    showToast,
+    visualThemeRef,
+  ]);
 }

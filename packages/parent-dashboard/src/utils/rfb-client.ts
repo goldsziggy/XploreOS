@@ -81,7 +81,8 @@ export class LiteRfbClient {
   private callbacks: RfbClientCallbacks;
 
   private buffer = new Uint8Array(0);
-  private offset = 0;
+  private readOffset = 0;
+  private writeOffset = 0;
   private stage: ParserStage = 'version';
   private serverMinor = 8;
   private pendingCount = 0;
@@ -113,8 +114,6 @@ export class LiteRfbClient {
   connect(wsUrl: string): void {
     this.disconnect();
     this.disposed = false;
-    this.buffer = new Uint8Array(0);
-    this.offset = 0;
     this.stage = 'version';
     this.inFbUpdate = false;
     this.currentRect = null;
@@ -177,6 +176,9 @@ export class LiteRfbClient {
       }
       this.ws = null;
     }
+    this.buffer = new Uint8Array(0);
+    this.readOffset = 0;
+    this.writeOffset = 0;
   }
 
   private clearUpdateTimer(): void {
@@ -193,42 +195,72 @@ export class LiteRfbClient {
   }
 
   private available(): number {
-    return this.buffer.length - this.offset;
+    return this.writeOffset - this.readOffset;
   }
 
   private appendBytes(chunk: Uint8Array): void {
-    const remaining = this.available();
-    const next = new Uint8Array(remaining + chunk.length);
-    if (remaining > 0) {
-      next.set(this.buffer.subarray(this.offset), 0);
+    if (chunk.length === 0) return;
+    if (this.readOffset === this.writeOffset) {
+      this.readOffset = 0;
+      this.writeOffset = 0;
+    } else if (this.readOffset > 65536) {
+      const remaining = this.writeOffset - this.readOffset;
+      this.buffer.copyWithin(0, this.readOffset, this.writeOffset);
+      this.readOffset = 0;
+      this.writeOffset = remaining;
     }
-    next.set(chunk, remaining);
-    this.buffer = next;
-    this.offset = 0;
+
+    const needed = this.writeOffset + chunk.length;
+    if (needed > this.buffer.length) {
+      const remaining = this.writeOffset - this.readOffset;
+      const minNeeded = remaining + chunk.length;
+      if (minNeeded <= this.buffer.length && this.readOffset > 0) {
+        this.buffer.copyWithin(0, this.readOffset, this.writeOffset);
+        this.readOffset = 0;
+        this.writeOffset = remaining;
+      } else {
+        const nextCap = Math.max(65536, this.buffer.length * 2, minNeeded);
+        const next = new Uint8Array(nextCap);
+        if (remaining > 0) {
+          next.set(this.buffer.subarray(this.readOffset, this.writeOffset), 0);
+        }
+        this.buffer = next;
+        this.readOffset = 0;
+        this.writeOffset = remaining;
+      }
+    }
+
+    this.buffer.set(chunk, this.writeOffset);
+    this.writeOffset += chunk.length;
   }
 
   private compactBuffer(): void {
-    if (this.offset > 65536 || this.offset === this.buffer.length) {
-      this.buffer = this.buffer.slice(this.offset);
-      this.offset = 0;
+    if (this.readOffset === this.writeOffset) {
+      this.readOffset = 0;
+      this.writeOffset = 0;
+    } else if (this.readOffset > 65536) {
+      const remaining = this.writeOffset - this.readOffset;
+      this.buffer.copyWithin(0, this.readOffset, this.writeOffset);
+      this.readOffset = 0;
+      this.writeOffset = remaining;
     }
   }
 
   private readU8(): number {
-    return this.buffer[this.offset++];
+    return this.buffer[this.readOffset++];
   }
 
   private readU16(): number {
-    const hi = this.buffer[this.offset++];
-    const lo = this.buffer[this.offset++];
+    const hi = this.buffer[this.readOffset++];
+    const lo = this.buffer[this.readOffset++];
     return (hi << 8) | lo;
   }
 
   private readU32(): number {
-    const b0 = this.buffer[this.offset++];
-    const b1 = this.buffer[this.offset++];
-    const b2 = this.buffer[this.offset++];
-    const b3 = this.buffer[this.offset++];
+    const b0 = this.buffer[this.readOffset++];
+    const b1 = this.buffer[this.readOffset++];
+    const b2 = this.buffer[this.readOffset++];
+    const b3 = this.buffer[this.readOffset++];
     return ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) >>> 0;
   }
 
@@ -238,8 +270,8 @@ export class LiteRfbClient {
   }
 
   private readSlice(len: number): Uint8Array {
-    const slice = this.buffer.subarray(this.offset, this.offset + len);
-    this.offset += len;
+    const slice = this.buffer.subarray(this.readOffset, this.readOffset + len);
+    this.readOffset += len;
     return slice;
   }
 
@@ -357,12 +389,12 @@ export class LiteRfbClient {
       }
 
       if (this.available() < 1) break;
-      const msgType = this.buffer[this.offset];
+      const msgType = this.buffer[this.readOffset];
 
       if (msgType === 0) {
         // FramebufferUpdate: 1 byte type + 1 byte padding + 2 bytes number-of-rectangles
         if (this.available() < 4) break;
-        this.offset += 2;
+        this.readOffset += 2;
         this.fbRectsRemaining = this.readU16();
         this.inFbUpdate = true;
         this.currentRect = null;
@@ -376,16 +408,16 @@ export class LiteRfbClient {
       if (msgType === 1) {
         // SetColourMapEntries: 1 + 1 pad + 2 first + 2 count + count*6
         if (this.available() < 6) break;
-        const count = (this.buffer[this.offset + 4] << 8) | this.buffer[this.offset + 5];
+        const count = (this.buffer[this.readOffset + 4] << 8) | this.buffer[this.readOffset + 5];
         const total = 6 + count * 6;
         if (this.available() < total) break;
-        this.offset += total;
+        this.readOffset += total;
         continue;
       }
 
       if (msgType === 2) {
         // Bell
-        this.offset += 1;
+        this.readOffset += 1;
         continue;
       }
 
@@ -393,13 +425,13 @@ export class LiteRfbClient {
         // ServerCutText: 1 + 3 pad + 4 len + len bytes
         if (this.available() < 8) break;
         const len =
-          ((this.buffer[this.offset + 4] << 24) |
-            (this.buffer[this.offset + 5] << 16) |
-            (this.buffer[this.offset + 6] << 8) |
-            this.buffer[this.offset + 7]) >>>
+          ((this.buffer[this.readOffset + 4] << 24) |
+            (this.buffer[this.readOffset + 5] << 16) |
+            (this.buffer[this.readOffset + 6] << 8) |
+            this.buffer[this.readOffset + 7]) >>>
           0;
         if (this.available() < 8 + len) break;
-        this.offset += 8;
+        this.readOffset += 8;
         const text = new TextDecoder('latin1').decode(this.readSlice(len));
         this.callbacks.onServerClipboard?.(text);
         continue;

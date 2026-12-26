@@ -242,7 +242,12 @@ export function useParentModeState(token: string, onClose: () => void, onChanged
 
   const reload = useCallback(async () => {
     const next = await fetchParentOverview(token);
-    if (!next) return;
+    if (!next) {
+      const [tel, ctrls] = await Promise.all([fetchSystemTelemetry(), fetchDeviceControls()]);
+      setTelemetryFallback(tel.telemetry);
+      setControlsFallback(ctrls.controls);
+      return;
+    }
     setOverview(next);
     if (next.grokbotSession) setGrokbotSession(next.grokbotSession);
     if (next.grokbot?.config) setGrokbotConfigOverride(next.grokbot.config);
@@ -373,28 +378,6 @@ export function useParentModeState(token: string, onClose: () => void, onChanged
     }
   }, [child?.id, loadChildSchoolBundle]);
 
-  // Hydrate telemetry, controls, grokbot status
-  useEffect(() => {
-    let active = true;
-    const hydrateMissing = async () => {
-      const [tel, ctrls, grok] = await Promise.all([
-        fetchSystemTelemetry(),
-        fetchDeviceControls(),
-        fetchParentGrokbotStatus(token),
-      ]);
-      if (!active) return;
-      setTelemetryFallback(tel.telemetry);
-      setControlsFallback(ctrls.controls);
-      if (grok.ok && grok.session) {
-        setGrokbotSession((prev) => prev ?? grok.session ?? null);
-      }
-    };
-    void hydrateMissing();
-    return () => {
-      active = false;
-    };
-  }, [token]);
-
   // Escape returns from workspace to 8-Tile Hub
   useEffect(() => {
     if (!activeTile) return;
@@ -524,52 +507,11 @@ export function useParentModeState(token: string, onClose: () => void, onChanged
   useEffect(() => {
     if (activeTile !== 'screen-time' || !child?.id) return;
     const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
       void loadChildActivity(child.id);
     }, 15_000);
     return () => window.clearInterval(id);
   }, [activeTile, child?.id, loadChildActivity]);
-
-  // Poll Grokbot session every 3s while local_display sign-in is open on this Mac
-  useEffect(() => {
-    if (effectiveGrokbotSession?.activeAuthMode !== 'local_display') {
-      prevGrokbotConnectedRef.current = Boolean(
-        effectiveGrokbotSession?.cliHealthy && effectiveGrokbotSession?.authState === 'authenticated'
-      );
-      return;
-    }
-    let cancelled = false;
-    const poll = async () => {
-      const res = await fetchParentGrokbotStatus(token);
-      if (cancelled || !res.ok || !res.session) return;
-      setGrokbotSession(res.session);
-      const nowConnected = res.session.cliHealthy && res.session.authState === 'authenticated';
-      if (nowConnected && !prevGrokbotConnectedRef.current) {
-        prevGrokbotConnectedRef.current = true;
-        setStatusNote('Grokbot CLI Connected! Returning to quiet background mode.');
-        setError(null);
-        void reload();
-        void loadGrokbotCatalog(child?.id);
-        onChanged();
-      }
-    };
-    const id = window.setInterval(() => void poll(), 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [effectiveGrokbotSession?.activeAuthMode, token, reload, loadGrokbotCatalog, child?.id, onChanged]);
-
-  // Refresh live thermal/telemetry every 5s while viewing Mac & Tailscale
-  useEffect(() => {
-    if (activeTile !== 'mac-tailscale') return;
-    const id = window.setInterval(() => {
-      void reload();
-      void fetchSystemTelemetry().then((tel) => {
-        if (!tel.offline) setTelemetryFallback(tel.telemetry);
-      });
-    }, 5000);
-    return () => window.clearInterval(id);
-  }, [activeTile, reload]);
 
   const previewTheme: AgeTheme = child?.theme ?? 'explorers';
   const activeVisualTheme: VisualTheme = resolveVisualTheme(child?.visualTheme);

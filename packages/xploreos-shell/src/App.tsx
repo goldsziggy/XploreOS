@@ -1,8 +1,6 @@
 import React, { Suspense } from 'react';
 import './styles/tactile.css';
 import './styles/themes.css';
-import './styles/xplore-preview.css';
-import './styles/education-center.css';
 import { BootSplashOverlay } from './components/BootSplashOverlay';
 import { ProfilePicker } from './components/ProfilePicker';
 import { ParentMode, preloadParentMode, rememberSession } from './components/shell-lazy';
@@ -171,7 +169,9 @@ export const App: React.FC = () => {
         data-wallpaper={wallpaper}
         data-age-theme={ageTheme}
         data-visual-theme={visualTheme}
-        className="xploreos-desktop-stage"
+        data-has-fullscreen={shell.fullscreenWindow ? 'true' : 'false'}
+        data-reduced-transparency={shell.reducedTransparency ? 'true' : 'false'}
+        className="xploreos-desktop-stage xploreos-desktop-root"
         onPointerDown={handleDesktopPointerDown}
         onPointerMove={handleDesktopPointerMove}
         onPointerUp={handleDesktopPointerUp}

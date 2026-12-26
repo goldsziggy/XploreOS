@@ -123,9 +123,11 @@ export const ShellOverlays: React.FC = () => {
             maxWidth: '92vw',
             maxHeight: '68vh',
             overflowY: 'auto',
-            background: 'var(--xplore-surface-elevated)',
+            background:
+              visualTheme === 'xplore' || visualTheme === 'obsidian'
+                ? 'rgba(16, 22, 31, 0.96)'
+                : 'var(--xplore-surface-elevated)',
             color: 'var(--xplore-text-primary)',
-            backdropFilter: 'blur(22px)',
             border: '1px solid var(--xplore-border-strong)',
             borderRadius: 16,
             padding: 16,

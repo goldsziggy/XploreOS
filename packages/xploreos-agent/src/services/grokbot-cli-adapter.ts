@@ -20,8 +20,11 @@ const requireFromHere = createRequire(import.meta.url);
 
 const MAX_STDIO_BYTES = 2 * 1024 * 1024;
 const DEFAULT_CMD_TIMEOUT_MS = 25_000;
-const DEFAULT_POLL_INTERVAL_MS = 650;
+const DEFAULT_POLL_INTERVAL_MS = 850;
+const ADAPTIVE_POLL_INTERVALS_MS = [850, 1200, 1600] as const;
 const DEFAULT_POLL_TIMEOUT_MS = 30_000;
+
+const cachedVersionByBinPath = new Map<string, string>();
 
 export interface PiiRedactionResult {
   redacted: string;
@@ -644,10 +647,12 @@ export class GrokBotCliAdapter {
   private readonly nodePath: string;
   private readonly filesDir?: string;
   private readonly defaultTimeoutMs: number;
+  private readonly customPollIntervalMs?: number;
   private readonly pollIntervalMs: number;
   private readonly pollTimeoutMs: number;
   private readonly getCredentials?: () => GrokBotCliCredentials;
 
+  private cachedVersion: string | null = null;
   private readonly activeChildren = new Set<ChildProcess>();
   private readonly activePollCancels = new Set<() => void>();
 
@@ -656,6 +661,7 @@ export class GrokBotCliAdapter {
     this.nodePath = options.nodePath ?? process.execPath;
     this.filesDir = options.filesDir?.trim() || undefined;
     this.defaultTimeoutMs = options.defaultTimeoutMs ?? DEFAULT_CMD_TIMEOUT_MS;
+    this.customPollIntervalMs = options.pollIntervalMs;
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
     this.pollTimeoutMs = options.pollTimeoutMs ?? DEFAULT_POLL_TIMEOUT_MS;
     this.getCredentials = options.getCredentials;
@@ -916,25 +922,34 @@ export class GrokBotCliAdapter {
       };
     }
 
-    let version: string | null = null;
-    try {
-      const verRes = await this.runCommand(['--version'], { timeoutMs: 8_000, creds });
-      const rawVer = verRes.stdout.trim();
-      if (rawVer) {
-        const match = /(\d+\.\d+\.\d+(?:[-+][^\s]+)?)/.exec(rawVer);
-        version = match ? match[1] : rawVer.replace(/^gbot\s+/i, '').trim();
+    let version: string | null =
+      this.cachedVersion ?? (!this.customBinPath ? (cachedVersionByBinPath.get(binPath) ?? null) : null);
+    if (version === null) {
+      try {
+        const verRes = await this.runCommand(['--version'], { timeoutMs: 8_000, creds });
+        const rawVer = verRes.stdout.trim();
+        if (rawVer) {
+          const match = /(\d+\.\d+\.\d+(?:[-+][^\s]+)?)/.exec(rawVer);
+          version = match ? match[1] : rawVer.replace(/^gbot\s+/i, '').trim();
+          if (version) {
+            this.cachedVersion = version;
+            if (!this.customBinPath) {
+              cachedVersionByBinPath.set(binPath, version);
+            }
+          }
+        }
+      } catch (err) {
+        return {
+          available: false,
+          binPath,
+          version: null,
+          gatewayAuthPresent: false,
+          appSessionUsable: false,
+          resolvedStore: null,
+          doctorOk: false,
+          error: err instanceof Error ? err.message : 'Failed to execute gbot --version',
+        };
       }
-    } catch (err) {
-      return {
-        available: false,
-        binPath,
-        version: null,
-        gatewayAuthPresent: false,
-        appSessionUsable: false,
-        resolvedStore: null,
-        doctorOk: false,
-        error: err instanceof Error ? err.message : 'Failed to execute gbot --version',
-      };
     }
 
     try {
@@ -1464,7 +1479,7 @@ export class GrokBotCliAdapter {
   async sendAndPoll(input: SendAndPollInput): Promise<SendAndPollResult> {
     const resolvedCreds = this.resolveCredentials(input.creds);
     const signal = input.signal;
-    const pollIntervalMs = input.pollIntervalMs ?? this.pollIntervalMs;
+    const explicitPollIntervalMs = input.pollIntervalMs ?? this.customPollIntervalMs;
     const timeoutMs = input.timeoutMs ?? this.pollTimeoutMs;
 
     if (signal?.aborted) {
@@ -1547,6 +1562,7 @@ export class GrokBotCliAdapter {
     let latestBotEntryId: string | null = null;
     let latestAttachmentPaths: string[] = [];
     let stablePollsWithText = 0;
+    let pollAttempt = 0;
 
     while (Date.now() < deadline) {
       if (signal?.aborted) {
@@ -1560,7 +1576,11 @@ export class GrokBotCliAdapter {
         };
       }
 
-      const cancelled = await this.waitForNextPoll(pollIntervalMs, signal);
+      const nextSleepMs =
+        explicitPollIntervalMs ??
+        ADAPTIVE_POLL_INTERVALS_MS[Math.min(pollAttempt, ADAPTIVE_POLL_INTERVALS_MS.length - 1)];
+      pollAttempt += 1;
+      const cancelled = await this.waitForNextPoll(nextSleepMs, signal);
 
       if (cancelled || signal?.aborted) {
         this.killActiveProcess();

@@ -25,15 +25,15 @@
   color: var(--xplore-text-primary);
 }
 
-/* During active window drag/resize: drop remaining glass blur on non-glass themes & tighten shadows for 60fps Retina compositing */
-html.is-dragging:not([data-visual-theme='xplore']) .xploreos-menubar,
-html.is-resizing:not([data-visual-theme='xplore']) .xploreos-menubar,
-html:not([data-visual-theme='xplore']) .is-dragging .xploreos-menubar,
-html:not([data-visual-theme='xplore']) .is-resizing .xploreos-menubar,
-html.is-dragging:not([data-visual-theme='xplore']) .xploreos-dock,
-html.is-resizing:not([data-visual-theme='xplore']) .xploreos-dock,
-html:not([data-visual-theme='xplore']) .is-dragging .xploreos-dock,
-html:not([data-visual-theme='xplore']) .is-resizing .xploreos-dock {
+/* During active window drag/resize: drop glass blur & tighten shadows for 60fps Retina compositing */
+html.is-dragging .xploreos-menubar,
+html.is-resizing .xploreos-menubar,
+.is-dragging .xploreos-menubar,
+.is-resizing .xploreos-menubar,
+html.is-dragging .xploreos-dock,
+html.is-resizing .xploreos-dock,
+.is-dragging .xploreos-dock,
+.is-resizing .xploreos-dock {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -130,6 +130,25 @@ html.is-resizing .xploreos-window-body iframe {
   border-radius: 0 !important;
   border: none !important;
   box-shadow: none !important;
+  background: #0e1117 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.xploreos-window[data-testid='window-active-game'],
+.xploreos-window[data-window-id='active-game'] {
+  background: #0e1117 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Skip compositing & backdrop-filter passes on occluded layers behind any fullscreen app/game */
+.xploreos-desktop-root[data-has-fullscreen='true'] .xploreos-window:not(.is-fullscreen),
+.xploreos-desktop-root[data-has-fullscreen='true'] .daily-checklist,
+.xploreos-desktop-root[data-has-fullscreen='true'] .xploreos-dock,
+.xploreos-desktop-root[data-has-fullscreen='true'] .xploreos-menubar {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .xploreos-fullscreen-exit-pill {

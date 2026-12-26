@@ -22,6 +22,9 @@ interface ChildActivityLogCardProps {
   childName?: string;
   connected: boolean;
   refreshNonce?: number;
+  sharedFeed?: ChildActivityFeedResponse | null;
+  sharedLoading?: boolean;
+  onRefreshFeed?: (showSpinner?: boolean) => Promise<void> | void;
 }
 
 type ActivityFilterId =
@@ -100,13 +103,18 @@ export const ChildActivityLogCard: React.FC<ChildActivityLogCardProps> = ({
   childName = 'Explorer',
   connected,
   refreshNonce = 0,
+  sharedFeed,
+  sharedLoading,
+  onRefreshFeed,
 }) => {
   const [feed, setFeed] = useState<ChildActivityFeedResponse | null>(null);
   const [filterId, setFilterId] = useState<ActivityFilterId>('all');
   const [loading, setLoading] = useState(true);
+  const hasSharedFeed = sharedFeed !== undefined;
 
   const loadLog = useCallback(
     async (showSpinner = false) => {
+      if (hasSharedFeed) return;
       if (!connected) {
         setLoading(false);
         return;
@@ -121,24 +129,27 @@ export const ChildActivityLogCard: React.FC<ChildActivityLogCardProps> = ({
         setLoading(false);
       }
     },
-    [childId, connected]
+    [childId, connected, hasSharedFeed]
   );
 
   useEffect(() => {
+    if (hasSharedFeed) return;
     void loadLog(true);
-  }, [loadLog, refreshNonce]);
+  }, [hasSharedFeed, loadLog, refreshNonce]);
 
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || hasSharedFeed) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadLog(false);
       }
     }, 20_000);
     return () => window.clearInterval(timer);
-  }, [connected, loadLog]);
+  }, [connected, hasSharedFeed, loadLog]);
 
-  const entries = feed?.entries ?? [];
+  const activeFeed = hasSharedFeed ? sharedFeed : feed;
+  const isLoading = hasSharedFeed ? Boolean(sharedLoading) : loading;
+  const entries = activeFeed?.entries ?? [];
 
   const filteredEntries = useMemo<ChildActivityLogEntry[]>(() => {
     const activeChip = ACTIVITY_FILTER_CHIPS.find((c) => c.id === filterId);
@@ -167,11 +178,11 @@ export const ChildActivityLogCard: React.FC<ChildActivityLogCardProps> = ({
             className="gw-icon-btn gw-touch-44"
             aria-label="Refresh activity log"
             title="Refresh activity log"
-            disabled={!connected || loading}
-            onClick={() => void loadLog(true)}
+            disabled={!connected || isLoading}
+            onClick={() => (onRefreshFeed ? void onRefreshFeed(true) : void loadLog(true))}
             data-testid="activity-log-refresh-btn"
           >
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
+            <RefreshCw size={15} className={isLoading ? 'spin' : ''} />
           </button>
 
           <button
@@ -212,7 +223,7 @@ export const ChildActivityLogCard: React.FC<ChildActivityLogCardProps> = ({
       </div>
 
       {/* Chronological Timeline List */}
-      {loading && entries.length === 0 ? (
+      {isLoading && entries.length === 0 ? (
         <div className="gw-activity-empty">Loading {childName}&apos;s activity timeline…</div>
       ) : filteredEntries.length === 0 ? (
         <div className="gw-activity-empty" data-testid="activity-log-empty">

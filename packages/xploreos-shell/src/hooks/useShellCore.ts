@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ActivePlaySession,
   AgeTheme,
@@ -26,66 +26,19 @@ import {
   resolveVisualTheme,
   themeCssVars,
 } from '@xploreos/shared';
-import {
-  BookOpen,
-  Camera,
-  Compass,
-  FileText,
-  Folder,
-  FolderPlus,
-  Gamepad2,
-  LayoutGrid,
-  Magnet,
-  Mail,
-  Monitor,
-  Palette,
-  PenLine,
-  Presentation,
-  ShoppingBag,
-} from 'lucide-react';
-import {
-  MacWindow,
-} from '../components/MacWindow';
-import {
-  type DesktopIconKind,
-} from '../components/TactileIcon';
-import {
-  XploreLogo,
-} from '../components/XploreLogo';
-import {
-  shouldShowColdBootSplash,
-} from '../components/BootSplashOverlay';
-import {
-  type CheckItem,
-} from '../components/DailyChecklist';
-import {
-  resolveChecklistLaunchTarget,
-} from '../utils/checklist-launch';
-import {
-  type SwitcherEntry,
-} from '../components/CmdTabSwitcher';
-import {
-  type ContextMenuState,
-} from '../components/ContextMenu';
-import {
-  DictationHud,
-} from '../components/DictationHud';
-import type {
-  AppsFilter,
-  OfficeAppId,
-} from '../components/AppsLauncher';
-import type {
-  GameLaunchOptions,
-} from '../apps/GameOpenBox';
+import { shouldShowColdBootSplash } from '../components/BootSplashOverlay';
+import type { CheckItem } from '../components/DailyChecklist';
+import { resolveChecklistLaunchTarget } from '../utils/checklist-launch';
+import type { ContextMenuState } from '../components/ContextMenu';
+import { publishDictationLevel } from '../components/DictationHud';
+import type { AppsFilter, OfficeAppId } from '../components/AppsLauncher';
+import type { GameLaunchOptions } from '../apps/GameOpenBox';
 import type {
   ActiveWritingPrompt,
   ExternalStoryDoc,
   OfficeFileActionCommand,
 } from '../apps/StoryWriter';
-import {
-  parseSlideDeckJson,
-  type ExternalSlideDeck,
-} from '../apps/SlideStudio';
+import type { ExternalSlideDeck } from '../utils/slide-deck';
 import type {
   PreviewDictationEvent,
   PreviewMenuCommand,
@@ -96,13 +49,8 @@ import type {
   EducationCenterMenuCommand,
   EducationCenterNavState,
 } from '../apps/EducationCenter';
-import type {
-  GrokbotStreamUpdate,
-} from '../apps/GrokbotPal';
-import {
-  useCapabilities,
-  useTransport,
-} from '../context/TransportContext';
+import type { GrokbotStreamUpdate } from '../apps/GrokbotPal';
+import { useCapabilities, useTransport } from '../context/TransportContext';
 import {
   AGENT_HTTP,
   DEFAULT_DICTATION_STATE,
@@ -111,42 +59,52 @@ import {
   FALLBACK_DEVICE_CONTROLS,
   FALLBACK_GAMEPADS_STATE,
   agentFetch,
-  createDeskFolder,
   fetchDeskFiles,
   fetchKidPrinterStatus,
-  focusExternalWindow,
   insertTextIntoActiveElement,
   isEditableElement,
   launchExternalWindow,
   postPresence,
   printKidWorksheet,
-  resolveAppEntryUrl,
   saveKidDeck,
   saveKidStory,
-  selectChildSession,
-  setShellProfileId,
   setSpeechAudioState,
   startDictation,
   stopDictation,
-  trashDeskFile,
   updateProfilePreferences,
 } from '../utils/api';
+import { installShellMacKeymap } from '../utils/mac-keymap';
+import { uiSfx } from '../utils/sound-fx';
 import {
-  installShellMacKeymap,
-} from '../utils/mac-keymap';
+  collectBrowserGlassSignals,
+  isLowSpecForGlass,
+  readStoredGlassBlurMode,
+  writeStoredGlassBlurMode,
+  type GlassBlurMode,
+} from '../utils/glass-capability';
+import type { ActiveWorksheetInfo } from '../utils/activity-heartbeat';
 import {
-  uiSfx,
-} from '../utils/sound-fx';
-import {
-  type ActiveWorksheetInfo,
-} from '../utils/activity-heartbeat';
-import {
-  BUILTIN_CURRICULUM_APP_SLUGS,
   CURRICULUM_APP_TITLES,
   isBuiltinCurriculumAppSlug,
   type KidCurriculumToday,
 } from '../utils/curriculum-api';
-import { CurriculumWindowId, AppWindowId, ShellPhase, CURRICULUM_WINDOWS, preloadFinder, preloadEducationCenter, preloadWriter, preloadSlideStudio, preloadPreview, preloadMail, preloadGrokbot, preloadApps, preloadGames, preloadStore, XplorePreview, WindowLazyFallback, OFFLINE_PROFILES, readStoredSession, rememberSession, readStoredVisualTheme, writeStoredVisualTheme, readStoredWallpaper, writeStoredWallpaper, resolveThemeWallpaper, FinderDockSvg, EducationCenterDockSvg } from '../components/shell-lazy';
+import {
+  type AppWindowId,
+  type ShellPhase,
+  CURRICULUM_WINDOWS,
+  preloadEducationCenter,
+  preloadWriter,
+  preloadSlideStudio,
+  preloadPreview,
+  OFFLINE_PROFILES,
+  readStoredSession,
+  rememberSession,
+  readStoredVisualTheme,
+  writeStoredVisualTheme,
+  readStoredWallpaper,
+  writeStoredWallpaper,
+  resolveThemeWallpaper,
+} from '../components/shell-lazy';
 import { useWindowManager } from './useWindowManager';
 
 
@@ -220,6 +178,17 @@ export function useShellCore() {
   );
   const macKeyboardModeRef = useRef<boolean>(macKeyboardMode);
   macKeyboardModeRef.current = macKeyboardMode;
+  const [glassBlurMode, setGlassBlurMode] = useState<GlassBlurMode>(() => readStoredGlassBlurMode());
+  const handleChangeGlassBlurMode = useCallback((next: GlassBlurMode) => {
+    setGlassBlurMode(next);
+    writeStoredGlassBlurMode(next);
+  }, []);
+  const autoLowSpecGlass = useMemo(
+    () => isLowSpecForGlass(collectBrowserGlassSignals(telemetrySnapshot)),
+    [telemetrySnapshot?.memoryTotalMb, telemetrySnapshot?.cpuTempC, telemetrySnapshot?.thermal?.cpuTempC]
+  );
+  const reducedTransparency =
+    glassBlurMode === 'off' ? true : glassBlurMode === 'on' ? false : autoLowSpecGlass;
 
   // Cold-Boot Console Splash & Replay State
   const [showBootSplash, setShowBootSplash] = useState<boolean>(() => shouldShowColdBootSplash());
@@ -254,9 +223,7 @@ export function useShellCore() {
   const desktopMarqueeRafRef = useRef<number | null>(null);
   const desktopMarqueePointRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
-  // Dock & System Menus
-  const [hoveredDockIdx, setHoveredDockIdx] = useState<number | null>(null);
-  const [trashDockDropActive, setTrashDockDropActive] = useState<boolean>(false);
+  // System Menus & Spotlight
   const [showSpotlight, setShowSpotlight] = useState<boolean>(false);
   showSpotlightRef.current = showSpotlight;
   const [spotlightQuery, setSpotlightQuery] = useState<string>('');
@@ -495,7 +462,9 @@ export function useShellCore() {
 
     // 3. Last focused editable element if still visible and inside the frontmost window
     const last = lastFocusedEditableRef.current;
-    if (isEditableElement(last)) {
+    if (last && !last.isConnected) {
+      lastFocusedEditableRef.current = null;
+    } else if (isEditableElement(last)) {
       if (!frontWindow) return last;
       const winEl = last.closest<HTMLElement>('[data-window-id]');
       if (!winEl || winEl.dataset.windowId === frontWindow) {
@@ -712,7 +681,7 @@ export function useShellCore() {
     openOrFocus,
     toggleWindowFullscreen,
     minimizeWindow,
-    closeWindow,
+    closeWindow: rawCloseWindow,
     zIndexFor,
     handleWindowSnapOrMaximize,
     vpW,
@@ -735,6 +704,79 @@ export function useShellCore() {
     personalizeSpawn,
     curriculumSpawns,
   } = wm;
+
+  const openWindowsRef = useRef<AppWindowId[]>(openWindows);
+  openWindowsRef.current = openWindows;
+
+  useEffect(() => {
+    if (lastFocusedEditableRef.current && !lastFocusedEditableRef.current.isConnected) {
+      lastFocusedEditableRef.current = null;
+    }
+  }, [openWindows]);
+
+  const applyIncomingDictationState = useCallback((next: DictationState) => {
+    publishDictationLevel(next.status === 'listening' ? next.level : 0);
+    setDictation((prev) => {
+      const sameNonLevel =
+        prev.status === next.status &&
+        prev.partialText === next.partialText &&
+        prev.lastTranscript === next.lastTranscript &&
+        prev.error === next.error &&
+        prev.silentWarning === next.silentWarning &&
+        prev.hotkey === next.hotkey &&
+        prev.latched === next.latched;
+      if (sameNonLevel) {
+        if (!openWindowsRef.current.includes('ancient-chronicle')) return prev;
+        if (Math.abs((prev.level ?? 0) - (next.level ?? 0)) < 0.08) return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const closeWindow = useCallback(
+    (id: AppWindowId) => {
+      const last = lastFocusedEditableRef.current;
+      if (last && (!last.isConnected || last.closest(`[data-window-id="${id}"]`))) {
+        lastFocusedEditableRef.current = null;
+      }
+      if (id === 'active-game') {
+        const frameEl = gameFrameRef.current;
+        try {
+          frameEl?.contentWindow?.postMessage({ type: 'XPLOREOS_FLUSH' }, '*');
+        } catch {}
+        if (frameEl) {
+          try {
+            frameEl.src = 'about:blank';
+          } catch {}
+        }
+        rawCloseWindow('active-game');
+        setActiveGame(null);
+        setActiveGameLaunchOpts({});
+        return;
+      }
+      rawCloseWindow(id);
+    },
+    [rawCloseWindow]
+  );
+
+  const isActiveGameOpen = openWindows.includes('active-game');
+  const isActiveGameMinimized = isActiveGameOpen && minimizedWindows.includes('active-game');
+  const prevGameMinimizedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!isActiveGameOpen) {
+      prevGameMinimizedRef.current = false;
+      return;
+    }
+    if (prevGameMinimizedRef.current === isActiveGameMinimized) return;
+    prevGameMinimizedRef.current = isActiveGameMinimized;
+    try {
+      gameFrameRef.current?.contentWindow?.postMessage(
+        { type: 'XPLOREOS_PAUSE', paused: isActiveGameMinimized },
+        '*'
+      );
+    } catch {}
+  }, [isActiveGameMinimized, isActiveGameOpen]);
 
   const handleInsertUninsertedToCompass = useCallback(
     (text: string) => {
@@ -974,10 +1016,13 @@ export function useShellCore() {
   );
 
 
-  const bootstrapRef = useRef<{ syncBootstrap: () => Promise<void> }>({
+  const bootstrapRef = useRef<{ syncBootstrap: (opts?: { force?: boolean }) => Promise<void> }>({
     syncBootstrap: async () => undefined,
   });
-  const syncBootstrap = useCallback(() => bootstrapRef.current.syncBootstrap(), []);
+  const syncBootstrap = useCallback(
+    (opts?: { force?: boolean }) => bootstrapRef.current.syncBootstrap(opts),
+    []
+  );
 
   // Unified Kid Desktop Print Handler (direct CUPS worksheet print with clean window.print() fallback)
   const handleUnifiedPrint = useCallback(
@@ -1377,7 +1422,7 @@ export function useShellCore() {
     openOrFocus,
     toggleWindowFullscreen,
     minimizeWindow,
-    closeWindow,
+    closeWindow: rawCloseWindow,
     zIndexFor,
     handleWindowSnapOrMaximize,
     vpW,
@@ -1425,6 +1470,7 @@ export function useShellCore() {
     setExternalWindows,
     dictation,
     setDictation,
+    applyIncomingDictationState,
     uninsertedTranscript,
     setUninsertedTranscript,
     spotlightDictating,
@@ -1465,6 +1511,10 @@ export function useShellCore() {
     macKeyboardMode,
     setMacKeyboardMode,
     macKeyboardModeRef,
+    glassBlurMode,
+    handleChangeGlassBlurMode,
+    autoLowSpecGlass,
+    reducedTransparency,
     showBootSplash,
     setShowBootSplash,
     bootReplay,
@@ -1509,10 +1559,6 @@ export function useShellCore() {
     desktopMarqueeOriginRef,
     desktopMarqueeRafRef,
     desktopMarqueePointRef,
-    hoveredDockIdx,
-    setHoveredDockIdx,
-    trashDockDropActive,
-    setTrashDockDropActive,
     showSpotlight,
     setShowSpotlight,
     spotlightQuery,

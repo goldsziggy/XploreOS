@@ -1,5 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -10,10 +8,13 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import {
+  clearSandSecretsAuthCache,
+  decryptLinuxSafeStorage,
+  encryptLinuxSafeStorageV10,
+  readSandSecretsAuth,
+} from './sand-secrets-cache.js';
+import {
   DEFAULT_CURSOR_API_BASE,
-  LINUX_BASIC_TEXT_PASSWORD,
-  SAFE_STORAGE_IV,
-  SAFE_STORAGE_SALT,
   type LocalGrokbotProfileInspection,
   type ParsedSandSecrets,
   type SyncGatewayDescriptorOptions,
@@ -24,6 +25,12 @@ export {
   computeSuggestedFix,
   detectGrokbotClientInfo,
 } from './cli-diagnostics.js';
+export {
+  clearSandSecretsAuthCache,
+  decryptLinuxSafeStorage,
+  encryptLinuxSafeStorageV10,
+  readSandSecretsAuth,
+};
 
 export function readJsonFileSafe<T>(filePath: string): T | null {
   try {
@@ -32,49 +39,6 @@ export function readJsonFileSafe<T>(filePath: string): T | null {
   } catch {
     return null;
   }
-}
-
-function deriveLinuxSafeStorageKey(password: string): Buffer {
-  return crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
-}
-
-export function encryptLinuxSafeStorageV10(plaintext: string): string {
-  const key = deriveLinuxSafeStorageKey(LINUX_BASIC_TEXT_PASSWORD);
-  const cipher = crypto.createCipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
-  const body = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
-  return Buffer.concat([Buffer.from('v10', 'latin1'), body]).toString('base64');
-}
-
-export function decryptLinuxSafeStorage(encryptedBase64: string): string {
-  if (typeof encryptedBase64 !== 'string' || !encryptedBase64) {
-    throw new Error('Encrypted Safe Storage payload is empty');
-  }
-  const encrypted = Buffer.from(encryptedBase64, 'base64');
-  if (encrypted.length <= 3) {
-    throw new Error('Encrypted Safe Storage payload is truncated');
-  }
-  const prefix = encrypted.subarray(0, 3).toString('latin1');
-  let password: string;
-  if (prefix === 'v10') {
-    password = LINUX_BASIC_TEXT_PASSWORD;
-  } else if (prefix === 'v11') {
-    password = execFileSync(
-      'secret-tool',
-      [
-        'lookup',
-        'xdg:schema',
-        'chrome_libsecret_os_crypt_password_v2',
-        'application',
-        'Grok Bot',
-      ],
-      { encoding: 'utf8', timeout: 3_000, stdio: ['ignore', 'pipe', 'ignore'] }
-    ).trimEnd();
-  } else {
-    throw new Error(`Unsupported Grok Bot Safe Storage prefix: ${prefix}`);
-  }
-  const key = deriveLinuxSafeStorageKey(password);
-  const decipher = crypto.createDecipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
-  return Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]).toString('utf8');
 }
 
 function writeJsonAtomic0600(filePath: string, payload: unknown): void {
@@ -281,35 +245,25 @@ export async function syncGatewayDescriptorFromSecrets(
     }
   }
 
-  const secrets = readParsedSandSecrets(grokBotDir);
-  const encAccessToken = secrets.activeAccount?.['cursor-access-token'];
-  if (!secrets.activeAccountKey || typeof encAccessToken !== 'string' || !encAccessToken) {
-    return { synced: false, action: 'skipped_no_account', accountKey: null };
-  }
-
-  let accessToken: string;
-  let teamId: string | undefined;
-  try {
-    accessToken = decryptLinuxSafeStorage(encAccessToken).trim();
-    const encTeam = secrets.activeAccount?.['cursor-selected-team-id'];
-    if (typeof encTeam === 'string' && encTeam) {
-      const decTeam = decryptLinuxSafeStorage(encTeam).trim();
-      if (/^[1-9][0-9]*$/.test(decTeam) && Number.isSafeInteger(Number(decTeam))) {
-        teamId = decTeam;
-      }
+  const cachedSecrets = readSandSecretsAuth(profileDir);
+  if (!cachedSecrets?.accountKey || !cachedSecrets.accessToken) {
+    const rawSecrets = readParsedSandSecrets(grokBotDir);
+    if (!rawSecrets.activeAccountKey || !rawSecrets.activeAccount?.['cursor-access-token']) {
+      return { synced: false, action: 'skipped_no_account', accountKey: null };
     }
-  } catch (err) {
     return {
       synced: false,
       action: 'error',
-      accountKey: secrets.activeAccountKey,
-      error: err instanceof Error ? err.message : 'Failed to decrypt sand-secrets.json credentials',
+      accountKey: rawSecrets.activeAccountKey,
+      error: 'Failed to decrypt sand-secrets.json credentials',
     };
   }
-
-  if (!accessToken) {
-    return { synced: false, action: 'skipped_no_account', accountKey: secrets.activeAccountKey };
-  }
+  const accessToken = cachedSecrets.accessToken;
+  const teamId =
+    cachedSecrets.teamId && Number.isSafeInteger(Number(cachedSecrets.teamId))
+      ? cachedSecrets.teamId
+      : undefined;
+  const activeAccountKey = cachedSecrets.accountKey;
 
   const apiBase = (options.apiBaseUrl || process.env.CURSOR_API_BASE_URL || DEFAULT_CURSOR_API_BASE)
     .trim()
@@ -364,7 +318,7 @@ export async function syncGatewayDescriptorFromSecrets(
       return {
         synced: false,
         action: 'error',
-        accountKey: secrets.activeAccountKey,
+        accountKey: activeAccountKey,
         error: `EnsureSandBox failed (HTTP ${resp.status}): ${String(detail || 'request error').slice(0, 180)}`,
       };
     }
@@ -401,7 +355,7 @@ export async function syncGatewayDescriptorFromSecrets(
       return {
         synced: false,
         action: 'error',
-        accountKey: secrets.activeAccountKey,
+        accountKey: activeAccountKey,
         error: 'EnsureSandBox returned no gatewayUrl/gatewayToken',
       };
     }
@@ -415,20 +369,20 @@ export async function syncGatewayDescriptorFromSecrets(
     const encrypted = encryptLinuxSafeStorageV10(JSON.stringify(descriptorPayload));
     writeJsonAtomic0600(descriptorPath, {
       version: 3,
-      entries: { [secrets.activeAccountKey]: { savedAtMs: Date.now(), encrypted } },
+      entries: { [activeAccountKey]: { savedAtMs: Date.now(), encrypted } },
     });
 
     return {
       synced: true,
       action: 'fetched_sandbox',
-      accountKey: secrets.activeAccountKey,
+      accountKey: activeAccountKey,
       gatewayUrl: cleanBaseUrl,
     };
   } catch (err) {
     return {
       synced: false,
       action: 'error',
-      accountKey: secrets.activeAccountKey,
+      accountKey: activeAccountKey,
       error: err instanceof Error ? err.message : 'EnsureSandBox network request failed',
     };
   } finally {

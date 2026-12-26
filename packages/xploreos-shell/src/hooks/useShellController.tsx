@@ -1,30 +1,14 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useMemo } from 'react';
 import type {
-  ActivePlaySession,
-  AgeTheme,
   AppManifest,
-  CanvasMcpCommand,
-  CompassAiConfig,
-  DailyBatchedAssignment,
   DeskFileEntry,
   DeskFolder,
-  DeviceControlsState,
-  DictationState,
-  GameProgressSummary,
-  GamepadsState,
-  HardwareOsdKind,
   PickerProfile,
-  ScreenTimeStatus,
-  SystemTelemetry,
-  UnifiedWindowEntry,
-  VisualTheme,
-  WorksheetDocument,
 } from '@xploreos/shared';
 import {
   DEFAULT_VISUAL_THEME,
   SHELL_APP_SLUGS,
   resolveVisualTheme,
-  themeCssVars,
 } from '@xploreos/shared';
 import {
   BookOpen,
@@ -40,118 +24,52 @@ import {
   Monitor,
   Palette,
   PenLine,
-  Presentation,
   ShoppingBag,
 } from 'lucide-react';
+import { MacWindow } from '../components/MacWindow';
+import type { DesktopIconKind } from '../components/TactileIcon';
+import { XploreLogo } from '../components/XploreLogo';
+import type { SwitcherEntry } from '../components/CmdTabSwitcher';
+import { parseSlideDeckJson } from '../utils/slide-deck';
 import {
-  MacWindow,
-} from '../components/MacWindow';
-import {
-  type DesktopIconKind,
-} from '../components/TactileIcon';
-import {
-  XploreLogo,
-} from '../components/XploreLogo';
-import {
-  shouldShowColdBootSplash,
-} from '../components/BootSplashOverlay';
-import {
-  type CheckItem,
-} from '../components/DailyChecklist';
-import {
-  resolveChecklistLaunchTarget,
-} from '../utils/checklist-launch';
-import {
-  type SwitcherEntry,
-} from '../components/CmdTabSwitcher';
-import {
-  type ContextMenuState,
-} from '../components/ContextMenu';
-import {
-  DictationHud,
-} from '../components/DictationHud';
-import type {
-  AppsFilter,
-  OfficeAppId,
-} from '../components/AppsLauncher';
-import type {
-  GameLaunchOptions,
-} from '../apps/GameOpenBox';
-import type {
-  ActiveWritingPrompt,
-  ExternalStoryDoc,
-  OfficeFileActionCommand,
-} from '../apps/StoryWriter';
-import {
-  parseSlideDeckJson,
-  type ExternalSlideDeck,
-} from '../apps/SlideStudio';
-import type {
-  PreviewDictationEvent,
-  PreviewMenuCommand,
-  XplorePreviewTarget,
-} from '../apps/XplorePreview';
-import type {
-  EducationCenterDictationEvent,
-  EducationCenterMenuCommand,
-  EducationCenterNavState,
-} from '../apps/EducationCenter';
-import type {
-  GrokbotStreamUpdate,
-} from '../apps/GrokbotPal';
-import {
-  useCapabilities,
-  useTransport,
-} from '../context/TransportContext';
-import {
-  AGENT_HTTP,
-  DEFAULT_DICTATION_STATE,
-  FALLBACK_APPS,
-  FALLBACK_DESK_FILES,
-  FALLBACK_DEVICE_CONTROLS,
-  FALLBACK_GAMEPADS_STATE,
-  agentFetch,
   createDeskFolder,
-  fetchDeskFiles,
-  fetchKidPrinterStatus,
   focusExternalWindow,
-  insertTextIntoActiveElement,
-  isEditableElement,
-  launchExternalWindow,
-  postPresence,
-  printKidWorksheet,
   resolveAppEntryUrl,
-  saveKidDeck,
-  saveKidStory,
-  selectChildSession,
   setShellProfileId,
-  setSpeechAudioState,
-  startDictation,
-  stopDictation,
   trashDeskFile,
-  updateProfilePreferences,
 } from '../utils/api';
-import {
-  installShellMacKeymap,
-} from '../utils/mac-keymap';
-import {
-  uiSfx,
-} from '../utils/sound-fx';
-import {
-  type ActiveWorksheetInfo,
-} from '../utils/activity-heartbeat';
+import { uiSfx } from '../utils/sound-fx';
 import {
   BUILTIN_CURRICULUM_APP_SLUGS,
-  CURRICULUM_APP_TITLES,
   isBuiltinCurriculumAppSlug,
-  type KidCurriculumToday,
 } from '../utils/curriculum-api';
-import { CurriculumWindowId, AppWindowId, ShellPhase, CURRICULUM_WINDOWS, preloadFinder, preloadEducationCenter, preloadWriter, preloadSlideStudio, preloadPreview, preloadMail, preloadGrokbot, preloadApps, preloadGames, preloadStore, XplorePreview, WindowLazyFallback, OFFLINE_PROFILES, readStoredSession, rememberSession, readStoredVisualTheme, writeStoredVisualTheme, readStoredWallpaper, writeStoredWallpaper, resolveThemeWallpaper, FinderDockSvg, EducationCenterDockSvg } from '../components/shell-lazy';
-import { useWindowManager } from './useWindowManager';
+import {
+  type CurriculumWindowId,
+  type AppWindowId,
+  CURRICULUM_WINDOWS,
+  preloadFinder,
+  preloadEducationCenter,
+  preloadWriter,
+  preloadSlideStudio,
+  preloadPreview,
+  preloadMail,
+  preloadGrokbot,
+  preloadApps,
+  preloadGames,
+  preloadStore,
+  WindowLazyFallback,
+  rememberSession,
+  readStoredVisualTheme,
+  writeStoredVisualTheme,
+  readStoredWallpaper,
+  writeStoredWallpaper,
+  resolveThemeWallpaper,
+  FinderDockSvg,
+  EducationCenterDockSvg,
+} from '../components/shell-lazy';
 import { usePerfProbe } from './usePerfProbe';
 import { useShellBootstrap } from './useShellBootstrap';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
-
 import { useShellCore } from './useShellCore';
 
 export function useShellController() {
@@ -259,6 +177,10 @@ export function useShellController() {
     macKeyboardMode,
     setMacKeyboardMode,
     macKeyboardModeRef,
+    glassBlurMode,
+    handleChangeGlassBlurMode,
+    autoLowSpecGlass,
+    reducedTransparency,
     showBootSplash,
     setShowBootSplash,
     bootReplay,
@@ -303,10 +225,6 @@ export function useShellController() {
     desktopMarqueeOriginRef,
     desktopMarqueeRafRef,
     desktopMarqueePointRef,
-    hoveredDockIdx,
-    setHoveredDockIdx,
-    trashDockDropActive,
-    setTrashDockDropActive,
     showSpotlight,
     setShowSpotlight,
     spotlightQuery,
@@ -736,7 +654,6 @@ export function useShellController() {
 
   const handleDockTrashDrop = async (e: React.DragEvent<HTMLButtonElement>) => {
     e.preventDefault();
-    setTrashDockDropActive(false);
     const raw = e.dataTransfer.getData('application/x-xploreos-file');
     if (!raw) return;
     try {
@@ -1074,7 +991,6 @@ export function useShellController() {
       setOpenWindows(['grokbot']);
       setMinimizedWindows([]);
       setWindowOrder(['grokbot']);
-      void selectChildSession(profile.id);
     })();
   };
 
@@ -1268,6 +1184,10 @@ export function useShellController() {
     macKeyboardMode,
     setMacKeyboardMode,
     macKeyboardModeRef,
+    glassBlurMode,
+    handleChangeGlassBlurMode,
+    autoLowSpecGlass,
+    reducedTransparency,
     showBootSplash,
     setShowBootSplash,
     bootReplay,
@@ -1312,10 +1232,6 @@ export function useShellController() {
     desktopMarqueeOriginRef,
     desktopMarqueeRafRef,
     desktopMarqueePointRef,
-    hoveredDockIdx,
-    setHoveredDockIdx,
-    trashDockDropActive,
-    setTrashDockDropActive,
     showSpotlight,
     setShowSpotlight,
     spotlightQuery,

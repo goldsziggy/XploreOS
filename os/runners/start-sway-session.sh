@@ -7,10 +7,12 @@ export XDG_CURRENT_DESKTOP=sway
 export MOZ_ENABLE_WAYLAND=1
 export GDK_BACKEND=wayland
 export QT_QPA_PLATFORM=wayland
-# Prevents blank/crashing WebKitGTK 4.1 webviews on Intel Haswell/Broadwell (i915) Wayland
-# unless explicitly opted into DMABUF testing via XPLOREOS_DMABUF=1
-if [[ "${XPLOREOS_DMABUF:-0}" != "1" ]]; then
+# Keep zero-copy DMA-BUF compositing on Intel i915/iris Wayland; only disable DMABUF
+# when explicitly requested or when NVIDIA/nouveau kernel modules are loaded.
+if [[ "${XPLOREOS_DISABLE_DMABUF:-0}" == "1" || -d /sys/module/nvidia || -d /sys/module/nouveau ]]; then
   export WEBKIT_DISABLE_DMABUF_RENDERER=1
+else
+  unset WEBKIT_DISABLE_DMABUF_RENDERER || true
 fi
 
 exec sway -c /etc/sway/config >>/tmp/xploreos-sway.log 2>&1

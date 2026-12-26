@@ -14,9 +14,13 @@ EnvironmentFile=-/etc/xploreos/grokbot.env
 Environment=XPLOREOS_GROKBOT_PROFILE_DIR=/var/lib/xploreos/grokbot-profile
 Environment=XPLOREOS_GROKBOT_RUNTIME_DIR=/run/xploreos-grokbot
 ExecStart=/usr/libexec/xploreos/launch-grokbot-client.sh
-Nice=15
+Nice=10
+CPUWeight=25
+MemoryHigh=450M
+MemoryMax=650M
 IOSchedulingClass=idle
 Restart=on-failure
+SuccessExitStatus=0 143 SIGTERM
 RestartSec=5
 KillMode=control-group
 TimeoutStopSec=10

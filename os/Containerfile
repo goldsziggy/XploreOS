@@ -48,13 +48,14 @@ RUN set -eu; \
       pipewire wireplumber alsa-utils \
       chromium scummvm wine-core wine-alsa fuse-overlayfs \
       flatpak nodejs sqlite curl \
+      tesseract tesseract-langpack-eng \
       gtk3 webkit2gtk4.1 libsoup3 \
       libsecret nss libXtst libnotify at-spi2-core cpio; \
     for optional_pkg in \
       greetd-selinux xorg-x11-server-Xwayland adwaita-cursor-theme dejavu-sans-fonts google-noto-emoji-color-fonts polkit \
       brightnessctl pipewire-alsa pipewire-pulseaudio NetworkManager-wifi keyd dosbox-x ffmpeg ffmpeg-free tailscale \
       bluez bluez-tools bluez-hid2hci wtype tuxpaint whisper-cpp wayvnc \
-      tesseract tesseract-langpack-eng libheif libheif-tools poppler-utils \
+      libheif libheif-tools poppler-utils \
       cups cups-filters cups-filters-driverless cups-browsed gutenprint-cups hplip printer-driver-brlaser ipp-usb avahi avahi-tools \
       libXScrnSaver libsecret-tools squashfs-tools; do \
       if ! rpm -q "${optional_pkg}" >/dev/null 2>&1; then \
@@ -253,10 +254,11 @@ RUN set -eu; \
       xploreos-grokbot-app.service \
       xploreos-firstboot.service \
       xploreos-acpi.service \
+      xploreos-fand.service \
       xploreos-prochot-guard.service \
       nftables.service \
       thermald.service; \
-    for optional_unit in keyd.service mbpfan.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.service cups-browsed.service; do \
+    for optional_unit in keyd.service tailscaled.service upower.service bluetooth.service sshd.service avahi-daemon.service cups.service cups-browsed.service; do \
       if systemctl list-unit-files "${optional_unit}" >/dev/null 2>&1; then \
         systemctl enable "${optional_unit}"; \
       fi; \

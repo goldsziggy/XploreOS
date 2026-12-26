@@ -100,10 +100,21 @@ export const ScratchInkLayer: React.FC<ScratchInkLayerProps> = ({
     lastY: number;
   } | null>(null);
 
+  useEffect(() => {
+    return () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+    };
+  }, [canvasRef]);
+
   // Restore scratchwork canvas when page or document dimensions change
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    let cancelled = false;
     const targetW = Math.max(800, Math.round(basePageSize.width * 2));
     const targetH = Math.max(800, Math.round(basePageSize.height * 2));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -118,10 +129,14 @@ export const ScratchInkLayer: React.FC<ScratchInkLayerProps> = ({
     if (!savedUrl) return;
     const img = new Image();
     img.onload = () => {
+      if (cancelled || !canvas.width || !canvas.height) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
     img.src = savedUrl;
+    return () => {
+      cancelled = true;
+    };
   }, [basePageSize.height, basePageSize.width, canvasRef, currentPage, scratchRef, worksheetId]);
 
   const getScratchPoint = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {

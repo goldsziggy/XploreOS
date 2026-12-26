@@ -1,4 +1,4 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useRef } from 'react';
 import {
   COMPASS_DEFAULT_MODULE_IDS,
 } from '@xploreos/shared';
@@ -46,6 +46,9 @@ export const AppWindowSystem: React.FC = () => {
     guideOverride,
     setGuideOverride,
     macKeyboardMode,
+    glassBlurMode,
+    autoLowSpecGlass,
+    handleChangeGlassBlurMode,
     setShowBootSplash,
     setBootReplay,
     setBootReady,
@@ -111,6 +114,23 @@ export const AppWindowSystem: React.FC = () => {
     vpW,
     vpH,
   } = useShell();
+
+  const gameKioskDisposerRef = useRef<(() => void) | null>(null);
+  const isActiveGameIframeOpen = Boolean(openWindows.includes('active-game') && activeGame && activeGameEntryUrl);
+
+  useEffect(() => {
+    if (!isActiveGameIframeOpen && gameKioskDisposerRef.current) {
+      gameKioskDisposerRef.current();
+      gameKioskDisposerRef.current = null;
+    }
+  }, [isActiveGameIframeOpen]);
+
+  useEffect(() => {
+    return () => {
+      gameKioskDisposerRef.current?.();
+      gameKioskDisposerRef.current = null;
+    };
+  }, []);
 
   if (!activeChild) return null;
 
@@ -293,8 +313,10 @@ export const AppWindowSystem: React.FC = () => {
               onLoad={(ev) => {
                 const frameEl = ev.currentTarget;
                 try {
+                  gameKioskDisposerRef.current?.();
+                  gameKioskDisposerRef.current = null;
                   if (!capabilities.isWebDemo) {
-                    installKioskGuard(frameEl.contentWindow, { isGameIframe: true });
+                    gameKioskDisposerRef.current = installKioskGuard(frameEl.contentWindow, { isGameIframe: true });
                   }
                   frameEl.focus();
                   frameEl.contentWindow?.focus();
@@ -430,7 +452,10 @@ export const AppWindowSystem: React.FC = () => {
             </section>
 
             <Suspense fallback={<WindowLazyFallback />}>
-              <SystemTelemetryPanel initialTelemetry={telemetrySnapshot} />
+              <SystemTelemetryPanel
+                initialTelemetry={telemetrySnapshot}
+                minimized={minimizedWindows.includes('telemetry')}
+              />
             </Suspense>
           </div>
         </MacWindow>
@@ -465,11 +490,14 @@ export const AppWindowSystem: React.FC = () => {
               guideId={guideOverride ?? 'tumble'}
               theme={ageTheme}
               macKeyboardMode={macKeyboardMode}
+              glassBlurMode={glassBlurMode}
+              autoLowSpecGlass={autoLowSpecGlass}
               onChangeVisualTheme={handleChangeVisualTheme}
               onChangeWallpaper={handleChangeWallpaper}
               onChangeGuide={setGuideOverride}
               onChangeTheme={handleChangePersonalizeTheme}
               onChangeMacKeyboardMode={handleSetMacKeyboardMode}
+              onChangeGlassBlurMode={handleChangeGlassBlurMode}
               onNotify={handlePersonalizeNotify}
             />
           </Suspense>

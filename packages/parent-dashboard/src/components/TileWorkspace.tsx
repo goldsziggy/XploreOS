@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import {
   normalizeGatewaySegment,
   type ActiveWorksheetProgressEvent,
@@ -20,16 +20,33 @@ import { ArrowLeft, Pin } from 'lucide-react';
 import type { AdminOverview, DashboardChild, HomeschoolDaySummary } from '../api';
 import type { AppearancePreference, ResolvedTheme } from '../hooks/useColorScheme';
 import { GATEWAY_TILE_META, type LiveTileSummary } from '../utils/gateway-tiles';
-import { AskCompassWorkspace } from './AskCompassWorkspace';
-import { ClubhouseMailWorkspace } from './ClubhouseMailWorkspace';
-import { GamesLibraryWorkspace } from './GamesLibraryWorkspace';
-import { MacTailscaleWorkspace } from './MacTailscaleWorkspace';
 import type { ToastSender } from './PiggyBankCard';
-import { PiggyBankWorkspace } from './PiggyBankWorkspace';
-import { ScreenTimeWorkspace } from './ScreenTimeWorkspace';
-import { ThemeKeysWorkspace } from './ThemeKeysWorkspace';
 import { TileIcon } from './TileIcon';
-import { TodaySchoolWorkspace } from './TodaySchoolWorkspace';
+
+const AskCompassWorkspace = React.lazy(() =>
+  import('./AskCompassWorkspace').then((m) => ({ default: m.AskCompassWorkspace }))
+);
+const ClubhouseMailWorkspace = React.lazy(() =>
+  import('./ClubhouseMailWorkspace').then((m) => ({ default: m.ClubhouseMailWorkspace }))
+);
+const GamesLibraryWorkspace = React.lazy(() =>
+  import('./GamesLibraryWorkspace').then((m) => ({ default: m.GamesLibraryWorkspace }))
+);
+const MacTailscaleWorkspace = React.lazy(() =>
+  import('./MacTailscaleWorkspace').then((m) => ({ default: m.MacTailscaleWorkspace }))
+);
+const PiggyBankWorkspace = React.lazy(() =>
+  import('./PiggyBankWorkspace').then((m) => ({ default: m.PiggyBankWorkspace }))
+);
+const ScreenTimeWorkspace = React.lazy(() =>
+  import('./ScreenTimeWorkspace').then((m) => ({ default: m.ScreenTimeWorkspace }))
+);
+const ThemeKeysWorkspace = React.lazy(() =>
+  import('./ThemeKeysWorkspace').then((m) => ({ default: m.ThemeKeysWorkspace }))
+);
+const TodaySchoolWorkspace = React.lazy(() =>
+  import('./TodaySchoolWorkspace').then((m) => ({ default: m.TodaySchoolWorkspace }))
+);
 
 interface TileWorkspaceProps {
   tileId: GatewayTileId;
@@ -197,7 +214,14 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
 
       {/* Level 2 Active Workspace Body */}
       <div className="gw-workspace-body">
-        {/* 1. TODAY & SCHOOL (3 fixed segments) */}
+        <Suspense
+          fallback={
+            <div className="gw-card" style={{ padding: 20 }}>
+              Loading workspace...
+            </div>
+          }
+        >
+          {/* 1. TODAY & SCHOOL (3 fixed segments) */}
         {tileId === 'today-school' && (
           <TodaySchoolWorkspace
             activeSegment={activeSegment as TodaySchoolSegment}
@@ -328,6 +352,7 @@ export const TileWorkspace: React.FC<TileWorkspaceProps> = ({
             onToast={onToast}
           />
         )}
+        </Suspense>
       </div>
     </section>
   );

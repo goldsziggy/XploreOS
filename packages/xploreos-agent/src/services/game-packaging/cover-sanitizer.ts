@@ -6,6 +6,58 @@ import type { GameProgressSummary, GameSaveSlot } from '@xploreos/shared';
 import type { SqlDb } from '../screen-time.js';
 import { PROFILE_ID_RE, SLOT_ID_RE, SLUG_RE, type StoredSlotRecord } from './types.js';
 
+interface AttemptSummaryRow {
+  total?: number;
+  ok?: number;
+  lastAt?: number | null;
+}
+
+interface SaveSummaryRow {
+  updatedAt?: number;
+  json?: string;
+}
+
+const EMPTY_GAME_PROGRESS: GameProgressSummary = {
+  roundsCompleted: 0,
+  accuracyPercent: 0,
+  progressPercent: 0,
+  lastPlayedAt: null,
+};
+
+function summarizeGameProgress(
+  row?: AttemptSummaryRow,
+  saveRow?: SaveSummaryRow
+): GameProgressSummary {
+  const total = Number(row?.total ?? 0);
+  const ok = Number(row?.ok ?? 0);
+
+  let bestTier: 'core' | 'medium' | 'hard' | undefined;
+  if (saveRow?.json) {
+    try {
+      const parsed = JSON.parse(saveRow.json) as { tier?: string };
+      if (parsed.tier === 'core' || parsed.tier === 'medium' || parsed.tier === 'hard') {
+        bestTier = parsed.tier;
+      }
+    } catch {
+      // ignore malformed save JSON
+    }
+  }
+
+  const roundsCompleted = Math.max(0, Math.floor(total / 3) || (total > 0 ? 1 : 0));
+  const accuracyPercent = total > 0 ? Math.round((ok / total) * 100) : 0;
+  const progressPercent =
+    total > 0 ? Math.min(100, Math.max(8, Math.round((total / 30) * 100))) : saveRow ? 15 : 0;
+  const lastMs = Math.max(Number(row?.lastAt ?? 0), Number(saveRow?.updatedAt ?? 0));
+
+  return {
+    roundsCompleted,
+    accuracyPercent,
+    progressPercent,
+    bestTier,
+    lastPlayedAt: lastMs > 0 ? new Date(lastMs).toISOString() : null,
+  };
+}
+
 export function computeGameProgress(sqlite: SqlDb, profileId: string, slug: string): GameProgressSummary {
   try {
     const row = sqlite
@@ -16,47 +68,71 @@ export function computeGameProgress(sqlite: SqlDb, profileId: string, slug: stri
            FROM attempt_log
           WHERE profile_id = ? AND game_slug = ?`
       )
-      .get(profileId, slug) as { total?: number; ok?: number; lastAt?: number | null } | undefined;
+      .get(profileId, slug) as AttemptSummaryRow | undefined;
 
-    const total = Number(row?.total ?? 0);
-    const ok = Number(row?.ok ?? 0);
     const saveRow = sqlite
       .prepare(
         `SELECT updated_at AS updatedAt, json FROM game_save WHERE profile_id = ? AND game_slug = ? ORDER BY updated_at DESC LIMIT 1`
       )
-      .get(profileId, slug) as { updatedAt?: number; json?: string } | undefined;
+      .get(profileId, slug) as SaveSummaryRow | undefined;
 
-    let bestTier: 'core' | 'medium' | 'hard' | undefined;
-    if (saveRow?.json) {
-      try {
-        const parsed = JSON.parse(saveRow.json) as { tier?: string };
-        if (parsed.tier === 'core' || parsed.tier === 'medium' || parsed.tier === 'hard') {
-          bestTier = parsed.tier;
-        }
-      } catch {
-        // ignore malformed save JSON
+    return summarizeGameProgress(row, saveRow);
+  } catch {
+    return { ...EMPTY_GAME_PROGRESS };
+  }
+}
+
+export function computeAllGameProgress(
+  sqlite: SqlDb,
+  profileId: string,
+  appSlugs: readonly string[]
+): Record<string, GameProgressSummary> {
+  const out: Record<string, GameProgressSummary> = {};
+  if (appSlugs.length === 0) return out;
+
+  try {
+    const attemptRows = sqlite
+      .prepare(
+        `SELECT game_slug AS slug,
+                COUNT(*) AS total,
+                SUM(CASE WHEN correct = 1 THEN 1 ELSE 0 END) AS ok,
+                MAX(at) AS lastAt
+           FROM attempt_log
+          WHERE profile_id = ?
+          GROUP BY game_slug`
+      )
+      .all(profileId) as Array<AttemptSummaryRow & { slug: string }>;
+
+    const attemptsBySlug = new Map<string, AttemptSummaryRow>();
+    for (const r of attemptRows) {
+      attemptsBySlug.set(r.slug, r);
+    }
+
+    const saveRows = sqlite
+      .prepare(
+        `SELECT game_slug AS slug, updated_at AS updatedAt, json
+           FROM game_save
+          WHERE profile_id = ?
+          ORDER BY updated_at DESC`
+      )
+      .all(profileId) as Array<SaveSummaryRow & { slug: string }>;
+
+    const latestSaveBySlug = new Map<string, SaveSummaryRow>();
+    for (const s of saveRows) {
+      if (!latestSaveBySlug.has(s.slug)) {
+        latestSaveBySlug.set(s.slug, s);
       }
     }
 
-    const roundsCompleted = Math.max(0, Math.floor(total / 3) || (total > 0 ? 1 : 0));
-    const accuracyPercent = total > 0 ? Math.round((ok / total) * 100) : 0;
-    const progressPercent = total > 0 ? Math.min(100, Math.max(8, Math.round((total / 30) * 100))) : saveRow ? 15 : 0;
-    const lastMs = Math.max(Number(row?.lastAt ?? 0), Number(saveRow?.updatedAt ?? 0));
-
-    return {
-      roundsCompleted,
-      accuracyPercent,
-      progressPercent,
-      bestTier,
-      lastPlayedAt: lastMs > 0 ? new Date(lastMs).toISOString() : null,
-    };
+    for (const slug of appSlugs) {
+      out[slug] = summarizeGameProgress(attemptsBySlug.get(slug), latestSaveBySlug.get(slug));
+    }
+    return out;
   } catch {
-    return {
-      roundsCompleted: 0,
-      accuracyPercent: 0,
-      progressPercent: 0,
-      lastPlayedAt: null,
-    };
+    for (const slug of appSlugs) {
+      out[slug] = { ...EMPTY_GAME_PROGRESS };
+    }
+    return out;
   }
 }
 

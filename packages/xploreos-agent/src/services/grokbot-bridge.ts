@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -54,7 +53,12 @@ import {
   type MaterializeCompassArtifactsResult,
 } from './compass-visuals/index.js';
 
-export { buildKidSafePromptEnvelope, redactOutboundPii };
+import {
+  readSandSecretsAuth,
+  type SandSecretsAuth,
+} from './grokbot/sand-secrets-cache.js';
+
+export { buildKidSafePromptEnvelope, readSandSecretsAuth, redactOutboundPii, type SandSecretsAuth };
 
 const DEFAULT_API_BASE = 'https://api2.cursor.sh';
 const DEFAULT_DISPLAY_NAME = COMPASS_DEFAULT_ALIAS;
@@ -77,138 +81,6 @@ const ALLOWED_LIVE_RPCS = new Set([
   'UpdateGrokBotAgent',
   'CreateGrokBotAgent',
 ]);
-
-const SAFE_STORAGE_SALT = 'saltysalt';
-const LINUX_BASIC_TEXT_PASSWORD = 'peanuts';
-const SAFE_STORAGE_IV = Buffer.alloc(16, 32);
-
-export interface SandSecretsAuth {
-  accessToken: string;
-  refreshToken?: string;
-  teamId?: string;
-  appVersion?: string;
-  accountKey?: string;
-}
-
-function decryptElectronSafeStorage(encryptedBase64: string): string {
-  const encrypted = Buffer.from(encryptedBase64, 'base64');
-  if (encrypted.length <= 3) {
-    throw new Error('Encrypted Safe Storage payload is truncated');
-  }
-  const prefix = encrypted.subarray(0, 3).toString('latin1');
-  let password: string;
-  if (prefix === 'v10') {
-    password = LINUX_BASIC_TEXT_PASSWORD;
-  } else if (prefix === 'v11' && process.platform === 'linux') {
-    password = execFileSync(
-      'secret-tool',
-      [
-        'lookup',
-        'xdg:schema',
-        'chrome_libsecret_os_crypt_password_v2',
-        'application',
-        'Grok Bot',
-      ],
-      { encoding: 'utf8', timeout: 2_500, stdio: ['ignore', 'pipe', 'ignore'] }
-    ).trimEnd();
-  } else {
-    throw new Error(`Unsupported Safe Storage prefix: ${prefix}`);
-  }
-  const key = crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
-  const decipher = crypto.createDecipheriv('aes-128-cbc', key, SAFE_STORAGE_IV);
-  return Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]).toString('utf8');
-}
-
-/**
- * Reads and decrypts the active OAuth access/refresh token + optional teamId from the
- * root-isolated Grok Bot Thick Client `sand-secrets.json` profile so Temporal server-hosted
- * bots can be messaged directly via `api2.cursor.sh` Connect-RPC (`SendGrokBotUserMessage`)
- * even when `grok-bot-cli` (`gbot send`) hits HTTP 409 on legacy box gateway routes.
- */
-export function readSandSecretsAuth(profileDir?: string): SandSecretsAuth | null {
-  if (process.env.XPLOREOS_DISABLE_SAND_SECRETS === '1') return null;
-  const dir = profileDir?.trim();
-  if (!dir) return null;
-
-  const grokBotDir = path.join(dir, 'Grok Bot');
-  const secretsPath = path.join(grokBotDir, 'sand-secrets.json');
-  if (!existsSync(secretsPath)) return null;
-
-  try {
-    const stored = JSON.parse(readFileSync(secretsPath, 'utf8')) as Record<string, unknown>;
-    if (!stored || typeof stored !== 'object') return null;
-    if (stored.version != null && stored.version !== 1) return null;
-
-    let accountsRoot: Record<string, unknown> | null = null;
-    if (typeof stored['cursor-accounts'] === 'string') {
-      accountsRoot = JSON.parse(stored['cursor-accounts']) as Record<string, unknown>;
-    } else if (stored['cursor-accounts'] && typeof stored['cursor-accounts'] === 'object') {
-      accountsRoot = stored['cursor-accounts'] as Record<string, unknown>;
-    }
-    const accountsMap =
-      accountsRoot && typeof accountsRoot.accounts === 'object' && accountsRoot.accounts !== null
-        ? (accountsRoot.accounts as Record<string, Record<string, unknown>>)
-        : {};
-    const activeKey =
-      typeof accountsRoot?.active === 'string' && Object.prototype.hasOwnProperty.call(accountsMap, accountsRoot.active)
-        ? accountsRoot.active
-        : Object.keys(accountsMap)[0];
-    if (!activeKey) return null;
-
-    const activeAccount = accountsMap[activeKey];
-    if (!activeAccount || typeof activeAccount !== 'object') return null;
-
-    const encAccess = activeAccount['cursor-access-token'];
-    if (typeof encAccess !== 'string' || !encAccess) return null;
-    const accessToken = decryptElectronSafeStorage(encAccess).trim();
-    if (!accessToken) return null;
-
-    let refreshToken: string | undefined;
-    const encRefresh = activeAccount['cursor-refresh-token'];
-    if (typeof encRefresh === 'string' && encRefresh) {
-      try {
-        const dec = decryptElectronSafeStorage(encRefresh).trim();
-        if (dec) refreshToken = dec;
-      } catch {
-        // Optional refresh token
-      }
-    }
-
-    let teamId: string | undefined;
-    const encTeam = activeAccount['cursor-selected-team-id'];
-    if (typeof encTeam === 'string' && encTeam) {
-      try {
-        const dec = decryptElectronSafeStorage(encTeam).trim();
-        if (/^[1-9][0-9]*$/.test(dec)) teamId = dec;
-      } catch {
-        // Optional team ID
-      }
-    }
-
-    let appVersion: string | undefined;
-    const statusPath = path.join(grokBotDir, 'desktop-status.json');
-    if (existsSync(statusPath)) {
-      try {
-        const status = JSON.parse(readFileSync(statusPath, 'utf8')) as Record<string, unknown>;
-        if (typeof status.appVersion === 'string' && status.appVersion.trim()) {
-          appVersion = status.appVersion.trim();
-        }
-      } catch {
-        // Optional version
-      }
-    }
-
-    return {
-      accessToken,
-      ...(refreshToken ? { refreshToken } : {}),
-      ...(teamId ? { teamId } : {}),
-      ...(appVersion ? { appVersion } : {}),
-      accountKey: activeKey,
-    };
-  } catch {
-    return null;
-  }
-}
 
 const ALLOWED_IMAGE_MIMES = new Set([
   'image/jpeg',
@@ -1073,7 +945,7 @@ export class GrokbotBridgeService {
   }
 
   listThreads(profileId = this.activeProfileId, excludeInternalMcp = false): GrokbotThread[] {
-    this.ensureDefaultThread(profileId);
+    const mainThreadId = this.ensureDefaultThread(profileId);
     const rows = this.db
       .select()
       .from(schema.grokbotThreads)
@@ -1081,33 +953,38 @@ export class GrokbotBridgeService {
       .orderBy(desc(schema.grokbotThreads.updatedAt), desc(schema.grokbotThreads.createdAt))
       .all();
 
-    const msgs = this.db
-      .select({
-        id: schema.grokbotMessages.id,
-        threadId: schema.grokbotMessages.threadId,
-        textSanitized: schema.grokbotMessages.textSanitized,
-        createdAt: schema.grokbotMessages.createdAt,
-      })
-      .from(schema.grokbotMessages)
-      .where(eq(schema.grokbotMessages.profileId, profileId))
-      .orderBy(desc(schema.grokbotMessages.createdAt), desc(schema.grokbotMessages.id))
-      .all();
+    const mcpFilter = excludeInternalMcp
+      ? sql`AND id NOT LIKE 'mcp-audit-%' AND id NOT LIKE 'edu-audit-%' AND LOWER(SUBSTR(LTRIM(COALESCE(text_sanitized, ''), ' ' || CHAR(9) || CHAR(10) || CHAR(13)), 1, 5)) != '[mcp:'`
+      : sql``;
+
+    const statRows = this.db.all<{ tid: string; cnt: number; preview_raw: string }>(sql`
+      WITH filtered AS (
+        SELECT
+          CASE WHEN thread_id IS NULL OR thread_id = '' THEN ${mainThreadId} ELSE thread_id END AS tid,
+          SUBSTR(COALESCE(text_sanitized, ''), 1, 160) AS preview_raw,
+          created_at,
+          id
+        FROM grokbot_messages
+        WHERE profile_id = ${profileId}
+        ${mcpFilter}
+      ),
+      ranked AS (
+        SELECT
+          tid,
+          preview_raw,
+          COUNT(*) OVER (PARTITION BY tid) AS cnt,
+          ROW_NUMBER() OVER (PARTITION BY tid ORDER BY created_at DESC, id DESC) AS rn
+        FROM filtered
+      )
+      SELECT tid, cnt, preview_raw FROM ranked WHERE rn = 1
+    `);
 
     const stats = new Map<string, { count: number; preview: string }>();
-    for (const msg of msgs) {
-      if (excludeInternalMcp && this.isInternalMcpAuditMessage(msg.id, msg.textSanitized)) {
-        continue;
-      }
-      const tid = msg.threadId || this.defaultThreadIdFor(profileId);
-      const entry = stats.get(tid);
-      if (!entry) {
-        stats.set(tid, {
-          count: 1,
-          preview: msg.textSanitized.replace(/\s+/g, ' ').trim().slice(0, 72),
-        });
-      } else {
-        entry.count += 1;
-      }
+    for (const s of statRows) {
+      stats.set(s.tid, {
+        count: Number(s.cnt ?? 0),
+        preview: String(s.preview_raw ?? '').replace(/\s+/g, ' ').trim().slice(0, 72),
+      });
     }
 
     return rows.map((row) => {

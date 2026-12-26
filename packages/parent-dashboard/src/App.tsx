@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   type ActiveWorksheetProgressEvent,
   type DeviceControlsState,
@@ -24,13 +24,22 @@ import { CommandPill } from './components/CommandPill';
 import { GatewayAuthGate } from './components/GatewayAuthGate';
 import { GatewayHub } from './components/GatewayHub';
 import { GatewayToastStack, type ToastMessage } from './components/GatewayToastStack';
-import { GrokbotAuthModal } from './components/GrokbotAuthModal';
-import { loadGrokbotOnboardingSkipped } from './components/GrokbotOnboardingWizard';
-import { QuickOverridesSheet } from './components/QuickOverridesSheet';
+import { loadGrokbotOnboardingSkipped } from './components/compass-wizard/wizard-logic';
 import { TileWorkspace } from './components/TileWorkspace';
 import { TopGatewayBar } from './components/TopGatewayBar';
-import { WorksheetBlueprintPreview } from './components/WorksheetBlueprintPreview';
 import { useTransport } from './context/TransportContext';
+
+const GrokbotAuthModal = React.lazy(() =>
+  import('./components/GrokbotAuthModal').then((m) => ({ default: m.GrokbotAuthModal }))
+);
+const QuickOverridesSheet = React.lazy(() =>
+  import('./components/QuickOverridesSheet').then((m) => ({ default: m.QuickOverridesSheet }))
+);
+const WorksheetBlueprintPreview = React.lazy(() =>
+  import('./components/WorksheetBlueprintPreview').then((m) => ({
+    default: m.WorksheetBlueprintPreview,
+  }))
+);
 import { useColorScheme } from './hooks/useColorScheme';
 import { useGatewayCommandRunner } from './hooks/useGatewayCommandRunner';
 import { useGatewayNavigation } from './hooks/useGatewayNavigation';
@@ -131,7 +140,9 @@ export default function App() {
   useEffect(() => {
     if (authMode !== 'ready') return;
     const timer = window.setInterval(() => {
-      void refreshOverview(false);
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void refreshOverview(false);
+      }
     }, 45_000);
     return () => window.clearInterval(timer);
   }, [authMode, refreshOverview]);
@@ -142,6 +153,7 @@ export default function App() {
 
     let disposed = false;
     let refreshDebounceTimer: number | null = null;
+    let worksheetActivityTimer: number | null = null;
 
     const scheduleOverviewRefresh = () => {
       if (disposed) return;
@@ -149,7 +161,17 @@ export default function App() {
       refreshDebounceTimer = window.setTimeout(() => {
         refreshDebounceTimer = null;
         if (!disposed) void refreshOverview(false);
-      }, 120);
+      }, 500);
+    };
+
+    const scheduleWorksheetActivityRefresh = () => {
+      if (disposed || worksheetActivityTimer !== null) return;
+      worksheetActivityTimer = window.setTimeout(() => {
+        worksheetActivityTimer = null;
+        if (!disposed) {
+          setActivityRefreshNonce((n) => n + 1);
+        }
+      }, 1_500);
     };
 
     const unsubscribe = transport.subscribe(
@@ -192,7 +214,7 @@ export default function App() {
           if (p.worksheetId) {
             setLiveWorksheetProgress((prev) => ({ ...prev, [p.worksheetId]: p }));
           }
-          setActivityRefreshNonce((n) => n + 1);
+          scheduleWorksheetActivityRefresh();
           return;
         }
         if (type === 'CHILD_ACTIVITY_UPDATED') {
@@ -208,6 +230,7 @@ export default function App() {
     return () => {
       disposed = true;
       if (refreshDebounceTimer !== null) window.clearTimeout(refreshDebounceTimer);
+      if (worksheetActivityTimer !== null) window.clearTimeout(worksheetActivityTimer);
       unsubscribe();
     };
   }, [
@@ -425,15 +448,17 @@ export default function App() {
           data-testid="command-worksheet-blueprint-modal"
         >
           <div className="ws-blueprint-modal-sheet">
-            <WorksheetBlueprintPreview
-              detail={commandBlueprint.detail}
-              childName={commandBlueprint.childName}
-              backLabel="Close Preview"
-              connected={connected}
-              onBack={() => setCommandBlueprint(null)}
-              onAssigned={() => void refreshCurrent()}
-              onToast={pushToast}
-            />
+            <Suspense fallback={null}>
+              <WorksheetBlueprintPreview
+                detail={commandBlueprint.detail}
+                childName={commandBlueprint.childName}
+                backLabel="Close Preview"
+                connected={connected}
+                onBack={() => setCommandBlueprint(null)}
+                onAssigned={() => void refreshCurrent()}
+                onToast={pushToast}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -447,27 +472,35 @@ export default function App() {
         onOpenQuickOverrides={() => setQuickOverridesOpen(true)}
       />
 
-      <QuickOverridesSheet
-        open={quickOverridesOpen}
-        connected={connected}
-        profileId={selectedChildId}
-        childName={activeChild?.displayName}
-        freeExploreMode={freeExploreMode}
-        frozenAppTitle={overview.frozenSession?.frozen ? overview.frozenSession.appTitle : null}
-        timeUp={activeChild?.screenTime?.timeUp}
-        onClose={() => setQuickOverridesOpen(false)}
-        onRefresh={refreshCurrent}
-        onToast={pushToast}
-      />
+      {quickOverridesOpen && (
+        <Suspense fallback={null}>
+          <QuickOverridesSheet
+            open={quickOverridesOpen}
+            connected={connected}
+            profileId={selectedChildId}
+            childName={activeChild?.displayName}
+            freeExploreMode={freeExploreMode}
+            frozenAppTitle={overview.frozenSession?.frozen ? overview.frozenSession.appTitle : null}
+            timeUp={activeChild?.screenTime?.timeUp}
+            onClose={() => setQuickOverridesOpen(false)}
+            onRefresh={refreshCurrent}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
-      <GrokbotAuthModal
-        open={grokbotAuthModalOpen}
-        session={overview.grokbotSession ?? DEFAULT_GROKBOT_SESSION}
-        onSessionUpdated={updateGrokbotSessionState}
-        onClose={() => setGrokbotAuthModalOpen(false)}
-        onRefresh={refreshCurrent}
-        onToast={pushToast}
-      />
+      {grokbotAuthModalOpen && (
+        <Suspense fallback={null}>
+          <GrokbotAuthModal
+            open={grokbotAuthModalOpen}
+            session={overview.grokbotSession ?? DEFAULT_GROKBOT_SESSION}
+            onSessionUpdated={updateGrokbotSessionState}
+            onClose={() => setGrokbotAuthModalOpen(false)}
+            onRefresh={refreshCurrent}
+            onToast={pushToast}
+          />
+        </Suspense>
+      )}
 
       <GatewayToastStack toasts={toasts} />
     </div>

@@ -381,6 +381,14 @@ async function main() {
       if (parsed?.baseUrl && parsed?.token) {
         const probe = opts.quick ? { reachable: true, status: 200 } : await probeDescriptorRoute(parsed);
         if (probe.reachable || !secrets.activeAccount?.['cursor-access-token']) {
+          if (!opts.quick && probe.reachable) {
+            try {
+              const now = new Date();
+              fs.utimesSync(descriptorPath, now, now);
+            } catch {
+              // Ignore utimes failure on read-only test fixtures
+            }
+          }
           emitResult(opts.json, {
             ok: true,
             action: 'unchanged',

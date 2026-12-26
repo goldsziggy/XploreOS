@@ -1,7 +1,10 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import type { AppManifest } from '@xploreos/shared';
+
+const inflateRawAsync = promisify(zlib.inflateRaw);
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
@@ -164,7 +167,7 @@ export async function extractZipBundleSafe(
     const content =
       entry.compressionMethod === 0
         ? compressedSlice
-        : zlib.inflateRawSync(compressedSlice, { maxOutputLength: MAX_FILE_BYTES });
+        : await inflateRawAsync(compressedSlice, { maxOutputLength: MAX_FILE_BYTES });
 
     totalWritten += content.length;
     if (totalWritten > MAX_TOTAL_BYTES) {

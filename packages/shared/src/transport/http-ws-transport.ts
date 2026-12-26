@@ -19,12 +19,18 @@ export interface HttpWsTransportOptions {
 function resolveDefaultOrigins(): { baseUrl: string; wsUrl: string } {
   if (typeof window !== 'undefined' && window.location) {
     const { protocol, hostname, port, origin, host } = window.location;
-    const isHttp = protocol === 'http:' || protocol === 'https:';
-    const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
-    const isViteDev = port === '5173' || port === '1420';
-    if (isHttp && (!isLocalHost || !isViteDev)) {
-      const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
-      return { baseUrl: origin, wsUrl: `${wsProto}//${host}/ws` };
+    const isTauri =
+      protocol === 'tauri:' ||
+      hostname === 'tauri.localhost' ||
+      hostname.endsWith('.tauri.localhost');
+    if (!isTauri) {
+      const isHttp = protocol === 'http:' || protocol === 'https:';
+      const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
+      const isViteDev = port === '5173' || port === '1420';
+      if (isHttp && (!isLocalHost || !isViteDev)) {
+        const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
+        return { baseUrl: origin, wsUrl: `${wsProto}//${host}/ws` };
+      }
     }
   }
   return { baseUrl: 'http://127.0.0.1:4000', wsUrl: 'ws://127.0.0.1:4000/ws' };

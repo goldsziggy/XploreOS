@@ -24,11 +24,12 @@ if command -v curl >/dev/null 2>&1; then
   done
 fi
 
-# Safe default for integrated Intel i915 Wayland GPUs; allow opt-in DMABUF testing
-if [[ "${XPLOREOS_DMABUF:-0}" == "1" ]]; then
-  unset WEBKIT_DISABLE_DMABUF_RENDERER || true
-else
+# Keep zero-copy DMA-BUF compositing on Intel i915/iris Wayland; only disable DMABUF
+# when explicitly requested or when NVIDIA/nouveau kernel modules are loaded.
+if [[ "${XPLOREOS_DISABLE_DMABUF:-0}" == "1" || -d /sys/module/nvidia || -d /sys/module/nouveau ]]; then
   export WEBKIT_DISABLE_DMABUF_RENDERER=1
+else
+  unset WEBKIT_DISABLE_DMABUF_RENDERER || true
 fi
 
 resolve_shell_bin() {

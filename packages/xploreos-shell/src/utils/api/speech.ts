@@ -18,6 +18,8 @@ let speechAudioState: SpeechAudioState = {
 
 let activeSpeechToken = 0;
 let activeSpeechTimers: number[] = [];
+let activeWordTimers: number[] = [];
+let activeFallbackDoneTimer: number | null = null;
 
 export function setSpeechAudioState(next: Partial<SpeechAudioState>): void {
   speechAudioState = {
@@ -26,7 +28,23 @@ export function setSpeechAudioState(next: Partial<SpeechAudioState>): void {
   };
 }
 
+function clearWordTimers(): void {
+  for (const id of activeWordTimers) {
+    window.clearTimeout(id);
+  }
+  activeWordTimers = [];
+}
+
+function clearFallbackDoneTimer(): void {
+  if (activeFallbackDoneTimer !== null) {
+    window.clearTimeout(activeFallbackDoneTimer);
+    activeFallbackDoneTimer = null;
+  }
+}
+
 function clearSpeechTimers(): void {
+  clearWordTimers();
+  clearFallbackDoneTimer();
   for (const id of activeSpeechTimers) {
     window.clearTimeout(id);
   }
@@ -93,11 +111,12 @@ export function speakText(text: string, opts: SpeakTextOptions = {}): Promise<vo
         activeSpeechTimers.push(t);
         elapsed += dur;
       });
-      const doneTimer = window.setTimeout(() => {
+      clearFallbackDoneTimer();
+      activeFallbackDoneTimer = window.setTimeout(() => {
+        activeFallbackDoneTimer = null;
         if (token !== activeSpeechToken) return;
         onComplete();
       }, elapsed + 220);
-      activeSpeechTimers.push(doneTimer);
       return;
     }
 
@@ -107,15 +126,16 @@ export function speakText(text: string, opts: SpeakTextOptions = {}): Promise<vo
           if (token !== activeSpeechToken) return;
           opts.onWord?.(idx);
         }, idx * 320);
-        activeSpeechTimers.push(t);
+        activeWordTimers.push(t);
       });
     }
     const totalMs = Math.max(900, Math.min(12000, words.length * 320 + 350));
-    const doneTimer = window.setTimeout(() => {
+    clearFallbackDoneTimer();
+    activeFallbackDoneTimer = window.setTimeout(() => {
+      activeFallbackDoneTimer = null;
       if (token !== activeSpeechToken) return;
       onComplete();
     }, totalMs);
-    activeSpeechTimers.push(doneTimer);
   };
 
   const speakViaBrowser = (resolve: () => void) => {
@@ -206,10 +226,18 @@ export function speakText(text: string, opts: SpeakTextOptions = {}): Promise<vo
         utt.onboundary = (ev) => {
           if (token !== activeSpeechToken) return;
           if (ev.name === 'word') {
-            clearSpeechTimers();
+            clearWordTimers();
             const prefix = clean.slice(0, ev.charIndex);
             const wordIndex = prefix.trim() ? prefix.trim().split(/\s+/).length : 0;
-            opts.onWord?.(Math.min(words.length - 1, wordIndex));
+            const clampedIdx = Math.min(words.length - 1, wordIndex);
+            opts.onWord?.(clampedIdx);
+            clearFallbackDoneTimer();
+            const remainingMs = Math.max(1800, Math.min(15000, (words.length - clampedIdx) * 550 + 1200));
+            activeFallbackDoneTimer = window.setTimeout(() => {
+              activeFallbackDoneTimer = null;
+              if (token !== activeSpeechToken) return;
+              finish();
+            }, remainingMs);
           }
         };
       }

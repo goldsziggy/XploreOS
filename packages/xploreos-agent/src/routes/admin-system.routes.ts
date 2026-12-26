@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ThermalProfileSchema } from '@xploreos/shared';
-import { MIME_BY_EXT } from '../bootstrap/static-media.js';
+import { MIME_BY_EXT, sendStreamWithEtag } from '../bootstrap/static-media.js';
 import type { DeskCloudSyncConfigUpdate } from '../services/desk-cloud-sync.js';
 import { isChildId } from '../services/profiles.js';
 import type { AgentRouteContext } from './context.js';
@@ -186,13 +186,14 @@ export function registerAdminSystemRoutes(adminServer: FastifyInstance, ctx: Age
     return ctx.staticMedia.sendAppBundleReply(req.params.slug, req.params['*'] || 'index.html', reply);
   });
 
-  adminServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) => {
-    const asset = await ctx.staticMedia.serveStarterFile(req.params['*'] || 'index.html');
-    if (!asset) return reply.code(404).send({ ok: false, error: 'Game asset not found' });
-    reply.header('Content-Type', asset.contentType);
-    reply.header('Cache-Control', 'public, max-age=3600');
-    return reply.send(asset.buffer);
-  });
+  adminServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) =>
+    ctx.staticMedia.sendStarterFileReply(
+      req.params['*'] || 'index.html',
+      reply,
+      'public, max-age=3600',
+      'Game asset not found'
+    )
+  );
 
   adminServer.get<{ Params: { '*': string } }>('/assets/*', async (req, reply) => {
     const rel = (req.params['*'] ?? '').replace(/\\/g, '/').replace(/^\/+/, '');
@@ -207,10 +208,19 @@ export function registerAdminSystemRoutes(adminServer: FastifyInstance, ctx: Age
       const target = path.resolve(root, rel);
       if (!target.startsWith(root + path.sep)) continue;
       try {
-        const data = await fs.readFile(target);
+        const st = await fs.stat(target);
+        if (!st.isFile()) continue;
         const ext = path.extname(target).toLowerCase();
-        reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
-        return reply.send(data);
+        return sendStreamWithEtag(
+          reply,
+          {
+            filePath: target,
+            size: st.size,
+            mtimeMs: st.mtimeMs,
+            contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+          },
+          'public, max-age=3600'
+        );
       } catch {
         // try next asset directory
       }
@@ -254,10 +264,23 @@ export function registerAdminSystemRoutes(adminServer: FastifyInstance, ctx: Age
         : path.join(distRoot, 'index.html');
 
     try {
-      const data = await fs.readFile(servePath);
+      const st = await fs.stat(servePath);
+      if (!st.isFile()) return reply.code(404).send({ ok: false, error: 'Dashboard bundle not found' });
       const ext = path.extname(servePath).toLowerCase();
-      reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
-      return reply.send(data);
+      const cacheControl =
+        ext === '.html' || ext === '.htm'
+          ? 'public, max-age=0, must-revalidate'
+          : 'public, max-age=3600';
+      return sendStreamWithEtag(
+        reply,
+        {
+          filePath: servePath,
+          size: st.size,
+          mtimeMs: st.mtimeMs,
+          contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+        },
+        cacheControl
+      );
     } catch {
       return reply.code(404).send({ ok: false, error: 'Dashboard bundle not found' });
     }

@@ -21,11 +21,16 @@ function mountParentPrintersAndActivityRoutes(
     return isChildId(ctx.sqlite, trimmed) ? trimmed : null;
   };
 
-  server.get(`${prefix}/printers`, async (req, reply) => {
-    if (!allowParent(req, reply)) return;
-    const status = await ctx.printerService.getStatus();
-    return { ok: true, ...status };
-  });
+  server.get<{ Querystring?: { discover?: string; refresh?: string } }>(
+    `${prefix}/printers`,
+    async (req, reply) => {
+      if (!allowParent(req, reply)) return;
+      const discover = req.query?.discover === '1' || req.query?.discover === 'true';
+      const force = req.query?.refresh === '1' || req.query?.refresh === 'true';
+      const status = await ctx.printerService.getStatus({ discover, force });
+      return { ok: true, ...status };
+    }
+  );
 
   server.post(`${prefix}/printers/setup`, async (req, reply) => {
     if (!allowParent(req, reply)) return;

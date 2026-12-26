@@ -24,8 +24,32 @@ if [[ ! -x "${NODE_BIN}" ]]; then
   NODE_BIN="$(command -v node || true)"
 fi
 
-if [[ "$(id -u)" == "0" && -n "${NODE_BIN}" ]]; then
-  SYNC_SCRIPT=""
+IS_ROOT="0"
+if [[ "$(id -u)" == "0" ]]; then
+  IS_ROOT="1"
+fi
+
+IS_VERSION_CALL="0"
+if [[ "${1:-}" == "--version" ]]; then
+  IS_VERSION_CALL="1"
+fi
+
+FORCE_SYNC="0"
+FORWARD_ARGS=()
+for arg in "$@"; do
+  if [[ "${arg}" == "--force-sync" ]]; then
+    FORCE_SYNC="1"
+  else
+    FORWARD_ARGS+=("${arg}")
+  fi
+done
+
+PROFILE_ROOT="${XPLOREOS_GROKBOT_PROFILE_DIR:-/var/lib/xploreos/grokbot-profile}"
+DESC_JSON="${PROFILE_ROOT}/Grok Bot/gateway-descriptor.json"
+SECRETS_JSON="${PROFILE_ROOT}/Grok Bot/sand-secrets.json"
+
+SYNC_SCRIPT=""
+if [[ "${IS_ROOT}" == "1" && -n "${NODE_BIN}" ]]; then
   for candidate in \
     /usr/local/libexec/xploreos/grokbot-sync-session.mjs \
     /usr/libexec/xploreos/grokbot-sync-session.mjs; do
@@ -34,10 +58,42 @@ if [[ "$(id -u)" == "0" && -n "${NODE_BIN}" ]]; then
       break
     fi
   done
-  if [[ -n "${SYNC_SCRIPT}" ]]; then
-    "${NODE_BIN}" "${SYNC_SCRIPT}" --quick >/dev/null 2>&1 || true
+fi
+
+if [[ "${IS_ROOT}" == "1" && -n "${NODE_BIN}" && -n "${SYNC_SCRIPT}" && "${IS_VERSION_CALL}" == "0" ]]; then
+  SKIP_SYNC="0"
+  if [[ "${FORCE_SYNC}" == "0" && -s "${DESC_JSON}" && ( ! -e "${SECRETS_JSON}" || "${DESC_JSON}" -nt "${SECRETS_JSON}" ) ]]; then
+    if grep -q '"version":[[:space:]]*3' "${DESC_JSON}" 2>/dev/null \
+      && { find "${DESC_JSON}" -mmin -20 -print -quit 2>/dev/null | grep -q .; }; then
+      SKIP_SYNC="1"
+    fi
+  fi
+
+  if [[ "${SKIP_SYNC}" == "0" ]]; then
+    if [[ "${FORCE_SYNC}" == "1" ]]; then
+      "${NODE_BIN}" "${SYNC_SCRIPT}" --force >/dev/null 2>&1 || true
+    else
+      # Run without --quick when >20m old, stale vs sand-secrets.json, or v4 so
+      # probeDescriptorRoute checks pod reachability and wakes sleeping pods via EnsureSandBox.
+      "${NODE_BIN}" "${SYNC_SCRIPT}" >/dev/null 2>&1 || true
+    fi
   fi
 fi
+
+run_gbot_with_wake_retry() {
+  if [[ "${IS_ROOT}" == "1" && -n "${NODE_BIN}" && -n "${SYNC_SCRIPT}" && "${IS_VERSION_CALL}" == "0" ]]; then
+    set +e
+    "$@"
+    local rc=$?
+    set -e
+    if (( rc != 0 )) && [[ -f "${SECRETS_JSON}" ]]; then
+      "${NODE_BIN}" "${SYNC_SCRIPT}" --force >/dev/null 2>&1 || true
+      exec "$@"
+    fi
+    exit "${rc}"
+  fi
+  exec "$@"
+}
 
 GBOT_MJS=""
 for candidate in \
@@ -54,14 +110,14 @@ if [[ -n "${GBOT_MJS}" ]]; then
     echo "[gbot] ERROR: node runtime not found." >&2
     exit 127
   fi
-  exec "${NODE_BIN}" "${GBOT_MJS}" "$@"
+  run_gbot_with_wake_retry "${NODE_BIN}" "${GBOT_MJS}" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
 fi
 
 for candidate in \
   /opt/xploreos-v03/agent/node_modules/.bin/gbot \
   /usr/lib/xploreos-agent/node_modules/.bin/gbot; do
   if [[ -x "${candidate}" ]]; then
-    exec "${candidate}" "$@"
+    run_gbot_with_wake_retry "${candidate}" ${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}
   fi
 done
 

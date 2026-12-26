@@ -209,28 +209,40 @@ export const DailyChecklist: React.FC<{
     }
   }, []);
 
-  useEffect(() => {
-    let stop = false;
-    const load = async () => {
+  const loadChecklist = useCallback(
+    async (isCancelled: () => boolean) => {
       const [payload, today] = await Promise.all([
         fetchKidChecklist() as Promise<ChecklistPayload | null>,
         fetchKidCurriculumToday(),
       ]);
-      if (stop) return;
+      if (isCancelled()) return;
       apply(payload);
       setCurriculum(today);
       onCurriculumChangeRef.current?.(today);
+    },
+    [apply]
+  );
+
+  useEffect(() => {
+    let stop = false;
+    void loadChecklist(() => stop);
+    return () => {
+      stop = true;
     };
-    void load();
+  }, [loadChecklist, childName, refreshNonce, curriculumRefreshNonce]);
+
+  useEffect(() => {
+    if (collapsed) return;
+    let stop = false;
     const timer = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      void load();
+      void loadChecklist(() => stop);
     }, 60_000);
     return () => {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [apply, childName, refreshNonce, curriculumRefreshNonce]);
+  }, [collapsed, loadChecklist]);
 
   useEffect(() => {
     let stop = false;

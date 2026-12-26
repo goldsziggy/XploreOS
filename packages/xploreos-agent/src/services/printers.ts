@@ -42,6 +42,13 @@ const PROTOCOL_PRIORITY: Record<DiscoveredPrinter['protocol'], number> = {
   other: 4,
 };
 
+const LPSTAT_CACHE_TTL_MS = 20_000;
+let processCachedLinuxDrivers: string[] | null = null;
+
+export function invalidatePrinterDriverCache(): void {
+  processCachedLinuxDrivers = null;
+}
+
 export interface CommandResult {
   exitCode: number;
   stdout: string;
@@ -434,8 +441,19 @@ export interface PrinterServiceOptions {
 export class PrinterService {
   private readonly mode: 'linux' | 'mock';
   private readonly exec: ExecCommandFn;
+  private readonly hasCustomExec: boolean;
   private readonly recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
   private readonly hostname: string;
+
+  // Linux caches to avoid repeated rpm/lpstat/lpinfo subprocess bursts
+  private cachedDrivers: string[] | null = null;
+  private cachedLpstat: {
+    cupsActive: boolean;
+    printers: PrinterInfo[];
+    defaultPrinter: string | null;
+    cachedAtMs: number;
+  } | null = null;
+  private lastDiscoveredPrinters: DiscoveredPrinter[] = [];
 
   // Mock state for non-Linux / test environments
   private mockCupsActive = true;
@@ -449,6 +467,7 @@ export class PrinterService {
     this.mode =
       opts.mode ??
       (envMode === 'mock' ? 'mock' : process.platform === 'linux' ? 'linux' : 'mock');
+    this.hasCustomExec = Boolean(opts.execCommand);
     this.exec = opts.execCommand ?? defaultExecCommand;
     this.recordLog = opts.recordLog;
     this.hostname = opts.hostname ?? os.hostname();
@@ -482,7 +501,25 @@ export class PrinterService {
     return this.mode;
   }
 
+  invalidateDriverCache(): void {
+    this.cachedDrivers = null;
+    if (!this.hasCustomExec) {
+      processCachedLinuxDrivers = null;
+    }
+  }
+
+  invalidateStatusCache(): void {
+    this.cachedLpstat = null;
+  }
+
   private async detectLinuxDrivers(): Promise<string[]> {
+    if (!this.hasCustomExec && processCachedLinuxDrivers !== null) {
+      return [...processCachedLinuxDrivers];
+    }
+    if (this.cachedDrivers !== null) {
+      return [...this.cachedDrivers];
+    }
+
     const ready = new Set<string>();
     const rpmRes = await this.exec('rpm', ['-q', ...DRIVER_PACKAGES], 5000);
     for (const line of rpmRes.stdout.split(/\r?\n/)) {
@@ -510,10 +547,15 @@ export class PrinterService {
       }
     }
 
-    return [...ready];
+    const list = [...ready];
+    this.cachedDrivers = list;
+    if (!this.hasCustomExec) {
+      processCachedLinuxDrivers = list;
+    }
+    return [...list];
   }
 
-  async getStatus(): Promise<PrintersStatus> {
+  async getStatus(opts?: { discover?: boolean; force?: boolean }): Promise<PrintersStatus> {
     const checkedAt = new Date().toISOString();
 
     if (this.mode === 'mock') {
@@ -532,22 +574,43 @@ export class PrinterService {
       });
     }
 
-    const [cupsRes, lpstatRes, lpinfoRes, driversReady] = await Promise.all([
-      this.exec('systemctl', ['is-active', 'cups'], 4000),
-      this.exec('lpstat', ['-p', '-d', '-v'], 5000),
-      this.exec('lpinfo', ['-v'], 8000),
+    const now = Date.now();
+    const useCachedLpstat =
+      !opts?.force &&
+      this.cachedLpstat !== null &&
+      now - this.cachedLpstat.cachedAtMs < LPSTAT_CACHE_TTL_MS;
+
+    const [lpstatSnapshot, lpinfoRes, driversReady] = await Promise.all([
+      useCachedLpstat && this.cachedLpstat
+        ? Promise.resolve(this.cachedLpstat)
+        : Promise.all([
+            this.exec('systemctl', ['is-active', 'cups'], 4000),
+            this.exec('lpstat', ['-p', '-d', '-v'], 5000),
+          ]).then(([cupsRes, lpstatRes]) => {
+            const cupsActive = cupsRes.exitCode === 0 && cupsRes.stdout.trim() === 'active';
+            const parsed = parseLpstatOutput(lpstatRes.stdout);
+            const snap = {
+              cupsActive,
+              printers: parsed.printers,
+              defaultPrinter: parsed.defaultPrinter,
+              cachedAtMs: Date.now(),
+            };
+            this.cachedLpstat = snap;
+            return snap;
+          }),
+      opts?.discover === true ? this.exec('lpinfo', ['-v'], 8000) : Promise.resolve(null),
       this.detectLinuxDrivers(),
     ]);
 
-    const cupsActive = cupsRes.exitCode === 0 && cupsRes.stdout.trim() === 'active';
-    const { printers, defaultPrinter } = parseLpstatOutput(lpstatRes.stdout);
-    const discovered = parseLpinfoOutput(lpinfoRes.stdout);
+    if (lpinfoRes) {
+      this.lastDiscoveredPrinters = parseLpinfoOutput(lpinfoRes.stdout);
+    }
 
     return PrintersStatusSchema.parse({
-      cupsActive,
-      defaultPrinter,
-      printers,
-      discovered,
+      cupsActive: lpstatSnapshot.cupsActive,
+      defaultPrinter: lpstatSnapshot.defaultPrinter,
+      printers: lpstatSnapshot.printers,
+      discovered: this.lastDiscoveredPrinters,
       driversReady,
       mode: 'linux',
       checkedAt,
@@ -626,7 +689,7 @@ export class PrinterService {
       }
     }
 
-    const currentStatus = await this.getStatus();
+    const currentStatus = await this.getStatus({ discover: !requestedUri, force: true });
     const targetUri =
       requestedUri ||
       currentStatus.discovered.find((d) =>
@@ -671,12 +734,13 @@ export class PrinterService {
     await this.exec('cupsenable', [safeName], 5000);
     await this.exec('cupsaccept', [safeName], 5000);
     await this.exec('lpadmin', ['-d', safeName], 5000);
+    this.invalidateStatusCache();
 
     this.recordLog?.('printers', 'info', `Configured CUPS IPP Everywhere printer ${safeName} (${targetUri})`);
     return {
       ok: true,
       configured: [safeName],
-      status: await this.getStatus(),
+      status: await this.getStatus({ force: true }),
     };
   }
 
@@ -715,8 +779,9 @@ export class PrinterService {
       };
     }
 
+    this.invalidateStatusCache();
     this.recordLog?.('printers', 'info', `Set default CUPS printer to ${trimmed}`);
-    return { ok: true, status: await this.getStatus() };
+    return { ok: true, status: await this.getStatus({ force: true }) };
   }
 
   async printPdfBuffer(

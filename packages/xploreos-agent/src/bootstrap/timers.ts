@@ -47,7 +47,7 @@ export function startAgentBackgroundTimers(ctx: AgentRouteContext): AgentBackgro
       });
       if (process.platform === 'linux') {
         setTimeout(() => {
-          ctx.systemControls.refreshPowerState();
+          ctx.systemControls.refreshPowerState(true);
           const latest = ctx.systemControls.getState();
           if (!latest.acConnected && latest.batteryPercent !== null && latest.batteryPercent <= 5) {
             execFile('systemctl', ['suspend'], (err) => {

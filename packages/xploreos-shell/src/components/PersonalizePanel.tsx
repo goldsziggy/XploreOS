@@ -11,6 +11,7 @@ import {
 } from '@xploreos/shared';
 import { Check, Command } from 'lucide-react';
 import { updateProfilePreferences } from '../utils/api';
+import type { GlassBlurMode } from '../utils/glass-capability';
 import { uiSfx } from '../utils/sound-fx';
 import { GuideSpriteAvatar } from './GuideSpriteAvatar';
 
@@ -22,11 +23,14 @@ export interface PersonalizePanelProps {
   guideId: string;
   theme: AgeTheme;
   macKeyboardMode: boolean;
+  glassBlurMode?: GlassBlurMode;
+  autoLowSpecGlass?: boolean;
   onChangeVisualTheme: (vt: VisualTheme) => void;
   onChangeWallpaper: (wp: string) => void;
   onChangeGuide: (guideId: GuideId) => void;
   onChangeTheme: (theme: AgeTheme) => void;
   onChangeMacKeyboardMode: (enabled: boolean) => void;
+  onChangeGlassBlurMode?: (mode: GlassBlurMode) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -36,11 +40,14 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
   guideId,
   theme,
   macKeyboardMode,
+  glassBlurMode = 'auto',
+  autoLowSpecGlass = false,
   onChangeVisualTheme,
   onChangeWallpaper,
   onChangeGuide,
   onChangeTheme,
   onChangeMacKeyboardMode,
+  onChangeGlassBlurMode,
   onNotify,
 }) => {
   const [saving, setSaving] = useState(false);
@@ -239,6 +246,44 @@ export const PersonalizePanel: React.FC<PersonalizePanelProps> = ({
             );
           })}
         </div>
+        {visualTheme === 'xplore' && onChangeGlassBlurMode && (
+          <div
+            data-testid="personalize-glass-blur-row"
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap',
+              padding: '7px 10px', borderRadius: 11, background: 'var(--xplore-surface-tile)', border: '1px solid var(--xplore-border-hairline)',
+            }}
+          >
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--xplore-text-secondary)' }}>
+              Glass Blur{' '}
+              <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--xplore-text-muted)' }}>
+                {autoLowSpecGlass ? '(Low-Power Auto)' : '(Glass Active)'}
+              </span>
+            </span>
+            <div style={{ display: 'inline-flex', gap: 5 }}>
+              {([{ id: 'auto', label: 'Auto' }, { id: 'on', label: 'On' }, { id: 'off', label: 'Low-Power' }] as const).map((opt) => {
+                const active = glassBlurMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`personalize-glass-${opt.id}`}
+                    aria-pressed={active}
+                    className={`xploreos-pill-btn ${active ? 'xploreos-pill-blue' : ''}`}
+                    style={{ padding: '4px 10px', fontSize: 11.5 }}
+                    onClick={() => {
+                      uiSfx.clickThunk();
+                      onChangeGlassBlurMode(opt.id);
+                      onNotify?.(`Glass Blur set to ${opt.label}`);
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Active Theme Backdrop Wallpaper Variants */}

@@ -7,7 +7,7 @@ import {
   type ChildActiveSurface,
 } from '@xploreos/shared';
 import { getToday } from '../services/curriculum-store.js';
-import { computeGameProgress } from '../services/game-packaging.js';
+import { computeAllGameProgress } from '../services/game-packaging.js';
 import { readTodayChecklistSummary } from '../services/homeschool.js';
 import {
   appAllowed,
@@ -87,10 +87,11 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
     const apps = ctx.bridge.listApps().filter((app) => app.visible && appAllowed(ctx.sqlite, sessionChildId, app.slug));
     const policies = ctx.bridge.getPolicies();
     const screenTimeStatus = ctx.kidScreenTime();
-    const gameProgress: Record<string, ReturnType<typeof computeGameProgress>> = {};
-    for (const app of apps) {
-      gameProgress[app.slug] = computeGameProgress(ctx.sqlite, sessionChildId, app.slug);
-    }
+    const gameProgress = computeAllGameProgress(
+      ctx.sqlite,
+      sessionChildId,
+      apps.map((app) => app.slug)
+    );
     return {
       balance: piggyBank.balance,
       piggyBank,
@@ -114,10 +115,7 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
         };
       })(),
       aiConfig: ctx.compassSkillInjector.getConfig(),
-      deviceControls: (() => {
-        ctx.systemControls.refreshPowerState();
-        return ctx.systemControls.getState(policies.maxVolumePercent);
-      })(),
+      deviceControls: ctx.systemControls.getState(policies.maxVolumePercent),
       mustChangePin: ctx.systemControls.mustChangePin(),
       profile: child,
       visualTheme: child?.visualTheme ?? DEFAULT_VISUAL_THEME,
@@ -130,6 +128,55 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
       dictation: ctx.dictationService.getState(),
       gameProgress,
       gamepads: ctx.gamepadService.getCachedState(),
+    };
+  });
+
+  kidServer.get('/api/kid/swaybar-state', async () => {
+    const sessionChildId = ctx.getSessionChildId();
+    const child = getChild(ctx.sqlite, sessionChildId);
+    const coins = ctx.bridge.getPiggyBankBalance();
+    const policies = ctx.bridge.getPolicies();
+    const st = ctx.kidScreenTime(sessionChildId);
+    const pubCfg = ctx.grokbotBridge.getPublicConfig();
+    const aiCfg = ctx.compassSkillInjector.getConfig();
+    const displayName =
+      aiCfg.displayAlias ||
+      (pubCfg.displayName && pubCfg.displayName !== 'Sparky'
+        ? pubCfg.displayName
+        : COMPASS_DEFAULT_ALIAS);
+    const visualTheme = child?.visualTheme ?? DEFAULT_VISUAL_THEME;
+
+    return {
+      ok: true,
+      profile: child
+        ? {
+            id: child.id,
+            displayName: child.displayName,
+            theme: child.theme,
+            visualTheme,
+          }
+        : null,
+      visualTheme,
+      coins,
+      balance: coins,
+      freeExploreMode: policies.freeExploreMode,
+      screenTime: st,
+      grokbot: {
+        displayName,
+        configured: pubCfg.hasCredentials,
+        enabled: pubCfg.enabled,
+        mode: pubCfg.mode,
+      },
+      aiConfig: {
+        pauseAi: !pubCfg.enabled,
+        displayAlias: aiCfg.displayAlias,
+      },
+      activeWorkspace: ctx.swayIpc.getCachedActiveWorkspace(),
+      externalWindows: ctx.swayIpc
+        .getCachedWindows()
+        .map((w) => ({ title: w.title, focused: w.focused })),
+      deviceControls: ctx.systemControls.getState(policies.maxVolumePercent),
+      dictation: ctx.dictationService.getState(),
     };
   });
 

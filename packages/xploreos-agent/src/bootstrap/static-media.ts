@@ -99,6 +99,35 @@ export function parseMultipartFormData(
   return { fields, files };
 }
 
+export interface StreamableStaticAsset {
+  filePath: string;
+  size: number;
+  mtimeMs: number;
+  contentType: string;
+}
+
+export function buildWeakEtag(size: number, mtimeMs: number): string {
+  return `W/"${size}-${Math.trunc(mtimeMs)}"`;
+}
+
+export function sendStreamWithEtag(
+  reply: FastifyReply,
+  asset: StreamableStaticAsset,
+  cacheControl: string
+) {
+  const etag = buildWeakEtag(asset.size, asset.mtimeMs);
+  reply.header('ETag', etag);
+  reply.header('Cache-Control', cacheControl);
+  const inmRaw = reply.request?.headers?.['if-none-match'];
+  const inm = Array.isArray(inmRaw) ? inmRaw.join(',') : inmRaw;
+  if (inm && inm.split(',').some((tok) => tok.trim() === etag || tok.trim() === '*')) {
+    return reply.code(304).send();
+  }
+  reply.header('Content-Type', asset.contentType);
+  reply.header('Content-Length', String(asset.size));
+  return reply.send(createReadStream(asset.filePath));
+}
+
 export function createStaticMediaHelpers(config: AgentConfig) {
   async function serveMailMediaFile(filename: string): Promise<{ buffer: Buffer; contentType: string } | null> {
     if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) return null;
@@ -132,7 +161,7 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     }
   }
 
-  async function resolveAppBundleFile(slug: string, wildcardPath: string) {
+  async function resolveAppBundleFile(slug: string, wildcardPath: string): Promise<StreamableStaticAsset | null> {
     if (!/^[a-z0-9-]+$/.test(slug)) return null;
     const relRaw = (wildcardPath || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!relRaw || relRaw.includes('..') || relRaw.includes('\0')) return null;
@@ -150,6 +179,7 @@ export function createStaticMediaHelpers(config: AgentConfig) {
         return {
           filePath: finalFile,
           size: finalStat.size,
+          mtimeMs: finalStat.mtimeMs,
           contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
         };
       } catch {
@@ -159,15 +189,18 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     return null;
   }
 
-  async function sendAppBundleReply(slug: string, wildcardPath: string, reply: FastifyReply) {
+  async function sendAppBundleReply(
+    slug: string,
+    wildcardPath: string,
+    reply: FastifyReply,
+    cacheControl = 'public, max-age=60, must-revalidate'
+  ) {
     const asset = await resolveAppBundleFile(slug, wildcardPath);
     if (!asset) return reply.code(404).send({ ok: false, error: 'App asset not found' });
-    reply.header('Content-Type', asset.contentType);
-    reply.header('Content-Length', String(asset.size));
-    return reply.send(createReadStream(asset.filePath));
+    return sendStreamWithEtag(reply, asset, cacheControl);
   }
 
-  async function serveStarterFile(relRaw: string) {
+  async function resolveStarterFile(relRaw: string): Promise<StreamableStaticAsset | null> {
     const rel = (relRaw || '').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!rel || rel.includes('..') || rel.includes('\0')) return null;
     const root = path.resolve(config.starterGamesDir);
@@ -176,9 +209,37 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     try {
       const stat = await fs.stat(target);
       const finalFile = stat.isDirectory() ? path.join(target, 'index.html') : target;
-      const buffer = await fs.readFile(finalFile);
+      const finalStat = stat.isDirectory() ? await fs.stat(finalFile) : stat;
+      if (!finalStat.isFile()) return null;
       const ext = path.extname(finalFile).toLowerCase();
-      return { buffer, contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream' };
+      return {
+        filePath: finalFile,
+        size: finalStat.size,
+        mtimeMs: finalStat.mtimeMs,
+        contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function sendStarterFileReply(
+    relRaw: string,
+    reply: FastifyReply,
+    cacheControl = 'public, max-age=60, must-revalidate',
+    notFoundError = 'Game file not found'
+  ) {
+    const asset = await resolveStarterFile(relRaw);
+    if (!asset) return reply.code(404).send({ ok: false, error: notFoundError });
+    return sendStreamWithEtag(reply, asset, cacheControl);
+  }
+
+  async function serveStarterFile(relRaw: string) {
+    const asset = await resolveStarterFile(relRaw);
+    if (!asset) return null;
+    try {
+      const buffer = await fs.readFile(asset.filePath);
+      return { buffer, contentType: asset.contentType };
     } catch {
       return null;
     }
@@ -200,10 +261,23 @@ export function createStaticMediaHelpers(config: AgentConfig) {
         ? candidate
         : path.join(distRoot, 'index.html');
     try {
-      const data = await fs.readFile(servePath);
+      const st = await fs.stat(servePath);
+      if (!st.isFile()) return reply.code(404).send({ ok: false, error: 'Shell bundle not found' });
       const ext = path.extname(servePath).toLowerCase();
-      reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
-      return reply.send(data);
+      const cacheControl =
+        ext === '.html' || ext === '.htm'
+          ? 'public, max-age=0, must-revalidate'
+          : 'public, max-age=3600';
+      return sendStreamWithEtag(
+        reply,
+        {
+          filePath: servePath,
+          size: st.size,
+          mtimeMs: st.mtimeMs,
+          contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+        },
+        cacheControl
+      );
     } catch {
       return reply.code(404).send({ ok: false, error: 'Shell bundle not found' });
     }
@@ -214,6 +288,8 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     serveGrokbotMediaFile,
     resolveAppBundleFile,
     sendAppBundleReply,
+    resolveStarterFile,
+    sendStarterFileReply,
     serveStarterFile,
     serveShellDistPath,
   };

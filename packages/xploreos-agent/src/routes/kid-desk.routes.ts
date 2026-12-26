@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DeskFolderSchema, type DeskFolder } from '@xploreos/shared';
-import { MIME_BY_EXT } from '../bootstrap/static-media.js';
+import { MIME_BY_EXT, sendStreamWithEtag } from '../bootstrap/static-media.js';
 import type { WritableDeskFolder } from '../services/desk-fs.js';
 import { asWritableFolder, type AgentRouteContext } from './context.js';
 
@@ -342,13 +342,14 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
   );
 
   // Static app bundles, starter games, emubrowser runtime, shared assets & shell SPA
-  kidServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) => {
-    const asset = await ctx.staticMedia.serveStarterFile(req.params['*'] || 'index.html');
-    if (!asset) return reply.code(404).send({ ok: false, error: 'Game file not found' });
-    reply.header('Content-Type', asset.contentType);
-    reply.header('Cache-Control', 'no-cache');
-    return reply.send(asset.buffer);
-  });
+  kidServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) =>
+    ctx.staticMedia.sendStarterFileReply(
+      req.params['*'] || 'index.html',
+      reply,
+      'public, max-age=60, must-revalidate',
+      'Game file not found'
+    )
+  );
 
   kidServer.get<{ Params: { slug: string } }>('/apps/:slug', async (req, reply) =>
     ctx.staticMedia.sendAppBundleReply(req.params.slug, 'index.html', reply)
@@ -360,10 +361,8 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
 
   kidServer.get<{ Params: { '*': string } }>('/emubrowser-runtime/*', async (req, reply) => {
     try {
-      const asset = await ctx.emuBrowserService.resolveRuntimeAsset(req.params['*'] ?? '');
-      reply.header('Content-Type', asset.contentType);
-      reply.header('Cache-Control', 'public, max-age=86400');
-      return reply.send(asset.buffer);
+      const asset = await ctx.emuBrowserService.resolveRuntimeAssetFile(req.params['*'] ?? '');
+      return sendStreamWithEtag(reply, asset, 'public, max-age=3600');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Runtime asset unavailable';
       const isBadPath = /invalid|unsafe|disallowed|malformed|escapes/i.test(msg);
@@ -380,10 +379,19 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
       const target = path.resolve(root, rel);
       if (!target.startsWith(root + path.sep)) continue;
       try {
-        const data = await fs.readFile(target);
+        const st = await fs.stat(target);
+        if (!st.isFile()) continue;
         const ext = path.extname(target).toLowerCase();
-        reply.header('Content-Type', MIME_BY_EXT[ext] ?? 'application/octet-stream');
-        return reply.send(data);
+        return sendStreamWithEtag(
+          reply,
+          {
+            filePath: target,
+            size: st.size,
+            mtimeMs: st.mtimeMs,
+            contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+          },
+          'public, max-age=3600'
+        );
       } catch {
         // try next asset dir
       }

@@ -96,6 +96,15 @@ button:hover .xplore-sprite-avatar--wave-hover .xplore-sprite-avatar-sheet {
   to { transform: translate3d(-100%, -83.333333%, 0); }
 }
 
+/* Pause occluded desktop/drawer/window sprite-sheet animations behind a fullscreen window */
+[data-has-fullscreen='true'] .xplore-sprite-avatar-sheet {
+  animation-play-state: paused !important;
+}
+
+[data-has-fullscreen='true'] .xploreos-window.is-fullscreen .xplore-sprite-avatar-sheet {
+  animation-play-state: running !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .xplore-sprite-avatar-sheet {
     animation: none !important;

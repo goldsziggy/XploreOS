@@ -1,15 +1,10 @@
-import React, { useState } from 'react';
-import type { ScreenTimeSegment } from '@xploreos/shared';
-import {
-  ChevronRight,
-  Clock,
-  Play,
-  X,
-  Zap,
-} from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import type { ChildActivityFeedResponse, ScreenTimeSegment } from '@xploreos/shared';
+import { ChevronRight, Clock, Play, X, Zap } from 'lucide-react';
 import {
   dismissTimeUp,
   extendDashboardChild,
+  fetchChildActivityLog,
   resumePausedPlay,
   setFreeExploreMode,
   type AdminOverview,
@@ -71,6 +66,55 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
   onToast,
 }) => {
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [sharedActivityFeed, setSharedActivityFeed] = useState<ChildActivityFeedResponse | null>(
+    null
+  );
+  const [sharedActivityLoading, setSharedActivityLoading] = useState(true);
+  const effectiveChildId = selectedChildId || activeChild?.id;
+
+  const loadSharedActivity = useCallback(
+    async (showSpinner = false) => {
+      if (activeSegment === 'schedule_budgets') return;
+      if (!connected) {
+        setSharedActivityLoading(false);
+        return;
+      }
+      if (showSpinner) setSharedActivityLoading(true);
+      try {
+        const next = await fetchChildActivityLog(effectiveChildId || undefined, { limit: 100 });
+        setSharedActivityFeed(next);
+      } catch {
+        // Keep last loaded activity feed quietly
+      } finally {
+        setSharedActivityLoading(false);
+      }
+    },
+    [activeSegment, connected, effectiveChildId]
+  );
+
+  useEffect(() => {
+    if (activeSegment === 'schedule_budgets') return;
+    void loadSharedActivity(true);
+  }, [activeSegment, activityRefreshNonce, loadSharedActivity]);
+
+  useEffect(() => {
+    if (!connected || activeSegment === 'schedule_budgets') return;
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadSharedActivity(false);
+      }
+    };
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadSharedActivity(false);
+      }
+    }, 20_000);
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [activeSegment, connected, loadSharedActivity]);
 
   const freeExploreMode = Boolean(
     overview.overrides?.freeExploreMode ?? overview.policies.freeExploreMode
@@ -177,10 +221,11 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
 
       {/* Live "Right Now" Child Activity Monitor */}
       <LiveChildActivityCard
-        childId={selectedChildId || activeChild?.id}
+        childId={effectiveChildId}
         child={activeChild}
         connected={connected}
         refreshNonce={activityRefreshNonce}
+        sharedFeed={sharedActivityFeed}
         onToast={onToast}
       />
 
@@ -270,10 +315,13 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
 
       {/* Chronological Child Activity Log */}
       <ChildActivityLogCard
-        childId={selectedChildId || activeChild?.id}
+        childId={effectiveChildId}
         childName={childName}
         connected={connected}
         refreshNonce={activityRefreshNonce}
+        sharedFeed={sharedActivityFeed}
+        sharedLoading={sharedActivityLoading}
+        onRefreshFeed={loadSharedActivity}
       />
 
       {/* TODAY BUDGET & SCHEDULE Glance Card (Mock 33 Left) */}

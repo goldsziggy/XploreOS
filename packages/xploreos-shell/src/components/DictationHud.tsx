@@ -1,8 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import type { DictationState } from '@xploreos/shared';
 import { AlertCircle, AlertTriangle, Check, Copy, Mic, Sparkles, X } from 'lucide-react';
 
 const BAR_WEIGHTS = [0.42, 0.72, 1.0, 0.84, 0.58, 0.92, 0.66, 0.45];
+
+let liveDictationLevel: number | null = null;
+const levelListeners = new Set<() => void>();
+
+export function publishDictationLevel(level: number | null): void {
+  const normalized = typeof level === 'number' && Number.isFinite(level) ? level : null;
+  if (liveDictationLevel === normalized) return;
+  liveDictationLevel = normalized;
+  levelListeners.forEach((cb) => cb());
+}
+
+function subscribeDictationLevel(cb: () => void): () => void {
+  levelListeners.add(cb);
+  return () => {
+    levelListeners.delete(cb);
+  };
+}
+
+function getDictationLevelSnapshot(): number | null {
+  return liveDictationLevel;
+}
 
 export interface DictationHudProps {
   dictation: DictationState;
@@ -24,6 +45,11 @@ export const DictationHud: React.FC<DictationHudProps> = React.memo(({
   onInsertUninsertedToSparky,
   onDismissUninserted,
 }) => {
+  const externalLevel = useSyncExternalStore(
+    subscribeDictationLevel,
+    getDictationLevelSnapshot,
+    () => null
+  );
   const [copied, setCopied] = useState(false);
   const handleInsertToCompass = onInsertUninsertedToCompass ?? onInsertUninsertedToSparky;
   const companionName = aiDisplayName.trim() || 'Compass';
@@ -38,7 +64,8 @@ export const DictationHud: React.FC<DictationHudProps> = React.memo(({
   const isSilentWarning = (isListening && Boolean(dictation.silentWarning)) || (isError && Boolean(dictation.silentWarning));
 
   // True live mic-level meter — zero fake floor when audio is silent
-  const rawLevel = Math.max(0, Math.min(1, Number.isFinite(dictation.level) ? dictation.level : 0));
+  const effectiveLevel = externalLevel ?? dictation.level;
+  const rawLevel = Math.max(0, Math.min(1, Number.isFinite(effectiveLevel) ? effectiveLevel : 0));
 
   const heardText = (
     (isInjected ? dictation.lastTranscript : null) ||

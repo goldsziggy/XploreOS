@@ -55,32 +55,22 @@ CLIENT_VERSION=""
 
 read_desktop_status_version() {
   local status_file="${PROFILE_DIR}/Grok Bot/desktop-status.json"
-  if [[ -f "${status_file}" ]] && command -v python3 >/dev/null 2>&1; then
-    python3 -c '
-import json, sys
-try:
-    data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
-    ver = data.get("appVersion")
-    if isinstance(ver, str) and ver.strip():
-        print(ver.strip())
-except Exception:
-    pass
-' "${status_file}" 2>/dev/null || true
+  if [[ -s "${status_file}" ]]; then
+    sed -nE 's/.*"appVersion"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "${status_file}" 2>/dev/null | head -n 1 || true
   fi
+}
+
+status_is_ready() {
+  local status_file="${1:-${PROFILE_DIR}/Grok Bot/desktop-status.json}"
+  [[ -s "${status_file}" ]] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ready"' "${status_file}" 2>/dev/null
 }
 
 is_desktop_signed_in() {
   local status_file="${PROFILE_DIR}/Grok Bot/desktop-status.json"
-  if [[ -f "${status_file}" ]] && command -v python3 >/dev/null 2>&1; then
-    python3 -c '
-import json, sys
-try:
-    data = json.load(open(sys.argv[1], "r", encoding="utf-8"))
-    sys.exit(0 if data.get("signedIn") is True else 1)
-except Exception:
-    sys.exit(1)
-' "${status_file}" 2>/dev/null
-    return $?
+  if [[ -s "${status_file}" ]]; then
+    if grep -Eq '"signedIn"[[:space:]]*:[[:space:]]*true' "${status_file}" 2>/dev/null || status_is_ready "${status_file}"; then
+      return 0
+    fi
   fi
   return 1
 }
@@ -162,10 +152,10 @@ detect_client_version() {
       ver="$(head -n 1 /opt/grokbot/version 2>/dev/null | tr -d '\r\n' || true)"
     elif [[ -f /usr/lib/grokbot/version ]]; then
       ver="$(head -n 1 /usr/lib/grokbot/version 2>/dev/null | tr -d '\r\n' || true)"
-    elif [[ -n "${bin_dir}" && -f "${bin_dir}/package.json" ]] && command -v python3 >/dev/null 2>&1; then
-      ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "${bin_dir}/package.json" 2>/dev/null || true)"
-    elif [[ -f /opt/grokbot/package.json ]] && command -v python3 >/dev/null 2>&1; then
-      ver="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' /opt/grokbot/package.json 2>/dev/null || true)"
+    elif [[ -n "${bin_dir}" && -f "${bin_dir}/package.json" ]]; then
+      ver="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' "${bin_dir}/package.json" 2>/dev/null | head -n 1 || true)"
+    elif [[ -f /opt/grokbot/package.json ]]; then
+      ver="$(sed -nE 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' /opt/grokbot/package.json 2>/dev/null | head -n 1 || true)"
     fi
   elif [[ "${CLIENT_KIND}" == "chromium-fallback" && -n "${CLIENT_BIN}" ]]; then
     ver="$("${CLIENT_BIN}" --version 2>/dev/null | head -n 1 | awk '{print $1, $2}' | tr -d '\r\n' || true)"
@@ -177,23 +167,14 @@ detect_client_version() {
 write_client_meta() {
   local meta_path="${RUNTIME_DIR}/client-meta.json"
   local tmp_path="${meta_path}.tmp"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -c '
-import json, sys
-payload = {
-    "kind": sys.argv[1],
-    "binPath": sys.argv[2] or None,
-    "version": sys.argv[3] or None,
-    "flatpakId": sys.argv[4] or None,
-}
-with open(sys.argv[5], "w", encoding="utf-8") as fh:
-    json.dump(payload, fh, indent=2)
-    fh.write("\n")
-' "${CLIENT_KIND}" "${CLIENT_BIN}" "${CLIENT_VERSION}" "${CLIENT_FLATPAK_ID}" "${tmp_path}"
-  else
-    printf '{"kind":"%s","binPath":"%s","version":"%s"}\n' \
-      "${CLIENT_KIND}" "${CLIENT_BIN}" "${CLIENT_VERSION}" > "${tmp_path}"
-  fi
+  local bin_json="null"
+  local ver_json="null"
+  local fp_json="null"
+  [[ -n "${CLIENT_BIN}" ]] && bin_json="\"${CLIENT_BIN}\""
+  [[ -n "${CLIENT_VERSION}" ]] && ver_json="\"${CLIENT_VERSION}\""
+  [[ -n "${CLIENT_FLATPAK_ID}" ]] && fp_json="\"${CLIENT_FLATPAK_ID}\""
+  printf '{\n  "kind": "%s",\n  "binPath": %s,\n  "version": %s,\n  "flatpakId": %s\n}\n' \
+    "${CLIENT_KIND}" "${bin_json}" "${ver_json}" "${fp_json}" > "${tmp_path}"
   chmod 0600 "${tmp_path}" 2>/dev/null || true
   mv -f "${tmp_path}" "${meta_path}"
 }
@@ -483,7 +464,103 @@ stop_client_process() {
 
 AUTH_MARKER="${RUNTIME_DIR}/auth-active"
 LOCAL_AUTH_MARKER="${RUNTIME_DIR}/local-auth-active"
+AUTH_VNC_PORT="${XPLOREOS_GROKBOT_AUTH_VNC_PORT:-5901}"
+INTERACTIVE_GRACE_SEC=180
+INTERACTIVE_START_TS=0
 HEADLESS_HIDDEN="0"
+
+if [[ "${XPLOREOS_GROKBOT_INTERACTIVE:-0}" == "1" ]]; then
+  INTERACTIVE_START_TS="$(date +%s)"
+fi
+
+is_wayvnc_auth_active() {
+  if [[ -f "${AUTH_MARKER}" || -f "${LOCAL_AUTH_MARKER}" ]]; then
+    return 0
+  fi
+  local port_hex
+  port_hex="$(printf '%04X' "${AUTH_VNC_PORT}" 2>/dev/null || echo "170D")"
+  if grep -qi ":${port_hex} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+    return 0
+  fi
+  if command -v ss >/dev/null 2>&1 && ss -Htan "( sport = :${AUTH_VNC_PORT} or dport = :${AUTH_VNC_PORT} )" 2>/dev/null | grep -q .; then
+    return 0
+  fi
+  if pgrep -f "wayvnc.*${AUTH_VNC_PORT}" >/dev/null 2>&1; then
+    return 0
+  fi
+  return 1
+}
+
+in_interactive_grace_window() {
+  if is_wayvnc_auth_active; then
+    if (( INTERACTIVE_START_TS == 0 )); then
+      INTERACTIVE_START_TS="$(date +%s)"
+    fi
+    return 0
+  fi
+  if (( INTERACTIVE_START_TS > 0 )); then
+    local now_ts
+    now_ts="$(date +%s)"
+    if (( now_ts - INTERACTIVE_START_TS < INTERACTIVE_GRACE_SEC )); then
+      return 0
+    fi
+  fi
+  return 1
+}
+
+sync_and_verify_credentials() {
+  local secrets_file="${PROFILE_DIR}/Grok Bot/sand-secrets.json"
+  local descriptor_file="${PROFILE_DIR}/Grok Bot/gateway-descriptor.json"
+  if [[ ! -s "${secrets_file}" ]] || ! grep -q 'cursor-access-token' "${secrets_file}" 2>/dev/null; then
+    return 1
+  fi
+
+  local auth_ready="0"
+  if [[ -s "${descriptor_file}" && "${descriptor_file}" -nt "${secrets_file}" ]] \
+    && grep -q '"version":[[:space:]]*3' "${descriptor_file}" 2>/dev/null \
+    && [[ "$(grep -c '"encrypted"' "${descriptor_file}" 2>/dev/null || echo 0)" == "1" ]]; then
+    auth_ready="1"
+  fi
+
+  if [[ "${auth_ready}" == "0" ]]; then
+    local node_bin="/usr/bin/node"
+    [[ -x "${node_bin}" ]] || node_bin="$(command -v node || true)"
+    local sync_script=""
+    for candidate in \
+      "${SCRIPT_DIR}/grokbot-sync-session.mjs" \
+      /usr/local/libexec/xploreos/grokbot-sync-session.mjs \
+      /usr/libexec/xploreos/grokbot-sync-session.mjs; do
+      if [[ -r "${candidate}" ]]; then
+        sync_script="${candidate}"
+        break
+      fi
+    done
+    if [[ -n "${node_bin}" && -n "${sync_script}" ]]; then
+      "${node_bin}" "${sync_script}" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [[ -s "${descriptor_file}" ]] \
+    && grep -q '"version":[[:space:]]*3' "${descriptor_file}" 2>/dev/null \
+    && [[ "$(grep -c '"encrypted"' "${descriptor_file}" 2>/dev/null || echo 0)" == "1" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+maybe_exit_on_demand() {
+  if [[ "${XPLOREOS_GROKBOT_KEEPALIVE:-0}" == "1" ]]; then
+    return 1
+  fi
+  if in_interactive_grace_window; then
+    return 1
+  fi
+  if sync_and_verify_credentials; then
+    echo "[grokbot-client] Credentials synced and ready; exiting headless Electron to conserve ~1.1 GB RAM (on-demand mode)."
+    exit 0
+  fi
+  return 1
+}
 
 sway_ipc() {
   XDG_RUNTIME_DIR="${RUNTIME_DIR}" SWAYSOCK="${SWAY_IPC_SOCK}" swaymsg "$@" >/dev/null 2>&1 || true
@@ -505,13 +582,15 @@ hide_headless_display() {
   fi
 }
 
+# Brief settle check so startAuth('remote_stream') has time to write auth-active / bind WayVNC 5901;
+# if credentials are already synced & healthy and no interactive auth is active, exit 0 before spawning Electron!
+sleep 2
+maybe_exit_on_demand || true
+
 # Native Grokbot Thick Client lifecycle in headless Sway:
-# - When signed in (desktop-status.json signedIn=true): stays running continuously so gateway
-#   session and token refresh remain warm, parking the window + output power off when no auth
-#   stream is open.
-# - When not yet signed in (signedIn=false): runs a brief one-time initialization if profile
-#   metadata is missing, then stays parked in standby (0.0% idle CPU) until auth-active wakes
-#   the sign-in screen on demand.
+# - On-demand mode (default): runs while interactive WayVNC / Workspace 9 auth is active (with 3m grace window)
+#   or while bootstrapping initial credentials, then exits 0 cleanly once credentials are synced to save ~1.1 GB RAM.
+# - Keepalive mode (XPLOREOS_GROKBOT_KEEPALIVE=1): stays running continuously, parking output power off when idle.
 # - Pauses cleanly whenever Workspace 9 --local-auth holds Electron's single-instance lock.
 if [[ "${CLIENT_KIND}" == "native" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
   if [[ -f "${AUTH_MARKER}" ]] || is_desktop_signed_in; then
@@ -608,8 +687,10 @@ while kill -0 "${SWAY_PID}" 2>/dev/null; do
     fi
   fi
 
+  maybe_exit_on_demand || true
+
   WAKE_SIGNALED="0"
-  sleep 60 &
+  sleep 15 &
   SLEEP_PID=$!
   wait "${SLEEP_PID}" 2>/dev/null || true
   if [[ "${WAKE_SIGNALED}" == "1" ]]; then

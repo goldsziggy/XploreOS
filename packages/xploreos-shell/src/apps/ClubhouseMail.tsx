@@ -69,6 +69,8 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
   const recordStartedAtRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+  const startingRecordRef = useRef<boolean>(false);
 
   // Hold-to-Talk local Moonshine STT into mail note input
   const [isDictating, setIsDictating] = useState(false);
@@ -132,10 +134,24 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      startingRecordRef.current = false;
       stopReading();
-      if (recordTimerRef.current !== null) window.clearInterval(recordTimerRef.current);
+      if (recordTimerRef.current !== null) {
+        window.clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+      const rec = mediaRecorderRef.current;
+      if (rec && rec.state !== 'inactive') {
+        try {
+          rec.stop();
+        } catch {}
+      }
       mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+      audioChunksRef.current = [];
     };
   }, [stopReading]);
 
@@ -264,6 +280,7 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
       stopRecording();
       return;
     }
+    if (startingRecordRef.current) return;
     uiSfx.dictationStart();
     if (
       typeof navigator === 'undefined' ||
@@ -273,8 +290,13 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
       setComposerFeedback({ kind: 'info', text: 'No microphone found — you can still send stickers, notes, and art.' });
       return;
     }
+    startingRecordRef.current = true;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current || !startingRecordRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
       const recorder = new MediaRecorder(stream, { mimeType });
@@ -290,11 +312,15 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
       };
       recorder.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        mediaStreamRef.current = null;
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        if (!mountedRef.current || chunks.length === 0) return;
         const durationSec = Math.max(1, Math.min(30, Math.round((Date.now() - recordStartedAtRef.current) / 1000)));
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        const blob = new Blob(chunks, { type: mimeType });
         const reader = new FileReader();
         reader.onloadend = () => {
+          if (!mountedRef.current) return;
           const result = String(reader.result ?? '');
           const base64 = result.includes(',') ? result.split(',')[1] : result;
           if (base64) {
@@ -316,8 +342,12 @@ export const ClubhouseMail: React.FC<ClubhouseMailProps> = React.memo(({
         });
       }, 1000);
     } catch {
-      setIsRecording(false);
-      setComposerFeedback({ kind: 'info', text: 'Microphone unavailable — type a note or tap a sticker.' });
+      if (mountedRef.current) {
+        setIsRecording(false);
+        setComposerFeedback({ kind: 'info', text: 'Microphone unavailable — type a note or tap a sticker.' });
+      }
+    } finally {
+      startingRecordRef.current = false;
     }
   };
 

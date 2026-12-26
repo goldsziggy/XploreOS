@@ -1,43 +1,24 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type {
   AgeTheme,
-  CanvasStateSnapshot,
   PickerProfile,
-  ShellWsEvent,
   VisualTheme,
 } from '@xploreos/shared';
 import {
   DEFAULT_VISUAL_THEME,
   EDUCATION_GRADE_LABELS,
   EDUCATION_SUBJECT_META,
-  SHELL_APP_SLUGS,
-  isVisualTheme,
   resolveVisualTheme,
   themeCssVars,
 } from '@xploreos/shared';
 import {
-  Compass,
-  Play,
-} from 'lucide-react';
-import {
-  AGENT_HTTP,
-  agentFetch,
   fetchBootstrap,
-  fetchDeviceControls,
-  fetchDictationState,
-  fetchExternalWindows,
-  fetchKidMail,
   fetchPickerProfiles,
-  fetchSystemTelemetry,
   normalizeDeviceControls,
   postPresence,
-  saveKidStory,
   selectChildSession,
   sendKidActivityHeartbeat,
   setShellProfileId,
-  speakText,
-  startDictation,
-  stopDictation,
 } from '../utils/api';
 import {
   uiSfx,
@@ -48,8 +29,6 @@ import {
 } from '../utils/activity-heartbeat';
 import {
   CURRICULUM_APP_TITLES,
-  askKidMcpCoPilot,
-  postKidCanvasState,
 } from '../utils/curriculum-api';
 import { rememberSession, readStoredVisualTheme, writeStoredVisualTheme, readStoredWallpaper, writeStoredWallpaper, resolveThemeWallpaper } from '../components/shell-lazy';
 
@@ -76,30 +55,27 @@ export function useShellBootstrap(ctx: ShellCore) {
     setUnreadMailCount,
     openWindows,
     focusedWindow,
-    externalWindows,
+    fullscreenWindow,
     setExternalWindows,
-    dictation,
-    setDictation,
+    applyIncomingDictationState,
     setTelemetrySnapshot,
     visualTheme,
     setVisualTheme,
-    wallpaper,
     setWallpaper,
-    macKeyboardMode,
     setMacKeyboardMode,
+    reducedTransparency,
     setBootReady,
-    aiConfig,
     setAiConfig,
     setGrokbotDisplayName,
     aiDisplayName,
     activeGame,
-    gameProgress,
     setGameProgress,
     gamesWindowTitle,
     writerWindowTitle,
     slidesWindowTitle,
     previewTarget,
     activePreviewWorksheet,
+    activePreviewWorksheetRef,
     lastInteractionAtRef,
     previewWindowTitle,
     educationCenterNavState,
@@ -107,17 +83,13 @@ export function useShellBootstrap(ctx: ShellCore) {
     activeChild,
     setActiveChild,
     setPickerProfiles,
-    mustChangePin,
     setMustChangePin,
-    screenTime,
     setScreenTime,
     setChildAccess,
-    unreadByChild,
     setUnreadByChild,
     phaseRef,
     activeChildRef,
     ageTheme,
-    deviceControls,
     setDeviceControls,
     setGamepadsState,
     finderFolder,
@@ -126,99 +98,146 @@ export function useShellBootstrap(ctx: ShellCore) {
     screenTimeBlockedRef,
   } = ctx;
 
+  const bootstrapInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const lastBootstrapAtRef = useRef<number>(0);
+  const lastBootstrapKeyRef = useRef<string>('');
 
-  const syncBootstrap = useCallback(async () => {
-    const data = await fetchBootstrap();
-    if (!data) return;
-    setCoins(data.balance);
-    if (Array.isArray(data.apps)) setApps(data.apps);
-    if (data.gameProgress && typeof data.gameProgress === 'object') {
-      setGameProgress(data.gameProgress);
+  const syncBootstrap = useCallback(async (opts?: { force?: boolean }) => {
+    const profileKey = `${phaseRef.current}:${activeChildRef.current?.id ?? ''}`;
+    if (bootstrapInFlightRef.current && bootstrapInFlightRef.current.key === profileKey) {
+      return bootstrapInFlightRef.current.promise;
     }
-    if (data.gamepads) {
-      setGamepadsState(data.gamepads);
+    if (
+      !opts?.force &&
+      lastBootstrapKeyRef.current === profileKey &&
+      Date.now() - lastBootstrapAtRef.current < 1500
+    ) {
+      return;
     }
-    if (data.policies) {
-      if (typeof data.policies.freeExploreMode === 'boolean') {
-        setFreeExploreMode(data.policies.freeExploreMode);
-      }
-      if (typeof data.policies.bedtimeOverrideUntilMs === 'number') {
-        setBedtimeOverrideUntilMs(data.policies.bedtimeOverrideUntilMs);
-      }
-      if (typeof data.policies.macKeyboardMode === 'boolean') {
-        setMacKeyboardMode(data.policies.macKeyboardMode);
-      }
-    }
-    if (typeof data.macKeyboardMode === 'boolean') {
-      setMacKeyboardMode(data.macKeyboardMode);
-    }
-    if (typeof data.freeExploreMode === 'boolean') setFreeExploreMode(data.freeExploreMode);
-    if (data.bedtimeOverrideActive) {
-      setBedtimeOverrideUntilMs(Date.now() + 3600_000);
-    }
-    if (data.screenTime) setScreenTime(data.screenTime);
-    if (typeof data.mustChangePin === 'boolean') setMustChangePin(data.mustChangePin);
-    if (data.profile) {
-      const nextVt = resolveVisualTheme(
-        data.profile.visualTheme ?? readStoredVisualTheme(data.profile.id) ?? DEFAULT_VISUAL_THEME
-      );
-      setVisualTheme(nextVt);
-      writeStoredVisualTheme(data.profile.id, nextVt);
-      setWallpaper((prev) => {
-        const nextWp = resolveThemeWallpaper(nextVt, readStoredWallpaper(data.profile!.id) ?? prev);
-        writeStoredWallpaper(data.profile!.id, nextWp);
-        return nextWp;
-      });
-      setChildAccess({
-        restricted: Boolean(data.profile.appsRestricted),
-        slugs: data.profile.allowedAppSlugs ?? [],
-      });
-      if (typeof data.profile.macKeyboardMode === 'boolean') {
-        setMacKeyboardMode(data.profile.macKeyboardMode);
-      }
-      setActiveChild((prev) => {
-        if (!prev) return prev;
-        const next: PickerProfile = {
-          ...prev,
-          displayName: data.profile?.displayName ?? prev.displayName,
-          avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
-          theme: data.profile?.theme ?? prev.theme,
-          visualTheme: nextVt,
-          macKeyboardMode: data.profile?.macKeyboardMode ?? prev.macKeyboardMode ?? true,
-        };
-        rememberSession('desk', next);
-        return next;
-      });
-    }
-    setFrozenSession(data.frozenSession ?? null);
-    if (data.frozenSession) setFrozenOverlayMinimized(false);
-    setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
-    if (typeof data.unreadMailCount === 'number') setUnreadMailCount(data.unreadMailCount);
-    if (data.aiConfig) {
-      setAiConfig(data.aiConfig);
-    }
-    const resolvedCompanionName =
-      data.aiConfig?.displayAlias?.trim() || data.grokbot?.displayName?.trim() || 'Compass';
-    setGrokbotDisplayName(resolvedCompanionName);
-    grokbotDisplayNameRef.current = resolvedCompanionName;
-    if (data.deviceControls) setDeviceControls(normalizeDeviceControls(data.deviceControls));
-    if (Array.isArray(data.externalWindows)) setExternalWindows(data.externalWindows);
-    if (data.dictation) setDictation(data.dictation);
-    if (data.telemetry) setTelemetrySnapshot(data.telemetry);
-    setBootReady(true);
-  }, []);
 
-  // Picker profiles & initial cold-boot readiness signal
+    const entry: { key: string; promise: Promise<void> } = {
+      key: profileKey,
+      promise: Promise.resolve(),
+    };
+    const run = (async () => {
+      try {
+        const data = await fetchBootstrap();
+        if (!data) return;
+        lastBootstrapAtRef.current = Date.now();
+        lastBootstrapKeyRef.current = profileKey;
+        setCoins(data.balance);
+        if (Array.isArray(data.apps)) setApps(data.apps);
+        if (data.gameProgress && typeof data.gameProgress === 'object') {
+          setGameProgress(data.gameProgress);
+        }
+        if (data.gamepads) {
+          setGamepadsState(data.gamepads);
+        }
+        if (data.policies) {
+          if (typeof data.policies.freeExploreMode === 'boolean') {
+            setFreeExploreMode(data.policies.freeExploreMode);
+          }
+          if (typeof data.policies.bedtimeOverrideUntilMs === 'number') {
+            setBedtimeOverrideUntilMs(data.policies.bedtimeOverrideUntilMs);
+          }
+          if (typeof data.policies.macKeyboardMode === 'boolean') {
+            setMacKeyboardMode(data.policies.macKeyboardMode);
+          }
+        }
+        if (typeof data.macKeyboardMode === 'boolean') {
+          setMacKeyboardMode(data.macKeyboardMode);
+        }
+        if (typeof data.freeExploreMode === 'boolean') setFreeExploreMode(data.freeExploreMode);
+        if (data.bedtimeOverrideActive) {
+          setBedtimeOverrideUntilMs(Date.now() + 3600_000);
+        }
+        if (data.screenTime) setScreenTime(data.screenTime);
+        if (typeof data.mustChangePin === 'boolean') setMustChangePin(data.mustChangePin);
+        if (data.profile) {
+          const nextVt = resolveVisualTheme(
+            data.profile.visualTheme ?? readStoredVisualTheme(data.profile.id) ?? DEFAULT_VISUAL_THEME
+          );
+          setVisualTheme(nextVt);
+          writeStoredVisualTheme(data.profile.id, nextVt);
+          setWallpaper((prev) => {
+            const nextWp = resolveThemeWallpaper(nextVt, readStoredWallpaper(data.profile!.id) ?? prev);
+            writeStoredWallpaper(data.profile!.id, nextWp);
+            return nextWp;
+          });
+          setChildAccess({
+            restricted: Boolean(data.profile.appsRestricted),
+            slugs: data.profile.allowedAppSlugs ?? [],
+          });
+          if (typeof data.profile.macKeyboardMode === 'boolean') {
+            setMacKeyboardMode(data.profile.macKeyboardMode);
+          }
+          setActiveChild((prev) => {
+            if (!prev) return prev;
+            const next: PickerProfile = {
+              ...prev,
+              displayName: data.profile?.displayName ?? prev.displayName,
+              avatarUrl: data.profile?.avatarUrl ?? prev.avatarUrl,
+              theme: data.profile?.theme ?? prev.theme,
+              visualTheme: nextVt,
+              macKeyboardMode: data.profile?.macKeyboardMode ?? prev.macKeyboardMode ?? true,
+            };
+            rememberSession('desk', next);
+            return next;
+          });
+        }
+        setFrozenSession(data.frozenSession ?? null);
+        if (data.frozenSession) setFrozenOverlayMinimized(false);
+        setUnlockedSlugs(Array.isArray(data.unlockedSlugs) ? data.unlockedSlugs : []);
+        if (typeof data.unreadMailCount === 'number') setUnreadMailCount(data.unreadMailCount);
+        if (data.aiConfig) {
+          setAiConfig(data.aiConfig);
+        }
+        const resolvedCompanionName =
+          data.aiConfig?.displayAlias?.trim() || data.grokbot?.displayName?.trim() || 'Compass';
+        setGrokbotDisplayName(resolvedCompanionName);
+        grokbotDisplayNameRef.current = resolvedCompanionName;
+        if (data.deviceControls) setDeviceControls(normalizeDeviceControls(data.deviceControls));
+        if (Array.isArray(data.externalWindows)) setExternalWindows(data.externalWindows);
+        if (data.dictation) applyIncomingDictationState(data.dictation);
+        if (data.telemetry) setTelemetrySnapshot(data.telemetry);
+        setBootReady(true);
+      } finally {
+        if (bootstrapInFlightRef.current === entry) {
+          bootstrapInFlightRef.current = null;
+        }
+      }
+    })();
+
+    entry.promise = run;
+    bootstrapInFlightRef.current = entry;
+    return run;
+  }, [applyIncomingDictationState]);
+
+  // Picker profiles & initial cold-boot readiness signal (only fetch profiles when in picker phase)
   useEffect(() => {
     const fallbackTimer = window.setTimeout(() => setBootReady(true), 500);
-    void fetchPickerProfiles().then((res) => {
-      if (!res.offline && res.profiles.length > 0) setPickerProfiles(res.profiles);
-      setMustChangePin(res.mustChangePin);
-      if (!res.offline) setUnreadByChild(res.unreadByChild);
-      setBootReady(true);
-    });
+    if (phase === 'picker') {
+      void fetchPickerProfiles().then((res) => {
+        if (!res.offline && res.profiles.length > 0) setPickerProfiles(res.profiles);
+        setMustChangePin(res.mustChangePin);
+        if (!res.offline) setUnreadByChild(res.unreadByChild);
+        setBootReady(true);
+      });
+    }
     return () => window.clearTimeout(fallbackTimer);
   }, [phase]);
+
+  // Sync reducedTransparency & fullscreen dataset attributes to root <html>
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.reducedTransparency = reducedTransparency ? 'true' : 'false';
+  }, [reducedTransparency]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.hasFullscreen =
+      phase === 'desk' && fullscreenWindow ? 'true' : 'false';
+  }, [fullscreenWindow, phase]);
 
   // Age-tier + Visual-theme CSS variables & per-theme audio engine bank
   useEffect(() => {
@@ -244,7 +263,7 @@ export function useShellBootstrap(ctx: ShellCore) {
     });
   }, [visualTheme]);
 
-  // Active child hydration
+  // Active child hydration (single selectChildSession + deduped syncBootstrap + deferred desk VFS list)
   useEffect(() => {
     if (phase !== 'desk' || !activeChild) return;
     const hydratedVt = resolveVisualTheme(
@@ -258,15 +277,19 @@ export function useShellBootstrap(ctx: ShellCore) {
       if (r.screenTime) setScreenTime(r.screenTime);
     });
     void syncBootstrap();
-    void refreshDeskList();
-    void fetchKidMail().then((mail) => setUnreadMailCount(mail.unreadCount));
-    void fetchDeviceControls().then(({ controls, offline }) => {
-      if (!offline) setDeviceControls(controls);
-    });
-    void fetchExternalWindows().then(({ windows, offline }) => {
-      if (!offline) setExternalWindows(windows);
-    });
-    void fetchDictationState().then(setDictation);
+
+    let cancelDeskIdle: (() => void) | null = null;
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof winWithIdle.requestIdleCallback === 'function') {
+      const idleId = winWithIdle.requestIdleCallback(() => void refreshDeskList(), { timeout: 400 });
+      cancelDeskIdle = () => winWithIdle.cancelIdleCallback?.(idleId);
+    } else {
+      const timerId = window.setTimeout(() => void refreshDeskList(), 250);
+      cancelDeskIdle = () => window.clearTimeout(timerId);
+    }
 
     const presenceId = window.setInterval(() => {
       if (document.visibilityState !== 'visible') return;
@@ -275,7 +298,10 @@ export function useShellBootstrap(ctx: ShellCore) {
         if (next) setScreenTime(next);
       });
     }, 45_000);
-    return () => window.clearInterval(presenceId);
+    return () => {
+      cancelDeskIdle?.();
+      window.clearInterval(presenceId);
+    };
   }, [phase, activeChild?.id, refreshDeskList, syncBootstrap]);
 
 
@@ -308,9 +334,10 @@ export function useShellBootstrap(ctx: ShellCore) {
       ? (EDUCATION_SUBJECT_META[educationCenterNavState.selectedSubject]?.kidLabel ??
         educationCenterNavState.selectedSubject)
       : null;
+    const curWs = activePreviewWorksheetRef.current;
     const wsInfo: ActiveWorksheetInfo | null =
-      activePreviewWorksheet.id || activePreviewWorksheet.title
-        ? activePreviewWorksheet
+      curWs.id || curWs.title
+        ? curWs
         : previewTarget?.worksheetId
           ? { id: previewTarget.worksheetId, title: previewTarget.title ?? null, filled: 0, total: 0 }
           : null;
@@ -335,7 +362,7 @@ export function useShellBootstrap(ctx: ShellCore) {
     void sendKidActivityHeartbeat(payload);
   }, [
     activeGame,
-    activePreviewWorksheet,
+    activePreviewWorksheetRef,
     aiDisplayName,
     educationCenterNavState.selectedGrade,
     educationCenterNavState.selectedSubject,
@@ -368,7 +395,6 @@ export function useShellBootstrap(ctx: ShellCore) {
     activeGame?.title,
     activePreviewWorksheet.id,
     activePreviewWorksheet.title,
-    activePreviewWorksheet.filled,
     activePreviewWorksheet.total,
     previewTarget?.worksheetId,
     educationCenterNavState.selectedGrade,

@@ -24,6 +24,14 @@ export function computeSuggestedFix(ctx: SuggestedFixContext): string | null {
   if (!ctx.cliAvailable) {
     return 'grok-bot-cli (gbot) is missing. Run Auto-Fix or redeploy XploreOS to install /usr/local/bin/gbot.';
   }
+  if (
+    ctx.profileSynced &&
+    ctx.cliHealthy &&
+    (ctx.appSessionUsable || ctx.gatewayAuthPresent) &&
+    ctx.serviceState !== 'error'
+  ) {
+    return null;
+  }
   if (ctx.serviceState !== 'running') {
     return 'Background Grok Bot service is stopped. Click Auto-Fix or Restart App to start xploreos-grokbot-app.service.';
   }

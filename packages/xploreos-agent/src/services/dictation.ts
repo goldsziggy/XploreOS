@@ -549,30 +549,56 @@ function findBinary(candidates: string[], nameOnPath?: string): string | null {
   return null;
 }
 
+const WAYLAND_DISPLAY_CACHE_TTL_MS = 30_000;
+let cachedKidUid: number | null = null;
+const waylandDisplayCache = new Map<string, { display: string; cachedAtMs: number }>();
+const memoizedSttEngines = new Map<string, DetectedSttEngine>();
+
 function resolveKidUid(): number {
+  if (cachedKidUid !== null) return cachedKidUid;
   try {
     const passwd = readFileSync('/etc/passwd', 'utf8');
     for (const line of passwd.split(/\r?\n/)) {
       const parts = line.split(':');
       if (parts[0] === 'kid' && parts[2] && /^\d+$/.test(parts[2])) {
-        return Number(parts[2]);
+        cachedKidUid = Number(parts[2]);
+        return cachedKidUid;
       }
     }
   } catch {
     // Fallback to default UID 1000
   }
-  return 1000;
+  cachedKidUid = 1000;
+  return cachedKidUid;
 }
 
 function detectWaylandDisplay(runtimeDir: string): string {
+  const now = Date.now();
+  const cached = waylandDisplayCache.get(runtimeDir);
+  if (cached && now - cached.cachedAtMs < WAYLAND_DISPLAY_CACHE_TTL_MS) {
+    return cached.display;
+  }
   try {
     const entries = readdirSync(runtimeDir);
     const sockets = entries.filter((name) => /^wayland-\d+$/.test(name)).sort();
-    if (sockets.length > 0) return sockets[0];
+    if (sockets.length > 0) {
+      waylandDisplayCache.set(runtimeDir, { display: sockets[0], cachedAtMs: now });
+      return sockets[0];
+    }
   } catch {
-    // ignore
+    waylandDisplayCache.delete(runtimeDir);
   }
-  return process.env.WAYLAND_DISPLAY || 'wayland-1';
+  const fallback = process.env.WAYLAND_DISPLAY || 'wayland-1';
+  waylandDisplayCache.set(runtimeDir, { display: fallback, cachedAtMs: now });
+  return fallback;
+}
+
+function invalidateWaylandDisplayCache(runtimeDir?: string): void {
+  if (runtimeDir) {
+    waylandDisplayCache.delete(runtimeDir);
+  } else {
+    waylandDisplayCache.clear();
+  }
 }
 
 /**
@@ -1461,6 +1487,7 @@ export class HandyDictationService {
         }
         return true;
       } catch {
+        invalidateWaylandDisplayCache(`/run/user/${resolveKidUid()}`);
         // Fall through to /dev/uinput python3 virtual keyboard fallback
       }
     }
@@ -1507,7 +1534,7 @@ export class HandyDictationService {
     if (!python3Bin) return;
 
     const watcherPy = [
-      'import glob, os, re, select, struct, sys, time',
+      'import os, re, select, struct, sys, time',
       'FMT = "llHHi"',
       'SZ = struct.calcsize(FMT)',
       'fds = {}',
@@ -1519,20 +1546,19 @@ export class HandyDictationService {
       '    for block in re.split(r"\\n\\n+", text):',
       '      if "xploreos-dictation-kbd" in block:',
       '        continue',
-      '      ev_m = re.search(r"^B: EV=([0-9a-fA-F]+)", block, re.M)',
-      '      has_key_bit = bool(ev_m and (int(ev_m.group(1), 16) & 0x2))',
       '      h_m = re.search(r"^H: Handlers=(.*)$", block, re.M)',
       '      if not h_m:',
       '        continue',
       '      handlers = h_m.group(1)',
-      '      if not (re.search(r"\\bkbd\\b", handlers) or has_key_bit):',
+      '      if re.search(r"\\bmouse\\d*\\b", handlers) and not re.search(r"\\bkbd\\b", handlers):',
+      '        continue',
+      '      if not re.search(r"\\bkbd\\b", handlers):',
       '        continue',
       '      e_m = re.search(r"\\b(event\\d+)\\b", handlers)',
       '      if e_m:',
       '        paths.add("/dev/input/" + e_m.group(1))',
       '  except Exception:',
-      '    for p in glob.glob("/dev/input/event*"):',
-      '      paths.add(p)',
+      '    pass',
       '  return paths',
       'def sync_devices():',
       '  wanted = discover_kbd_paths()',
@@ -1875,9 +1901,26 @@ export class HandyDictationService {
       return { engine: 'whisper-cpp', ready: true, detail: 'override' };
     }
 
+    if (this.detectedEngine?.ready) {
+      return this.detectedEngine;
+    }
+
     if (this.platform !== 'linux') {
       return { engine: 'mock', ready: true, detail: 'non-linux-dev-mock' };
     }
+
+    const cacheKey = `${this.platform}:${this.sttModelDir}`;
+    const memoized = memoizedSttEngines.get(cacheKey);
+    if (memoized?.ready) {
+      return memoized;
+    }
+
+    const rememberReady = (found: DetectedSttEngine): DetectedSttEngine => {
+      if (found.ready) {
+        memoizedSttEngines.set(cacheKey, found);
+      }
+      return found;
+    };
 
     // 1. whisper-cli / whisper-cpp
     const whisperBin =
@@ -1901,12 +1944,12 @@ export class HandyDictationService {
       ];
       const modelPath = modelCandidates.find((m) => existsSync(m));
       if (modelPath) {
-        return {
+        return rememberReady({
           engine: 'whisper-cpp',
           ready: true,
           binPath: whisperBin,
           modelPath,
-        };
+        });
       }
     }
 
@@ -1923,12 +1966,12 @@ export class HandyDictationService {
       const files = readdirSync(this.sttModelDir);
       const hasTokens = files.some((f) => /tokens\.txt$/i.test(f));
       if (hasTokens) {
-        return {
+        return rememberReady({
           engine: 'sherpa-onnx',
           ready: true,
           binPath: sherpaBin,
           sherpaModelDir: this.sttModelDir,
-        };
+        });
       }
     }
 
@@ -1938,12 +1981,12 @@ export class HandyDictationService {
       for (const mod of ['faster_whisper', 'whisper'] as const) {
         try {
           await execFileAsync(python3Bin, ['-c', `import ${mod}`], { timeout: 3_000 });
-          return {
+          return rememberReady({
             engine: 'faster-whisper',
             ready: true,
             binPath: python3Bin,
             pythonModule: mod,
-          };
+          });
         } catch {
           // Try next python module
         }

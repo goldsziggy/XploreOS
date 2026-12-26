@@ -5,4 +5,4 @@ export {
   detectMediaType,
   synthesizeGamePackage,
 } from './manifest-parser.js';
-export { computeGameProgress, GameSaveSlotStore } from './cover-sanitizer.js';
+export { computeAllGameProgress, computeGameProgress, GameSaveSlotStore } from './cover-sanitizer.js';

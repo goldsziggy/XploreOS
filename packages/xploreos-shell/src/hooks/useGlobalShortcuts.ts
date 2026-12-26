@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ScreenTimeStatus } from '@xploreos/shared';
 import type { SwitcherEntry } from '../components/CmdTabSwitcher';
 import type { AppWindowId, ShellPhase } from '../components/shell-lazy';
@@ -99,9 +99,37 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     });
   }, [setBrowserGamepadNames, showToast]);
 
+  const shortcutsRef = useRef({
+    closeWindow,
+    cmdTabIndex,
+    cmdTabOpen,
+    confirmSwitcherEntry,
+    desktopIcons,
+    focusedWindow,
+    handleUnifiedPrint,
+    minimizeWindow,
+    selectedDesktopIcons,
+    switcherEntries,
+    toggleWindowFullscreen,
+  });
+  shortcutsRef.current = {
+    closeWindow,
+    cmdTabIndex,
+    cmdTabOpen,
+    confirmSwitcherEntry,
+    desktopIcons,
+    focusedWindow,
+    handleUnifiedPrint,
+    minimizeWindow,
+    selectedDesktopIcons,
+    switcherEntries,
+    toggleWindowFullscreen,
+  };
+
   // Global Keyboard Shortcuts: Cmd+Space, Cmd/Alt+Tab, F12 Home, Desktop Arrow-Key Navigation, Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const cur = shortcutsRef.current;
       const gameFocused = document.activeElement instanceof HTMLIFrameElement;
       const target = e.target as HTMLElement | null;
       const isTyping =
@@ -114,22 +142,23 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
       }
 
       // Unified Cmd+Tab / Alt+Tab App Switcher
-      if ((e.metaKey || e.altKey) && e.key === 'Tab' && switcherEntries.length > 0) {
+      if ((e.metaKey || e.altKey) && e.key === 'Tab' && cur.switcherEntries.length > 0) {
         e.preventDefault();
         e.stopPropagation();
-        if (!cmdTabOpen) {
+        if (!cur.cmdTabOpen) {
           setCmdTabOpen(true);
-          setCmdTabIndex(switcherEntries.length > 1 ? 1 : 0);
+          setCmdTabIndex(cur.switcherEntries.length > 1 ? 1 : 0);
         } else {
-          setCmdTabIndex((idx) => (idx + (e.shiftKey ? -1 : 1) + switcherEntries.length) % switcherEntries.length);
+          const len = cur.switcherEntries.length;
+          setCmdTabIndex((idx) => (idx + (e.shiftKey ? -1 : 1) + len) % len);
         }
         return;
       }
 
-      if (cmdTabOpen && e.key === 'Enter') {
+      if (cur.cmdTabOpen && e.key === 'Enter') {
         e.preventDefault();
-        const entry = switcherEntries[cmdTabIndex];
-        if (entry) confirmSwitcherEntry(entry);
+        const entry = cur.switcherEntries[cur.cmdTabIndex];
+        if (entry) cur.confirmSwitcherEntry(entry);
         return;
       }
 
@@ -147,32 +176,32 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
         if (phaseRef.current === 'desk') {
           e.preventDefault();
-          void handleUnifiedPrint();
+          void cur.handleUnifiedPrint();
           return;
         }
       }
 
       if (
         phaseRef.current === 'desk' &&
-        focusedWindow &&
+        cur.focusedWindow &&
         (e.key === 'F11' || (e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f'))
       ) {
         e.preventDefault();
         uiSfx.windowSnap();
-        toggleWindowFullscreen(focusedWindow);
+        cur.toggleWindowFullscreen(cur.focusedWindow);
         return;
       }
 
-      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && focusedWindow) {
+      if (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && cur.focusedWindow) {
         const lower = e.key.toLowerCase();
         if (lower === 'w') {
           e.preventDefault();
-          closeWindow(focusedWindow);
+          cur.closeWindow(cur.focusedWindow);
           return;
         }
         if (lower === 'm') {
           e.preventDefault();
-          minimizeWindow(focusedWindow);
+          cur.minimizeWindow(cur.focusedWindow);
           return;
         }
       }
@@ -188,16 +217,16 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
       }
 
       // Desktop Icon Arrow-Key Navigation when no input is focused and desktop has selection or no active window
-      if (!isTyping && !focusedWindow && desktopIcons.length > 0) {
+      if (!isTyping && !cur.focusedWindow && cur.desktopIcons.length > 0) {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
-          const cur = selectedDesktopIcons[0];
-          const curIdx = desktopIcons.findIndex((i) => i.label === cur);
+          const selected = cur.selectedDesktopIcons[0];
+          const curIdx = cur.desktopIcons.findIndex((i) => i.label === selected);
           const step = e.key === 'ArrowDown' ? 1 : -1;
-          const nextIdx = curIdx < 0 ? 0 : (curIdx + step + desktopIcons.length) % desktopIcons.length;
-          setSelectedDesktopIcons([desktopIcons[nextIdx].label]);
-        } else if (e.key === 'Enter' && selectedDesktopIcons.length > 0) {
-          const match = desktopIcons.find((i) => i.label === selectedDesktopIcons[0]);
+          const nextIdx = curIdx < 0 ? 0 : (curIdx + step + cur.desktopIcons.length) % cur.desktopIcons.length;
+          setSelectedDesktopIcons([cur.desktopIcons[nextIdx].label]);
+        } else if (e.key === 'Enter' && cur.selectedDesktopIcons.length > 0) {
+          const match = cur.desktopIcons.find((i) => i.label === cur.selectedDesktopIcons[0]);
           if (match) {
             e.preventDefault();
             match.action();
@@ -207,9 +236,10 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
-      if (cmdTabOpen && (e.key === 'Meta' || e.key === 'Alt')) {
-        const entry = switcherEntries[cmdTabIndex];
-        if (entry) confirmSwitcherEntry(entry);
+      const cur = shortcutsRef.current;
+      if (cur.cmdTabOpen && (e.key === 'Meta' || e.key === 'Alt')) {
+        const entry = cur.switcherEntries[cur.cmdTabIndex];
+        if (entry) cur.confirmSwitcherEntry(entry);
         else setCmdTabOpen(false);
       }
     };
@@ -221,17 +251,15 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [
-    closeWindow,
-    cmdTabIndex,
-    cmdTabOpen,
-    confirmSwitcherEntry,
-    desktopIcons,
-    focusedWindow,
-    handleUnifiedPrint,
-    minimizeWindow,
-    selectedDesktopIcons,
-    switcherEntries,
-    toggleWindowFullscreen,
+    phaseRef,
+    setCmdTabIndex,
+    setCmdTabOpen,
+    setDesktopContextMenu,
+    setSelectedDesktopIcons,
+    setShowControlCenter,
+    setShowSpotlight,
+    setShowSystemMenu,
+    setSleepCurtain,
   ]);
 
   useEffect(() => {

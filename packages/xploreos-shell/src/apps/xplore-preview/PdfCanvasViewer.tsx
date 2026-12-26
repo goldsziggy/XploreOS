@@ -90,6 +90,12 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
       } catch {
         // ignore
       }
+      renderTaskRef.current = null;
+      const canvas = pdfCanvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     };
   }, []);
 
@@ -97,8 +103,9 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
     if (!pdfDoc) return;
     let cancelled = false;
     void (async () => {
+      let page: pdfjsLib.PDFPageProxy | null = null;
       try {
-        const page = await pdfDoc.getPage(currentPage + 1);
+        page = await pdfDoc.getPage(currentPage + 1);
         if (cancelled) return;
         const baseVp = page.getViewport({ scale: 1 });
         if (Math.abs(baseVp.width - basePageSize.width) > 1 || Math.abs(baseVp.height - basePageSize.height) > 1) {
@@ -137,12 +144,23 @@ export const PdfCanvasViewer: React.FC<PdfCanvasViewerProps> = ({
         });
         renderTaskRef.current = task;
         await task.promise;
+        if (renderTaskRef.current === task) renderTaskRef.current = null;
       } catch {
         // Cancelled render task on rapid zoom/page switch
+      } finally {
+        try {
+          page?.cleanup();
+        } catch {}
       }
     })();
     return () => {
       cancelled = true;
+      try {
+        renderTaskRef.current?.cancel();
+      } catch {
+        // ignore
+      }
+      renderTaskRef.current = null;
     };
   }, [pdfDoc, currentPage, effectiveScale, basePageSize.width, basePageSize.height, onBasePageSizeChange]);
 

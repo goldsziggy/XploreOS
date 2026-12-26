@@ -3,10 +3,14 @@ import { getActiveTransport, type AppManifest } from '@xploreos/shared';
 function resolveAgentOrigin(): { http: string; ws: string } {
   if (typeof window !== 'undefined' && window.location) {
     const { protocol, hostname, port, origin, host } = window.location;
+    const isTauri =
+      protocol === 'tauri:' ||
+      hostname === 'tauri.localhost' ||
+      hostname.endsWith('.tauri.localhost');
     const isHttp = protocol === 'http:' || protocol === 'https:';
     const isLocalHost = hostname === '127.0.0.1' || hostname === 'localhost';
     const isViteDev = port === '5173' || port === '1420';
-    if (isHttp && isLocalHost && !isViteDev) {
+    if (!isTauri && isHttp && isLocalHost && !isViteDev) {
       const wsProto = protocol === 'https:' ? 'wss:' : 'ws:';
       return { http: origin, ws: `${wsProto}//${host}/ws` };
     }

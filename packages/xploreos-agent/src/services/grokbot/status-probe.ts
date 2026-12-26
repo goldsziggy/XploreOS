@@ -32,9 +32,12 @@ export interface ProbeFreshStatusContext {
   getActiveAuthMode: () => GrokbotSessionStatus['activeAuthMode'];
   getLastAuthError: () => string | null;
   clearLastAuthError: () => void;
+  resolveDiscoveredBots?: (
+    fallbackAllowedAgentId: string | null
+  ) => Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }>;
 }
 
-async function listDiscoveredBotsBestEffort(
+export async function listDiscoveredBotsBestEffort(
   grokbotBridge: GrokbotBridgeAdapterLike,
   fallbackAllowedAgentId: string | null
 ): Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }> {
@@ -153,7 +156,9 @@ export async function probeFreshGrokbotStatus(
   }
 
   const { bots: discoveredBots, activeBotId } = classified.cliHealthy
-    ? await listDiscoveredBotsBestEffort(ctx.grokbotBridge, cfg.allowedAgentId || null)
+    ? ctx.resolveDiscoveredBots
+      ? await ctx.resolveDiscoveredBots(cfg.allowedAgentId || null)
+      : await listDiscoveredBotsBestEffort(ctx.grokbotBridge, cfg.allowedAgentId || null)
     : { bots: [], activeBotId: null };
 
   const signedInDetected =

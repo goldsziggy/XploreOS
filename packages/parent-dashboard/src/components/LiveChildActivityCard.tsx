@@ -24,6 +24,7 @@ interface LiveChildActivityCardProps {
   child?: DashboardChild;
   connected: boolean;
   refreshNonce?: number;
+  sharedFeed?: ChildActivityFeedResponse | null;
   onOpenActivityLog?: () => void;
   onToast?: ToastSender;
 }
@@ -45,6 +46,7 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
   child,
   connected,
   refreshNonce = 0,
+  sharedFeed,
   onOpenActivityLog,
   onToast,
 }) => {
@@ -53,23 +55,25 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
   const [snapshotNonce, setSnapshotNonce] = useState(1);
   const [snapshotFailed, setSnapshotFailed] = useState(false);
   const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
+  const hasSharedFeed = sharedFeed !== undefined;
 
   const loadLive = useCallback(async () => {
-    if (!connected) return;
+    if (!connected || hasSharedFeed) return;
     try {
       const next = await fetchChildLiveActivity(childId || undefined);
       setFeed(next);
     } catch {
       // Keep last known live state quietly
     }
-  }, [childId, connected]);
+  }, [childId, connected, hasSharedFeed]);
 
   useEffect(() => {
+    if (hasSharedFeed) return;
     void loadLive();
-  }, [loadLive, refreshNonce]);
+  }, [hasSharedFeed, loadLive, refreshNonce]);
 
   useEffect(() => {
-    if (!connected) return;
+    if (!connected || hasSharedFeed) return;
     const onVisChange = () => {
       if (document.visibilityState === 'visible') {
         void loadLive();
@@ -85,7 +89,7 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [connected, loadLive]);
+  }, [connected, hasSharedFeed, loadLive]);
 
   useEffect(() => {
     if (!peekOpen) return;
@@ -96,8 +100,9 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [peekOpen]);
 
-  const live = feed?.live;
-  const summary = feed?.summary;
+  const activeFeed = hasSharedFeed ? sharedFeed : feed;
+  const live = activeFeed?.live;
+  const summary = activeFeed?.summary;
   const displayName = child?.displayName || live?.childName || 'Explorer';
   const idleMinutes = live ? Math.max(1, Math.floor(live.idleSeconds / 60)) : 0;
   const isActiveNow = Boolean(

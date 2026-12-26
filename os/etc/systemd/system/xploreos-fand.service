@@ -1,6 +1,7 @@
 [Unit]
 Description=XploreOS Silent Hardware Fan Controller
 After=multi-user.target xploreos-acpi.service
+Conflicts=mbpfan.service
 
 [Service]
 Type=simple

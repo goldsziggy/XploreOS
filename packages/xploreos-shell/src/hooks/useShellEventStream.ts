@@ -29,47 +29,40 @@ import {
 } from '../components/shell-lazy';
 import type { ShellCore } from './useShellCore';
 
-export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise<void>) {
+export function useShellEventStream(
+  ctx: ShellCore,
+  syncBootstrap: (opts?: { force?: boolean }) => Promise<void>
+) {
   const {
     transport,
-    coins,
     setCoins,
-    freeExploreMode,
     setFreeExploreMode,
-    bedtimeOverrideUntilMs,
     setBedtimeOverrideUntilMs,
-    unlockedSlugs,
     setUnlockedSlugs,
     setFrozenSession,
     setFrozenOverlayMinimized,
     setUnreadMailCount,
     setExternalWindows,
-    dictation,
-    setDictation,
+    applyIncomingDictationState,
     prevDictationStatusRef,
     setChecklistRefreshNonce,
     setCurriculumRefreshNonce,
-    visualTheme,
     setVisualTheme,
     visualThemeRef,
-    wallpaper,
     setWallpaper,
     setGuideOverride,
-    macKeyboardMode,
     setMacKeyboardMode,
-    grokbotDisplayName,
     setGrokbotDisplayName,
     setGrokbotRefreshNonce,
     setGrokbotStreamUpdate,
     setPreviewRefreshNonce,
     setEducationCenterRefreshNonce,
     setPhase,
+    activeChild,
     setActiveChild,
     setPickerProfiles,
-    mustChangePin,
     setMustChangePin,
     setScreenTime,
-    unreadByChild,
     setUnreadByChild,
     phaseRef,
     activeChildRef,
@@ -125,7 +118,7 @@ export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise
             break;
           }
           case 'CATALOG_UPDATED': {
-            void syncBootstrap();
+            void syncBootstrap({ force: true });
             showToast('Apps catalog updated', 2600);
             break;
           }
@@ -152,7 +145,7 @@ export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise
             setFrozenOverlayMinimized(false);
             uiSfx.coinMintFanfare();
             showToast('Play session resumed', 3600);
-            void syncBootstrap();
+            void syncBootstrap({ force: true });
             break;
           }
           case 'SCREEN_BANNER': {
@@ -249,7 +242,7 @@ export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise
             } else if (prevStatus === 'listening' && msg.dictation.status !== 'listening') {
               uiSfx.dictationStop();
             }
-            setDictation(msg.dictation);
+            applyIncomingDictationState(msg.dictation);
             break;
           }
           case 'DICTATION_TEXT': {
@@ -404,7 +397,7 @@ export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise
         }
       },
       {
-        profileId: activeChildRef.current?.id ?? null,
+        profileId: activeChild?.id ?? null,
         onStatusChange: (isOpen) => {
           wsConnectedRef.current = isOpen;
           if (isOpen) void syncBootstrap();
@@ -416,6 +409,17 @@ export function useShellEventStream(ctx: ShellCore, syncBootstrap: () => Promise
       if (osdTimerRef.current !== null) window.clearTimeout(osdTimerRef.current);
       unsubscribe();
     };
-  }, [transport, notifyGameIframeTheme, openOrFocus, refreshDeskList, routeMcpCommand, showToast, syncBootstrap, triggerHardwareOsd]);
+  }, [
+    activeChild?.id,
+    applyIncomingDictationState,
+    notifyGameIframeTheme,
+    openOrFocus,
+    refreshDeskList,
+    routeMcpCommand,
+    showToast,
+    syncBootstrap,
+    transport,
+    triggerHardwareOsd,
+  ]);
 
 }

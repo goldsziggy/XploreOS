@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 AGENT_BASE = os.environ.get("XPLOREOS_AGENT_URL", "http://127.0.0.1:4000").rstrip("/")
 BAR_ID = "xploreos-native-bar"
 FAST_POLL_SEC = 1.5
-SLOW_POLL_SEC = 4.5
+SLOW_POLL_SEC = 5.0
 HTTP_TIMEOUT_SEC = 1.0
 
 # Default Obsidian Palette Tokens (preserved for backwards compatibility)
@@ -568,6 +568,12 @@ def build_blocks(bootstrap: dict | None, checklist: dict | None, dictation: dict
                 1 for item in items
                 if isinstance(item, dict) and item.get("status") in ("done", "approved")
             )
+        elif isinstance(cl_obj, dict) and cl_obj.get("total") is not None:
+            total_count = int(cl_obj.get("total") or 0)
+            done_count = int(cl_obj.get("done") or 0)
+    if total_count == 0 and isinstance(bootstrap, dict) and bootstrap.get("todayTotal") is not None:
+        total_count = int(bootstrap.get("todayTotal") or 0)
+        done_count = int(bootstrap.get("todayDone") or 0)
     if total_count > 0:
         all_done = done_count >= total_count
         blocks.append(
@@ -738,12 +744,17 @@ def main() -> None:
 
         if force_refresh or last_slow_poll == 0.0 or (now - last_slow_poll) >= SLOW_POLL_SEC:
             last_slow_poll = now
-            fresh_boot = http_get_json("/api/kid/bootstrap", timeout=HTTP_TIMEOUT_SEC)
+            fresh_boot = http_get_json("/api/kid/swaybar-state", timeout=HTTP_TIMEOUT_SEC)
+            if fresh_boot is None:
+                fresh_boot = http_get_json("/api/kid/bootstrap", timeout=HTTP_TIMEOUT_SEC)
             if fresh_boot is not None:
                 bootstrap_cache = fresh_boot
-            fresh_cl = http_get_json("/api/kid/checklist", timeout=HTTP_TIMEOUT_SEC)
-            if fresh_cl is not None:
-                checklist_cache = fresh_cl
+            if isinstance(fresh_boot, dict) and isinstance(fresh_boot.get("checklist"), dict):
+                checklist_cache = fresh_boot["checklist"]
+            else:
+                fresh_cl = http_get_json("/api/kid/checklist", timeout=HTTP_TIMEOUT_SEC)
+                if fresh_cl is not None:
+                    checklist_cache = fresh_cl
 
         dictation = http_get_json("/api/kid/dictation/state", timeout=HTTP_TIMEOUT_SEC)
         blocks = build_blocks(bootstrap_cache, checklist_cache, dictation)

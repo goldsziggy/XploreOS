@@ -31,6 +31,8 @@ export interface InitializedDatabase {
 export function initDatabase(dbPath: string): InitializedDatabase {
   const sqlite = new Database(dbPath);
   sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('synchronous = NORMAL');
+  sqlite.pragma('journal_size_limit = 16777216');
   const db = drizzle(sqlite, { schema });
 
   sqlite.exec(`
@@ -174,6 +176,12 @@ export function initDatabase(dbPath: string): InitializedDatabase {
   }
 
   ensureProfileWorld(sqlite);
+  sqlite.exec(`
+    CREATE INDEX IF NOT EXISTS idx_coin_ledger_profile_created ON coin_ledger(profile_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_grokbot_messages_profile_thread ON grokbot_messages(profile_id, thread_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_mail_messages_profile_status ON mail_messages(profile_id, status, read_by_kid);
+    CREATE INDEX IF NOT EXISTS idx_activity_sessions_profile_status ON activity_sessions(profile_id, status);
+  `);
   ensureLearningSchema(sqlite);
   ensureHomeschoolSchema(sqlite);
   ensureCurriculumSchema(sqlite);

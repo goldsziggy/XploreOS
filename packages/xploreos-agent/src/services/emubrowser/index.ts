@@ -18,6 +18,7 @@ import {
   getCachedEmuBrowserCover,
   prewarmRuntime,
   resolveRuntimeAsset,
+  resolveRuntimeAssetFile,
   streamDownloadToFile,
   type ProxyContext,
 } from './loopback-proxy.js';
@@ -266,6 +267,10 @@ export class EmuBrowserService {
 
   async resolveRuntimeAsset(rawWildcard: string) {
     return resolveRuntimeAsset(this.proxyCtx(), rawWildcard);
+  }
+
+  async resolveRuntimeAssetFile(rawWildcard: string) {
+    return resolveRuntimeAssetFile(this.proxyCtx(), rawWildcard);
   }
 
   async installEmuBrowserGame(rawInput: EmuBrowserInstallRequest): Promise<EmuBrowserInstallResult> {

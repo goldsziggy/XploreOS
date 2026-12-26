@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import type { PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type { DeskFileEntry } from '@xploreos/shared';
 import { Copy, Eye, FileText, FolderPlus, Grid, Info, List, Pencil, RotateCcw, Trash2, Volume2, X } from 'lucide-react';
 import { ContextMenu, type ContextMenuState } from '../../components/ContextMenu';
@@ -127,8 +126,6 @@ export function buildCanvasContextMenu(
   };
 }
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
-
 const QuickLookPdfPreview: React.FC<{ entry: DeskFileEntry }> = ({ entry }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -137,7 +134,42 @@ const QuickLookPdfPreview: React.FC<{ entry: DeskFileEntry }> = ({ entry }) => {
   useEffect(() => {
     let cancelled = false;
     let loadingTask: PDFDocumentLoadingTask | null = null;
+    let pdfDoc: PDFDocumentProxy | null = null;
     let renderTask: RenderTask | null = null;
+
+    const destroyPdfResources = async () => {
+      try {
+        renderTask?.cancel();
+      } catch {
+        // ignore
+      }
+      renderTask = null;
+      const doc = pdfDoc as (PDFDocumentProxy & { destroy?: () => Promise<void> }) | null;
+      pdfDoc = null;
+      const task = loadingTask;
+      loadingTask = null;
+      if (doc) {
+        try {
+          await doc.cleanup();
+        } catch {
+          // ignore
+        }
+        if (typeof doc.destroy === 'function') {
+          try {
+            await doc.destroy();
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (task) {
+        try {
+          await task.destroy();
+        } catch {
+          // ignore
+        }
+      }
+    };
 
     setStatus('loading');
     void (async () => {
@@ -152,46 +184,59 @@ const QuickLookPdfPreview: React.FC<{ entry: DeskFileEntry }> = ({ entry }) => {
         const bytes = new Uint8Array(await res.arrayBuffer());
         if (cancelled) return;
 
+        const pdfjsLib = await import('pdfjs-dist');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdfjs/pdf.worker.min.mjs';
+        if (cancelled) return;
+
         loadingTask = pdfjsLib.getDocument({ data: bytes });
-        const pdfDoc = await loadingTask.promise;
+        pdfDoc = await loadingTask.promise;
         if (cancelled) return;
         setTotalPages(pdfDoc.numPages);
 
         const page = await pdfDoc.getPage(1);
-        if (cancelled) return;
-        const canvas = canvasRef.current;
-        if (!canvas) return;
+        try {
+          if (cancelled) return;
+          const canvas = canvasRef.current;
+          if (!canvas) return;
 
-        const baseVp = page.getViewport({ scale: 1 });
-        const scale = Math.min(1.4, 420 / Math.max(1, baseVp.width));
-        const vp = page.getViewport({ scale });
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.floor(vp.width * dpr);
-        canvas.height = Math.floor(vp.height * dpr);
-        canvas.style.width = `${Math.round(vp.width)}px`;
-        canvas.style.height = `${Math.round(vp.height)}px`;
+          const baseVp = page.getViewport({ scale: 1 });
+          const scale = Math.min(1.4, 420 / Math.max(1, baseVp.width));
+          const vp = page.getViewport({ scale });
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.floor(vp.width * dpr);
+          canvas.height = Math.floor(vp.height * dpr);
+          canvas.style.width = `${Math.round(vp.width)}px`;
+          canvas.style.height = `${Math.round(vp.height)}px`;
 
-        renderTask = page.render({
-          canvas,
-          viewport: vp,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
-          background: '#FAF7F0',
-        });
-        await renderTask.promise;
+          renderTask = page.render({
+            canvas,
+            viewport: vp,
+            transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+            background: '#FAF7F0',
+          });
+          await renderTask.promise;
+          renderTask = null;
+        } finally {
+          try {
+            page.cleanup();
+          } catch {}
+        }
+        await destroyPdfResources();
         if (!cancelled) setStatus('ready');
       } catch {
+        await destroyPdfResources();
         if (!cancelled) setStatus('error');
       }
     })();
 
     return () => {
       cancelled = true;
-      try {
-        renderTask?.cancel();
-      } catch {
-        // ignore
+      void destroyPdfResources();
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
       }
-      if (loadingTask) void loadingTask.destroy();
     };
   }, [entry.folder, entry.name, entry.subpath]);
 

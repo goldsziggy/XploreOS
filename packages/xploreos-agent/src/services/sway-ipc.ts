@@ -9,6 +9,8 @@ const DEFAULT_RUNNER_DIR = '/usr/libexec/xploreos';
 const IPC_REQUEST_TIMEOUT_MS = 2000;
 const IPC_EVENT_DEBOUNCE_MS = 60;
 const IPC_RECONNECT_BACKOFF_MS = 5000;
+const SESSION_ENV_CACHE_TTL_MS = 30_000;
+const SESSION_ENV_MISSING_TTL_MS = 3_000;
 const PROFILE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 const SWAY_IPC_MAGIC = Buffer.from('i3-ipc', 'ascii');
@@ -287,6 +289,7 @@ export class SwayIpcService {
   private readonly forceMock: boolean;
 
   private cachedKidIds: { uid: number; gid: number } | null | undefined = undefined;
+  private cachedSessionEnv: { env: KidSwaySessionEnv | null; cachedAtMs: number } | null = null;
   private trackedBySlug = new Map<string, TrackedExternalApp>();
   private frozenSlugs = new Set<string>();
   private mockWindows = new Map<string, UnifiedWindowEntry>();
@@ -388,8 +391,22 @@ export class SwayIpcService {
     return null;
   }
 
+  invalidateSessionEnvCache(): void {
+    this.cachedSessionEnv = null;
+  }
+
   resolveKidSessionEnv(): KidSwaySessionEnv | null {
     if (process.platform !== 'linux') return null;
+
+    const now = Date.now();
+    if (this.cachedSessionEnv) {
+      const ttl = this.cachedSessionEnv.env?.swaySock
+        ? SESSION_ENV_CACHE_TTL_MS
+        : SESSION_ENV_MISSING_TTL_MS;
+      if (now - this.cachedSessionEnv.cachedAtMs < ttl) {
+        return this.cachedSessionEnv.env;
+      }
+    }
 
     const kidIds = this.resolveKidIds();
     const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
@@ -397,25 +414,32 @@ export class SwayIpcService {
     if (!isRoot && process.env.SWAYSOCK && existsSync(process.env.SWAYSOCK)) {
       const uid = typeof process.getuid === 'function' ? process.getuid() : kidIds?.uid ?? 1000;
       const gid = typeof process.getgid === 'function' ? process.getgid() : kidIds?.gid ?? 1000;
-      return {
+      const env: KidSwaySessionEnv = {
         uid,
         gid,
         runtimeDir: process.env.XDG_RUNTIME_DIR ?? `/run/user/${uid}`,
         swaySock: process.env.SWAYSOCK,
         waylandDisplay: process.env.WAYLAND_DISPLAY ?? null,
       };
+      this.cachedSessionEnv = { env, cachedAtMs: now };
+      return env;
     }
 
-    if (!kidIds) return null;
+    if (!kidIds) {
+      this.cachedSessionEnv = { env: null, cachedAtMs: now };
+      return null;
+    }
     const runtimeDir = `/run/user/${kidIds.uid}`;
     if (!existsSync(runtimeDir)) {
-      return {
+      const env: KidSwaySessionEnv = {
         uid: kidIds.uid,
         gid: kidIds.gid,
         runtimeDir,
         swaySock: null,
         waylandDisplay: null,
       };
+      this.cachedSessionEnv = { env, cachedAtMs: now };
+      return env;
     }
 
     const swaySock = newestMatchingEntry(
@@ -448,7 +472,7 @@ export class SwayIpcService {
       // Ignore missing X11 socket dir
     }
 
-    return {
+    const env: KidSwaySessionEnv = {
       uid: kidIds.uid,
       gid: kidIds.gid,
       runtimeDir,
@@ -456,13 +480,19 @@ export class SwayIpcService {
       waylandDisplay: waylandPath ? path.basename(waylandPath) : null,
       x11Display,
     };
+    this.cachedSessionEnv = { env, cachedAtMs: now };
+    return env;
   }
 
   private async sendIpc(type: number, payload = ''): Promise<string | null> {
     if (this.forceMock) return null;
     const session = this.resolveKidSessionEnv();
     if (!session?.swaySock) return null;
-    return sendSwayIpcRequest(session.swaySock, type, payload, IPC_REQUEST_TIMEOUT_MS);
+    const res = await sendSwayIpcRequest(session.swaySock, type, payload, IPC_REQUEST_TIMEOUT_MS);
+    if (res === null) {
+      this.invalidateSessionEnvCache();
+    }
+    return res;
   }
 
   private matchTrackedApp(pid: number, appId: string): TrackedExternalApp | null {
@@ -1150,6 +1180,7 @@ export class SwayIpcService {
     });
 
     sock.on('error', () => {
+      this.invalidateSessionEnvCache();
       if (this.subscriberSocket === sock) {
         this.teardownSubscriberSocket();
       }
@@ -1157,6 +1188,7 @@ export class SwayIpcService {
     });
 
     sock.on('close', () => {
+      this.invalidateSessionEnvCache();
       if (this.subscriberSocket === sock) {
         this.teardownSubscriberSocket();
       }

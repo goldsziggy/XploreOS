@@ -102,6 +102,10 @@ export function ensureWorksheetSchema(sqlite: SqlDb): void {
       checklist_item_id TEXT,
       saved_library_only INTEGER NOT NULL DEFAULT 0,
       scheduled_for_date TEXT,
+      origin TEXT NOT NULL DEFAULT 'parent_assigned',
+      applied_compass_rules_json TEXT,
+      oer_attribution TEXT,
+      bonus_coins_awarded INTEGER NOT NULL DEFAULT 0,
       storage_dir TEXT NOT NULL,
       pdf_path TEXT NOT NULL,
       created_at TEXT NOT NULL,
@@ -293,9 +297,11 @@ export function sanitizeWorksheetFilename(title: string): string {
 function toKidSafeDocument(row: WorksheetRow, mode: 'kid' | 'admin' = 'kid'): WorksheetDocument {
   const fields = safeJsonParse<WorksheetFieldSpec[]>(row.fields_json, []);
   const savedValues = safeJsonParse<Record<string, string>>(row.saved_values_json, {});
-  const scratchworkDataUrls = row.scratchwork_json
+  const parsedScratchwork = row.scratchwork_json
     ? safeJsonParse<Record<string, string> | undefined>(row.scratchwork_json, undefined)
     : undefined;
+  const scratchworkDataUrls =
+    parsedScratchwork && Object.keys(parsedScratchwork).length > 0 ? parsedScratchwork : undefined;
   const rawWordBank = row.word_bank_json
     ? safeJsonParse<string[] | undefined>(row.word_bank_json, undefined)
     : undefined;
@@ -403,7 +409,7 @@ function toAttemptSummary(row: AttemptRow, ws?: WorksheetRow): WorksheetAttemptS
     hintsByField: safeJsonParse<Record<string, number>>(row.hints_by_field_json, {}),
     fieldResults: safeJsonParse<WorksheetFieldGradeResult[]>(row.field_results_json, []),
     savedValues: safeJsonParse<Record<string, string>>(row.saved_values_json, {}),
-    ...(row.scratchwork_json
+    ...(row.scratchwork_json && row.scratchwork_json !== '{}'
       ? { scratchworkDataUrls: safeJsonParse<Record<string, string>>(row.scratchwork_json, {}) }
       : {}),
     submittedPdfUrl: `/api/admin/worksheets/${row.worksheet_id}/pdf`,
@@ -574,24 +580,47 @@ export async function promoteQueuedWorksheetsForToday(
   return promoted;
 }
 
+const WORKSHEET_LIST_COLUMNS = `
+  id, child_id, title, subject, grade_band, skill_tag, source_type,
+  parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
+  reward_coins, status, fields_json, saved_values_json, '{}' AS scratchwork_json,
+  blueprint_json, extraction_engine, ocr_engine_used, word_bank_json,
+  warnings_json, checklist_item_id, saved_library_only, scheduled_for_date,
+  origin, applied_compass_rules_json, oer_attribution, bonus_coins_awarded,
+  storage_dir, pdf_path, created_at, updated_at
+`;
+
+const ATTEMPT_LIST_COLUMNS = `
+  attempt_id, worksheet_id, child_id, auto_gradable_count, correct_count,
+  missed_field_ids_json, missed_prompts_json, total_hint_count, hints_by_field_json,
+  field_results_json, saved_values_json, '{}' AS scratchwork_json,
+  submitted_pdf_path, submitted_at, approved_at, parent_note, coins_awarded
+`;
+
 export function listWorksheetsKidSafe(sqlite: SqlDb, childId?: string): WorksheetDocument[] {
   const rows = (childId
     ? sqlite
         .prepare(
-          `SELECT * FROM worksheets WHERE child_id = ? AND ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`
+          `SELECT ${WORKSHEET_LIST_COLUMNS} FROM worksheets WHERE child_id = ? AND ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`
         )
         .all(childId)
     : sqlite
-        .prepare(`SELECT * FROM worksheets WHERE ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`)
+        .prepare(
+          `SELECT ${WORKSHEET_LIST_COLUMNS} FROM worksheets WHERE ${KID_VISIBLE_STATUS_SQL} ORDER BY updated_at DESC`
+        )
         .all()) as WorksheetRow[];
   return rows.map((r) => toKidSafeDocument(r, 'kid'));
 }
 
 export function listWorksheetsAdmin(sqlite: SqlDb, childId?: string): WorksheetAdminDetail[] {
   const rows = (childId
-    ? sqlite.prepare('SELECT * FROM worksheets WHERE child_id = ? ORDER BY updated_at DESC').all(childId)
-    : sqlite.prepare('SELECT * FROM worksheets ORDER BY updated_at DESC').all()) as WorksheetRow[];
-  return rows.map((r) => buildAdminDetail(sqlite, r));
+    ? sqlite
+        .prepare(`SELECT ${WORKSHEET_LIST_COLUMNS} FROM worksheets WHERE child_id = ? ORDER BY updated_at DESC`)
+        .all(childId)
+    : sqlite
+        .prepare(`SELECT ${WORKSHEET_LIST_COLUMNS} FROM worksheets ORDER BY updated_at DESC`)
+        .all()) as WorksheetRow[];
+  return rows.map((r) => buildAdminDetail(sqlite, r, false));
 }
 
 export function getWorksheetKidSafe(sqlite: SqlDb, id: string): WorksheetDocument | null {
@@ -638,12 +667,17 @@ export function getActiveWorksheetForChild(sqlite: SqlDb, childId: string): Work
   return latest ? toKidSafeDocument(latest, 'kid') : null;
 }
 
-function buildAdminDetail(sqlite: SqlDb, row: WorksheetRow): WorksheetAdminDetail {
+function buildAdminDetail(
+  sqlite: SqlDb,
+  row: WorksheetRow,
+  includeScratchwork = true
+): WorksheetAdminDetail {
   const keyRows = sqlite
     .prepare('SELECT * FROM worksheet_answer_keys WHERE worksheet_id = ?')
     .all(row.id) as AnswerKeyRow[];
+  const attemptCols = includeScratchwork ? '*' : ATTEMPT_LIST_COLUMNS;
   const attemptRow = sqlite
-    .prepare('SELECT * FROM worksheet_attempts WHERE worksheet_id = ? ORDER BY submitted_at DESC LIMIT 1')
+    .prepare(`SELECT ${attemptCols} FROM worksheet_attempts WHERE worksheet_id = ? ORDER BY submitted_at DESC LIMIT 1`)
     .get(row.id) as AttemptRow | undefined;
 
   const blueprint = row.blueprint_json

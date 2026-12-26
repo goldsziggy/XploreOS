@@ -57,7 +57,11 @@ export interface SystemAuditLogEntry {
 export type WsClientLike = {
   send: (payload: string) => void;
   readyState?: number;
+  bufferedAmount?: number;
+  ping?: () => void;
+  terminate?: () => void;
   close?: (code?: number, reason?: string) => void;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
 };
 
 export type TlsMaterial = Awaited<ReturnType<typeof loadOrCreateTls>>;

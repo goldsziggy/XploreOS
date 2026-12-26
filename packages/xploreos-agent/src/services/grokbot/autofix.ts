@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GrokbotSessionStatus } from '@xploreos/shared';
 import {
+  clearSandSecretsAuthCache,
   inspectLocalProfileFiles,
   normalizeGatewayDescriptorV4ToV3,
   syncGatewayDescriptorFromSecrets,
@@ -64,6 +65,7 @@ export async function runGrokbotResetSession(ctx: GrokbotRecoveryContext): Promi
     await fs.rm(ctx.profileDir, { recursive: true, force: true }).catch(() => {});
   }
   await ensureProfileDirPermissions(ctx.profileDir, ctx.platform);
+  clearSandSecretsAuthCache(ctx.profileDir);
   await ctx.grokbotBridge.updateConfig({ clearCredentials: true });
 
   if (ctx.platform === 'linux') {

@@ -1,6 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
+import sharp from 'sharp';
 import { createAgentContext } from './bootstrap/services.js';
 import { startAgentBackgroundTimers } from './bootstrap/timers.js';
 import { registerAdminAppsRoutes } from './routes/admin-apps.routes.js';
@@ -19,9 +20,13 @@ import { registerKidEconomyRoutes } from './routes/kid-economy.routes.js';
 import { registerKidMailRoutes } from './routes/kid-mail.routes.js';
 import { registerKidParentBridgeRoutes } from './routes/kid-parent-bridge.routes.js';
 import { evaluateKidCors } from './services/admin-auth.js';
-import { isChildId } from './services/profiles.js';
+import { PROFILE_ID_RE } from './services/profiles.js';
 import { registerAdminWebSocketRoutes } from './ws/admin-ws.js';
 import { registerKidWebSocketRoutes } from './ws/kid-ws.js';
+
+// Prevent libvips/glibc from retaining 100-250 MB of fragmented native image arenas
+sharp.cache(false);
+sharp.concurrency(1);
 
 const ctx = await createAgentContext();
 
@@ -46,10 +51,38 @@ kidServer.addContentTypeParser(
   }
 );
 
+const CHILD_ID_CACHE_TTL_MS = 10_000;
+let cachedChildIds = new Set<string>();
+let negativeChildIds = new Set<string>();
+let childIdsCachedAtMs = 0;
+
+function refreshCachedChildIds(now: number): void {
+  const rows = ctx.sqlite
+    .prepare(`SELECT id FROM profiles WHERE kind = 'child'`)
+    .all() as Array<{ id: string }>;
+  cachedChildIds = new Set(rows.map((r) => r.id));
+  negativeChildIds = new Set();
+  childIdsCachedAtMs = now;
+}
+
+function isCachedChildId(profileId: string): boolean {
+  if (!PROFILE_ID_RE.test(profileId)) return false;
+  const now = Date.now();
+  if (now - childIdsCachedAtMs >= CHILD_ID_CACHE_TTL_MS) {
+    refreshCachedChildIds(now);
+  }
+  if (cachedChildIds.has(profileId)) return true;
+  if (negativeChildIds.has(profileId)) return false;
+  refreshCachedChildIds(now);
+  if (cachedChildIds.has(profileId)) return true;
+  negativeChildIds.add(profileId);
+  return false;
+}
+
 kidServer.addHook('onRequest', async (req) => {
   const header = req.headers['x-xplore-profile'];
   const profileId = Array.isArray(header) ? header[0] : header;
-  if (profileId && isChildId(ctx.sqlite, profileId)) ctx.bindChildSession(profileId);
+  if (profileId && isCachedChildId(profileId)) ctx.bindChildSession(profileId);
 });
 kidServer.addHook('onResponse', ctx.checklistBroadcastHook);
 
@@ -131,18 +164,26 @@ if (ctx.systemControls.mustChangePin()) {
   console.log('[xploreos-agent] Parent PIN must be changed before the dashboard or Parent Mode will unlock');
 }
 
+let shuttingDown = false;
+
 async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
   timers.stop();
   ctx.grokbotSession.dispose();
   ctx.parentTerminal.dispose();
   ctx.swayIpc.stopPolling();
-  ctx.dictationService.dispose();
+  await ctx.dictationService.dispose().catch(() => {});
   ctx.deskFs.stopTuxPaintWatcher();
   ctx.deskCloudSync.stop();
-  await ctx.mailWorker.stop();
+  await ctx.mailWorker.stop().catch(() => {});
   await kidServer.close().catch(() => {});
   await adminServer.close().catch(() => {});
-  ctx.sqlite.close();
+  try {
+    ctx.sqlite.close();
+  } catch {
+    // Already closed
+  }
   process.exit(0);
 }
 
