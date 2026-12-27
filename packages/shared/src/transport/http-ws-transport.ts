@@ -45,6 +45,20 @@ function resolveFullUrl(baseUrl: string, pathOrUrl: string): string {
   return normalizedBase ? `${normalizedBase}${normalizedPath}` : normalizedPath;
 }
 
+function encodeUint8ToBase64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
+    let chunkStr = '';
+    for (let j = 0; j < slice.length; j += 1) {
+      chunkStr += String.fromCharCode(slice[j]);
+    }
+    binary += chunkStr;
+  }
+  return btoa(binary);
+}
+
 function isLongRunningEndpoint(url: string): boolean {
   return /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|education-center\/practice|mcp\/|curriculum\/|grokbot\/)/i.test(
     url
@@ -95,9 +109,31 @@ export function createHttpWsTransport(options: HttpWsTransportOptions = {}): Xpl
     let closed = false;
     let ws: WebSocket | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let retryAttempt = 0;
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (closed || timer) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const baseDelay = Math.min(15_000, 1000 * Math.pow(2, Math.min(retryAttempt, 4)));
+      const jitter = Math.round(Math.random() * 400);
+      retryAttempt += 1;
+      timer = setTimeout(() => {
+        timer = null;
+        connect();
+      }, baseDelay + jitter);
+    };
 
     const connect = () => {
       if (closed) return;
+      clearTimer();
       const baseWs = wsUrl.replace(/\/+$/, '');
       const suffix = channel === 'admin' ? '/admin' : '';
       const params = new URLSearchParams();
@@ -110,11 +146,14 @@ export function createHttpWsTransport(options: HttpWsTransportOptions = {}): Xpl
         ws = new WebSocket(target);
       } catch {
         opts.onStatusChange?.(false);
-        timer = setTimeout(connect, 2000);
+        scheduleReconnect();
         return;
       }
 
-      ws.onopen = () => opts.onStatusChange?.(true);
+      ws.onopen = () => {
+        retryAttempt = 0;
+        opts.onStatusChange?.(true);
+      };
       ws.onmessage = (msg) => {
         try {
           const parsed = JSON.parse(String(msg.data)) as ShellWsEvent;
@@ -127,17 +166,36 @@ export function createHttpWsTransport(options: HttpWsTransportOptions = {}): Xpl
       };
       ws.onerror = () => ws?.close();
       ws.onclose = () => {
+        ws = null;
         opts.onStatusChange?.(false);
-        if (!closed) {
-          timer = setTimeout(connect, 2000);
-        }
+        if (!closed) scheduleReconnect();
       };
     };
+
+    const handleResume = () => {
+      if (closed || ws) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      retryAttempt = 0;
+      connect();
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleResume);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleResume);
+    }
 
     connect();
     return () => {
       closed = true;
-      if (timer) clearTimeout(timer);
+      clearTimer();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleResume);
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleResume);
+      }
       ws?.close();
     };
   };
@@ -163,7 +221,7 @@ export function createHttpWsTransport(options: HttpWsTransportOptions = {}): Xpl
       return { content: '', contentType, bytes };
     },
     async writeFile(profileId: string, folder: DeskFolder, name: string, data: string | Uint8Array, subpath = '') {
-      const content = typeof data === 'string' ? data : btoa(String.fromCharCode(...data));
+      const content = typeof data === 'string' ? data : encodeUint8ToBase64(data);
       const res = await request<{ file: DeskFileEntry }>('/api/files/write', {
         method: 'POST',
         profileId,

@@ -753,7 +753,23 @@ export class SystemTelemetryService {
       return this.cachedStorage.value;
     }
     if (this.isLinux) {
-      // On Fedora Atomic / ostree, `/` is a 0-block composefs overlay while `/var` holds the real SSD
+      // Prefer zero-fork Node fs.statfs('/var') on Fedora Atomic / ostree before falling back to df
+      for (const mountPoint of ['/var', '/']) {
+        try {
+          const st = await fs.statfs(mountPoint);
+          const totalBytes = Number(st.blocks) * Number(st.bsize);
+          const availBytes = Number(st.bavail) * Number(st.bsize);
+          if (Number.isFinite(totalBytes) && totalBytes > 0) {
+            const usedBytes = Math.max(0, totalBytes - availBytes);
+            const gb = 1024 * 1024 * 1024;
+            const val = { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
+            this.cachedStorage = { value: val, checkedAtMs: now };
+            return val;
+          }
+        } catch {
+          // Try df fallback
+        }
+      }
       for (const mountPoint of ['/var', '/']) {
         try {
           const { stdout } = await execFileAsync('df', ['-k', mountPoint], { timeout: 2000 });

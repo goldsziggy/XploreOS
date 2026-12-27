@@ -356,6 +356,7 @@ export async function createAndPersistDemoSeed(): Promise<DemoStoreState> {
       'luk-logic-deck': { roundsCompleted: 4, accuracyPercent: 92, progressPercent: 68, bestTier: 'medium', lastPlayedAt: nowIso },
       'clockwork-bug-bot': { roundsCompleted: 3, accuracyPercent: 88, progressPercent: 52, bestTier: 'core', lastPlayedAt: nowIso },
       tenfold: { roundsCompleted: 5, accuracyPercent: 90, progressPercent: 74, bestTier: 'medium', lastPlayedAt: nowIso },
+      glyphkin: { roundsCompleted: 6, accuracyPercent: 94, progressPercent: 62, bestTier: 'medium', lastPlayedAt: nowIso },
     },
     curriculumPlan: buildPlanForChild(leoId, nowIso),
     pendingProposal: null,

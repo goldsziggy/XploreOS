@@ -16,7 +16,7 @@ Standalone, offline-first HTML5/ES-module educational games hosted at `/games/<s
     - `token-loom/` (`data/core-domains.js`, `data/homographs.js`, `data/morphology-steering.js`, `src/engine.js`, `src/render-board.js`, `src/scene-svg.js`)
     - `torque-contraptions/` (`src/physics.js`, `src/canvas-primitives.js`, `src/canvas-core-scenes.js`, `src/canvas-advanced-scenes.js`, `src/rail-hud.js`, `src/simulation.js`)
     - `wrap-ups-drill/` (`src/state.js`, `src/keys-board.js`, `src/bars-board.js`, `src/copilot-mcp.js`, `src/input.js`)
-  - **Other bundled games:** `clockwork-bug-bot`, `dispatch-desk`, `greenhollow`, `keyboard-meadow`, `luk-logic-deck`, `lunchbox-lab`, `pie-patrol`, `prompt-foundry`, `spell-o-matic`, `supply-galley`, `tenfold`.
+  - **Other bundled games:** `clockwork-bug-bot`, `dispatch-desk`, `glyphkin`, `greenhollow`, `keyboard-meadow`, `luk-logic-deck`, `lunchbox-lab`, `pie-patrol`, `prompt-foundry`, `spell-o-matic`, `supply-galley`, `tenfold`.
 
 ## Hard Invariants
 

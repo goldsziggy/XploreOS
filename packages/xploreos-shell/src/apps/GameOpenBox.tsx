@@ -34,6 +34,7 @@ import {
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 import { PhysicalMediaStage } from '../components/PhysicalMediaStage';
+import { GlyphkinOpenBoxUpdater } from '../components/GlyphkinOpenBoxUpdater';
 import { XploreLogo } from '../components/XploreLogo';
 
 export type DifficultyTier = 'core' | 'medium' | 'hard';
@@ -280,16 +281,19 @@ export const GameOpenBox: React.FC<GameOpenBoxProps> = React.memo(
             </div>
           </div>
 
-          <button
-            type="button"
-            data-testid="openbox-read-aloud-btn"
-            className={`xgl-btn-secondary ${readingAloud ? 'active' : ''}`}
-            onMouseEnter={() => uiSfx.hoverPop()}
-            onClick={handleReadAloud}
-          >
-            {readingAloud ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            {readingAloud ? 'Stop' : 'Read Aloud'}
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {app.slug === 'glyphkin' && <GlyphkinOpenBoxUpdater />}
+            <button
+              type="button"
+              data-testid="openbox-read-aloud-btn"
+              className={`xgl-btn-secondary ${readingAloud ? 'active' : ''}`}
+              onMouseEnter={() => uiSfx.hoverPop()}
+              onClick={handleReadAloud}
+            >
+              {readingAloud ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              {readingAloud ? 'Stop' : 'Read Aloud'}
+            </button>
+          </div>
         </div>
 
         {/* Two-Column Physical Media Stage + Inspector */}

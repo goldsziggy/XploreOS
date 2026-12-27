@@ -1,32 +1,17 @@
 import React, { Suspense, useEffect, useRef } from 'react';
-import {
-  COMPASS_DEFAULT_MODULE_IDS,
-} from '@xploreos/shared';
-import {
-  Mail,
-  Play,
-} from 'lucide-react';
-import {
-  MacWindow,
-} from '../components/MacWindow';
-import {
-  XploreLogo,
-} from '../components/XploreLogo';
-import {
-  installKioskGuard,
-} from '../utils/kiosk-guard';
-import {
-  resolveLoopbackUrl,
-} from '../utils/api';
-import {
-  uiSfx,
-} from '../utils/sound-fx';
-import {
-  BUILTIN_CURRICULUM_APP_SLUGS,
-} from '../utils/curriculum-api';
+import { COMPASS_DEFAULT_MODULE_IDS } from '@xploreos/shared';
+import { Play } from 'lucide-react';
+import { MacWindow } from '../components/MacWindow';
+import { XploreLogo } from '../components/XploreLogo';
+import { installKioskGuard } from '../utils/kiosk-guard';
+import { resolveLoopbackUrl } from '../utils/api';
+import { uiSfx } from '../utils/sound-fx';
+import { BUILTIN_CURRICULUM_APP_SLUGS } from '../utils/curriculum-api';
 import { XploreFinder, XplorePreview, ClubhouseMail, SystemTelemetryPanel, PersonalizePanel, WindowLazyFallback } from './shell-lazy';
-
 import { useShell } from '../context/ShellContext';
+import { useWindowActions } from '../hooks/useWindowActions';
+
+const SYSTEM_WINDOW_IDS = ['xplore-preview', 'finder', 'mail', 'telemetry', 'personalize'] as const;
 
 export const AppWindowSystem: React.FC = () => {
   const {
@@ -113,7 +98,16 @@ export const AppWindowSystem: React.FC = () => {
     safeRightGutter,
     vpW,
     vpH,
+    windowLayoutCommands,
   } = useShell();
+
+  const sysWinActions = useWindowActions(SYSTEM_WINDOW_IDS, {
+    focusWindow,
+    closeWindow,
+    minimizeWindow,
+    toggleWindowFullscreen,
+    handleUnifiedPrint,
+  });
 
   const gameKioskDisposerRef = useRef<(() => void) | null>(null);
   const isActiveGameIframeOpen = Boolean(openWindows.includes('active-game') && activeGame && activeGameEntryUrl);
@@ -152,14 +146,16 @@ export const AppWindowSystem: React.FC = () => {
           minHeight={420}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands['xplore-preview'] ?? null}
           noPadding
-          onFocus={() => focusWindow('xplore-preview')}
-          onClose={() => closeWindow('xplore-preview')}
-          onMinimize={() => minimizeWindow('xplore-preview')}
+          onFocus={sysWinActions['xplore-preview'].onFocus}
+          onClose={sysWinActions['xplore-preview'].onClose}
+          onMinimize={sysWinActions['xplore-preview'].onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'xplore-preview'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('xplore-preview', next)}
-          onPrint={() => void handleUnifiedPrint('xplore-preview')}
+          onToggleFullscreen={sysWinActions['xplore-preview'].onToggleFullscreen}
+          onPrint={sysWinActions['xplore-preview'].onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <XplorePreview
@@ -206,14 +202,16 @@ export const AppWindowSystem: React.FC = () => {
           height={finderSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.finder ?? null}
           noPadding
-          onFocus={() => focusWindow('finder')}
-          onClose={() => closeWindow('finder')}
-          onMinimize={() => minimizeWindow('finder')}
+          onFocus={sysWinActions.finder.onFocus}
+          onClose={sysWinActions.finder.onClose}
+          onMinimize={sysWinActions.finder.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'finder'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('finder', next)}
-          onPrint={() => void handleUnifiedPrint('finder')}
+          onToggleFullscreen={sysWinActions.finder.onToggleFullscreen}
+          onPrint={sysWinActions.finder.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <XploreFinder
@@ -246,14 +244,16 @@ export const AppWindowSystem: React.FC = () => {
           height={mailSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.mail ?? null}
           noPadding
-          onFocus={() => focusWindow('mail')}
-          onClose={() => closeWindow('mail')}
-          onMinimize={() => minimizeWindow('mail')}
+          onFocus={sysWinActions.mail.onFocus}
+          onClose={sysWinActions.mail.onClose}
+          onMinimize={sysWinActions.mail.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'mail'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('mail', next)}
-          onPrint={() => void handleUnifiedPrint('mail')}
+          onToggleFullscreen={sysWinActions.mail.onToggleFullscreen}
+          onPrint={sysWinActions.mail.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <ClubhouseMail
@@ -283,6 +283,8 @@ export const AppWindowSystem: React.FC = () => {
           height={gameSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands['active-game'] ?? null}
           noPadding
           onFocus={() => {
             focusWindow('active-game');
@@ -383,13 +385,15 @@ export const AppWindowSystem: React.FC = () => {
           height={telemetrySpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
-          onFocus={() => focusWindow('telemetry')}
-          onClose={() => closeWindow('telemetry')}
-          onMinimize={() => minimizeWindow('telemetry')}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.telemetry ?? null}
+          onFocus={sysWinActions.telemetry.onFocus}
+          onClose={sysWinActions.telemetry.onClose}
+          onMinimize={sysWinActions.telemetry.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'telemetry'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('telemetry', next)}
-          onPrint={() => void handleUnifiedPrint('telemetry')}
+          onToggleFullscreen={sysWinActions.telemetry.onToggleFullscreen}
+          onPrint={sysWinActions.telemetry.onPrint}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <section className="xploreos-about-hero" data-testid="about-xploreos-card">
@@ -475,13 +479,15 @@ export const AppWindowSystem: React.FC = () => {
           height={personalizeSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
-          onFocus={() => focusWindow('personalize')}
-          onClose={() => closeWindow('personalize')}
-          onMinimize={() => minimizeWindow('personalize')}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.personalize ?? null}
+          onFocus={sysWinActions.personalize.onFocus}
+          onClose={sysWinActions.personalize.onClose}
+          onMinimize={sysWinActions.personalize.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'personalize'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('personalize', next)}
-          onPrint={() => void handleUnifiedPrint('personalize')}
+          onToggleFullscreen={sysWinActions.personalize.onToggleFullscreen}
+          onPrint={sysWinActions.personalize.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <PersonalizePanel

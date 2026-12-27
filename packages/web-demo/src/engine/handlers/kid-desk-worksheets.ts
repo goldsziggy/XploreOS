@@ -17,6 +17,7 @@ import {
 } from '../demo-db.ts';
 import { buildDemoFillablePdf } from '../demo-pdf-builder.ts';
 import type { DemoStoreState, DemoVfsRecord, DemoWorksheetRecord } from '../demo-types.ts';
+import { handleKidArtSaveRoute } from './kid-art-save.ts';
 import {
   awardCoins,
   buildEducationCenterSnapshot,
@@ -197,6 +198,10 @@ export async function handleKidDeskAndWorksheetRoute(
     await vfsPut(rec);
     broadcastWsEvent({ type: 'FILES_UPDATED', folder: targetFolder });
     return jsonResponse({ ok: true });
+  }
+
+  if (pathname === '/api/kid/art/save' && method === 'POST') {
+    return handleKidArtSaveRoute(state, profile.id, child.balance, init);
   }
 
   if ((pathname === '/api/kid/story/save' || pathname === '/api/kid/slides/save') && method === 'POST') {

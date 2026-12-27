@@ -13,6 +13,7 @@ import {
 import {
   BookOpen,
   Camera,
+  Clock,
   Compass,
   FileText,
   Folder,
@@ -51,6 +52,8 @@ import {
   preloadEducationCenter,
   preloadWriter,
   preloadSlideStudio,
+  preloadSketch,
+  preloadClock,
   preloadPreview,
   preloadMail,
   preloadGrokbot,
@@ -70,7 +73,10 @@ import {
 import { usePerfProbe } from './usePerfProbe';
 import { useShellBootstrap } from './useShellBootstrap';
 import { useGlobalShortcuts } from './useGlobalShortcuts';
+import { useOsFeatures } from './useOsFeatures';
 import { useShellCore } from './useShellCore';
+import type { SpotlightQuickAction } from '../utils/spotlight-engine';
+import { startStudyTimer } from '../utils/study-timer';
 
 export function useShellController() {
   const core = useShellCore();
@@ -102,6 +108,8 @@ export function useShellController() {
     grokbotSpawn,
     writerSpawn,
     slidesSpawn,
+    sketchSpawn,
+    clockSpawn,
     educationCenterSpawn,
     previewSpawn,
     finderSpawn,
@@ -346,6 +354,8 @@ export function useShellController() {
     activeGameRef,
     routeMcpCommand,
     showToast,
+    notificationSinkRef,
+    studyFocusSuppressRef,
     resolveDictationTarget,
     deliverDictatedTranscript,
     deliverDictatedTranscriptRef,
@@ -407,6 +417,18 @@ export function useShellController() {
 
   usePerfProbe(desktopMarqueeRafRef);
 
+  const osFeatures = useOsFeatures({
+    openWindows,
+    minimizedWindows,
+    windowOrder,
+    setMinimizedWindows,
+    setFullscreenWindow,
+    openOrFocus,
+    showToast,
+  });
+  notificationSinkRef.current = osFeatures.recordNotification;
+  studyFocusSuppressRef.current = osFeatures.studyFocusMode;
+
   const boot = useShellBootstrap(core);
   bootstrapRef.current.syncBootstrap = boot.syncBootstrap;
   const { emitKidActivityHeartbeat, emitKidActivityHeartbeatRef } = boot;
@@ -421,6 +443,8 @@ export function useShellController() {
       if (id === 'store') return 'Reward Store';
       if (id === 'writer') return 'Xplore Docs';
       if (id === 'slides') return 'Slide Studio';
+      if (id === 'sketch') return 'Xplore Sketch';
+      if (id === 'clock') return 'Xplore Clock';
       if (id === 'xplore-preview') return 'XplorePreview';
       if (id === 'mail') return 'Clubhouse Mail';
       if (id === 'grokbot') return `Ask ${aiDisplayName}`;
@@ -487,6 +511,8 @@ export function useShellController() {
     setSelectedDesktopIcons([]);
     setShowSystemMenu(false);
     setShowFileMenu(false);
+    osFeatures.setShowWindowMenu(false);
+    osFeatures.setShowNotifications(false);
     setShowControlCenter(false);
     setDesktopContextMenu(null);
     const root = desktopRootRef.current;
@@ -748,12 +774,78 @@ export function useShellController() {
 
   const handlePaintDockClick = () => {
     const tuxPaint = apps.find((a) => a.slug === 'tux-paint' || a.slug === 'tuxpaint');
-    if (tuxPaint && tuxPaint.runner === 'flatpak') {
+    if (tuxPaint && tuxPaint.runner === 'flatpak' && capabilities.hasNativeFlatpak) {
       void launchApp(tuxPaint);
       return;
     }
-    openFinderAt('My Art');
+    preloadSketch();
+    handleDockToggle('sketch', SHELL_APP_SLUGS.paint);
   };
+
+  const handleSpotlightQuickAction = useCallback(
+    (action: SpotlightQuickAction) => {
+      switch (action.id) {
+        case 'open-sketch':
+          preloadSketch();
+          openOrFocus('sketch');
+          break;
+        case 'open-clock':
+          preloadClock();
+          openOrFocus('clock');
+          break;
+        case 'start-timer':
+          preloadClock();
+          startStudyTimer(action.minutes ?? 10, `${action.minutes ?? 10}m Study Timer`);
+          openOrFocus('clock');
+          showToast(`Started ${action.minutes ?? 10}-minute study timer!`);
+          break;
+        case 'mission-control':
+          osFeatures.setShowMissionControl(true);
+          break;
+        case 'screenshot':
+          osFeatures.setShowScreenSnap(true);
+          break;
+        case 'new-story':
+          preloadWriter();
+          openShellApp(SHELL_APP_SLUGS.storyWriter, 'writer');
+          setWriterFileAction({ action: 'new', nonce: Date.now() });
+          break;
+        case 'new-slides':
+          preloadSlideStudio();
+          openOrFocus('slides');
+          setSlidesFileAction({ action: 'new', nonce: Date.now() });
+          break;
+        case 'tile-left':
+          if (focusedWindowRef.current) osFeatures.dispatchWindowLayout(focusedWindowRef.current, 'left');
+          break;
+        case 'tile-right':
+          if (focusedWindowRef.current) osFeatures.dispatchWindowLayout(focusedWindowRef.current, 'right');
+          break;
+        case 'toggle-warm-light':
+          handleToggleNightWarmth();
+          break;
+        case 'toggle-notifications':
+          osFeatures.toggleNotifications();
+          break;
+        case 'ask-compass':
+          preloadGrokbot();
+          openOrFocus('grokbot');
+          if (action.prompt) showToast(`Ask ${aiDisplayName}: ${action.prompt}`);
+          break;
+      }
+    },
+    [
+      aiDisplayName,
+      focusedWindowRef,
+      handleToggleNightWarmth,
+      openOrFocus,
+      openShellApp,
+      osFeatures,
+      setSlidesFileAction,
+      setWriterFileAction,
+      showToast,
+    ]
+  );
 
   const dockItems = [
     {
@@ -843,7 +935,7 @@ export function useShellController() {
     },
     {
       id: 'paint',
-      label: 'Paint',
+      label: 'Sketch',
       testId: 'dock-icon-paint',
       icon: (
         <Palette
@@ -852,9 +944,9 @@ export function useShellController() {
           color={visualTheme === 'xplore' ? '#F97316' : visualTheme === 'obsidian' ? '#E5C07B' : 'currentColor'}
         />
       ),
-      running: openWindows.includes('finder') && finderFolder === 'My Art',
-      minimized: false,
-      onPreload: preloadFinder,
+      running: openWindows.includes('sketch'),
+      minimized: minimizedWindows.includes('sketch'),
+      onPreload: preloadSketch,
       onClick: handlePaintDockClick,
       allowed: shellAllowed(SHELL_APP_SLUGS.paint),
     },
@@ -883,6 +975,26 @@ export function useShellController() {
       allowed: true,
     },
   ].filter((item) => item.allowed);
+
+  if (openWindows.includes('clock')) {
+    dockItems.push({
+      id: 'clock',
+      label: 'Clock',
+      testId: 'dock-icon-clock',
+      icon: (
+        <Clock
+          size={21}
+          strokeWidth={1.75}
+          color={visualTheme === 'obsidian' || visualTheme === 'xplore' ? '#38BDF8' : 'currentColor'}
+        />
+      ),
+      running: true,
+      minimized: minimizedWindows.includes('clock'),
+      onPreload: preloadClock,
+      onClick: () => handleDockToggle('clock'),
+      allowed: true,
+    });
+  }
 
   if (openWindows.includes('xplore-preview')) {
     dockItems.push({
@@ -943,7 +1055,11 @@ export function useShellController() {
             ? 'Xplore Docs'
             : focusedWindow === 'slides'
               ? 'Slide Studio'
-              : focusedWindow === 'xplore-preview'
+              : focusedWindow === 'sketch'
+                ? 'Xplore Sketch'
+                : focusedWindow === 'clock'
+                  ? 'Xplore Clock'
+                  : focusedWindow === 'xplore-preview'
                 ? 'XplorePreview'
                 : focusedWindow === 'mail'
               ? 'Clubhouse Mail'
@@ -1044,6 +1160,8 @@ export function useShellController() {
         minHeight={id === 'scrunchmap-caller' ? 280 : 380}
         safeLeftMin={safeLeftMin}
         safeRightGutter={safeRightGutter}
+        persistProfileId={activeChild?.id}
+        layoutCommand={osFeatures.windowLayoutCommands[id] ?? null}
         noPadding
         onFocus={() => focusWindow(id)}
         onClose={() => closeWindow(id)}
@@ -1103,6 +1221,11 @@ export function useShellController() {
     setCmdTabIndex,
     setSleepCurtain,
     setFullscreenWindow,
+    setShowWindowMenu: osFeatures.setShowWindowMenu,
+    setShowMissionControl: osFeatures.setShowMissionControl,
+    setShowNotifications: osFeatures.setShowNotifications,
+    setShowScreenSnap: osFeatures.setShowScreenSnap,
+    dispatchWindowLayout: osFeatures.dispatchWindowLayout,
     closeWindow,
     minimizeWindow,
     confirmSwitcherEntry,
@@ -1353,6 +1476,8 @@ export function useShellController() {
     activeGameRef,
     routeMcpCommand,
     showToast,
+    notificationSinkRef,
+    studyFocusSuppressRef,
     resolveDictationTarget,
     deliverDictatedTranscript,
     deliverDictatedTranscriptRef,
@@ -1452,6 +1577,8 @@ export function useShellController() {
     grokbotSpawn,
     writerSpawn,
     slidesSpawn,
+    sketchSpawn,
+    clockSpawn,
     educationCenterSpawn,
     previewSpawn,
     finderSpawn,
@@ -1466,6 +1593,8 @@ export function useShellController() {
     safeRightGutter,
     educationCenterSafeLeft,
     curriculumSpawns,
+    ...osFeatures,
+    handleSpotlightQuickAction,
     renderCurriculumWindow,
   };
 }

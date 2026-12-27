@@ -26,6 +26,7 @@ import json
 import math
 import os
 import re
+import select
 import signal
 import sys
 import time
@@ -438,6 +439,46 @@ def main(argv: list[str] | None = None) -> int:
 
     stop_requested = False
     reload_requested = False
+    wakeup_r: int | None = None
+    wakeup_w: int | None = None
+
+    if os.name == "posix" and hasattr(signal, "set_wakeup_fd"):
+        try:
+            wakeup_r, wakeup_w = os.pipe()
+            os.set_blocking(wakeup_r, False)
+            os.set_blocking(wakeup_w, False)
+            signal.set_wakeup_fd(wakeup_w, warn_on_full_buffer=False)
+        except OSError:
+            if wakeup_r is not None:
+                os.close(wakeup_r)
+            if wakeup_w is not None:
+                os.close(wakeup_w)
+            wakeup_r = None
+            wakeup_w = None
+
+    def _sleep_interruptible(seconds: float) -> None:
+        if wakeup_r is not None:
+            deadline = time.monotonic() + seconds
+            while not stop_requested and not reload_requested:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    ready, _, _ = select.select([wakeup_r], [], [], remaining)
+                except InterruptedError:
+                    continue
+                if ready:
+                    try:
+                        os.read(wakeup_r, 64)
+                    except OSError:
+                        pass
+            return
+        deadline = time.monotonic() + seconds
+        while not stop_requested and not reload_requested:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(0.25, remaining))
 
     def _on_stop(signum: int, _frame: Any) -> None:
         nonlocal stop_requested
@@ -559,6 +600,8 @@ def main(argv: list[str] | None = None) -> int:
                         profile=profile,
                         prev_rpm=prev_rpms[fan.index],
                     )
+                    if manual_control_engaged and prev_rpms[fan.index] == target:
+                        continue
                     if apply_fan_target(fan, target, dry_run=dry_run):
                         manual_control_engaged = True
                         prev_rpms[fan.index] = target
@@ -566,13 +609,8 @@ def main(argv: list[str] | None = None) -> int:
             if run_once:
                 return 0
 
-            # Interruptible sleep so SIGTERM/SIGHUP is handled immediately
-            deadline = time.monotonic() + interval_s
-            while not stop_requested and not reload_requested:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                time.sleep(min(0.25, remaining))
+            # Signal-driven sleep (0.5 Hz idle wakeup instead of 4 Hz polling)
+            _sleep_interruptible(interval_s)
     except Exception as exc:
         _log(f"FATAL error in control loop: {exc}; releasing fans to hardware SMC auto.")
         release_to_hardware_auto(fans, dry_run=dry_run)
@@ -582,6 +620,20 @@ def main(argv: list[str] | None = None) -> int:
         if not released and not run_once and (manual_control_engaged or not dry_run):
             _log("Shutdown requested: restoring max RPM and hardware SMC automatic mode.")
             release_to_hardware_auto(fans, dry_run=dry_run)
+        if wakeup_w is not None:
+            try:
+                signal.set_wakeup_fd(-1)
+            except (OSError, ValueError):
+                pass
+            try:
+                os.close(wakeup_w)
+            except OSError:
+                pass
+        if wakeup_r is not None:
+            try:
+                os.close(wakeup_r)
+            except OSError:
+                pass
 
     return 0
 

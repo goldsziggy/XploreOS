@@ -26,6 +26,8 @@ import type { DemoStoreState } from './demo-types.ts';
 import { handleAdminCompassRoute } from './handlers/admin-compass.ts';
 import { handleAdminCoreRoute } from './handlers/admin-core.ts';
 import { handleAdminCurriculumAndWorksheetsRoute } from './handlers/admin-curriculum-worksheets.ts';
+import { handleGlyphkinUpdateRoute } from './handlers/admin-glyphkin.ts';
+import { DEMO_APPS_CATALOG } from './demo-seed-apps.ts';
 import { handleKidCompassRoute } from './handlers/kid-compass.ts';
 import { handleKidCoreRoute } from './handlers/kid-core.ts';
 import { handleKidDeskAndWorksheetRoute } from './handlers/kid-desk-worksheets.ts';
@@ -35,7 +37,19 @@ let seedPromise: Promise<DemoStoreState> | null = null;
 
 export async function ensureDemoState(): Promise<DemoStoreState> {
   const existing = await loadDemoState();
-  if (existing && existing.version === 2) return existing;
+  if (existing && existing.version === 2) {
+    // Backfill newly bundled flagship starter games (e.g., Glyphkin) into pre-existing browser caches
+    if (!existing.apps.some((a) => a.slug === 'glyphkin')) {
+      const seedGlyphkin = DEMO_APPS_CATALOG.find((a) => a.slug === 'glyphkin');
+      if (seedGlyphkin) {
+        existing.apps.push({ ...seedGlyphkin });
+        for (const p of existing.profiles) {
+          if (!p.allowedAppSlugs.includes('glyphkin')) p.allowedAppSlugs.push('glyphkin');
+        }
+      }
+    }
+    return existing;
+  }
   if (!seedPromise) {
     seedPromise = createAndPersistDemoSeed().finally(() => {
       seedPromise = null;
@@ -214,6 +228,8 @@ export class SandboxDemoTransport implements XploreTransport {
 
     // Dispatch to domain route handlers
     if (pathname.startsWith('/api/admin/')) {
+      const r0 = await handleGlyphkinUpdateRoute(state, method, pathname);
+      if (r0) return r0;
       const r1 = await handleAdminCoreRoute(state, method, pathname, url, init);
       if (r1) return r1;
       const r2 = await handleAdminCurriculumAndWorksheetsRoute(state, method, pathname, url, init);
@@ -228,6 +244,8 @@ export class SandboxDemoTransport implements XploreTransport {
       pathname.startsWith('/desk-media/') ||
       pathname === '/api/files/download'
     ) {
+      const r0 = await handleGlyphkinUpdateRoute(state, method, pathname);
+      if (r0) return r0;
       const r1 = await handleKidCoreRoute(state, method, pathname, url, init, profileHeader);
       if (r1) return r1;
       const r2 = await handleKidDeskAndWorksheetRoute(state, method, pathname, url, init, profileHeader);

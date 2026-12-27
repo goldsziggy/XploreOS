@@ -751,6 +751,11 @@ def main() -> None:
                 bootstrap_cache = fresh_boot
             if isinstance(fresh_boot, dict) and isinstance(fresh_boot.get("checklist"), dict):
                 checklist_cache = fresh_boot["checklist"]
+            elif isinstance(fresh_boot, dict) and fresh_boot.get("todayTotal") is not None:
+                checklist_cache = {
+                    "done": int(fresh_boot.get("todayDone") or 0),
+                    "total": int(fresh_boot.get("todayTotal") or 0),
+                }
             else:
                 fresh_cl = http_get_json("/api/kid/checklist", timeout=HTTP_TIMEOUT_SEC)
                 if fresh_cl is not None:

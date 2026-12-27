@@ -33,6 +33,10 @@ export function initDatabase(dbPath: string): InitializedDatabase {
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('synchronous = NORMAL');
   sqlite.pragma('journal_size_limit = 16777216');
+  sqlite.pragma('busy_timeout = 5000');
+  sqlite.pragma('temp_store = MEMORY');
+  sqlite.pragma('cache_size = -16000');
+  sqlite.pragma('mmap_size = 67108864');
   const db = drizzle(sqlite, { schema });
 
   sqlite.exec(`

@@ -269,6 +269,46 @@ export async function saveKidDeck(
   }
 }
 
+export interface ArtSaveResult {
+  ok: boolean;
+  savedName: string;
+  folder: 'My Art' | 'My Stories' | 'School';
+  previewImageUrl?: string;
+  offline?: boolean;
+}
+
+export async function saveKidArtPng(
+  folder: 'My Art' | 'My Stories' | 'School',
+  filename: string,
+  dataUrl: string
+): Promise<ArtSaveResult> {
+  const cleanName = filename.trim() || `SKETCH_${String(Date.now()).slice(-4)}`;
+  const normalized = cleanName.toUpperCase().endsWith('.PNG') ? cleanName.toUpperCase() : `${cleanName.toUpperCase()}.PNG`;
+  try {
+    const res = await agentFetch(`${AGENT_HTTP}/api/kid/art/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, filename: normalized, dataUrl }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { savedName?: string; previewImageUrl?: string };
+    return {
+      ok: true,
+      savedName: data.savedName ?? normalized,
+      folder,
+      previewImageUrl: data.previewImageUrl,
+      offline: false,
+    };
+  } catch {
+    return {
+      ok: false,
+      savedName: normalized,
+      folder,
+      offline: true,
+    };
+  }
+}
+
 export async function saveKidStory(
   folder: 'My Stories' | 'School',
   filename: string,

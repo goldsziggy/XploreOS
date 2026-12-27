@@ -24,6 +24,7 @@ import {
 import {
   ScreenTimePill,
 } from '../components/ScreenTimePill';
+import { MenuBarTimerPill } from './MenuBarTimerPill';
 import {
   uiSfx,
 } from '../utils/sound-fx';
@@ -50,8 +51,14 @@ export const MenuBar: React.FC = () => {
     showSystemMenu,
     setShowSystemMenu,
     setShowFileMenu,
+    setShowWindowMenu,
     setActivePreviewMenu,
     setActiveEducationMenu,
+    showNotifications,
+    setShowNotifications,
+    toggleNotifications,
+    unreadNotificationCount,
+    studyFocusMode,
     setSleepCurtain,
     setPhase,
     activeChild,
@@ -90,6 +97,8 @@ export const MenuBar: React.FC = () => {
               uiSfx.clickThunk();
               setShowControlCenter(false);
               setShowFileMenu(false);
+              setShowWindowMenu(false);
+              setShowNotifications(false);
               setActivePreviewMenu(null);
               setActiveEducationMenu(null);
               setShowSystemMenu((s) => !s);
@@ -229,6 +238,7 @@ export const MenuBar: React.FC = () => {
             type="button"
             data-testid="menubar-fullscreen-btn"
             className="xploreos-menu-item"
+            aria-label={fullscreenWindow === focusedWindow ? 'Exit Full Screen' : 'Enter Full Screen'}
             title={
               fullscreenWindow === focusedWindow
                 ? 'Exit Full Screen (⌃⌘F or F11)'
@@ -240,12 +250,11 @@ export const MenuBar: React.FC = () => {
             }}
           >
             {fullscreenWindow === focusedWindow ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            <span>{fullscreenWindow === focusedWindow ? 'Exit Full Screen' : 'Full Screen'}</span>
           </button>
         )}
 
         {/* Right Telemetry Cluster (Mock 14) */}
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
           {frozenSession && frozenOverlayMinimized && (
             <button
               type="button"
@@ -341,6 +350,9 @@ export const MenuBar: React.FC = () => {
             <span data-testid="piggy-bank-balance">{coins} Coins</span>
           </button>
 
+          {/* Live Study Timer Countdown Pill (only shown when active) */}
+          <MenuBarTimerPill onClick={() => openOrFocus('clock')} />
+
           {/* Timer / Free Explore Pill */}
           <ScreenTimePill
             freeExploreMode={freeExploreMode}
@@ -413,7 +425,19 @@ export const MenuBar: React.FC = () => {
             )}
           </div>
 
-          <TopBarClock />
+          <TopBarClock
+            unreadCount={unreadNotificationCount}
+            studyFocusMode={studyFocusMode}
+            open={showNotifications}
+            onClick={() => {
+              uiSfx.clickThunk();
+              setShowControlCenter(false);
+              setShowSystemMenu(false);
+              setShowFileMenu(false);
+              setShowWindowMenu(false);
+              toggleNotifications();
+            }}
+          />
         </div>
       </header>
   );

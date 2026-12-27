@@ -64,11 +64,21 @@ fn configure_linux_wayland_environment() {
         std::env::set_var("GDK_BACKEND", "wayland");
     }
 
-    // Safe WebKitGTK default on older Intel i915 GPUs unless explicitly opted into XPLOREOS_DMABUF=1.
-    let dmabuf_enabled = std::env::var("XPLOREOS_DMABUF")
+    // Keep zero-copy DMA-BUF compositing on Intel i915/iris Wayland (matching launch-shell.sh);
+    // only disable DMABUF when XPLOREOS_DISABLE_DMABUF=1 or NVIDIA/nouveau modules are loaded,
+    // unless XPLOREOS_DMABUF=1 explicitly forces it on.
+    let force_dmabuf = std::env::var("XPLOREOS_DMABUF")
         .map(|v| v.trim() == "1")
         .unwrap_or(false);
-    if !dmabuf_enabled && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+    let disable_dmabuf = std::env::var("XPLOREOS_DISABLE_DMABUF")
+        .map(|v| v.trim() == "1")
+        .unwrap_or(false);
+    let has_nvidia = std::path::Path::new("/sys/module/nvidia").exists()
+        || std::path::Path::new("/sys/module/nouveau").exists();
+    if !force_dmabuf
+        && (disable_dmabuf || has_nvidia)
+        && std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none()
+    {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
 

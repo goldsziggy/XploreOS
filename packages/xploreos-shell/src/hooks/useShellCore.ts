@@ -424,7 +424,14 @@ export function useShellCore() {
     }
   }, [macKeyboardMode]);
 
+  const notificationSinkRef = useRef<((msg: string) => void) | null>(null);
+  const studyFocusSuppressRef = useRef<boolean>(false);
+
   const showToast = useCallback((message: string, durationMs = 3400) => {
+    notificationSinkRef.current?.(message);
+    if (studyFocusSuppressRef.current && durationMs < 4800) {
+      return;
+    }
     setToastBanner(message);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastBanner(null), durationMs);
@@ -694,6 +701,8 @@ export function useShellCore() {
     grokbotSpawn,
     writerSpawn,
     slidesSpawn,
+    sketchSpawn,
+    clockSpawn,
     educationCenterSpawn,
     previewSpawn,
     finderSpawn,
@@ -1435,6 +1444,8 @@ export function useShellCore() {
     grokbotSpawn,
     writerSpawn,
     slidesSpawn,
+    sketchSpawn,
+    clockSpawn,
     educationCenterSpawn,
     previewSpawn,
     finderSpawn,
@@ -1680,6 +1691,8 @@ export function useShellCore() {
     activeGameRef,
     routeMcpCommand,
     showToast,
+    notificationSinkRef,
+    studyFocusSuppressRef,
     resolveDictationTarget,
     deliverDictatedTranscript,
     deliverDictatedTranscriptRef,

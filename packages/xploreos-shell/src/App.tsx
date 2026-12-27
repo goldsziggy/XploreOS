@@ -10,6 +10,7 @@ import { MenuBar } from './components/MenuBar';
 import { DesktopStage } from './components/DesktopStage';
 import { AppWindowContent } from './components/AppWindowContent';
 import { AppWindowSystem } from './components/AppWindowSystem';
+import { AppWindowUtilities } from './components/AppWindowUtilities';
 import { ShellOverlays } from './components/ShellOverlays';
 import { DockBar } from './components/DockBar';
 import { setFirstParentPin, unlockParent } from './utils/api';
@@ -26,6 +27,8 @@ export {
   preloadGames,
   preloadStore,
   preloadControlCenter,
+  preloadSketch,
+  preloadClock,
 } from './components/shell-lazy';
 
 export const App: React.FC = () => {
@@ -189,6 +192,7 @@ export const App: React.FC = () => {
         <MenuBar />
         <AppWindowContent />
         <AppWindowSystem />
+        <AppWindowUtilities />
         <ShellOverlays />
         <DockBar />
       </div>

@@ -7,8 +7,8 @@ import type { AppManifest } from '@xploreos/shared';
 const inflateRawAsync = promisify(zlib.inflateRaw);
 
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_TOTAL_BYTES = 100 * 1024 * 1024;
-const MAX_ENTRIES = 2500;
+const MAX_TOTAL_BYTES = 150 * 1024 * 1024;
+const MAX_ENTRIES = 6000;
 
 interface ParsedZipEntry {
   relPath: string;

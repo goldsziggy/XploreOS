@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgeTheme, PickerProfile } from '@xploreos/shared';
 import type { AppWindowId, CurriculumWindowId } from '../components/shell-lazy';
+import { useViewportMetrics } from './useViewportMetrics';
 
 export interface WindowSpawnRect {
   left: number;
@@ -138,9 +139,12 @@ export function useWindowManager({
     [windowOrder]
   );
 
+  const viewportMetrics = useViewportMetrics();
+  const eduCenterOpen = openWindows.includes('education-center');
+
   const spawns = useMemo(() => {
-    const vpW = typeof window !== 'undefined' ? window.innerWidth : 1280;
-    const vpH = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const vpW = viewportMetrics.width;
+    const vpH = viewportMetrics.height;
     const safeLeftMin = todayCollapsed ? 16 : ageTheme === 'little' ? 296 : ageTheme === 'adventurers' ? 240 : 252;
     const safeRightGutter = ageTheme === 'little' ? 120 : 112;
     const safeAvailW = Math.max(360, vpW - safeLeftMin - safeRightGutter);
@@ -163,6 +167,8 @@ export function useWindowManager({
       height: Math.min(540, safeAvailH),
     };
     const slidesSpawn = spawnCentered(880, 610, 10);
+    const sketchSpawn = spawnCentered(900, 640, 10);
+    const clockSpawn = spawnCentered(440, 520, 26);
     const educationCenterSafeLeft = Math.max(296, safeLeftMin);
     const educationCenterW = Math.min(960, Math.max(560, vpW - 312 - 16));
     const educationCenterSpawn: WindowSpawnRect = {
@@ -172,7 +178,7 @@ export function useWindowManager({
       height: Math.min(660, safeAvailH),
     };
     const basePreviewSpawn = spawnCentered(960, 660, 8);
-    const previewSpawn: WindowSpawnRect = openWindows.includes('education-center')
+    const previewSpawn: WindowSpawnRect = eduCenterOpen
       ? {
           left: Math.max(
             safeLeftMin,
@@ -234,6 +240,8 @@ export function useWindowManager({
       grokbotSpawn,
       writerSpawn,
       slidesSpawn,
+      sketchSpawn,
+      clockSpawn,
       educationCenterSpawn,
       previewSpawn,
       finderSpawn,
@@ -244,7 +252,7 @@ export function useWindowManager({
       personalizeSpawn,
       curriculumSpawns,
     };
-  }, [ageTheme, openWindows, todayCollapsed]);
+  }, [ageTheme, eduCenterOpen, todayCollapsed, viewportMetrics.height, viewportMetrics.width]);
 
   return {
     openWindows,

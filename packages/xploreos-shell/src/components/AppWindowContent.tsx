@@ -1,16 +1,11 @@
-import React, { Suspense } from 'react';
-import {
-  SHELL_APP_SLUGS,
-} from '@xploreos/shared';
-import {
-  Compass,
-} from 'lucide-react';
-import {
-  MacWindow,
-} from '../components/MacWindow';
+import React, { Suspense, useMemo } from 'react';
+import { SHELL_APP_SLUGS } from '@xploreos/shared';
+import { MacWindow } from '../components/MacWindow';
 import { EducationCenter, StoryWriter, SlideStudio, GrokbotPal, AppsLauncher, GamesLibrary, RewardStore, WindowLazyFallback } from './shell-lazy';
-
 import { useShell } from '../context/ShellContext';
+import { useWindowActions } from '../hooks/useWindowActions';
+
+const CONTENT_WINDOW_IDS = ['apps', 'games', 'store', 'grokbot', 'writer', 'slides', 'education-center'] as const;
 
 export const AppWindowContent: React.FC = () => {
   const {
@@ -95,7 +90,22 @@ export const AppWindowContent: React.FC = () => {
     safeLeftMin,
     safeRightGutter,
     educationCenterSafeLeft,
+    windowLayoutCommands,
   } = useShell();
+
+  const playApps = useMemo(
+    () => visibleCatalogApps.filter((a) => a.economyTier === 'play'),
+    [visibleCatalogApps]
+  );
+
+  // Stable per-window callbacks so React.memo(MacWindow) holds across unrelated ShellContext ticks
+  const winActions = useWindowActions(CONTENT_WINDOW_IDS, {
+    focusWindow,
+    closeWindow,
+    minimizeWindow,
+    toggleWindowFullscreen,
+    handleUnifiedPrint,
+  });
 
   if (!activeChild) return null;
 
@@ -119,14 +129,16 @@ export const AppWindowContent: React.FC = () => {
           height={appsSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.apps ?? null}
           noPadding
-          onFocus={() => focusWindow('apps')}
-          onClose={() => closeWindow('apps')}
-          onMinimize={() => minimizeWindow('apps')}
+          onFocus={winActions.apps.onFocus}
+          onClose={winActions.apps.onClose}
+          onMinimize={winActions.apps.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'apps'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('apps', next)}
-          onPrint={() => void handleUnifiedPrint('apps')}
+          onToggleFullscreen={winActions.apps.onToggleFullscreen}
+          onPrint={winActions.apps.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <AppsLauncher
@@ -159,14 +171,16 @@ export const AppWindowContent: React.FC = () => {
           height={gamesSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.games ?? null}
           noPadding
-          onFocus={() => focusWindow('games')}
-          onClose={() => closeWindow('games')}
-          onMinimize={() => minimizeWindow('games')}
+          onFocus={winActions.games.onFocus}
+          onClose={winActions.games.onClose}
+          onMinimize={winActions.games.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'games'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('games', next)}
-          onPrint={() => void handleUnifiedPrint('games')}
+          onToggleFullscreen={winActions.games.onToggleFullscreen}
+          onPrint={winActions.games.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <GamesLibrary
@@ -204,21 +218,23 @@ export const AppWindowContent: React.FC = () => {
           height={storeSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.store ?? null}
           noPadding
-          onFocus={() => focusWindow('store')}
-          onClose={() => closeWindow('store')}
-          onMinimize={() => minimizeWindow('store')}
+          onFocus={winActions.store.onFocus}
+          onClose={winActions.store.onClose}
+          onMinimize={winActions.store.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'store'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('store', next)}
-          onPrint={() => void handleUnifiedPrint('store')}
+          onToggleFullscreen={winActions.store.onToggleFullscreen}
+          onPrint={winActions.store.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <RewardStore
               coins={coins}
               childName={activeChild.displayName}
               visualTheme={visualTheme}
-              playApps={visibleCatalogApps.filter((a) => a.economyTier === 'play')}
+              playApps={playApps}
               unlockedSlugs={unlockedSlugs}
               freeExploreMode={freeExploreMode}
               refreshNonce={storeRefreshNonce}
@@ -245,14 +261,16 @@ export const AppWindowContent: React.FC = () => {
           height={grokbotSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.grokbot ?? null}
           noPadding
-          onFocus={() => focusWindow('grokbot')}
-          onClose={() => closeWindow('grokbot')}
-          onMinimize={() => minimizeWindow('grokbot')}
+          onFocus={winActions.grokbot.onFocus}
+          onClose={winActions.grokbot.onClose}
+          onMinimize={winActions.grokbot.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'grokbot'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('grokbot', next)}
-          onPrint={() => void handleUnifiedPrint('grokbot')}
+          onToggleFullscreen={winActions.grokbot.onToggleFullscreen}
+          onPrint={winActions.grokbot.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <GrokbotPal
@@ -288,14 +306,16 @@ export const AppWindowContent: React.FC = () => {
           height={writerSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.writer ?? null}
           noPadding
-          onFocus={() => focusWindow('writer')}
-          onClose={() => closeWindow('writer')}
-          onMinimize={() => minimizeWindow('writer')}
+          onFocus={winActions.writer.onFocus}
+          onClose={winActions.writer.onClose}
+          onMinimize={winActions.writer.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'writer'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('writer', next)}
-          onPrint={() => void handleUnifiedPrint('writer')}
+          onToggleFullscreen={winActions.writer.onToggleFullscreen}
+          onPrint={winActions.writer.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <StoryWriter
@@ -334,14 +354,16 @@ export const AppWindowContent: React.FC = () => {
           height={slidesSpawn.height}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.slides ?? null}
           noPadding
-          onFocus={() => focusWindow('slides')}
-          onClose={() => closeWindow('slides')}
-          onMinimize={() => minimizeWindow('slides')}
+          onFocus={winActions.slides.onFocus}
+          onClose={winActions.slides.onClose}
+          onMinimize={winActions.slides.onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'slides'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('slides', next)}
-          onPrint={() => void handleUnifiedPrint('slides')}
+          onToggleFullscreen={winActions.slides.onToggleFullscreen}
+          onPrint={winActions.slides.onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <SlideStudio
@@ -377,14 +399,16 @@ export const AppWindowContent: React.FC = () => {
           minHeight={460}
           safeLeftMin={educationCenterSafeLeft}
           safeRightGutter={16}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands['education-center'] ?? null}
           noPadding
-          onFocus={() => focusWindow('education-center')}
-          onClose={() => closeWindow('education-center')}
-          onMinimize={() => minimizeWindow('education-center')}
+          onFocus={winActions['education-center'].onFocus}
+          onClose={winActions['education-center'].onClose}
+          onMinimize={winActions['education-center'].onMinimize}
           onSnapOrMaximize={handleWindowSnapOrMaximize}
           fullscreen={fullscreenWindow === 'education-center'}
-          onToggleFullscreen={(next) => toggleWindowFullscreen('education-center', next)}
-          onPrint={() => void handleUnifiedPrint('education-center')}
+          onToggleFullscreen={winActions['education-center'].onToggleFullscreen}
+          onPrint={winActions['education-center'].onPrint}
         >
           <Suspense fallback={<WindowLazyFallback />}>
             <EducationCenter
@@ -413,7 +437,6 @@ export const AppWindowContent: React.FC = () => {
           </Suspense>
         </MacWindow>
       )}
-
     </>
   );
 };

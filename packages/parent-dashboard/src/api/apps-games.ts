@@ -8,6 +8,8 @@ import {
   type EmuBrowserInstallRequest,
   type EmuBrowserInstallResult,
   type GamepadsState,
+  type GlyphkinPullResult,
+  type GlyphkinUpdateStatus,
 } from '@xploreos/shared';
 import { apiRequest, getDashboardToken } from './core';
 
@@ -197,5 +199,19 @@ export async function forgetGamepad(mac: string) {
   return apiRequest<{ ok?: boolean; gamepads?: GamepadsState }>('/api/admin/gamepads/forget', {
     method: 'POST',
     body: JSON.stringify({ mac }),
+  });
+}
+
+export async function fetchGlyphkinUpdateStatus(checkRemote = false): Promise<GlyphkinUpdateStatus> {
+  const qs = checkRemote ? '?check=1' : '';
+  return apiRequest<GlyphkinUpdateStatus>(`/api/admin/apps/glyphkin/update-status${qs}`);
+}
+
+export async function pullLatestGlyphkin(
+  source: 'auto' | 'github' | 'local' = 'auto'
+): Promise<GlyphkinPullResult> {
+  return apiRequest<GlyphkinPullResult>('/api/admin/apps/glyphkin/pull-latest', {
+    method: 'POST',
+    body: JSON.stringify({ source }),
   });
 }

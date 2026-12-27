@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import websocket from '@fastify/websocket';
 import sharp from 'sharp';
 import { createAgentContext } from './bootstrap/services.js';
+import { registerHttpCompression } from './bootstrap/http-compress.js';
 import { startAgentBackgroundTimers } from './bootstrap/timers.js';
 import { registerAdminAppsRoutes } from './routes/admin-apps.routes.js';
 import { registerAdminAuthRoutes } from './routes/admin-auth.routes.js';
@@ -42,6 +43,7 @@ await kidServer.register(cors, {
   },
 });
 await kidServer.register(websocket);
+registerHttpCompression(kidServer);
 
 kidServer.addContentTypeParser(
   ['application/pdf', 'application/octet-stream', 'multipart/form-data'],
@@ -93,6 +95,7 @@ const adminServer = Fastify({
   bodyLimit: 80 * 1024 * 1024,
 });
 await adminServer.register(websocket);
+registerHttpCompression(adminServer);
 ctx.setAdminServer(adminServer);
 
 // 3. Register WebSocket Handlers & Route Modules

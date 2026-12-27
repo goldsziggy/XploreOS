@@ -10,7 +10,6 @@ import { getToday } from '../services/curriculum-store.js';
 import { computeAllGameProgress } from '../services/game-packaging.js';
 import { readTodayChecklistSummary } from '../services/homeschool.js';
 import {
-  appAllowed,
   getChild,
   isChildId,
   listPickerProfiles,
@@ -84,7 +83,10 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
     const sessionChildId = ctx.getSessionChildId();
     const piggyBank = ctx.bridge.getPiggyBankStatus();
     const child = getChild(ctx.sqlite, sessionChildId);
-    const apps = ctx.bridge.listApps().filter((app) => app.visible && appAllowed(ctx.sqlite, sessionChildId, app.slug));
+    const allowedSlugsSet = child?.appsRestricted ? new Set(child.allowedAppSlugs) : null;
+    const apps = ctx.bridge
+      .listApps()
+      .filter((app) => app.visible && (!allowedSlugsSet || allowedSlugsSet.has(app.slug)));
     const policies = ctx.bridge.getPolicies();
     const screenTimeStatus = ctx.kidScreenTime();
     const gameProgress = computeAllGameProgress(
@@ -145,6 +147,24 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
         ? pubCfg.displayName
         : COMPASS_DEFAULT_ALIAS);
     const visualTheme = child?.visualTheme ?? DEFAULT_VISUAL_THEME;
+    let todayDone = 0;
+    let todayTotal = 0;
+    try {
+      const check = readTodayChecklistSummary(ctx.sqlite, sessionChildId);
+      todayDone += check.done;
+      todayTotal += check.total;
+    } catch {
+      // Ignore if checklist schema not yet populated
+    }
+    try {
+      const curr = getToday(ctx.sqlite, sessionChildId);
+      if (curr.weekNumber > 0 && Array.isArray(curr.assignments)) {
+        todayTotal += curr.assignments.length;
+        todayDone += curr.assignments.filter((a) => a.status === 'done' || a.status === 'approved').length;
+      }
+    } catch {
+      // Ignore if curriculum not enrolled
+    }
 
     return {
       ok: true,
@@ -159,6 +179,8 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
       visualTheme,
       coins,
       balance: coins,
+      todayDone,
+      todayTotal,
       freeExploreMode: policies.freeExploreMode,
       screenTime: st,
       grokbot: {

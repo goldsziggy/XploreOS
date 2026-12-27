@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { AppManifest, EconomyTier, GamePackageSpec } from '@xploreos/shared';
 import { parseMultipartFormData } from '../bootstrap/static-media.js';
 import { extractZipBundleSafe } from '../services/sideloader.js';
+import { registerAdminGameUpdateRoutes } from './admin-game-updates.routes.js';
 import type { AgentRouteContext } from './context.js';
 
 function mountParentEmuBrowserRoutes(
@@ -182,6 +183,7 @@ export function registerAdminAppsRoutes(
   mountParentEmuBrowserRoutes(kidServer, '/api/kid/parent', true, ctx);
   mountParentEmuBrowserRoutes(kidServer, '/api/parent', true, ctx);
   mountParentEmuBrowserRoutes(adminServer, '/api/admin', false, ctx);
+  registerAdminGameUpdateRoutes(kidServer, adminServer, ctx);
 
   adminServer.post('/api/admin/apps/sideload-zip', { bodyLimit: 80 * 1024 * 1024 }, async (req, reply) => {
     try {

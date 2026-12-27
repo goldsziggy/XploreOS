@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { sendStreamWithEtag } from '../bootstrap/static-media.js';
 import { createXploreOsMcpServer } from '../mcp/server.js';
 import {
   adminPathNeedsAuth,
@@ -183,16 +184,14 @@ export function registerAdminAuthRoutes(adminServer: FastifyInstance, ctx: Agent
   });
 
   adminServer.get<{ Params: { filename: string } }>('/media/mail/:filename', async (req, reply) => {
-    const file = await ctx.staticMedia.serveMailMediaFile(req.params.filename);
-    if (!file) return reply.code(404).send({ ok: false, error: 'Mail media not found' });
-    reply.header('Content-Type', file.contentType);
-    return reply.send(file.buffer);
+    const asset = await ctx.staticMedia.resolveMailMediaAsset(req.params.filename);
+    if (!asset) return reply.code(404).send({ ok: false, error: 'Mail media not found' });
+    return sendStreamWithEtag(reply, asset, 'private, max-age=3600');
   });
 
   adminServer.get<{ Params: { filename: string } }>('/media/grokbot/:filename', async (req, reply) => {
-    const file = await ctx.staticMedia.serveGrokbotMediaFile(req.params.filename);
-    if (!file) return reply.code(404).send({ ok: false, error: 'Buddy media not found' });
-    reply.header('Content-Type', file.contentType);
-    return reply.send(file.buffer);
+    const asset = await ctx.staticMedia.resolveGrokbotMediaAsset(req.params.filename);
+    if (!asset) return reply.code(404).send({ ok: false, error: 'Buddy media not found' });
+    return sendStreamWithEtag(reply, asset, 'private, max-age=3600');
   });
 }

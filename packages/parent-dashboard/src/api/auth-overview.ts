@@ -268,6 +268,18 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
         }
       : undefined);
 
+  const rawHomeschool =
+    raw.homeschoolSummary && typeof raw.homeschoolSummary === 'object'
+      ? (raw.homeschoolSummary as Record<string, unknown>)
+      : null;
+  const homeschoolSummary = rawHomeschool
+    ? {
+        done: Number(rawHomeschool.done ?? 0),
+        total: Number(rawHomeschool.total ?? 0),
+        pendingReview: Number(rawHomeschool.pendingReview ?? 0),
+      }
+    : undefined;
+
   return {
     balance,
     piggyBank,
@@ -294,6 +306,7 @@ export async function fetchAdminOverview(profileId?: string): Promise<AdminOverv
     thermal,
     activeProfileId: typeof raw.activeProfileId === 'string' ? raw.activeProfileId : undefined,
     children: asArray<DashboardChild>(raw.children),
+    ...(homeschoolSummary ? { homeschoolSummary } : {}),
     tls: raw.tls && typeof raw.tls === 'object' ? (raw.tls as DeviceTlsInfo) : undefined,
   };
 }
