@@ -158,6 +158,7 @@ export const TactileDockIcon: React.FC<{
     data-testid={testId ?? `dock-icon-${label.toLowerCase().replace(/\s+/g, '-')}`}
     className={`xploreos-dock-btn ${isNeighbor ? 'dock-neighbor' : ''} ${isDropTarget ? 'drop-target-active' : ''} ${extraClassName ?? ''}`}
     aria-label={label}
+    title={label}
     onMouseEnter={() => {
       uiSfx.hoverPop();
       onHoverChange(true);

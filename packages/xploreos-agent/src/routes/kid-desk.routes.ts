@@ -208,8 +208,8 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
   });
 
   kidServer.post<{ Body: { text: string } }>('/api/kid/tts', async (req) => {
-    ctx.economy.speakOfflineTts(String(req.body?.text ?? ''));
-    return { ok: true };
+    const spoken = ctx.economy.speakOfflineTts(String(req.body?.text ?? ''));
+    return { ok: true, spoken, engine: spoken ? 'offline_piper' : 'none' };
   });
 
   kidServer.post<{ Body?: { url?: string; blockedUrl?: string; source?: string } }>(

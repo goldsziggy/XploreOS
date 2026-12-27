@@ -1,5 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppManifest, DictationState, GameProgressSummary, GamepadsState, VisualTheme } from '@xploreos/shared';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AppManifest,
+  DictationState,
+  GamePackageSpec,
+  GameProgressSummary,
+  GamepadsState,
+  VisualTheme,
+} from '@xploreos/shared';
 import {
   Cpu,
   Disc3,
@@ -22,7 +29,7 @@ import {
 } from '../utils/api';
 import { uiSfx } from '../utils/sound-fx';
 import { GameOpenBox, type GameLaunchOptions } from './GameOpenBox';
-import { XploreLogo } from '../components/XploreLogo';
+import { LazyGameShelf } from './games-library/GamePosterCard';
 import '../styles/games-library.css';
 
 export type LibraryCategory = 'all' | 'learn' | 'ai' | 'play' | 'cd-rom' | 'carts';
@@ -48,8 +55,7 @@ export interface GamesLibraryProps {
 const AI_LAB_SLUGS = new Set(['token-loom', 'prompt-foundry', 'verification-bureau', 'torque-contraptions', 'clockwork-bug-bot']);
 const CART_MEDIA_TYPES = new Set(['snes-cart', 'nes-cart', 'gba-cart', 'n64-cart', 'genesis-cart']);
 
-function consoleShelfLabel(app: AppManifest): string | null {
-  const spec = app.packageSpec ?? fallbackGamePackageSpec(app);
+function consoleShelfLabelFromSpec(app: AppManifest, spec: GamePackageSpec): string | null {
   if (spec.mediaType === 'xplore-module' && app.runner !== 'retro') return null;
   const label = (spec.platformLabel || '').toLowerCase();
   if (label.includes('super nintendo') || label.includes('snes') || label.includes('super 16-bit')) return 'SNES';
@@ -83,11 +89,9 @@ function consoleShelfLabel(app: AppManifest): string | null {
   }
 }
 
-function mediaStripLabel(app: AppManifest): string {
-  const consoleTag = consoleShelfLabel(app);
+function mediaStripLabelFromSpec(consoleTag: string | null, spec: GamePackageSpec): string {
   if (consoleTag) return consoleTag.toUpperCase();
-  const mt = app.packageSpec?.mediaType ?? fallbackGamePackageSpec(app).mediaType;
-  switch (mt) {
+  switch (spec.mediaType) {
     case 'snes-cart':
       return 'SNES';
     case 'nes-cart':
@@ -126,11 +130,44 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
     const [category, setCategory] = useState<LibraryCategory>('all');
     const [selectedConsole, setSelectedConsole] = useState<string | null>(null);
     const [searchQuery, setSearchQuery] = useState('');
+    const deferredSearchQuery = useDeferredValue(searchQuery);
     const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
     const [inspectedSlug, setInspectedSlug] = useState<string | null>(null);
     const [voiceSearching, setVoiceSearching] = useState(false);
 
     const searchInputRef = useRef<HTMLInputElement | null>(null);
+    const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      };
+    }, []);
+
+    const handleCardHover = useCallback((slug: string) => {
+      uiSfx.hoverPop();
+      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = setTimeout(() => {
+        hoverTimerRef.current = null;
+        setSelectedSlug((prev) => (prev === slug ? prev : slug));
+      }, 60);
+    }, []);
+
+    const handleCardFocus = useCallback((slug: string) => {
+      if (hoverTimerRef.current) {
+        clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      setSelectedSlug((prev) => (prev === slug ? prev : slug));
+    }, []);
+
+    const handleCardInspect = useCallback((slug: string) => {
+      if (hoverTimerRef.current) {
+        clearTimeout(hoverTimerRef.current);
+        hoverTimerRef.current = null;
+      }
+      setInspectedSlug(slug);
+    }, []);
 
     // Filter out non-game builtin utilities (Compass, Finder, Story Writer, Mail) so the shelf feels like a genuine Games Library
     const gameApps = useMemo(
@@ -138,7 +175,32 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
       [apps]
     );
 
-    const specFor = useCallback((app: AppManifest) => app.packageSpec ?? fallbackGamePackageSpec(app), []);
+    const unlockedSet = useMemo(() => new Set(unlockedSlugs), [unlockedSlugs]);
+
+    // Precompute specs, console tags, strip labels, and lowercase search strings once per catalog update
+    const { specBySlug, consoleLabelBySlug, stripLabelBySlug, searchHaystackBySlug } = useMemo(() => {
+      const specs = new Map<string, GamePackageSpec>();
+      const consoles = new Map<string, string | null>();
+      const strips = new Map<string, string>();
+      const haystacks = new Map<string, string>();
+      for (const app of gameApps) {
+        const spec = app.packageSpec ?? fallbackGamePackageSpec(app);
+        const consoleLabel = consoleShelfLabelFromSpec(app, spec);
+        specs.set(app.slug, spec);
+        consoles.set(app.slug, consoleLabel);
+        strips.set(app.slug, mediaStripLabelFromSpec(consoleLabel, spec));
+        haystacks.set(
+          app.slug,
+          `${app.title} ${app.subtitle} ${app.slug} ${spec.genre} ${spec.platformLabel} ${consoleLabel ?? ''}`.toLowerCase()
+        );
+      }
+      return {
+        specBySlug: specs,
+        consoleLabelBySlug: consoles,
+        stripLabelBySlug: strips,
+        searchHaystackBySlug: haystacks,
+      };
+    }, [gameApps]);
 
     const categoryCounts = useMemo(() => {
       let learn = 0;
@@ -147,7 +209,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
       let cd = 0;
       let carts = 0;
       for (const app of gameApps) {
-        const mt = specFor(app).mediaType;
+        const mt = specBySlug.get(app.slug)?.mediaType ?? 'xplore-module';
         if (app.economyTier === 'learn') learn += 1;
         if (AI_LAB_SLUGS.has(app.slug)) ai += 1;
         if (app.economyTier === 'play') play += 1;
@@ -155,45 +217,39 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
         if (CART_MEDIA_TYPES.has(mt)) carts += 1;
       }
       return { all: gameApps.length, learn, ai, play, 'cd-rom': cd, carts };
-    }, [gameApps, specFor]);
+    }, [gameApps, specBySlug]);
 
     const consoleShelves = useMemo(() => {
       const counts = new Map<string, number>();
       for (const app of gameApps) {
-        const label = consoleShelfLabel(app);
+        const label = consoleLabelBySlug.get(app.slug);
         if (!label) continue;
         counts.set(label, (counts.get(label) ?? 0) + 1);
       }
       return Array.from(counts.entries())
         .map(([label, count]) => ({ label, count }))
         .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-    }, [gameApps]);
+    }, [consoleLabelBySlug, gameApps]);
 
     const filteredApps = useMemo(() => {
-      const q = searchQuery.trim().toLowerCase();
+      const q = deferredSearchQuery.trim().toLowerCase();
       return gameApps.filter((app) => {
-        const spec = specFor(app);
+        const spec = specBySlug.get(app.slug);
+        const mediaType = spec?.mediaType ?? 'xplore-module';
         if (selectedConsole) {
-          if (consoleShelfLabel(app) !== selectedConsole) return false;
+          if (consoleLabelBySlug.get(app.slug) !== selectedConsole) return false;
         } else {
           if (category === 'learn' && app.economyTier !== 'learn') return false;
           if (category === 'ai' && !AI_LAB_SLUGS.has(app.slug)) return false;
           if (category === 'play' && app.economyTier !== 'play') return false;
-          if (category === 'cd-rom' && spec.mediaType !== 'cd-jewel') return false;
-          if (category === 'carts' && !CART_MEDIA_TYPES.has(spec.mediaType)) return false;
+          if (category === 'cd-rom' && mediaType !== 'cd-jewel') return false;
+          if (category === 'carts' && !CART_MEDIA_TYPES.has(mediaType)) return false;
         }
 
         if (!q) return true;
-        return (
-          app.title.toLowerCase().includes(q) ||
-          app.subtitle.toLowerCase().includes(q) ||
-          app.slug.toLowerCase().includes(q) ||
-          spec.genre.toLowerCase().includes(q) ||
-          spec.platformLabel.toLowerCase().includes(q) ||
-          (consoleShelfLabel(app)?.toLowerCase().includes(q) ?? false)
-        );
+        return searchHaystackBySlug.get(app.slug)?.includes(q) ?? false;
       });
-    }, [category, gameApps, searchQuery, selectedConsole, specFor]);
+    }, [category, consoleLabelBySlug, deferredSearchQuery, gameApps, searchHaystackBySlug, selectedConsole, specBySlug]);
 
     // Default hero selection
     const heroApp = useMemo(() => {
@@ -274,16 +330,16 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
 
     // Group shelves nicely on the default "All Games" view with no search query
     const shelves = useMemo(() => {
-      if (selectedConsole || category !== 'all' || searchQuery.trim()) {
-        const heading = searchQuery.trim()
-          ? `Matches for "${searchQuery.trim()}"`
+      if (selectedConsole || category !== 'all' || deferredSearchQuery.trim()) {
+        const heading = deferredSearchQuery.trim()
+          ? `Matches for "${deferredSearchQuery.trim()}"`
           : selectedConsole
             ? `${selectedConsole} Collection`
             : 'Collection';
         return [{ id: 'filtered', title: heading, items: filteredApps }];
       }
       const isRetroMedia = (app: AppManifest) =>
-        specFor(app).mediaType !== 'xplore-module' || app.runner === 'retro';
+        (specBySlug.get(app.slug)?.mediaType ?? 'xplore-module') !== 'xplore-module' || app.runner === 'retro';
       const gradeAndLearn = filteredApps.filter(
         (a) => a.economyTier === 'learn' && !AI_LAB_SLUGS.has(a.slug) && !isRetroMedia(a)
       );
@@ -296,7 +352,7 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
         { id: 'ai-lab', title: 'AI, Logic & STEM Modules (+15 Coins)', items: aiAndLogic },
         { id: 'arcade-classics', title: 'Retro & Arcade Classics', items: arcadeAndClassic },
       ].filter((s) => s.items.length > 0);
-    }, [category, filteredApps, searchQuery, selectedConsole, specFor]);
+    }, [category, deferredSearchQuery, filteredApps, selectedConsole, specBySlug]);
 
     // Level 2: LaunchBox Open Box Detail Inspector
     if (inspectedApp) {
@@ -320,11 +376,12 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
       );
     }
 
-    const heroSpec = heroApp ? specFor(heroApp) : null;
+    const heroSpec = heroApp ? (specBySlug.get(heroApp.slug) ?? fallbackGamePackageSpec(heroApp)) : null;
     const heroProgress = heroApp ? gameProgress[heroApp.slug] : undefined;
     const heroIsLocked = Boolean(
-      heroApp && heroApp.economyTier === 'play' && !freeExploreMode && !unlockedSlugs.includes(heroApp.slug)
+      heroApp && heroApp.economyTier === 'play' && !freeExploreMode && !unlockedSet.has(heroApp.slug)
     );
+    const shelfResetKey = `${category}::${selectedConsole ?? ''}::${deferredSearchQuery.trim()}`;
 
     const sidebarItems: Array<{ id: LibraryCategory; label: string; icon: React.ReactNode }> = [
       { id: 'all', label: 'All Games', icon: <Layers size={14} /> },
@@ -540,79 +597,23 @@ export const GamesLibrary: React.FC<GamesLibraryProps> = React.memo(
               </div>
             ) : (
               shelves.map((shelf) => (
-                <section key={shelf.id} className="xgl-shelf" aria-label={shelf.title}>
-                  <div className="xgl-shelf-header">
-                    <h3 className="xgl-shelf-title">{shelf.title}</h3>
-                    <span style={{ fontSize: 11, fontFamily: 'var(--xplore-font-mono)', color: 'var(--xplore-text-muted)' }}>
-                      {shelf.items.length} titles
-                    </span>
-                  </div>
-
-                  <div className="xgl-shelf-grid">
-                    {shelf.items.map((app) => {
-                      const spec = specFor(app);
-                      const prog = gameProgress[app.slug];
-                      const isPlay = app.economyTier === 'play';
-                      const isLocked = isPlay && !freeExploreMode && !unlockedSlugs.includes(app.slug);
-                      const isSelected = heroApp?.slug === app.slug;
-
-                      return (
-                        <button
-                          key={app.slug}
-                          type="button"
-                          data-testid={`games-poster-${app.slug}`}
-                          className={`xgl-poster-card ${isSelected ? 'selected' : ''} ${rattlingSlug === app.slug ? 'xploreos-card-rattle' : ''}`}
-                          onMouseEnter={() => {
-                            uiSfx.hoverPop();
-                            setSelectedSlug(app.slug);
-                          }}
-                          onFocus={() => setSelectedSlug(app.slug)}
-                          onClick={() => setInspectedSlug(app.slug)}
-                        >
-                          <div className="xgl-poster-art-wrap">
-                            <img
-                              src={resolveLoopbackUrl(spec.frontCoverUrl || app.iconUrl)}
-                              alt={app.title}
-                              loading="lazy"
-                              decoding="async"
-                              draggable={false}
-                              style={{ opacity: isLocked ? 0.72 : 1 }}
-                            />
-                            <div className="xgl-poster-strip">
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                {spec.mediaType === 'xplore-module' && <XploreLogo variant="mark" size={11} alt="" />}
-                                {mediaStripLabel(app)}
-                              </span>
-                              <span>{spec.releaseYear}</span>
-                            </div>
-                            {isLocked ? (
-                              <span className="xgl-poster-economy locked">
-                                <Lock size={10} /> {app.unlockCostCoins || 20}
-                              </span>
-                            ) : app.economyTier === 'learn' ? (
-                              <span className="xgl-poster-economy earn">+{app.earnCoinsPer15Min || 15} Coins</span>
-                            ) : (
-                              <span className="xgl-poster-economy unlocked">
-                                {freeExploreMode ? 'Free' : 'Unlocked'}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="xgl-poster-body">
-                            <div className="xgl-poster-name">{app.title}</div>
-                            <div className="xgl-poster-sub">{spec.genre}</div>
-                            <div className="xgl-progress-track">
-                              <div
-                                className="xgl-progress-fill"
-                                style={{ width: `${Math.max(4, prog?.progressPercent ?? 0)}%` }}
-                              />
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
+                <LazyGameShelf
+                  key={shelf.id}
+                  id={shelf.id}
+                  title={shelf.title}
+                  items={shelf.items}
+                  specBySlug={specBySlug}
+                  stripLabelBySlug={stripLabelBySlug}
+                  gameProgress={gameProgress}
+                  unlockedSet={unlockedSet}
+                  freeExploreMode={freeExploreMode}
+                  selectedSlug={heroApp?.slug ?? null}
+                  rattlingSlug={rattlingSlug}
+                  resetKey={shelfResetKey}
+                  onHover={handleCardHover}
+                  onFocusSlug={handleCardFocus}
+                  onInspect={handleCardInspect}
+                />
               ))
             )}
           </main>

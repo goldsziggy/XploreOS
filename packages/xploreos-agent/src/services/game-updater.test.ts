@@ -3,9 +3,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import Fastify from 'fastify';
 import type { AppManifest } from '@xploreos/shared';
 import type { AgentConfig } from '../bootstrap/config.js';
 import { createStaticMediaHelpers } from '../bootstrap/static-media.js';
+import { registerAdminGameUpdateRoutes } from '../routes/admin-game-updates.routes.js';
+import { readParentToken, type AgentRouteContext } from '../routes/context.js';
 import { getGlyphkinUpdateStatus, pullLatestGlyphkin } from './game-updater.js';
 
 function makeStoredZip(entries: Array<{ name: string; data: Buffer }>): Buffer {
@@ -187,6 +190,182 @@ test('pullLatestGlyphkin syncs cleanly from a local dist/web checkout when offli
     assert.equal(res.installed?.version, '3.0.1');
     assert.equal(res.fileCount, 2);
   } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('pullLatestGlyphkin deduplicates concurrent calls targeting the same appsRoot', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xploreos-glyphkin-dedupe-'));
+  try {
+    const starterDir = path.join(tmpDir, 'starter-games');
+    const appsRoot = path.join(tmpDir, 'apps');
+    await fs.mkdir(starterDir, { recursive: true });
+    const releaseZip = makeStoredZip([
+      { name: 'index.html', data: Buffer.from('<html>deduped</html>', 'utf8') },
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ id: 'glyphkin', version: '3.2.0' }), 'utf8') },
+    ]);
+
+    let downloadCount = 0;
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v3.2.0',
+            name: 'Glyphkin v3.2.0',
+            published_at: '2026-12-28T00:00:00Z',
+            assets: [
+              {
+                name: 'glyphkin.zip',
+                size: releaseZip.length,
+                browser_download_url: 'https://github.com/goldsziggy/glyphkin/releases/download/v3.2.0/glyphkin.zip',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      downloadCount += 1;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      return new Response(new Uint8Array(releaseZip), {
+        status: 200,
+        headers: { 'Content-Type': 'application/zip' },
+      });
+    };
+
+    const config = { starterGamesDir: starterDir, appsRoot } as unknown as AgentConfig;
+    const bridge = {
+      upsertWebApp: async () => ({ app: { slug: 'glyphkin' } as AppManifest, policyPath: '' }),
+      broadcastShellEvent: () => undefined,
+    };
+
+    const [a, b] = await Promise.all([
+      pullLatestGlyphkin(config, bridge, { source: 'github', fetchImpl: mockFetch }),
+      pullLatestGlyphkin(config, bridge, { source: 'github', fetchImpl: mockFetch }),
+    ]);
+
+    assert.equal(a.ok, true);
+    assert.equal(b.ok, true);
+    assert.equal(downloadCount, 1);
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Glyphkin routes accept x-admin-token / x-parent-token / Bearer in Parent Mode and allow kid-safe pull', async () => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'xploreos-glyphkin-routes-'));
+  const prevFetch = globalThis.fetch;
+  const prevLocalEnv = process.env.XPLOREOS_GLYPHKIN_REPO_DIR;
+  try {
+    const starterDir = path.join(tmpDir, 'starter-games');
+    const appsRoot = path.join(tmpDir, 'apps');
+    await fs.mkdir(path.join(starterDir, 'glyphkin'), { recursive: true });
+    await fs.writeFile(path.join(starterDir, 'glyphkin', 'index.html'), '<html>v3.0</html>');
+    await fs.writeFile(
+      path.join(starterDir, 'glyphkin', 'manifest.json'),
+      JSON.stringify({ id: 'glyphkin', version: '3.0.0' })
+    );
+
+    const releaseZip = makeStoredZip([
+      { name: 'index.html', data: Buffer.from('<html>v3.3</html>', 'utf8') },
+      { name: 'manifest.json', data: Buffer.from(JSON.stringify({ id: 'glyphkin', version: '3.3.0' }), 'utf8') },
+    ]);
+
+    delete process.env.XPLOREOS_GLYPHKIN_REPO_DIR;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/releases/latest')) {
+        return new Response(
+          JSON.stringify({
+            tag_name: 'v3.3.0',
+            name: 'Glyphkin v3.3.0',
+            published_at: '2026-12-28T00:00:00Z',
+            assets: [
+              {
+                name: 'glyphkin.zip',
+                size: releaseZip.length,
+                browser_download_url: 'https://github.com/goldsziggy/glyphkin/releases/download/v3.3.0/glyphkin.zip',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(new Uint8Array(releaseZip), {
+        status: 200,
+        headers: { 'Content-Type': 'application/zip' },
+      });
+    }) as typeof fetch;
+
+    const VALID_TOKEN = 'parent-session-tok-123';
+    const kidServer = Fastify();
+    const adminServer = Fastify();
+    const ctx = {
+      config: { starterGamesDir: starterDir, appsRoot },
+      bridge: {
+        upsertWebApp: async () => ({ app: { slug: 'glyphkin' } as AppManifest, policyPath: '' }),
+        broadcastShellEvent: () => undefined,
+      },
+      recordSystemLog: () => undefined,
+      requireParent: (req, reply, allowQueryToken = false) => {
+        const tok = readParentToken(req, allowQueryToken);
+        if (tok !== VALID_TOKEN) {
+          void reply.code(401).send({ ok: false, error: 'Parent PIN is required' });
+          return false;
+        }
+        return true;
+      },
+    } as unknown as AgentRouteContext;
+
+    registerAdminGameUpdateRoutes(kidServer, adminServer, ctx);
+
+    // 1. Unauthenticated parent endpoint still returns 401
+    const unauthRes = await kidServer.inject({
+      method: 'POST',
+      url: '/api/kid/parent/apps/glyphkin/pull-latest',
+      payload: { source: 'auto' },
+    });
+    assert.equal(unauthRes.statusCode, 401);
+
+    // 2. Parent Mode with x-admin-token (previously broken -> 401), x-parent-token, or Bearer all succeed
+    const adminHeaderStatus = await kidServer.inject({
+      method: 'GET',
+      url: '/api/kid/parent/apps/glyphkin/update-status',
+      headers: { 'x-admin-token': VALID_TOKEN },
+    });
+    assert.equal(adminHeaderStatus.statusCode, 200);
+
+    const parentPullViaAdminHeader = await kidServer.inject({
+      method: 'POST',
+      url: '/api/kid/parent/apps/glyphkin/pull-latest',
+      headers: { 'x-admin-token': VALID_TOKEN },
+      payload: { source: 'auto' },
+    });
+    assert.equal(parentPullViaAdminHeader.statusCode, 200);
+    assert.equal(parentPullViaAdminHeader.json().installed.version, '3.3.0');
+
+    const parentStatusViaBearer = await kidServer.inject({
+      method: 'GET',
+      url: '/api/kid/parent/apps/glyphkin/update-status',
+      headers: { authorization: `Bearer ${VALID_TOKEN}` },
+    });
+    assert.equal(parentStatusViaBearer.statusCode, 200);
+
+    // 3. Kid Open Box first-party pull endpoint succeeds without parent token
+    const kidPull = await kidServer.inject({
+      method: 'POST',
+      url: '/api/kid/apps/glyphkin/pull-latest',
+    });
+    assert.equal(kidPull.statusCode, 200);
+    assert.equal(kidPull.json().ok, true);
+    assert.equal(kidPull.json().installed.version, '3.3.0');
+
+    await kidServer.close();
+    await adminServer.close();
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevLocalEnv === undefined) delete process.env.XPLOREOS_GLYPHKIN_REPO_DIR;
+    else process.env.XPLOREOS_GLYPHKIN_REPO_DIR = prevLocalEnv;
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
 });

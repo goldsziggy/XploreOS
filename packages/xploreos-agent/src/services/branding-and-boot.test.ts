@@ -77,13 +77,13 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     }
   });
 
-  it('ships xploreos-compass manifest and all 8 curated Markdown skill modules', () => {
+  it('ships xploreos-compass manifest and all 9 curated Markdown skill modules', () => {
     const packDir = 'packages/xploreos-agent/skill-packs/xploreos-compass';
     assertNonEmptyFile(path.join(packDir, 'manifest.json'));
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, packDir, 'manifest.json'), 'utf8'));
     assert.equal(manifest.id, 'xploreos-compass');
     assert.equal(manifest.version, '1.0.0');
-    assert.equal(manifest.modules.length, 8);
+    assert.equal(manifest.modules.length, 9);
     for (const mod of manifest.modules) {
       assertNonEmptyFile(path.join(packDir, mod.filename));
     }
@@ -108,6 +108,10 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     const uiFiles = [
       'packages/xploreos-shell/src/App.tsx',
       'packages/xploreos-shell/src/apps/GrokbotPal.tsx',
+      'packages/xploreos-shell/src/apps/compass-classroom/CompassClassroom.tsx',
+      'packages/xploreos-shell/src/apps/compass-classroom/TeacherStagePane.tsx',
+      'packages/parent-dashboard/src/components/TeacherVoiceSettingsCard.tsx',
+      'packages/parent-dashboard/src/components/ClassroomLiveCoachCard.tsx',
       'packages/xploreos-shell/src/components/CompassCoPilotBar.tsx',
       'packages/xploreos-shell/src/components/ProfilePicker.tsx',
       'packages/xploreos-shell/src/components/TimeUpOverlay.tsx',

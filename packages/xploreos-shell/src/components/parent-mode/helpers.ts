@@ -179,6 +179,16 @@ export const DEFAULT_SKILL_MODULES: ReadonlyArray<SkillPackModuleSpec> = [
     defaultEnabled: true,
     enabled: true,
   },
+  {
+    id: '09-homeschool-classroom-teacher',
+    filename: '09-homeschool-classroom-teacher.md',
+    title: 'Homeschool Teacher Mode',
+    summary: '5-act interactive chalkboard classes, parent whispers, and Grok Voice.',
+    plane: 'mcp:kid_tutor',
+    locked: false,
+    defaultEnabled: true,
+    enabled: true,
+  },
 ];
 
 export function ageTierShortLabel(theme?: AgeTheme): string {

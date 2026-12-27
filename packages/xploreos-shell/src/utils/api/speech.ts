@@ -1,4 +1,5 @@
 import { AGENT_HTTP, agentFetch } from './core';
+import { stopGrokVoicePlayback, tryPlayGrokVoiceAudio } from './grok-voice-player';
 
 // ============================================================
 // Unified Single-Channel TTS Controller (Zero Double/Triple Speech)
@@ -54,6 +55,7 @@ function clearSpeechTimers(): void {
 export function stopAllSpeech(): void {
   activeSpeechToken += 1;
   clearSpeechTimers();
+  stopGrokVoicePlayback();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -252,37 +254,80 @@ export function speakText(text: string, opts: SpeakTextOptions = {}): Promise<vo
   };
 
   return new Promise<void>((resolve) => {
-    if (speechAudioState.mode === 'linux') {
-      void agentFetch(`${AGENT_HTTP}/api/kid/tts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: clean }),
-      })
-        .then((res) => {
-          if (token !== activeSpeechToken) {
-            resolve();
-            return;
-          }
-          if (res.ok) {
+    const gain = Math.max(
+      0,
+      Math.min(1, opts.volume ?? (speechAudioState.mode === 'linux' ? 1 : speechAudioState.volumePercent / 100))
+    );
+
+    const runLocalFallback = () => {
+      if (token !== activeSpeechToken) {
+        resolve();
+        return;
+      }
+      if (speechAudioState.mode === 'linux') {
+        void agentFetch(`${AGENT_HTTP}/api/kid/tts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: clean }),
+        })
+          .then(async (res) => {
+            if (token !== activeSpeechToken) {
+              resolve();
+              return;
+            }
+            if (!res.ok) {
+              speakViaBrowser(resolve);
+              return;
+            }
+            const data = (await res.json().catch(() => ({}))) as { spoken?: boolean };
+            if (token !== activeSpeechToken) {
+              resolve();
+              return;
+            }
+            if (data.spoken === false) {
+              speakViaBrowser(resolve);
+              return;
+            }
             scheduleTimedProgression(() => {
               opts.onEnd?.();
               resolve();
             });
-          } else {
+          })
+          .catch(() => {
+            if (token !== activeSpeechToken) {
+              resolve();
+              return;
+            }
             speakViaBrowser(resolve);
-          }
-        })
-        .catch(() => {
-          if (token !== activeSpeechToken) {
-            resolve();
-            return;
-          }
-          speakViaBrowser(resolve);
-        });
-      return;
-    }
+          });
+        return;
+      }
+      speakViaBrowser(resolve);
+    };
 
-    speakViaBrowser(resolve);
+    // Tier 1: Built-in xAI Grok Voice TTS proxy (falls back cleanly to Piper / Web Speech on HTTP 204 or offline)
+    void tryPlayGrokVoiceAudio({
+      text: clean,
+      volume: gain,
+      isStillCurrent: () => token === activeSpeechToken,
+      onStart: () => {
+        if (sentences || opts.onWord) {
+          scheduleTimedProgression(() => {});
+        }
+      },
+    }).then((played) => {
+      if (token !== activeSpeechToken) {
+        resolve();
+        return;
+      }
+      if (played) {
+        clearSpeechTimers();
+        opts.onEnd?.();
+        resolve();
+        return;
+      }
+      runLocalFallback();
+    });
   });
 }
 

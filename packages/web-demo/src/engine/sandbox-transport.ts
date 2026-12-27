@@ -27,6 +27,7 @@ import { handleAdminCompassRoute } from './handlers/admin-compass.ts';
 import { handleAdminCoreRoute } from './handlers/admin-core.ts';
 import { handleAdminCurriculumAndWorksheetsRoute } from './handlers/admin-curriculum-worksheets.ts';
 import { handleGlyphkinUpdateRoute } from './handlers/admin-glyphkin.ts';
+import { handleClassroomAndVoiceRoute } from './handlers/classroom.ts';
 import { DEMO_APPS_CATALOG } from './demo-seed-apps.ts';
 import { handleKidCompassRoute } from './handlers/kid-compass.ts';
 import { handleKidCoreRoute } from './handlers/kid-core.ts';
@@ -47,6 +48,9 @@ export async function ensureDemoState(): Promise<DemoStoreState> {
           if (!p.allowedAppSlugs.includes('glyphkin')) p.allowedAppSlugs.push('glyphkin');
         }
       }
+    }
+    if (!existing.aiConfig.enabledSkillModules.includes('09-homeschool-classroom-teacher')) {
+      existing.aiConfig.enabledSkillModules.push('09-homeschool-classroom-teacher');
     }
     return existing;
   }
@@ -228,6 +232,8 @@ export class SandboxDemoTransport implements XploreTransport {
 
     // Dispatch to domain route handlers
     if (pathname.startsWith('/api/admin/')) {
+      const rCls = await handleClassroomAndVoiceRoute(state, method, pathname, url, init, profileHeader);
+      if (rCls) return rCls;
       const r0 = await handleGlyphkinUpdateRoute(state, method, pathname);
       if (r0) return r0;
       const r1 = await handleAdminCoreRoute(state, method, pathname, url, init);
@@ -244,6 +250,8 @@ export class SandboxDemoTransport implements XploreTransport {
       pathname.startsWith('/desk-media/') ||
       pathname === '/api/files/download'
     ) {
+      const rCls = await handleClassroomAndVoiceRoute(state, method, pathname, url, init, profileHeader);
+      if (rCls) return rCls;
       const r0 = await handleGlyphkinUpdateRoute(state, method, pathname);
       if (r0) return r0;
       const r1 = await handleKidCoreRoute(state, method, pathname, url, init, profileHeader);

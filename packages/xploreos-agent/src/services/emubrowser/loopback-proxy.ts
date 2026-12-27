@@ -35,6 +35,30 @@ export async function fetchWithTimeout(
   });
 }
 
+const MAX_CONCURRENT_COVER_FETCHES = 6;
+let activeCoverFetches = 0;
+const coverWaitQueue: Array<() => void> = [];
+const coverFetchInFlight = new Map<
+  string,
+  Promise<{ buffer: Buffer; contentType: string; cacheHit: boolean }>
+>();
+
+async function withCoverFetchSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeCoverFetches >= MAX_CONCURRENT_COVER_FETCHES) {
+    await new Promise<void>((resolve) => {
+      coverWaitQueue.push(resolve);
+    });
+  }
+  activeCoverFetches += 1;
+  try {
+    return await task();
+  } finally {
+    activeCoverFetches -= 1;
+    const next = coverWaitQueue.shift();
+    if (next) next();
+  }
+}
+
 export async function getCachedEmuBrowserCover(
   ctx: ProxyContext,
   rawCoverPath: string
@@ -52,29 +76,47 @@ export async function getCachedEmuBrowserCover(
     return { buffer, contentType: IMAGE_MIME_BY_EXT[ext] ?? 'image/webp', cacheHit: true };
   }
 
-  const upstreamUrl = encodeUpstreamAssetUrl(validated.normalizedPath, ctx.origin);
-  const res = await fetchWithTimeout(ctx.fetchImpl, upstreamUrl, ASSET_FETCH_TIMEOUT_MS);
-  if (!res.ok) throw new Error(`Failed to fetch EmuBrowser cover (HTTP ${res.status})`);
-  const contentTypeHeader = (res.headers.get('content-type') ?? '').toLowerCase();
-  if (contentTypeHeader && !contentTypeHeader.startsWith('image/')) {
-    throw new Error(`Upstream cover did not return an image (${contentTypeHeader})`);
+  const existing = coverFetchInFlight.get(cachePath);
+  if (existing) {
+    return existing;
   }
 
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
-    throw new Error('Upstream cover image size out of allowed bounds');
-  }
+  const pending = withCoverFetchSlot(async () => {
+    if (existsSync(cachePath)) {
+      const buffer = await fs.readFile(cachePath);
+      return { buffer, contentType: IMAGE_MIME_BY_EXT[ext] ?? 'image/webp', cacheHit: true };
+    }
+    const upstreamUrl = encodeUpstreamAssetUrl(validated.normalizedPath, ctx.origin);
+    const res = await fetchWithTimeout(ctx.fetchImpl, upstreamUrl, ASSET_FETCH_TIMEOUT_MS);
+    if (!res.ok) throw new Error(`Failed to fetch EmuBrowser cover (HTTP ${res.status})`);
+    const contentTypeHeader = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (contentTypeHeader && !contentTypeHeader.startsWith('image/')) {
+      throw new Error(`Upstream cover did not return an image (${contentTypeHeader})`);
+    }
 
-  await fs.mkdir(ctx.coversDir, { recursive: true });
-  const tmp = `${cachePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, buffer);
-  await fs.rename(tmp, cachePath);
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) {
+      throw new Error('Upstream cover image size out of allowed bounds');
+    }
 
-  return {
-    buffer,
-    contentType: IMAGE_MIME_BY_EXT[ext] ?? (contentTypeHeader.split(';')[0] || 'image/webp'),
-    cacheHit: false,
-  };
+    await fs.mkdir(ctx.coversDir, { recursive: true });
+    const tmp = `${cachePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    await fs.writeFile(tmp, buffer);
+    await fs.rename(tmp, cachePath);
+
+    return {
+      buffer,
+      contentType: IMAGE_MIME_BY_EXT[ext] ?? (contentTypeHeader.split(';')[0] || 'image/webp'),
+      cacheHit: false,
+    };
+  }).finally(() => {
+    if (coverFetchInFlight.get(cachePath) === pending) {
+      coverFetchInFlight.delete(cachePath);
+    }
+  });
+
+  coverFetchInFlight.set(cachePath, pending);
+  return pending;
 }
 
 export interface ResolvedRuntimeAssetFile {

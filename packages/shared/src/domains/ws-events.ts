@@ -4,6 +4,7 @@ import { CanvasMcpCommandSchema, ScheduleMutationDiffSchema } from '../curriculu
 import { CompassAiConfigSchema } from '../compass.js';
 import { AppManifestSchema } from '../games.js';
 import { ActiveWorksheetProgressEventSchema, WorksheetStatusSchema } from '../worksheets.js';
+import { GrokVoiceIdSchema, GrokVoiceProviderSchema, LessonPhaseSchema } from '../classroom.js';
 import {
   ActivePlaySessionSchema,
   DeviceControlsStateSchema,
@@ -156,6 +157,19 @@ export const ShellWsEventSchema = z.discriminatedUnion('type', [
     type: z.literal('STORE_UPDATED'),
     profileId: z.string().optional(),
     action: z.enum(['item_created', 'item_updated', 'item_deleted', 'redeemed', 'fulfilled', 'refunded']).optional(),
+  }),
+  z.object({
+    type: z.literal('CLASSROOM_UPDATED'),
+    profileId: z.string(),
+    sessionId: z.string().nullable().optional(),
+    phase: LessonPhaseSchema.optional(),
+    whisperAdded: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('VOICE_CONFIG_UPDATED'),
+    enabled: z.boolean(),
+    provider: GrokVoiceProviderSchema,
+    voiceId: GrokVoiceIdSchema,
   }),
 ]);
 export type ShellWsEvent = z.infer<typeof ShellWsEventSchema>;

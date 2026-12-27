@@ -41,7 +41,7 @@ export function registerAdminAuthRoutes(adminServer: FastifyInstance, ctx: Agent
       reply.header('Access-Control-Allow-Origin', origin);
       reply.header('Access-Control-Allow-Credentials', 'true');
       reply.header('Vary', 'Origin');
-      reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token, X-Parent-Token');
       reply.header('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
       if (req.method === 'OPTIONS') return reply.code(204).send();
     }

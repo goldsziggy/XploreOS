@@ -1,11 +1,11 @@
 import React, { Suspense, useMemo } from 'react';
 import { SHELL_APP_SLUGS } from '@xploreos/shared';
 import { MacWindow } from '../components/MacWindow';
-import { EducationCenter, StoryWriter, SlideStudio, GrokbotPal, AppsLauncher, GamesLibrary, RewardStore, WindowLazyFallback } from './shell-lazy';
+import { EducationCenter, CompassClassroom, StoryWriter, SlideStudio, GrokbotPal, AppsLauncher, GamesLibrary, RewardStore, WindowLazyFallback } from './shell-lazy';
 import { useShell } from '../context/ShellContext';
 import { useWindowActions } from '../hooks/useWindowActions';
 
-const CONTENT_WINDOW_IDS = ['apps', 'games', 'store', 'grokbot', 'writer', 'slides', 'education-center'] as const;
+const CONTENT_WINDOW_IDS = ['apps', 'games', 'store', 'grokbot', 'writer', 'slides', 'education-center', 'classroom'] as const;
 
 export const AppWindowContent: React.FC = () => {
   const {
@@ -36,6 +36,8 @@ export const AppWindowContent: React.FC = () => {
     writerFileAction,
     slidesFileAction,
     educationCenterRefreshNonce,
+    classroomRefreshNonce,
+    dispatchWindowLayout,
     educationCenterWindowTitle,
     setEducationCenterWindowTitle,
     educationCenterMenuCommand,
@@ -85,6 +87,7 @@ export const AppWindowContent: React.FC = () => {
     writerSpawn,
     slidesSpawn,
     educationCenterSpawn,
+    classroomSpawn,
     storeSpawn,
     safeLeftMin,
     safeRightGutter,
@@ -429,6 +432,62 @@ export const AppWindowContent: React.FC = () => {
                   );
                 }
                 openCurriculumTarget(target, title);
+              }}
+              onNotify={handleStoryNotify}
+            />
+          </Suspense>
+        </MacWindow>
+      )}
+      {/* Compass Classroom — Homeschool Teacher Mode Window */}
+      {openWindows.includes('classroom') && (
+        <MacWindow
+          windowId="classroom"
+          title={`${aiDisplayName} Classroom — Homeschool Teacher`}
+          focused={focusedWindow === 'classroom'}
+          minimized={minimizedWindows.includes('classroom')}
+          zIndex={zIndexFor('classroom')}
+          left={classroomSpawn.left}
+          top={classroomSpawn.top}
+          width={classroomSpawn.width}
+          height={classroomSpawn.height}
+          minWidth={680}
+          minHeight={480}
+          safeLeftMin={safeLeftMin}
+          safeRightGutter={safeRightGutter}
+          persistProfileId={activeChild.id}
+          layoutCommand={windowLayoutCommands.classroom ?? null}
+          noPadding
+          onFocus={winActions.classroom.onFocus}
+          onClose={winActions.classroom.onClose}
+          onMinimize={winActions.classroom.onMinimize}
+          onSnapOrMaximize={handleWindowSnapOrMaximize}
+          fullscreen={fullscreenWindow === 'classroom'}
+          onToggleFullscreen={winActions.classroom.onToggleFullscreen}
+          onPrint={winActions.classroom.onPrint}
+        >
+          <Suspense fallback={<WindowLazyFallback />}>
+            <CompassClassroom
+              visualTheme={visualTheme}
+              focused={focusedWindow === 'classroom' && !showSpotlight}
+              refreshNonce={classroomRefreshNonce}
+              dictation={dictation}
+              dictationEvent={educationCenterDictationEvent}
+              onOpenWorksheet={(ws) => {
+                handleOpenEducationWorksheet(ws);
+                dispatchWindowLayout('classroom', 'left');
+                dispatchWindowLayout('xplore-preview', 'right');
+              }}
+              onLaunchCompanionSplit={(target, title) => {
+                openCurriculumTarget(target, title);
+                dispatchWindowLayout('classroom', 'left');
+                if (
+                  target === 'phonogram-chunk-studio' ||
+                  target === 'scrunchmap-caller' ||
+                  target === 'ancient-chronicle' ||
+                  target === 'maker-quest-snap'
+                ) {
+                  dispatchWindowLayout(target, 'right');
+                }
               }}
               onNotify={handleStoryNotify}
             />

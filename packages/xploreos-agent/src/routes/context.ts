@@ -33,6 +33,8 @@ import type { GamepadService } from '../services/gamepads.js';
 import type { GrokbotBridgeService } from '../services/grokbot-bridge.js';
 import type { GrokbotSessionService } from '../services/grokbot-session.js';
 import type { GrokbotSkillInjector } from '../services/grokbot-skill-injector.js';
+import type { GrokVoiceTtsService } from '../services/grok-voice-tts.js';
+import type { ClassroomService } from '../services/classroom/index.js';
 import type { ChecklistPay } from '../services/homeschool.js';
 import type { PayResult } from '../services/learning-store.js';
 import type { MailWorker } from '../services/mail-worker.js';
@@ -93,6 +95,8 @@ export interface AgentRouteContext {
   worksheetService: WorksheetStoreService;
   curriculumMcp: CurriculumMcpHost;
   compassSkillInjector: GrokbotSkillInjector;
+  grokVoiceTts: GrokVoiceTtsService;
+  classroomService: ClassroomService;
   systemControls: SystemControlsService;
   dictationService: HandyDictationService;
 
@@ -196,9 +200,16 @@ export const ADMIN_MIRRORED_WS_EVENTS = new Set<ShellWsEvent['type']>([
 ]);
 
 export function readParentToken(req: FastifyRequest, allowQueryToken = false): string {
-  const header = req.headers['x-parent-token'];
-  const fromHeader = Array.isArray(header) ? header[0] : header;
-  if (typeof fromHeader === 'string' && fromHeader) return fromHeader;
+  const parentHeader = req.headers['x-parent-token'];
+  const fromParentHeader = Array.isArray(parentHeader) ? parentHeader[0] : parentHeader;
+  if (typeof fromParentHeader === 'string' && fromParentHeader) return fromParentHeader;
+  const adminHeader = req.headers['x-admin-token'];
+  const fromAdminHeader = Array.isArray(adminHeader) ? adminHeader[0] : adminHeader;
+  if (typeof fromAdminHeader === 'string' && fromAdminHeader) return fromAdminHeader;
+  const bearer = readBearerToken(
+    typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+  );
+  if (bearer) return bearer;
   const body = req.body as { token?: string } | undefined;
   if (typeof body?.token === 'string' && body.token) return body.token;
   if (allowQueryToken) {
@@ -212,6 +223,8 @@ export function readAdminRequestToken(req: FastifyRequest, allowQueryToken = fal
   const bearer = readBearerToken(
     typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
   );
+  const adminHeader = req.headers['x-admin-token'];
+  const fromAdminHeader = Array.isArray(adminHeader) ? adminHeader[0] : adminHeader;
   const cookie = readCookie(
     typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
     SESSION_COOKIE
@@ -224,7 +237,7 @@ export function readAdminRequestToken(req: FastifyRequest, allowQueryToken = fal
       queryToken = '';
     }
   }
-  return bearer || cookie || queryToken || '';
+  return bearer || (typeof fromAdminHeader === 'string' ? fromAdminHeader : '') || cookie || queryToken || '';
 }
 
 export function sendParentSession(reply: { header: (k: string, v: string) => void }, token: string): void {

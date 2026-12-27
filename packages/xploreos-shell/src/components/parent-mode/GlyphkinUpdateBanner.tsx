@@ -10,6 +10,20 @@ export interface GlyphkinUpdateBannerProps {
   onUpdated: () => Promise<void>;
 }
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : '';
+  const jsonStart = raw.indexOf('{');
+  if (jsonStart >= 0) {
+    try {
+      const parsed = JSON.parse(raw.slice(jsonStart)) as { error?: string; message?: string };
+      if (parsed.error || parsed.message) return parsed.error || parsed.message || fallback;
+    } catch {
+      // fall through
+    }
+  }
+  return raw || fallback;
+}
+
 export const GlyphkinUpdateBanner: React.FC<GlyphkinUpdateBannerProps> = ({
   token,
   onStatus,
@@ -23,7 +37,10 @@ export const GlyphkinUpdateBanner: React.FC<GlyphkinUpdateBannerProps> = ({
     try {
       const res = await getActiveTransport().request<GlyphkinUpdateStatus>(
         '/api/kid/parent/apps/glyphkin/update-status',
-        { token }
+        {
+          token,
+          headers: token ? { 'x-parent-token': token } : undefined,
+        }
       );
       setStatus(res);
     } catch {
@@ -44,8 +61,11 @@ export const GlyphkinUpdateBanner: React.FC<GlyphkinUpdateBannerProps> = ({
         {
           method: 'POST',
           token,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: 'auto' }),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'x-parent-token': token } : {}),
+          },
+          body: JSON.stringify({ source: 'auto', ...(token ? { token } : {}) }),
         }
       );
       if (!res.ok) {
@@ -56,7 +76,7 @@ export const GlyphkinUpdateBanner: React.FC<GlyphkinUpdateBannerProps> = ({
       await loadVersion();
       await onUpdated();
     } catch (err) {
-      onError(err instanceof Error ? err.message : 'Failed to pull latest Glyphkin.');
+      onError(extractErrorMessage(err, 'Failed to pull latest Glyphkin.'));
     } finally {
       setPulling(false);
     }

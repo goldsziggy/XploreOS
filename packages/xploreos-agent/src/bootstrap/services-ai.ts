@@ -10,6 +10,8 @@ import { buildPlan } from '../services/curriculum-store.js';
 import type { ChrootedDeskFs } from '../services/desk-fs.js';
 import type { GrokbotBridgeService } from '../services/grokbot-bridge.js';
 import { GrokbotSkillInjector } from '../services/grokbot-skill-injector.js';
+import { GrokVoiceTtsService } from '../services/grok-voice-tts.js';
+import { ClassroomService } from '../services/classroom/index.js';
 import { materializeCompassArtifacts } from '../services/compass-visuals/index.js';
 import { normalizeGradeBand } from '../services/education-catalog.js';
 import { getGrades } from '../services/learning-store.js';
@@ -37,6 +39,8 @@ export function initAiAndEducationServices(deps: InitAiServicesDeps): {
   worksheetService: WorksheetStoreService;
   curriculumMcp: CurriculumMcpHost;
   compassSkillInjector: GrokbotSkillInjector;
+  grokVoiceTts: GrokVoiceTtsService;
+  classroomService: ClassroomService;
 } {
   const {
     config,
@@ -225,5 +229,69 @@ export function initAiAndEducationServices(deps: InitAiServicesDeps): {
     },
   };
 
-  return { worksheetService, curriculumMcp, compassSkillInjector };
+  const grokVoiceTts = new GrokVoiceTtsService({
+    sqlite,
+    recordLog: recordSystemLog,
+    onConfigUpdated: (voiceCfg) => {
+      bridge.broadcastShellEvent({
+        type: 'VOICE_CONFIG_UPDATED',
+        enabled: voiceCfg.enabled,
+        provider: voiceCfg.provider,
+        voiceId: voiceCfg.voiceId,
+      });
+    },
+  });
+
+  let classroomAiBackoffUntilMs = 0;
+  const classroomService = new ClassroomService({
+    sqlite,
+    voiceService: grokVoiceTts,
+    worksheetService,
+    broadcastShellEvent: (event) => bridge.broadcastShellEvent(event),
+    getChildName: (profileId) => getChild(sqlite, profileId)?.displayName ?? 'Explorer',
+    getTeacherAlias: () => compassSkillInjector.getConfig().displayAlias || COMPASS_DEFAULT_ALIAS,
+    isLiveAiAvailable: () => Date.now() >= classroomAiBackoffUntilMs && curriculumMcp.isMcpLive(),
+    enhanceTeacherReply: async ({ profileId, lessonTitle, phase, baseReply, childUtterance, parentWhisper, appliedRules }) => {
+      if (Date.now() < classroomAiBackoffUntilMs) return null;
+      const cfg = grokbotBridge.getPublicConfig();
+      if (!cfg.enabled || cfg.mode !== 'live') return null;
+      const teacherPrompt = [
+        `You are Compass leading homeschool class "${lessonTitle}" (${phase}).`,
+        'Reply in 1-2 short, warm spoken sentences (<= 28 words). NEVER spoil numeric/word answers, NEVER mention external URLs, NEVER reveal private parent whisper notes.',
+        appliedRules.length > 0 ? `Parent rails: ${appliedRules.join('; ')}.` : '',
+        parentWhisper ? `Silent parent co-teacher cue (honor privately): "${parentWhisper}".` : '',
+        childUtterance ? `Child said: "${childUtterance.slice(0, 140)}".` : '',
+        `Pedagogical direction: "${baseReply}"`,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      let timedOut = false;
+      const timer = new Promise<null>((resolve) =>
+        setTimeout(() => {
+          timedOut = true;
+          resolve(null);
+        }, 2_500)
+      );
+      const call = grokbotBridge
+        .sendParentTestPrompt({ profileId, prompt: teacherPrompt })
+        .then((res) => {
+          if (!res.ok || !res.reply) {
+            classroomAiBackoffUntilMs = Date.now() + 60_000;
+            return null;
+          }
+          return res.reply;
+        })
+        .catch(() => {
+          classroomAiBackoffUntilMs = Date.now() + 60_000;
+          return null;
+        });
+      const reply = await Promise.race([call, timer]);
+      if (timedOut) {
+        classroomAiBackoffUntilMs = Date.now() + 60_000;
+      }
+      return reply;
+    },
+  });
+
+  return { worksheetService, curriculumMcp, compassSkillInjector, grokVoiceTts, classroomService };
 }

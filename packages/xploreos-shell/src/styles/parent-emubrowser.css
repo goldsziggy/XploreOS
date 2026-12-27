@@ -1,0 +1,232 @@
+.pm-emub-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pm-emub-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pm-emub-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+.pm-emub-search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--xplore-text-muted, #9ca3af);
+  pointer-events: none;
+}
+.pm-emub-search input {
+  width: 100%;
+  padding: 8px 34px 8px 34px;
+  border-radius: 10px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-input, #171e2b);
+  color: var(--xplore-text-primary, #f3f4f6);
+  font-size: 13.5px;
+  font-family: inherit;
+}
+.pm-emub-search input:focus {
+  outline: 2px solid var(--xplore-accent-cyan, #38bdf8);
+  outline-offset: 1px;
+}
+.pm-emub-search-clear {
+  position: absolute;
+  right: 8px;
+  border: none;
+  background: transparent;
+  color: var(--xplore-text-muted, #9ca3af);
+  cursor: pointer;
+  padding: 2px;
+  display: grid;
+  place-items: center;
+}
+.pm-emub-tier-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pm-emub-tier-btn {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-tile, #1d2534);
+  color: var(--xplore-text-secondary, #d1d5db);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pm-emub-tier-btn.active {
+  border-color: var(--xplore-accent-cyan, #38bdf8);
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--xplore-text-primary, #f3f4f6);
+}
+.pm-emub-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 0 6px;
+}
+.pm-emub-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.14));
+  background: var(--xplore-surface-tile, #1d2534);
+  color: var(--xplore-text-secondary, #d1d5db);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pm-emub-chip.active {
+  border-color: var(--xplore-accent-cyan, #38bdf8);
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--xplore-text-primary, #f3f4f6);
+}
+.pm-emub-chip-count {
+  font-family: var(--xplore-font-mono, monospace);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--xplore-surface-input, #171e2b);
+  color: var(--xplore-text-muted, #9ca3af);
+}
+.pm-emub-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 12px;
+}
+.pm-emub-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: var(--xplore-surface-tile, #1d2534);
+  border: 1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.12));
+  overflow: hidden;
+  min-width: 0;
+  contain: layout paint style;
+  content-visibility: auto;
+  contain-intrinsic-size: 158px 288px;
+}
+.pm-emub-card.installed {
+  border-color: rgba(16, 185, 129, 0.45);
+}
+.pm-emub-card.installing {
+  border-color: rgba(245, 158, 11, 0.55);
+}
+.pm-emub-poster {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  background: var(--xplore-surface-input, #171e2b);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pm-emub-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+.pm-emub-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--xplore-text-muted, #9ca3af);
+}
+.pm-emub-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pm-emub-badge.console {
+  top: 7px;
+  left: 7px;
+  background: #0f172a;
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+.pm-emub-badge.installed {
+  top: 7px;
+  right: 7px;
+  background: #10b981;
+  color: #052e16;
+}
+.pm-emub-installing-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(11, 15, 24, 0.86);
+  color: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.pm-emub-card-body {
+  padding: 9px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+.pm-emub-title {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--xplore-text-primary, #f3f4f6);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.05em;
+}
+.pm-emub-actions {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pm-emub-sentinel {
+  width: 100%;
+  height: 1px;
+  pointer-events: none;
+}
+.pm-emub-spin {
+  animation: pmEmubSpin 0.85s linear infinite;
+}
+@keyframes pmEmubSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}

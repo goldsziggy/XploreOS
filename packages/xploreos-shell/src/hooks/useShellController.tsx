@@ -50,6 +50,7 @@ import {
   CURRICULUM_WINDOWS,
   preloadFinder,
   preloadEducationCenter,
+  preloadClassroom,
   preloadWriter,
   preloadSlideStudio,
   preloadSketch,
@@ -109,6 +110,7 @@ export function useShellController() {
     writerSpawn,
     slidesSpawn,
     sketchSpawn,
+    classroomSpawn,
     clockSpawn,
     educationCenterSpawn,
     previewSpawn,
@@ -263,6 +265,7 @@ export function useShellController() {
     previewRefreshNonce,
     setPreviewRefreshNonce,
     educationCenterRefreshNonce,
+    classroomRefreshNonce,
     setEducationCenterRefreshNonce,
     educationCenterWindowTitle,
     setEducationCenterWindowTitle,
@@ -436,6 +439,7 @@ export function useShellController() {
     const labelFor = (id: AppWindowId): string => {
       if (id === 'finder') return `Finder`;
       if (id === 'education-center') return 'Education Center';
+      if (id === 'classroom') return `${aiDisplayName} Classroom`;
       if (id === 'apps') return 'Apps';
       if (id === 'games') return 'Games';
       if (id === 'store') return 'Reward Store';
@@ -870,6 +874,23 @@ export function useShellController() {
       allowed: true,
     },
     {
+      id: 'classroom',
+      label: 'Classroom',
+      testId: 'dock-icon-classroom',
+      icon: (
+        <BookOpen
+          size={21}
+          strokeWidth={1.85}
+          color={visualTheme === 'obsidian' || visualTheme === 'xplore' ? '#10B981' : 'currentColor'}
+        />
+      ),
+      running: openWindows.includes('classroom'),
+      minimized: minimizedWindows.includes('classroom'),
+      onPreload: preloadClassroom,
+      onClick: () => handleDockToggle('classroom'),
+      allowed: true,
+    },
+    {
       id: 'apps',
       label: 'Apps',
       testId: 'dock-icon-launchpad',
@@ -1039,6 +1060,8 @@ export function useShellController() {
   const activeMenuTitle =
     focusedWindow === 'education-center'
       ? 'Education Center'
+      : focusedWindow === 'classroom'
+        ? `${aiDisplayName} Classroom`
       : focusedWindow === 'apps'
         ? 'Apps'
       : focusedWindow === 'games'
@@ -1381,6 +1404,7 @@ export function useShellController() {
     previewRefreshNonce,
     setPreviewRefreshNonce,
     educationCenterRefreshNonce,
+    classroomRefreshNonce,
     setEducationCenterRefreshNonce,
     educationCenterWindowTitle,
     setEducationCenterWindowTitle,
@@ -1572,6 +1596,7 @@ export function useShellController() {
     writerSpawn,
     slidesSpawn,
     sketchSpawn,
+    classroomSpawn,
     clockSpawn,
     educationCenterSpawn,
     previewSpawn,

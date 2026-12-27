@@ -152,24 +152,7 @@ export class EmuBrowserService {
     return this.deps.isNativePsxAvailable ? this.deps.isNativePsxAvailable() : isNativePsxRunnerAvailable();
   }
 
-  private async ensureCatalogLoaded(
-    forceRefresh = false
-  ): Promise<{ catalog: PersistedCatalogFile | null; stale: boolean; error?: string }> {
-    if (!this.memoryCatalog) {
-      this.memoryCatalog = await loadCatalogFromDisk(this.catalogFile);
-    }
-
-    const now = Date.now();
-    const cachedMs = this.memoryCatalog?.fetchedAt ? Date.parse(this.memoryCatalog.fetchedAt) : 0;
-    const isFresh = Boolean(
-      this.memoryCatalog &&
-        this.memoryCatalog.items.length > 0 &&
-        Number.isFinite(cachedMs) &&
-        now - cachedMs < CATALOG_TTL_MS
-    );
-
-    if (isFresh && !forceRefresh) return { catalog: this.memoryCatalog, stale: false };
-
+  private startCatalogRefresh(): Promise<{ catalog: PersistedCatalogFile; stale: boolean; error?: string }> {
     if (!this.refreshInFlight) {
       this.refreshInFlight = (async () => {
         const { items, failedConsoles } = await crawlAllConsoles(this.fetchImpl, this.origin);
@@ -198,8 +181,35 @@ export class EmuBrowserService {
         this.refreshInFlight = null;
       });
     }
+    return this.refreshInFlight;
+  }
 
-    return await this.refreshInFlight;
+  private async ensureCatalogLoaded(
+    forceRefresh = false
+  ): Promise<{ catalog: PersistedCatalogFile | null; stale: boolean; error?: string }> {
+    if (!this.memoryCatalog) {
+      this.memoryCatalog = await loadCatalogFromDisk(this.catalogFile);
+    }
+
+    const now = Date.now();
+    const cachedMs = this.memoryCatalog?.fetchedAt ? Date.parse(this.memoryCatalog.fetchedAt) : 0;
+    const hasCachedItems = Boolean(this.memoryCatalog && this.memoryCatalog.items.length > 0);
+    const isFresh = Boolean(
+      hasCachedItems &&
+        Number.isFinite(cachedMs) &&
+        now - cachedMs < CATALOG_TTL_MS
+    );
+
+    if (isFresh && !forceRefresh) return { catalog: this.memoryCatalog, stale: false };
+
+    // Stale-while-revalidate: serve persisted catalog immediately (<5ms) while refreshing
+    // upstream in the background so opening the Game Browser on Mac never stalls on a cold crawl.
+    if (hasCachedItems && !forceRefresh) {
+      void this.startCatalogRefresh().catch(() => undefined);
+      return { catalog: this.memoryCatalog, stale: false };
+    }
+
+    return await this.startCatalogRefresh();
   }
 
   async syncInstalledBundles(): Promise<{ upgradedNativePsx: string[]; refreshedHtml: string[] }> {

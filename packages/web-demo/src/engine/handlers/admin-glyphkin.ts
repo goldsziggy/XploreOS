@@ -26,6 +26,8 @@ export async function handleGlyphkinUpdateRoute(
 ): Promise<Response | null> {
   if (
     (pathname === '/api/admin/apps/glyphkin/update-status' ||
+      pathname === '/api/kid/parent/apps/glyphkin/update-status' ||
+      pathname === '/api/parent/apps/glyphkin/update-status' ||
       pathname === '/api/kid/apps/glyphkin/version') &&
     method === 'GET'
   ) {
@@ -50,7 +52,13 @@ export async function handleGlyphkinUpdateRoute(
     return jsonResponse(status);
   }
 
-  if (pathname === '/api/admin/apps/glyphkin/pull-latest' && method === 'POST') {
+  if (
+    (pathname === '/api/admin/apps/glyphkin/pull-latest' ||
+      pathname === '/api/kid/parent/apps/glyphkin/pull-latest' ||
+      pathname === '/api/parent/apps/glyphkin/pull-latest' ||
+      pathname === '/api/kid/apps/glyphkin/pull-latest') &&
+    method === 'POST'
+  ) {
     lastSyncedAt = new Date().toISOString();
     const installed: GlyphkinReleaseMeta = {
       ...DEMO_GLYPHKIN_RELEASE,

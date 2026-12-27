@@ -651,6 +651,9 @@
   background: var(--gw-surface-inset);
   overflow: hidden;
   min-width: 0;
+  contain: layout paint style;
+  content-visibility: auto;
+  contain-intrinsic-size: 158px 288px;
   transition: border-color 0.14s ease, transform 0.12s ease;
 }
 

@@ -12,6 +12,7 @@ export const COMPASS_DEFAULT_MODULE_IDS = [
   '04-hybrid-physical-tutor',
   '05-parent-ops-and-scheduling',
   '08-visual-explanations-and-pdfs',
+  '09-homeschool-classroom-teacher',
 ] as const;
 
 export const DEFAULT_COMPASS_AI_CONFIG: CompassAiConfig = {

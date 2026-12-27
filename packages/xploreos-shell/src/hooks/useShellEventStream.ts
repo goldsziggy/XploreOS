@@ -57,6 +57,7 @@ export function useShellEventStream(
     setGrokbotRefreshNonce,
     setPreviewRefreshNonce,
     setEducationCenterRefreshNonce,
+    setClassroomRefreshNonce,
     setPhase,
     activeChild,
     setActiveChild,
@@ -376,6 +377,17 @@ export function useShellEventStream(
           }
           case 'GAMEPADS_UPDATED': {
             setGamepadsState(msg.gamepads);
+            break;
+          }
+          case 'CLASSROOM_UPDATED': {
+            const signedIn = activeChildRef.current;
+            if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
+              setClassroomRefreshNonce((n) => n + 1);
+            }
+            break;
+          }
+          case 'VOICE_CONFIG_UPDATED': {
+            setClassroomRefreshNonce((n) => n + 1);
             break;
           }
           case 'WORKSHEET_UPDATED': {

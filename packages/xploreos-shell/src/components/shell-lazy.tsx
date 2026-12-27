@@ -23,6 +23,7 @@ export type CurriculumWindowId = BuiltinCurriculumAppSlug;
 export type AppWindowId =
   | 'finder'
   | 'education-center'
+  | 'classroom'
   | 'apps'
   | 'games'
   | 'store'
@@ -100,6 +101,9 @@ const lazyFinder = createPreloadableLazy(() => import('../apps/XploreFinder').th
 const lazyEducationCenter = createPreloadableLazy(() =>
   import('../apps/EducationCenter').then((m) => ({ default: m.EducationCenter }))
 );
+const lazyClassroom = createPreloadableLazy(() =>
+  import('../apps/compass-classroom/CompassClassroom').then((m) => ({ default: m.CompassClassroom }))
+);
 const lazyWriter = createPreloadableLazy(() => import('../apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
 const lazySlideStudio = createPreloadableLazy(() => import('../apps/SlideStudio').then((m) => ({ default: m.SlideStudio })));
 const lazySketch = createPreloadableLazy(() => import('../apps/XploreSketch').then((m) => ({ default: m.XploreSketch })));
@@ -155,6 +159,7 @@ export const CURRICULUM_WINDOWS: Record<
 
 export const preloadFinder = lazyFinder.preload;
 export const preloadEducationCenter = lazyEducationCenter.preload;
+export const preloadClassroom = lazyClassroom.preload;
 export const preloadWriter = lazyWriter.preload;
 export const preloadSlideStudio = lazySlideStudio.preload;
 export const preloadSketch = lazySketch.preload;
@@ -172,6 +177,7 @@ export const preloadParentMode = lazyParentMode.preload;
 
 export const XploreFinder = lazyFinder.Component;
 export const EducationCenter = lazyEducationCenter.Component;
+export const CompassClassroom = lazyClassroom.Component;
 export const StoryWriter = lazyWriter.Component;
 export const SlideStudio = lazySlideStudio.Component;
 export const XploreSketch = lazySketch.Component;

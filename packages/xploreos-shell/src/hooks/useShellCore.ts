@@ -292,6 +292,7 @@ export function useShellCore() {
   const [previewDictationEvent, setPreviewDictationEvent] = useState<PreviewDictationEvent | null>(null);
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState<number>(0);
   const [educationCenterRefreshNonce, setEducationCenterRefreshNonce] = useState<number>(0);
+  const [classroomRefreshNonce, setClassroomRefreshNonce] = useState<number>(0);
   const [educationCenterWindowTitle, setEducationCenterWindowTitle] = useState<string>('Education Center');
   const [educationCenterMenuCommand, setEducationCenterMenuCommand] = useState<EducationCenterMenuCommand | null>(null);
   const [educationCenterNavState, setEducationCenterNavState] = useState<EducationCenterNavState>({
@@ -744,6 +745,7 @@ export function useShellCore() {
     writerSpawn,
     slidesSpawn,
     sketchSpawn,
+    classroomSpawn,
     clockSpawn,
     educationCenterSpawn,
     previewSpawn,
@@ -1487,6 +1489,7 @@ export function useShellCore() {
     writerSpawn,
     slidesSpawn,
     sketchSpawn,
+    classroomSpawn,
     clockSpawn,
     educationCenterSpawn,
     previewSpawn,
@@ -1643,6 +1646,8 @@ export function useShellCore() {
     setPreviewRefreshNonce,
     educationCenterRefreshNonce,
     setEducationCenterRefreshNonce,
+    classroomRefreshNonce,
+    setClassroomRefreshNonce,
     educationCenterWindowTitle,
     setEducationCenterWindowTitle,
     educationCenterMenuCommand,
