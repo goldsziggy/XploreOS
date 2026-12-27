@@ -13,6 +13,7 @@ import {
   stopDictation,
 } from '../../utils/api';
 import { uiSfx } from '../../utils/sound-fx';
+import { subscribeCompassStream, type CompassStreamUpdate } from '../../utils/compass-stream-bus';
 import {
   DEFAULT_FALLBACK_STATE,
   DEFAULT_FALLBACK_THREAD_ID,
@@ -100,35 +101,43 @@ export function useCompassChat({
     void loadState();
   }, [loadState, refreshNonce]);
 
-  useEffect(() => {
-    if (!streamUpdate) return;
+  const applyStreamUpdate = useCallback((update: CompassStreamUpdate) => {
     setState((prev) => {
-      if (streamUpdate.threadId && prev.activeThreadId && streamUpdate.threadId !== prev.activeThreadId) return prev;
-      const idx = prev.messages.findIndex((m) => m.id === streamUpdate.messageId);
+      if (update.threadId && prev.activeThreadId && update.threadId !== prev.activeThreadId) return prev;
+      const idx = prev.messages.findIndex((m) => m.id === update.messageId);
       const nextMessages = [...prev.messages];
       if (idx >= 0) {
         nextMessages[idx] = {
           ...nextMessages[idx],
-          textSanitized: streamUpdate.fullText,
-          status: streamUpdate.done ? 'complete' : 'streaming',
+          textSanitized: update.fullText,
+          status: update.done ? 'complete' : 'streaming',
         };
       } else {
         nextMessages.push({
-          id: streamUpdate.messageId,
-          threadId: streamUpdate.threadId ?? prev.activeThreadId,
+          id: update.messageId,
+          threadId: update.threadId ?? prev.activeThreadId,
           role: 'bot',
-          textSanitized: streamUpdate.fullText,
+          textSanitized: update.fullText,
           attachments: [],
           suggestedReplies: [],
-          status: streamUpdate.done ? 'complete' : 'streaming',
+          status: update.done ? 'complete' : 'streaming',
           coinsAwarded: 0,
           createdAt: new Date().toISOString(),
         });
       }
-      return { ...prev, isThinking: !streamUpdate.done, messages: nextMessages };
+      return { ...prev, isThinking: !update.done, messages: nextMessages };
     });
-    if (streamUpdate.done) setSending(false);
-  }, [streamUpdate]);
+    if (update.done) setSending(false);
+  }, []);
+
+  useEffect(() => {
+    return subscribeCompassStream(applyStreamUpdate);
+  }, [applyStreamUpdate]);
+
+  useEffect(() => {
+    if (!streamUpdate) return;
+    applyStreamUpdate(streamUpdate);
+  }, [applyStreamUpdate, streamUpdate]);
 
   const onBuddyInfoChangeRef = useRef(onBuddyInfoChange);
   onBuddyInfoChangeRef.current = onBuddyInfoChange;
@@ -150,9 +159,10 @@ export function useCompassChat({
     });
   }, [artRefreshNonce, showArtPicker]);
 
+  const lastMessageTextLen = state.messages[state.messages.length - 1]?.textSanitized.length ?? 0;
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [state.messages.length, streamUpdate?.fullText, state.isThinking]);
+  }, [state.messages.length, lastMessageTextLen, state.isThinking]);
 
   const stopReading = useCallback(() => {
     stopAllSpeech();

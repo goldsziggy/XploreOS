@@ -1,62 +1,21 @@
 import { z } from 'zod';
+import {
+  CURRICULUM_DELIVERY_MODES,
+  CURRICULUM_GRADE_BANDS,
+  CURRICULUM_PACING_MODELS,
+  CURRICULUM_SUBJECTS,
+  CURRICULUM_VERIFICATION_MODES,
+  CURRICULUM_WEEKDAYS,
+} from './constants/curriculum.js';
 
-export const CURRICULUM_SUBJECTS = [
-  'language_arts',
-  'math',
-  'thinking_skills',
-  'history',
-  'geography',
-  'science',
-  'stem',
-  'art',
-] as const;
+export * from './constants/curriculum.js';
+
 export const CurriculumSubjectSchema = z.enum(CURRICULUM_SUBJECTS);
-export type CurriculumSubject = z.infer<typeof CurriculumSubjectSchema>;
-
-export const CURRICULUM_SUBJECT_LABELS: Record<CurriculumSubject, string> = {
-  language_arts: 'Language Arts',
-  math: 'Math',
-  thinking_skills: 'Thinking Skills',
-  history: 'History & Social Studies',
-  geography: 'Geography',
-  science: 'Science',
-  stem: 'STEM',
-  art: 'Art',
-};
-
-export const CURRICULUM_GRADE_BANDS = ['K', '1', '2'] as const;
 export const CurriculumGradeBandSchema = z.enum(CURRICULUM_GRADE_BANDS);
-export type CurriculumGradeBand = z.infer<typeof CurriculumGradeBandSchema>;
-
-export const CURRICULUM_DELIVERY_MODES = [
-  'native_app',
-  'content_pack',
-  'hybrid_companion',
-  'maker_quest',
-] as const;
 export const CurriculumDeliveryModeSchema = z.enum(CURRICULUM_DELIVERY_MODES);
-export type CurriculumDeliveryMode = z.infer<typeof CurriculumDeliveryModeSchema>;
-
-export const CURRICULUM_PACING_MODELS = [
-  'finite_units',
-  'unlimited_skill',
-  'sequential_project',
-] as const;
 export const CurriculumPacingModelSchema = z.enum(CURRICULUM_PACING_MODELS);
-export type CurriculumPacingModel = z.infer<typeof CurriculumPacingModelSchema>;
-
-export const CURRICULUM_WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri'] as const;
 export const CurriculumWeekdaySchema = z.enum(CURRICULUM_WEEKDAYS);
-export type CurriculumWeekday = z.infer<typeof CurriculumWeekdaySchema>;
-
-export const CURRICULUM_VERIFICATION_MODES = [
-  'auto_solver',
-  'voice_narration',
-  'photo_or_voice',
-  'parent_signoff',
-] as const;
 export const CurriculumVerificationModeSchema = z.enum(CURRICULUM_VERIFICATION_MODES);
-export type CurriculumVerificationMode = z.infer<typeof CurriculumVerificationModeSchema>;
 
 export const CatalogCourseTemplateSchema = z.object({
   id: z.string().min(1),

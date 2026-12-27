@@ -72,6 +72,9 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
   const [sharedActivityLoading, setSharedActivityLoading] = useState(true);
   const effectiveChildId = selectedChildId || activeChild?.id;
 
+  const lastActivityLoadedAtRef = React.useRef<number>(0);
+  const hasLoadedActivityRef = React.useRef<boolean>(false);
+
   const loadSharedActivity = useCallback(
     async (showSpinner = false) => {
       if (activeSegment === 'schedule_budgets') return;
@@ -79,10 +82,12 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
         setSharedActivityLoading(false);
         return;
       }
-      if (showSpinner) setSharedActivityLoading(true);
+      if (showSpinner && !hasLoadedActivityRef.current) setSharedActivityLoading(true);
       try {
         const next = await fetchChildActivityLog(effectiveChildId || undefined, { limit: 100 });
         setSharedActivityFeed(next);
+        hasLoadedActivityRef.current = true;
+        lastActivityLoadedAtRef.current = Date.now();
       } catch {
         // Keep last loaded activity feed quietly
       } finally {
@@ -94,21 +99,25 @@ export const ScreenTimeWorkspace: React.FC<ScreenTimeWorkspaceProps> = ({
 
   useEffect(() => {
     if (activeSegment === 'schedule_budgets') return;
-    void loadSharedActivity(true);
+    void loadSharedActivity(!hasLoadedActivityRef.current);
   }, [activeSegment, activityRefreshNonce, loadSharedActivity]);
 
   useEffect(() => {
     if (!connected || activeSegment === 'schedule_budgets') return;
     const onVisChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastActivityLoadedAtRef.current >= 10_000) {
         void loadSharedActivity(false);
       }
     };
+    // WS CHILD_ACTIVITY_UPDATED pushes real-time refreshes; keep a slow 45s safety fallback only
     const timer = window.setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        Date.now() - lastActivityLoadedAtRef.current >= 15_000
+      ) {
         void loadSharedActivity(false);
       }
-    }, 20_000);
+    }, 45_000);
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.clearInterval(timer);

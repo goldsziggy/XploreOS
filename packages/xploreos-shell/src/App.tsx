@@ -57,7 +57,6 @@ export const App: React.FC = () => {
     desktopRootRef,
     wallpaper,
     ageTheme,
-    visualBrightnessFilter,
     handleDesktopPointerDown,
     handleDesktopPointerMove,
     handleDesktopPointerUp,
@@ -184,8 +183,6 @@ export const App: React.FC = () => {
           width: '100vw',
           position: 'relative',
           overflow: 'clip',
-          filter: visualBrightnessFilter,
-          transition: 'filter 140ms ease',
         }}
       >
         <DesktopStage />

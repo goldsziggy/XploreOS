@@ -152,6 +152,8 @@ export class ScreenTimeStore {
         source TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE INDEX IF NOT EXISTS idx_screen_time_grants_profile_day
+        ON screen_time_grants(profile_id, day);
     `);
   }
 
@@ -207,6 +209,7 @@ export class ScreenTimeStore {
     const current = this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides);
     const state = this.memory.get(profileId) ?? { lastPingMs: null, remainderSec: 0 };
     const nowMs = now.getTime();
+    let addedMinutes = false;
     if (visible && !bedtimeActive && !overrides?.freeExploreMode && !current.timeUp && current.remainingMinutes > 0) {
       state.remainderSec += accrueAwakeSeconds(state.lastPingMs, nowMs, false);
       const whole = Math.floor(state.remainderSec / 60);
@@ -214,6 +217,7 @@ export class ScreenTimeStore {
         const cappedWhole = Math.min(whole, current.remainingMinutes);
         if (cappedWhole > 0) {
           this.addUsedMinutes(profileId, localDayKey(now), cappedWhole);
+          addedMinutes = true;
         }
         state.remainderSec = cappedWhole < whole ? 0 : state.remainderSec - whole * 60;
       }
@@ -223,7 +227,7 @@ export class ScreenTimeStore {
       state.remainderSec = 0;
     }
     this.memory.set(profileId, state);
-    return this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides);
+    return addedMinutes ? this.status(profileId, bedtimeStart, bedtimeEnd, now, overrides) : current;
   }
 
   /** Parent master override: unconditionally grant bonus minutes even during bedtime or when clamped. */

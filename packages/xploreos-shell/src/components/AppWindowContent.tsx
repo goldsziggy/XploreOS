@@ -22,7 +22,6 @@ export const AppWindowContent: React.FC = () => {
     mcpLive,
     visualTheme,
     grokbotRefreshNonce,
-    grokbotStreamUpdate,
     aiDisplayName,
     appsFilter,
     setAppsFilter,
@@ -279,7 +278,6 @@ export const AppWindowContent: React.FC = () => {
               refreshNonce={grokbotRefreshNonce}
               focused={focusedWindow === 'grokbot' && !showSpotlight}
               artRefreshNonce={filesRefreshNonce}
-              streamUpdate={grokbotStreamUpdate}
               dictation={dictation}
               onDictationTranscript={deliverDictatedTranscript}
               onBuddyInfoChange={handleBuddyInfoChange}

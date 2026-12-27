@@ -292,7 +292,10 @@ export function defaultSkillChipsFor(
 // 1. SQLite Schema & Safe Migrations
 // ============================================================================
 
+const initializedEducationDbs = new WeakSet<object>();
+
 export function ensureEducationCenterSchema(sqlite: SqlDb): void {
+  if (initializedEducationDbs.has(sqlite)) return;
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS child_education_grades (
       child_id TEXT NOT NULL,
@@ -384,6 +387,7 @@ export function ensureEducationCenterSchema(sqlite: SqlDb): void {
   }
 
   seedStarterOerBlueprints(sqlite);
+  initializedEducationDbs.add(sqlite);
 }
 
 // ============================================================================
@@ -1305,9 +1309,22 @@ export function getKidEducationCenterSnapshot(
   const pendingCountByGrade = new Map<EducationGradeBand, number>();
 
   // 1. Assigned Worksheets + Subject Practice Shelf Worksheets
+  // Project explicit metadata columns (skipping multi-MB scratchwork_json / blueprint_json blobs)
   try {
     const wsRows = sqlite
-      .prepare('SELECT * FROM worksheets WHERE child_id = ? ORDER BY updated_at DESC LIMIT 80')
+      .prepare(
+        `SELECT id, child_id, title, subject, grade_band, skill_tag, source_type,
+                parent_worksheet_id, challenge_mode, page_count, desk_relative_path,
+                reward_coins, status, fields_json, saved_values_json,
+                NULL AS scratchwork_json, word_bank_json, checklist_item_id,
+                saved_library_only, scheduled_for_date, origin,
+                applied_compass_rules_json, oer_attribution, bonus_coins_awarded,
+                created_at, updated_at
+         FROM worksheets
+         WHERE child_id = ?
+         ORDER BY updated_at DESC
+         LIMIT 80`
+      )
       .all(childId) as RawWorksheetForSnapshot[];
 
     for (const row of wsRows) {

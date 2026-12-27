@@ -51,6 +51,8 @@ export class MailWorker {
   private connected = false;
   private lastError: string | null = null;
   private stopped = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private loopActive = false;
 
   constructor(
     private readonly onRawInboundMime: (rawMime: Buffer) => Promise<void>,
@@ -116,6 +118,7 @@ export class MailWorker {
       smtpFrom: parsed.SMTP_FROM ?? parsed.SMTP_USER ?? parsed.IMAP_USER,
     };
 
+    this.stopped = false;
     this.mode = 'live';
     this.smtpTransport = nodemailer.createTransport({
       host: this.config.smtpHost,
@@ -130,8 +133,18 @@ export class MailWorker {
     void this.runImapLoop();
   }
 
+  private scheduleReconnect(): void {
+    if (this.stopped || this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.runImapLoop();
+    }, 30_000);
+    this.reconnectTimer.unref();
+  }
+
   private async runImapLoop(): Promise<void> {
-    if (!this.config || this.stopped) return;
+    if (!this.config || this.stopped || this.loopActive) return;
+    this.loopActive = true;
 
     const client = new ImapFlow({
       host: this.config.imapHost,
@@ -153,8 +166,8 @@ export class MailWorker {
 
     client.on('close', () => {
       this.connected = false;
-      if (!this.stopped) {
-        setTimeout(() => void this.runImapLoop(), 30_000).unref();
+      if (!this.stopped && !this.loopActive) {
+        this.scheduleReconnect();
       }
     });
 
@@ -180,8 +193,19 @@ export class MailWorker {
       this.connected = false;
       this.lastError = err instanceof Error ? err.message : String(err);
       console.warn('[xploreos-mail] IMAP loop disconnected:', this.lastError);
+    } finally {
+      this.connected = false;
+      this.loopActive = false;
+      if (this.imapClient === client) {
+        this.imapClient = null;
+      }
+      try {
+        client.close();
+      } catch {
+        // Ignore close errors on already-closed sockets
+      }
       if (!this.stopped) {
-        setTimeout(() => void this.runImapLoop(), 30_000).unref();
+        this.scheduleReconnect();
       }
     }
   }
@@ -231,6 +255,10 @@ export class MailWorker {
   async stop(): Promise<void> {
     this.stopped = true;
     this.connected = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     if (this.imapClient) {
       await this.imapClient.logout().catch(() => {});
       this.imapClient = null;

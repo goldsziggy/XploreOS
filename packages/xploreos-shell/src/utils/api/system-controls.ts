@@ -12,7 +12,7 @@ export const FALLBACK_DEVICE_CONTROLS: DeviceControlsState = {
   volumePercent: 60,
   muted: false,
   maxVolumePercent: DEFAULT_POLICIES.maxVolumePercent,
-  brightnessPercent: 85,
+  brightnessPercent: 100,
   keyboardBacklightPercent: 40,
   wifiEnabled: true,
   wifiConnected: true,

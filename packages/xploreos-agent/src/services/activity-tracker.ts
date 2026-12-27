@@ -27,6 +27,8 @@ const ONLINE_HEARTBEAT_TTL_MS = 90_000;
 const SWITCH_DEDUP_WINDOW_MS = 30_000;
 const RETENTION_DAYS = 30;
 const MAX_ENTRIES_PER_CHILD = 2000;
+const PRUNE_EVERY_INSERTS = 50;
+const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
 export function ensureActivitySchema(sqlite: SqlDb): void {
   sqlite.exec(`
@@ -173,6 +175,7 @@ export class ActivityTrackerService {
   private readonly nowFn: () => number;
   private readonly liveByChild = new Map<string, InternalLiveState>();
   private readonly backfilledChildren = new Set<string>();
+  private readonly pruneStateByChild = new Map<string, { insertsSincePrune: number; lastPrunedMs: number }>();
 
   constructor(opts: ActivityTrackerOptions) {
     this.sqlite = opts.sqlite;
@@ -394,7 +397,17 @@ export class ActivityTrackerService {
     // Prevent backfill from re-running for a child that now has live events
     this.backfilledChildren.add(input.childId);
 
-    this.pruneChildHistory(input.childId, nowMs);
+    const pruneState = this.pruneStateByChild.get(input.childId);
+    if (
+      !pruneState ||
+      pruneState.insertsSincePrune + 1 >= PRUNE_EVERY_INSERTS ||
+      nowMs - pruneState.lastPrunedMs >= PRUNE_INTERVAL_MS
+    ) {
+      this.pruneChildHistory(input.childId, nowMs);
+      this.pruneStateByChild.set(input.childId, { insertsSincePrune: 0, lastPrunedMs: nowMs });
+    } else {
+      pruneState.insertsSincePrune += 1;
+    }
 
     const entry = ChildActivityLogEntrySchema.parse({
       id,

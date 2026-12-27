@@ -83,10 +83,12 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
     const sessionChildId = ctx.getSessionChildId();
     const piggyBank = ctx.bridge.getPiggyBankStatus();
     const child = getChild(ctx.sqlite, sessionChildId);
-    const allowedSlugsSet = child?.appsRestricted ? new Set(child.allowedAppSlugs) : null;
-    const apps = ctx.bridge
-      .listApps()
-      .filter((app) => app.visible && (!allowedSlugsSet || allowedSlugsSet.has(app.slug)));
+    const allowedSlugs = child?.appsRestricted ? new Set(child.allowedAppSlugs) : null;
+    const apps = child
+      ? ctx.bridge
+          .listApps()
+          .filter((app) => app.visible && (!allowedSlugs || allowedSlugs.has(app.slug)))
+      : [];
     const policies = ctx.bridge.getPolicies();
     const screenTimeStatus = ctx.kidScreenTime();
     const gameProgress = computeAllGameProgress(
@@ -147,14 +149,16 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
         ? pubCfg.displayName
         : COMPASS_DEFAULT_ALIAS);
     const visualTheme = child?.visualTheme ?? DEFAULT_VISUAL_THEME;
+    let checklist: { done: number; total: number } = { done: 0, total: 0 };
     let todayDone = 0;
     let todayTotal = 0;
     try {
-      const check = readTodayChecklistSummary(ctx.sqlite, sessionChildId);
-      todayDone += check.done;
-      todayTotal += check.total;
+      const summary = readTodayChecklistSummary(ctx.sqlite, sessionChildId);
+      checklist = { done: summary.done, total: summary.total };
+      todayDone += summary.done;
+      todayTotal += summary.total;
     } catch {
-      // Ignore if checklist schema not yet populated
+      // Ignore if checklist schema is not yet populated
     }
     try {
       const curr = getToday(ctx.sqlite, sessionChildId);
@@ -183,6 +187,7 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
       todayTotal,
       freeExploreMode: policies.freeExploreMode,
       screenTime: st,
+      checklist,
       grokbot: {
         displayName,
         configured: pubCfg.hasCredentials,

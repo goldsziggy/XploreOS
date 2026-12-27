@@ -285,12 +285,18 @@ install_bluetooth_and_network_configs() {
     systemctl enable --now bluetooth.service 2>/dev/null || true
     systemctl restart bluetooth.service 2>/dev/null || true
   fi
-  # Install loose rp_filter sysctl & firewalld rules for simultaneous Home Wi-Fi + Tailscale :8443 access
+  # Install loose rp_filter & VM tuning sysctls for simultaneous Home Wi-Fi + Tailscale :8443 access and low swap pressure
   if [[ -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-net.conf" ]]; then
     mkdir -p /etc/sysctl.d
     cp -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-net.conf" /etc/sysctl.d/90-xploreos-net.conf
     chmod 0644 /etc/sysctl.d/90-xploreos-net.conf
     sysctl -p /etc/sysctl.d/90-xploreos-net.conf 2>/dev/null || true
+  fi
+  if [[ -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-vm.conf" ]]; then
+    mkdir -p /etc/sysctl.d
+    cp -f "${INSTALL_ROOT}/etc/sysctl.d/90-xploreos-vm.conf" /etc/sysctl.d/90-xploreos-vm.conf
+    chmod 0644 /etc/sysctl.d/90-xploreos-vm.conf
+    sysctl -p /etc/sysctl.d/90-xploreos-vm.conf 2>/dev/null || true
   fi
   if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
     firewall-cmd --permanent --zone=trusted --add-interface=tailscale0 >/dev/null 2>&1 || true

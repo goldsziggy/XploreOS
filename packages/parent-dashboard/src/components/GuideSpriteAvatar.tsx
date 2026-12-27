@@ -49,7 +49,7 @@ export const GuideSpriteAvatar: React.FC<GuideSpriteAvatarProps> = React.memo(({
     ...style,
   };
 
-  if (sheetFailed) {
+  if (sheetFailed || (size <= 32 && animation === 'idle')) {
     return (
       <span
         className={`xplore-sprite-avatar ${className}`.trim()}

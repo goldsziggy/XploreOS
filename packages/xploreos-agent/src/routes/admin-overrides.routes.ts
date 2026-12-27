@@ -41,13 +41,13 @@ export function registerAdminOverridesRoutes(adminServer: FastifyInstance, ctx: 
       };
     });
     const deviceTls = ctx.getDeviceTls();
-    const [telemetrySummary, tailscale, systemTelemetry, windows, grokbotSessionStatus] = await Promise.all([
+    const [telemetrySummary, tailscale, systemTelemetry, grokbotSessionStatus] = await Promise.all([
       ctx.withEconomyChild(focusId, () => ctx.bridge.getTelemetrySummary()),
       ctx.tailscaleService.getStatus(deviceTls.sans ?? []),
       ctx.collectSystemTelemetry(),
-      ctx.swayIpc.listExternalWindows(),
       ctx.grokbotSession.getStatus(),
     ]);
+    const windows = ctx.swayIpc.getCachedWindows();
     const thermal = systemTelemetry.thermal ?? (await ctx.telemetryService.getThermalTelemetry());
     let homeschoolSummary: { done: number; total: number; pendingReview: number } | undefined;
     try {

@@ -2,11 +2,12 @@
 # Sourced by scripts/install-live-mac.sh.
 
 configure_printers_and_restart_greeter() {
-  # Ensure CUPS & driverless IPP Everywhere printing services are enabled and auto-provision any discovered LAN/USB printer
+  # Ensure CUPS socket activation & Avahi mDNS are enabled (cupsd wakes on demand for printing)
   if command -v systemctl >/dev/null 2>&1; then
     systemctl enable --now avahi-daemon.service 2>/dev/null || true
-    systemctl enable --now cups.socket cups.service 2>/dev/null || true
-    systemctl enable --now cups-browsed.service 2>/dev/null || true
+    systemctl disable cups.service cups-browsed.service 2>/dev/null || true
+    systemctl stop cups-browsed.service 2>/dev/null || true
+    systemctl enable --now cups.socket 2>/dev/null || true
   fi
   if command -v lpstat >/dev/null 2>&1 && command -v lpadmin >/dev/null 2>&1 && command -v lpinfo >/dev/null 2>&1; then
     if ! lpstat -a 2>/dev/null | grep -q 'accepting requests'; then

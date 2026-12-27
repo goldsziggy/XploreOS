@@ -201,8 +201,6 @@ export function useShellController() {
     setGrokbotDisplayName,
     grokbotRefreshNonce,
     setGrokbotRefreshNonce,
-    grokbotStreamUpdate,
-    setGrokbotStreamUpdate,
     aiDisplayName,
     appsFilter,
     setAppsFilter,
@@ -1131,12 +1129,10 @@ export function useShellController() {
     deviceControls.batteryStatus === 'full';
   const battLow = deviceControls.batteryPresent && !battCharging && battPct <= 15;
 
-  const visualBrightnessFilter =
-    deviceControls.mode === 'linux'
-      ? undefined
-      : deviceControls.brightnessPercent < 99
-        ? `brightness(${(0.55 + ((Math.max(15, deviceControls.brightnessPercent) - 15) / 85) * 0.45).toFixed(3)})`
-        : undefined;
+  const softwareDimOpacity =
+    deviceControls.mode === 'linux' || deviceControls.brightnessPercent >= 99
+      ? 0
+      : Number((0.45 * (1 - (Math.max(15, deviceControls.brightnessPercent) - 15) / 85)).toFixed(3));
 
 
   const renderCurriculumWindow = (id: CurriculumWindowId) => {
@@ -1323,8 +1319,6 @@ export function useShellController() {
     setGrokbotDisplayName,
     grokbotRefreshNonce,
     setGrokbotRefreshNonce,
-    grokbotStreamUpdate,
-    setGrokbotStreamUpdate,
     aiDisplayName,
     appsFilter,
     setAppsFilter,
@@ -1571,7 +1565,7 @@ export function useShellController() {
     battPct,
     battCharging,
     battLow,
-    visualBrightnessFilter,
+    softwareDimOpacity,
     appsSpawn,
     gamesSpawn,
     grokbotSpawn,

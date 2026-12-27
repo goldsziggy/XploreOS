@@ -26,9 +26,9 @@ import json
 import math
 import os
 import re
-import select
 import signal
 import sys
+import threading
 import time
 from typing import Any
 
@@ -37,6 +37,7 @@ DEFAULT_HWMON_ROOT = "/sys/class/hwmon"
 DEFAULT_PLATFORM_ROOT = "/sys/devices/platform/applesmc.768"
 
 POLL_INTERVAL_S = 2.0
+SMC_REFRESH_INTERVAL_S = 60.0
 COOL_HYSTERESIS_C = 2.0
 FAILSAFE_HIGH_TEMP_C = 90.0
 FAILSAFE_RESUME_TEMP_C = 82.0
@@ -220,17 +221,17 @@ def compute_target_rpm(
     return prev_clamped
 
 
-def read_coretemp_max_c(hwmon_root: str = DEFAULT_HWMON_ROOT) -> float | None:
+def discover_coretemp_inputs(hwmon_root: str = DEFAULT_HWMON_ROOT) -> list[str]:
     """
-    Read the maximum valid Intel on-die coretemp sensor in degrees C.
+    Discover valid Intel on-die coretemp temp*_input sysfs paths once.
 
-    Strictly reads ONLY hwmon devices with name == "coretemp" (Package id /
-    Core sensors). NEVER reads broken -128 C applesmc thermistors.
+    Strictly discovers ONLY hwmon devices with name == "coretemp" (Package id /
+    Core sensors). NEVER touches broken -128 C applesmc thermistors.
     """
     if not os.path.isdir(hwmon_root):
-        return None
+        return []
 
-    readings: list[float] = []
+    paths: list[str] = []
     for hwmon_dir in sorted(glob.glob(os.path.join(hwmon_root, "hwmon*"))):
         if _read_text(os.path.join(hwmon_dir, "name")).lower() != "coretemp":
             continue
@@ -250,12 +251,32 @@ def read_coretemp_max_c(hwmon_root: str = DEFAULT_HWMON_ROOT) -> float | None:
                 or label.startswith("physical")
             ):
                 continue
-            raw = _read_int(os.path.join(hwmon_dir, entry))
-            if raw is None:
-                continue
-            temp_c = raw / 1000.0 if abs(raw) > 200 else float(raw)
-            if 1.0 <= temp_c <= 130.0:
-                readings.append(temp_c)
+            paths.append(os.path.join(hwmon_dir, entry))
+    return paths
+
+
+def read_coretemp_max_c(
+    hwmon_root: str = DEFAULT_HWMON_ROOT,
+    sensor_paths: list[str] | None = None,
+) -> float | None:
+    """
+    Read the maximum valid Intel on-die coretemp sensor in degrees C.
+
+    Strictly reads ONLY hwmon devices with name == "coretemp" (Package id /
+    Core sensors). NEVER reads broken -128 C applesmc thermistors.
+    """
+    paths = sensor_paths if sensor_paths is not None else discover_coretemp_inputs(hwmon_root)
+    if not paths:
+        return None
+
+    readings: list[float] = []
+    for sensor_path in paths:
+        raw = _read_int(sensor_path)
+        if raw is None:
+            continue
+        temp_c = raw / 1000.0 if abs(raw) > 200 else float(raw)
+        if 1.0 <= temp_c <= 130.0:
+            readings.append(temp_c)
 
     if not readings:
         return None
@@ -439,54 +460,17 @@ def main(argv: list[str] | None = None) -> int:
 
     stop_requested = False
     reload_requested = False
-    wakeup_r: int | None = None
-    wakeup_w: int | None = None
-
-    if os.name == "posix" and hasattr(signal, "set_wakeup_fd"):
-        try:
-            wakeup_r, wakeup_w = os.pipe()
-            os.set_blocking(wakeup_r, False)
-            os.set_blocking(wakeup_w, False)
-            signal.set_wakeup_fd(wakeup_w, warn_on_full_buffer=False)
-        except OSError:
-            if wakeup_r is not None:
-                os.close(wakeup_r)
-            if wakeup_w is not None:
-                os.close(wakeup_w)
-            wakeup_r = None
-            wakeup_w = None
-
-    def _sleep_interruptible(seconds: float) -> None:
-        if wakeup_r is not None:
-            deadline = time.monotonic() + seconds
-            while not stop_requested and not reload_requested:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                try:
-                    ready, _, _ = select.select([wakeup_r], [], [], remaining)
-                except InterruptedError:
-                    continue
-                if ready:
-                    try:
-                        os.read(wakeup_r, 64)
-                    except OSError:
-                        pass
-            return
-        deadline = time.monotonic() + seconds
-        while not stop_requested and not reload_requested:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            time.sleep(min(0.25, remaining))
+    wake_event = threading.Event()
 
     def _on_stop(signum: int, _frame: Any) -> None:
         nonlocal stop_requested
         stop_requested = True
+        wake_event.set()
 
     def _on_reload(signum: int, _frame: Any) -> None:
         nonlocal reload_requested
         reload_requested = True
+        wake_event.set()
 
     signal.signal(signal.SIGTERM, _on_stop)
     signal.signal(signal.SIGINT, _on_stop)
@@ -535,10 +519,10 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         # Wait cleanly in case applesmc loads late; avoid tight restart loops
         while not stop_requested:
-            for _ in range(40):
-                if stop_requested:
-                    return 0
-                time.sleep(0.25)
+            wake_event.wait(timeout=10.0)
+            wake_event.clear()
+            if stop_requested:
+                return 0
             fans = discover_applesmc_fans(args.hwmon_root, args.platform_root)
             if fans:
                 break
@@ -551,7 +535,10 @@ def main(argv: list[str] | None = None) -> int:
         f"dry_run={dry_run}"
     )
 
+    coretemp_paths = discover_coretemp_inputs(args.hwmon_root)
     prev_rpms: dict[int, int | None] = {fan.index: None for fan in fans}
+    last_written_mono: dict[int, float] = {fan.index: 0.0 for fan in fans}
+    last_written_wall: dict[int, float] = {fan.index: 0.0 for fan in fans}
     in_failsafe = False
     manual_control_engaged = False
     released = False
@@ -567,7 +554,13 @@ def main(argv: list[str] | None = None) -> int:
                     _log(f"Profile switched: {profile} -> {new_profile}")
                     profile = new_profile
 
-            temp_c = read_coretemp_max_c(args.hwmon_root)
+            if not coretemp_paths:
+                coretemp_paths = discover_coretemp_inputs(args.hwmon_root)
+            temp_c = read_coretemp_max_c(args.hwmon_root, sensor_paths=coretemp_paths)
+            if temp_c is None:
+                # Re-discover once in case hwmon indices changed after suspend/reload
+                coretemp_paths = discover_coretemp_inputs(args.hwmon_root)
+                temp_c = read_coretemp_max_c(args.hwmon_root, sensor_paths=coretemp_paths)
             now_failsafe = is_failsafe_temp(temp_c, in_failsafe=in_failsafe)
 
             if now_failsafe:
@@ -581,6 +574,8 @@ def main(argv: list[str] | None = None) -> int:
                 manual_control_engaged = False
                 for fan in fans:
                     prev_rpms[fan.index] = fan.max_rpm
+                    last_written_mono[fan.index] = 0.0
+                    last_written_wall[fan.index] = 0.0
             else:
                 if in_failsafe:
                     _log(
@@ -592,6 +587,8 @@ def main(argv: list[str] | None = None) -> int:
                         cur = _read_int(fan.input_path)
                         prev_rpms[fan.index] = cur if cur is not None else fan.max_rpm
 
+                now_mono = time.monotonic()
+                now_wall = time.time()
                 for fan in fans:
                     target = compute_target_rpm(
                         temp_c,
@@ -600,17 +597,26 @@ def main(argv: list[str] | None = None) -> int:
                         profile=profile,
                         prev_rpm=prev_rpms[fan.index],
                     )
-                    if manual_control_engaged and prev_rpms[fan.index] == target:
-                        continue
-                    if apply_fan_target(fan, target, dry_run=dry_run):
-                        manual_control_engaged = True
-                        prev_rpms[fan.index] = target
+                    needs_refresh = (
+                        not manual_control_engaged
+                        or prev_rpms[fan.index] != target
+                        or (now_mono - last_written_mono[fan.index]) >= SMC_REFRESH_INTERVAL_S
+                        or abs(now_wall - last_written_wall[fan.index]) >= SMC_REFRESH_INTERVAL_S
+                    )
+                    if needs_refresh:
+                        if apply_fan_target(fan, target, dry_run=dry_run):
+                            manual_control_engaged = True
+                            prev_rpms[fan.index] = target
+                            last_written_mono[fan.index] = now_mono
+                            last_written_wall[fan.index] = now_wall
 
             if run_once:
                 return 0
 
-            # Signal-driven sleep (0.5 Hz idle wakeup instead of 4 Hz polling)
-            _sleep_interruptible(interval_s)
+            # Event-based sleep: zero sub-second wakeups while still handling SIGTERM/SIGHUP immediately
+            if not stop_requested and not reload_requested:
+                wake_event.wait(timeout=interval_s)
+                wake_event.clear()
     except Exception as exc:
         _log(f"FATAL error in control loop: {exc}; releasing fans to hardware SMC auto.")
         release_to_hardware_auto(fans, dry_run=dry_run)
@@ -620,20 +626,6 @@ def main(argv: list[str] | None = None) -> int:
         if not released and not run_once and (manual_control_engaged or not dry_run):
             _log("Shutdown requested: restoring max RPM and hardware SMC automatic mode.")
             release_to_hardware_auto(fans, dry_run=dry_run)
-        if wakeup_w is not None:
-            try:
-                signal.set_wakeup_fd(-1)
-            except (OSError, ValueError):
-                pass
-            try:
-                os.close(wakeup_w)
-            except OSError:
-                pass
-        if wakeup_r is not None:
-            try:
-                os.close(wakeup_r)
-            except OSError:
-                pass
 
     return 0
 

@@ -30,6 +30,29 @@ export function setSpeakImpl(fn) {
 // Per-theme ElevenLabs .ogg low-latency Web Audio SFX cache
 const sfxCache = new Map();
 let sfxAudioCtx = null;
+let sfxIdleTimer = null;
+const SFX_IDLE_SUSPEND_MS = 2500;
+
+export function suspendAudioCtx() {
+  if (sfxIdleTimer) {
+    clearTimeout(sfxIdleTimer);
+    sfxIdleTimer = null;
+  }
+  if (sfxAudioCtx && sfxAudioCtx.state === 'running') {
+    sfxAudioCtx.suspend().catch(() => {});
+  }
+}
+
+function scheduleAudioIdleSuspend() {
+  if (typeof window === 'undefined') return;
+  if (sfxIdleTimer) clearTimeout(sfxIdleTimer);
+  sfxIdleTimer = window.setTimeout(() => {
+    sfxIdleTimer = null;
+    if (sfxAudioCtx && sfxAudioCtx.state === 'running') {
+      sfxAudioCtx.suspend().catch(() => {});
+    }
+  }, SFX_IDLE_SUSPEND_MS);
+}
 
 function ensureAudioCtx() {
   if (typeof window === 'undefined') return null;
@@ -40,6 +63,7 @@ function ensureAudioCtx() {
   if (sfxAudioCtx && sfxAudioCtx.state === 'suspended') {
     sfxAudioCtx.resume().catch(() => {});
   }
+  scheduleAudioIdleSuspend();
   return sfxAudioCtx;
 }
 

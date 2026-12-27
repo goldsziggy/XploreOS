@@ -57,11 +57,14 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
   const [refreshingSnapshot, setRefreshingSnapshot] = useState(false);
   const hasSharedFeed = sharedFeed !== undefined;
 
+  const lastLoadedAtRef = React.useRef<number>(0);
+
   const loadLive = useCallback(async () => {
     if (!connected || hasSharedFeed) return;
     try {
       const next = await fetchChildLiveActivity(childId || undefined);
       setFeed(next);
+      lastLoadedAtRef.current = Date.now();
     } catch {
       // Keep last known live state quietly
     }
@@ -75,15 +78,16 @@ export const LiveChildActivityCard: React.FC<LiveChildActivityCardProps> = ({
   useEffect(() => {
     if (!connected || hasSharedFeed) return;
     const onVisChange = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoadedAtRef.current >= 10_000) {
         void loadLive();
       }
     };
+    // WS CHILD_ACTIVITY_UPDATED triggers refreshNonce; keep a slow 45s safety fallback only
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && Date.now() - lastLoadedAtRef.current >= 15_000) {
         void loadLive();
       }
-    }, 15_000);
+    }, 45_000);
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.clearInterval(timer);

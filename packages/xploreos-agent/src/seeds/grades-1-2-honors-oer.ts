@@ -2211,20 +2211,27 @@ export function seedStarterOerBlueprints(sqlite: SqlDb): number {
       blueprint_json = excluded.blueprint_json
   `);
 
-  for (const rec of HONORS_STARTER_OER_BLUEPRINTS) {
-    stmt.run(
-      rec.id,
-      rec.code,
-      rec.gradeBand,
-      rec.subject,
-      rec.skillTag,
-      rec.title,
-      rec.subtitle,
-      JSON.stringify(rec.standardsCodes),
-      rec.oerAttribution,
-      rec.oerLicense,
-      JSON.stringify(rec.blueprint)
-    );
+  sqlite.exec('SAVEPOINT xplore_seed_oer');
+  try {
+    for (const rec of HONORS_STARTER_OER_BLUEPRINTS) {
+      stmt.run(
+        rec.id,
+        rec.code,
+        rec.gradeBand,
+        rec.subject,
+        rec.skillTag,
+        rec.title,
+        rec.subtitle,
+        JSON.stringify(rec.standardsCodes),
+        rec.oerAttribution,
+        rec.oerLicense,
+        JSON.stringify(rec.blueprint)
+      );
+    }
+    sqlite.exec('RELEASE SAVEPOINT xplore_seed_oer');
+  } catch (err) {
+    sqlite.exec('ROLLBACK TO SAVEPOINT xplore_seed_oer; RELEASE SAVEPOINT xplore_seed_oer');
+    throw err;
   }
   return HONORS_STARTER_OER_BLUEPRINTS.length;
 }

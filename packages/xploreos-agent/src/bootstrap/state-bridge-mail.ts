@@ -339,9 +339,7 @@ export function createMailAndSystemBridgePart(
         .where(inArray(schema.mailMessages.status, ['delivered', 'sent']))
         .get();
 
-      const deskFiles = await deskFs.listFiles();
-      const totalDeskStories = deskFiles.filter((f) => f.extension === '.DOC' && f.folder !== 'Trash').length;
-      const totalDeskArt = deskFiles.filter((f) => f.extension === '.PNG' && f.folder !== 'Trash').length;
+      const { stories: totalDeskStories, art: totalDeskArt } = await deskFs.countDeskFiles();
 
       const recentSessions = db
         .select()

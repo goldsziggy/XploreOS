@@ -25,7 +25,6 @@
   pointer-events: none;
   display: block;
   image-rendering: auto;
-  will-change: transform;
   transform: translate3d(0%, 0%, 0);
 }
 
@@ -57,6 +56,13 @@
 /* Row 5: walk (6 frames @ 10fps = 600ms) */
 .xplore-sprite-avatar--walk .xplore-sprite-avatar-sheet {
   animation: xplore-sprite-row-5 600ms steps(6, end) infinite;
+}
+
+/* Low-spec / reduced-transparency umbrella: stop continuous idle sprite looping so
+   Chromium + i915 never tick 60Hz compositor frames on an idle desktop or profile picker.
+   Interactive talk, cheer, think, walk, and hover-to-wave animations remain active. */
+[data-reduced-transparency='true'] .xplore-sprite-avatar--idle .xplore-sprite-avatar-sheet {
+  animation: none;
 }
 
 /* Hover-to-wave affordance (also triggered when hovering parent button/card) */

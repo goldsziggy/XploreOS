@@ -77,6 +77,7 @@ export const ShellOverlays: React.FC = () => {
     screenTime,
     setScreenTime,
     nightWarmth,
+    softwareDimOpacity,
     showToast,
     stopSpotlightDictation,
     startSpotlightDictation,
@@ -354,7 +355,21 @@ export const ShellOverlays: React.FC = () => {
           }}
         />
       )}
-      {/* Non-Blocking Night Warmth Overlay (zero mix-blend-mode full-screen readback) */}
+      {/* Software Dim Overlay (mock/non-Linux only; zero full-viewport CSS filter) */}
+      {softwareDimOpacity > 0 && (
+        <div
+          data-testid="software-brightness-overlay"
+          aria-hidden="true"
+          style={{
+            position: 'absolute',
+            inset: 0,
+            pointerEvents: 'none',
+            zIndex: 199,
+            background: `rgba(0, 0, 0, ${softwareDimOpacity})`,
+          }}
+        />
+      )}
+      {/* Non-Blocking Night Warmth Overlay (plain alpha — avoids full-viewport mix-blend-mode readback) */}
       {nightWarmth && (
         <div
           data-testid="cozy-warm-light-overlay"
@@ -364,7 +379,7 @@ export const ShellOverlays: React.FC = () => {
             inset: 0,
             pointerEvents: 'none',
             zIndex: 200,
-            background: 'rgba(255, 166, 48, 0.12)',
+            background: 'rgba(245, 158, 11, 0.11)',
           }}
         />
       )}

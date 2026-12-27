@@ -177,6 +177,7 @@ export function ensureLearningSchema(sqlite: SqlDb): void {
       created_at INTEGER NOT NULL,
       decided_at INTEGER
     );
+    CREATE INDEX IF NOT EXISTS idx_verse_recital_profile_created ON verse_recital(profile_id, created_at);
     CREATE TABLE IF NOT EXISTS stage_round (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       profile_id TEXT NOT NULL,
@@ -208,6 +209,7 @@ export function ensureLearningSchema(sqlite: SqlDb): void {
       payload_json TEXT NOT NULL,
       at INTEGER NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS idx_learning_event_profile_slug_at ON learning_event(profile_id, game_slug, at);
     CREATE TABLE IF NOT EXISTS round_seen (
       profile_id TEXT NOT NULL,
       round_id TEXT NOT NULL,

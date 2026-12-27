@@ -560,6 +560,27 @@ export class ChrootedDeskFs {
     return entries;
   }
 
+  /** Lightweight file count for telemetry summaries — avoids reading .DOC/.DECK file contents. */
+  async countDeskFiles(profileId?: string): Promise<{ stories: number; art: number }> {
+    const pid = this.normalizeProfileId(profileId);
+    let stories = 0;
+    let art = 0;
+    for (const folder of WRITABLE_DESK_FOLDERS) {
+      const { dirPath } = this.resolveSafeSubdir(folder, '', pid);
+      const names = await fs.readdir(dirPath).catch(() => []);
+      for (const name of names) {
+        if (name.startsWith('.')) continue;
+        const ext = path.extname(name).toUpperCase();
+        if (ext !== '.DOC' && ext !== '.PNG') continue;
+        const stat = await fs.lstat(path.join(dirPath, name)).catch(() => null);
+        if (!stat || !stat.isFile() || stat.isSymbolicLink()) continue;
+        if (ext === '.DOC') stories += 1;
+        else if (ext === '.PNG') art += 1;
+      }
+    }
+    return { stories, art };
+  }
+
   async getEntryInfo(
     folderInput: string,
     name: string,

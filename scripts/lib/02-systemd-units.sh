@@ -159,9 +159,17 @@ install_and_restart_systemd_units() {
     chmod 0644 /etc/systemd/system/xploreos-firstboot.service
   fi
 
-  # Mask unneeded Fedora appstream metadata refresh (burns 66s CPU & 431 MB RAM on every boot)
+  # Mask unneeded Fedora appstream metadata refresh & cellular ModemManager on Wi-Fi-only kid appliance
   systemctl mask fedora-atomic-desktop-appstream-cache-refresh.service 2>/dev/null || true
   systemctl mask fedora-atomic-desktop-appstream-cache-refresh.timer 2>/dev/null || true
+  systemctl mask --now ModemManager.service 2>/dev/null || true
+
+  # Keep CUPS socket-activated on demand instead of holding idle daemons at boot
+  if systemctl list-unit-files cups.socket >/dev/null 2>&1; then
+    systemctl disable cups.service cups-browsed.service 2>/dev/null || true
+    systemctl stop cups-browsed.service 2>/dev/null || true
+    systemctl enable --now cups.socket 2>/dev/null || true
+  fi
 
   # Configure systemd drop-in for xploreos-agent to run v0.3 live overlay
   mkdir -p /etc/systemd/system/xploreos-agent.service.d
@@ -227,24 +235,27 @@ EOF
     chmod 0644 /etc/systemd/system/xploreos-grokbot-app.service
   fi
 
-  # Install false BD PROCHOT thermal-safety guard & post-sleep fan restart hook
+  # Install false BD PROCHOT thermal-safety boot guard & post-resume recovery service
   if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" ]]; then
     sed \
       -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
       "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-guard.service" \
       > /etc/systemd/system/xploreos-prochot-guard.service
     chmod 0644 /etc/systemd/system/xploreos-prochot-guard.service
-    mkdir -p /etc/systemd/system-sleep
-    cat > /etc/systemd/system-sleep/xploreos-prochot-guard <<EOF
-#!/bin/sh
-if [ "\$1" = "post" ]; then
-  /usr/bin/python3 ${RUNNERS_DIR}/xploreos-prochot-guard.py || true
-  systemctl try-restart xploreos-fand.service mbpfan.service 2>/dev/null || true
-fi
-exit 0
-EOF
-    chmod 0755 /etc/systemd/system-sleep/xploreos-prochot-guard
   fi
+  if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-resume.service" ]]; then
+    sed \
+      -e "s|/usr/libexec/xploreos/|${RUNNERS_DIR}/|g" \
+      "${INSTALL_ROOT}/etc/systemd/system/xploreos-prochot-resume.service" \
+      > /etc/systemd/system/xploreos-prochot-resume.service
+    chmod 0644 /etc/systemd/system/xploreos-prochot-resume.service
+  fi
+  if [[ -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-wifi-suspend.service" ]]; then
+    cp -f "${INSTALL_ROOT}/etc/systemd/system/xploreos-wifi-suspend.service" /etc/systemd/system/xploreos-wifi-suspend.service
+    chmod 0644 /etc/systemd/system/xploreos-wifi-suspend.service
+  fi
+  # Remove legacy ignored /etc/systemd/system-sleep hook (systemd-sleep only reads /usr/lib/systemd/system-sleep)
+  rm -f /etc/systemd/system-sleep/xploreos-prochot-guard
 
   # Restart thermal, Grokbot headless session & xploreos-agent services
   systemctl daemon-reload
@@ -253,6 +264,12 @@ EOF
     # Migrate from old multi-user.target.wants -> early sysinit.target.wants so 3.1 GHz CPU unlocks at t=1.5s
     rm -f /etc/systemd/system/multi-user.target.wants/xploreos-prochot-guard.service
     systemctl enable --now xploreos-prochot-guard.service || true
+  fi
+  if [[ -f /etc/systemd/system/xploreos-prochot-resume.service ]]; then
+    systemctl enable xploreos-prochot-resume.service || true
+  fi
+  if [[ -f /etc/systemd/system/xploreos-wifi-suspend.service ]]; then
+    systemctl enable xploreos-wifi-suspend.service || true
   fi
   if [[ "${USE_XPLOREOS_FAND}" == "1" && -f /etc/systemd/system/xploreos-fand.service ]]; then
     systemctl disable --now mbpfan.service 2>/dev/null || true

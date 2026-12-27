@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,7 @@ const KEYRING_TIMEOUT_MS = 800;
 const V10_SAFE_STORAGE_KEY = crypto.pbkdf2Sync(LINUX_BASIC_TEXT_PASSWORD, SAFE_STORAGE_SALT, 1, 16, 'sha1');
 
 let keyringCache: { key: Buffer | null; cachedAtMs: number; errorMsg?: string } | null = null;
+let keyringRefreshInFlight: Promise<Buffer | null> | null = null;
 
 interface CachedSandSecretsEntry {
   value: SandSecretsAuth | null;
@@ -30,34 +31,53 @@ interface CachedSandSecretsEntry {
 
 const sandSecretsCache = new Map<string, CachedSandSecretsEntry>();
 
-function resolveV11KeyringKey(): Buffer {
-  const now = Date.now();
-  if (keyringCache && now - keyringCache.cachedAtMs < KEYRING_CACHE_TTL_MS) {
-    if (!keyringCache.key) {
-      throw new Error(keyringCache.errorMsg ?? 'Linux keyring secret unavailable (cached)');
-    }
-    return keyringCache.key;
-  }
+export function refreshV11KeyringKeyAsync(): Promise<Buffer | null> {
+  if (process.platform !== 'linux') return Promise.resolve(null);
+  if (keyringRefreshInFlight) return keyringRefreshInFlight;
 
-  try {
-    const password = execFileSync(
+  keyringRefreshInFlight = new Promise<Buffer | null>((resolve) => {
+    execFile(
       'secret-tool',
       ['lookup', 'xdg:schema', 'chrome_libsecret_os_crypt_password_v2', 'application', 'Grok Bot'],
-      { encoding: 'utf8', timeout: KEYRING_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] }
-    ).trimEnd();
-    if (!password) {
-      const errorMsg = 'Linux keyring returned empty Grok Bot Safe Storage secret';
-      keyringCache = { key: null, cachedAtMs: now, errorMsg };
-      throw new Error(errorMsg);
-    }
-    const key = crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
-    keyringCache = { key, cachedAtMs: now };
-    return key;
-  } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : 'secret-tool lookup failed';
-    keyringCache = { key: null, cachedAtMs: now, errorMsg };
-    throw new Error(errorMsg);
+      { encoding: 'utf8', timeout: KEYRING_TIMEOUT_MS },
+      (err, stdout) => {
+        const now = Date.now();
+        keyringRefreshInFlight = null;
+        if (err) {
+          keyringCache = { key: null, cachedAtMs: now, errorMsg: err.message || 'secret-tool lookup failed' };
+          resolve(null);
+          return;
+        }
+        const password = String(stdout ?? '').trimEnd();
+        if (!password) {
+          keyringCache = {
+            key: null,
+            cachedAtMs: now,
+            errorMsg: 'Linux keyring returned empty Grok Bot Safe Storage secret',
+          };
+          resolve(null);
+          return;
+        }
+        const key = crypto.pbkdf2Sync(password, SAFE_STORAGE_SALT, 1, 16, 'sha1');
+        keyringCache = { key, cachedAtMs: now };
+        resolve(key);
+      }
+    );
+  });
+  return keyringRefreshInFlight;
+}
+
+function resolveV11KeyringKey(): Buffer {
+  const now = Date.now();
+  const isFresh = Boolean(keyringCache && now - keyringCache.cachedAtMs < KEYRING_CACHE_TTL_MS);
+  if (!isFresh) {
+    // Non-blocking background refresh so hot HTTP routes never freeze the Node event loop
+    void refreshV11KeyringKeyAsync();
   }
+  if (keyringCache?.key) {
+    return keyringCache.key;
+  }
+  throw new Error(keyringCache?.errorMsg ?? 'Linux keyring secret refresh pending');
 }
 
 export function encryptLinuxSafeStorageV10(plaintext: string): string {

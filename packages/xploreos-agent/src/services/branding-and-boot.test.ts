@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
+import { computeBatteryPollTtlMs } from './system-controls.js';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..', '..');
 
@@ -151,6 +153,30 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     assert.match(prochotUnit, /Before=.*sysinit\.target/);
     assert.doesNotMatch(prochotUnit, /After=multi-user\.target/);
 
+    // Post-sleep BD PROCHOT & fan recovery must run via a real systemd resume unit,
+    // never a dead /etc/systemd/system-sleep hook (which systemd-sleep ignores)
+    const resumeUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-prochot-resume.service'),
+      'utf8'
+    );
+    for (const target of ['suspend.target', 'hibernate.target', 'hybrid-sleep.target', 'suspend-then-hibernate.target']) {
+      assert.match(resumeUnit, new RegExp(`After=.*${target.replace('.', '\\.')}`));
+      assert.match(resumeUnit, new RegExp(`WantedBy=.*${target.replace('.', '\\.')}`));
+    }
+    assert.match(resumeUnit, /ExecStart=\/usr\/bin\/python3 \/usr\/libexec\/xploreos\/xploreos-prochot-guard\.py/);
+    assert.match(resumeUnit, /try-restart xploreos-fand\.service/);
+
+    const containerfile = fs.readFileSync(path.join(REPO_ROOT, 'os/Containerfile'), 'utf8');
+    assert.match(containerfile, /xploreos-prochot-resume\.service/);
+    assert.doesNotMatch(containerfile, /\/etc\/systemd\/system-sleep\/xploreos-prochot-guard/);
+
+    const deployLib = fs.readFileSync(path.join(REPO_ROOT, 'scripts/lib/02-systemd-units.sh'), 'utf8');
+    assert.match(deployLib, /systemctl enable xploreos-prochot-resume\.service/);
+    assert.doesNotMatch(deployLib, /cat\s*>\s*\/etc\/systemd\/system-sleep\/xploreos-prochot-guard/);
+
+    const deployPs1 = fs.readFileSync(path.join(REPO_ROOT, 'scripts/deploy-live-mac.ps1'), 'utf8');
+    assert.match(deployPs1, /xploreos-prochot-resume\.service/);
+
     // xploreos-agent.service must not block loopback :4000 on network-online.target
     const agentUnit = fs.readFileSync(
       path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-agent.service'),
@@ -163,5 +189,94 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     const sentinelIdx = firstboot.indexOf('if [[ -f "${SENTINEL}"');
     const restoreconIdx = firstboot.lastIndexOf('restorecon -RF');
     assert.ok(sentinelIdx > 0 && restoreconIdx > sentinelIdx, 'Expected sentinel fast-path before restorecon');
+  });
+
+  it('uses adaptive BAT0 poll TTLs to avoid ACPI EC storms while keeping low-battery checks fast', () => {
+    assert.equal(
+      computeBatteryPollTtlMs({ acConnected: true, batteryPresent: true, batteryStatus: 'full', batteryPercent: 100 }),
+      120_000
+    );
+    assert.equal(
+      computeBatteryPollTtlMs({ acConnected: true, batteryPresent: true, batteryStatus: 'charging', batteryPercent: 50 }),
+      60_000
+    );
+    assert.equal(
+      computeBatteryPollTtlMs({ acConnected: false, batteryPresent: true, batteryStatus: 'discharging', batteryPercent: 60 }),
+      60_000
+    );
+    assert.equal(
+      computeBatteryPollTtlMs({ acConnected: false, batteryPresent: true, batteryStatus: 'discharging', batteryPercent: 25 }),
+      15_000
+    );
+    assert.equal(
+      computeBatteryPollTtlMs({ acConnected: false, batteryPresent: true, batteryStatus: 'discharging', batteryPercent: 5 }),
+      15_000
+    );
+  });
+
+  it('suspends swaybar HTTP polling on Workspace 1 via Sway IPC framing', () => {
+    const swaybarPath = path.join(REPO_ROOT, 'os/runners/xploreos-swaybar.py');
+    const pyCode = [
+      'import importlib.util, json, socket',
+      `spec = importlib.util.spec_from_file_location('sb', ${JSON.stringify(swaybarPath)})`,
+      'mod = importlib.util.module_from_spec(spec)',
+      'spec.loader.exec_module(mod)',
+      'a, b = socket.socketpair()',
+      'a.sendall(mod.sway_ipc_encode(mod.SWAY_IPC_EVENT_WORKSPACE, \'{"change":"focus","current":{"num":2}}\'))',
+      'frame = mod.sway_ipc_read_frame(b)',
+      'a.close(); b.close()',
+      'print(json.dumps({',
+      '  "ws1_ipc": mod.should_poll_bar(True, 1),',
+      '  "ws2_ipc": mod.should_poll_bar(True, 2),',
+      '  "ws9_ipc": mod.should_poll_bar(True, 9),',
+      '  "ws1_no_ipc": mod.should_poll_bar(False, 1),',
+      '  "frame_type": frame[0] if frame else None,',
+      '  "frame_ws": json.loads(frame[1])["current"]["num"] if frame else None,',
+      '}))',
+    ].join('\n');
+    const pyBin = process.platform === 'win32' ? 'python' : 'python3';
+    const out = spawnSync(pyBin, ['-B', '-c', pyCode], { encoding: 'utf8' });
+    assert.equal(out.status, 0, out.stderr || 'python swaybar IPC test failed');
+    assert.deepEqual(JSON.parse(out.stdout.trim()), {
+      ws1_ipc: false,
+      ws2_ipc: true,
+      ws9_ipc: true,
+      ws1_no_ipc: true,
+      frame_type: 0x80000000,
+      frame_ws: 2,
+    });
+  });
+
+  it('ships Broadcom brcmfmac sleep/resume recovery, VM sysctl tuning, and clean Chromium kiosk flags', () => {
+    const wifiConf = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/NetworkManager/conf.d/90-xploreos-wifi-powersave.conf'),
+      'utf8'
+    );
+    assert.match(wifiConf, /wifi\.powersave\s*=\s*2/);
+    assert.match(wifiConf, /wifi\.scan-rand-mac-address\s*=\s*no/);
+
+    const wifiSuspendUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-wifi-suspend.service'),
+      'utf8'
+    );
+    assert.match(wifiSuspendUnit, /Before=sleep\.target/);
+    assert.match(wifiSuspendUnit, /modprobe -r brcmfmac/);
+
+    const resumeUnit = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/etc/systemd/system/xploreos-prochot-resume.service'),
+      'utf8'
+    );
+    assert.match(resumeUnit, /modprobe brcmfmac/);
+    assert.match(resumeUnit, /try-restart xploreos-fand\.service\r?\n/);
+
+    const vmSysctl = fs.readFileSync(path.join(REPO_ROOT, 'os/etc/sysctl.d/90-xploreos-vm.conf'), 'utf8');
+    assert.match(vmSysctl, /vm\.swappiness\s*=\s*10/);
+    assert.match(vmSysctl, /vm\.vfs_cache_pressure\s*=\s*50/);
+
+    const fallbackSh = fs.readFileSync(
+      path.join(REPO_ROOT, 'os/runners/xploreos-shell-fallback.sh'),
+      'utf8'
+    );
+    assert.match(fallbackSh, /\/usr\/lib64\/chromium-browser\/chromium-browser/);
   });
 });

@@ -752,31 +752,38 @@ export class SystemTelemetryService {
     if (this.cachedStorage && now - this.cachedStorage.checkedAtMs < STORAGE_TTL_MS) {
       return this.cachedStorage.value;
     }
-    if (this.isLinux) {
-      // Prefer zero-fork Node fs.statfs('/var') on Fedora Atomic / ostree before falling back to df
-      for (const mountPoint of ['/var', '/']) {
-        try {
-          const st = await fs.statfs(mountPoint);
-          const totalBytes = Number(st.blocks) * Number(st.bsize);
-          const availBytes = Number(st.bavail) * Number(st.bsize);
-          if (Number.isFinite(totalBytes) && totalBytes > 0) {
-            const usedBytes = Math.max(0, totalBytes - availBytes);
-            const gb = 1024 * 1024 * 1024;
-            const val = { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
-            this.cachedStorage = { value: val, checkedAtMs: now };
-            return val;
-          }
-        } catch {
-          // Try df fallback
+
+    // Prefer native zero-subprocess fs.statfs() first (on Fedora Atomic/ostree, `/var` holds the real SSD)
+    const statTargets =
+      process.platform === 'win32'
+        ? [path.parse(process.cwd()).root || 'C:\\']
+        : this.isLinux
+          ? ['/var', '/']
+          : ['/'];
+    for (const target of statTargets) {
+      try {
+        const st = await fs.statfs(target);
+        const totalBytes = Number(st.blocks) * Number(st.bsize);
+        const availBytes = Number(st.bavail) * Number(st.bsize);
+        if (Number.isFinite(totalBytes) && totalBytes > 0) {
+          const usedBytes = Math.max(0, totalBytes - availBytes);
+          const gb = 1024 * 1024 * 1024;
+          const val = { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
+          this.cachedStorage = { value: val, checkedAtMs: now };
+          return val;
         }
+      } catch {
+        // Try next mount point
       }
+    }
+
+    if (this.isLinux) {
       for (const mountPoint of ['/var', '/']) {
         try {
           const { stdout } = await execFileAsync('df', ['-k', mountPoint], { timeout: 2000 });
           const lines = stdout.trim().split(/\r?\n/);
           if (lines.length >= 2) {
             const cols = lines[lines.length - 1].trim().split(/\s+/);
-            // Filesystem 1K-blocks Used Available Use% Mounted
             const totalKb = Number(cols[1]);
             const usedKb = Number(cols[2]);
             if (Number.isFinite(totalKb) && totalKb > 0 && Number.isFinite(usedKb)) {
@@ -792,22 +799,6 @@ export class SystemTelemetryService {
           // Try next mount point
         }
       }
-    }
-
-    try {
-      const target = process.platform === 'win32' ? path.parse(process.cwd()).root || 'C:\\' : '/';
-      const st = await fs.statfs(target);
-      const totalBytes = Number(st.blocks) * Number(st.bsize);
-      const availBytes = Number(st.bavail) * Number(st.bsize);
-      if (Number.isFinite(totalBytes) && totalBytes > 0) {
-        const usedBytes = Math.max(0, totalBytes - availBytes);
-        const gb = 1024 * 1024 * 1024;
-        const val = { usedGb: round1(usedBytes / gb), totalGb: round1(totalBytes / gb) };
-        this.cachedStorage = { value: val, checkedAtMs: now };
-        return val;
-      }
-    } catch {
-      // Fallback for restricted sandbox
     }
     return { usedGb: 42.5, totalGb: 256 };
   }

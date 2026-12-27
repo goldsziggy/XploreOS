@@ -190,31 +190,37 @@ function ensureCanvas(el) {
   return canvas;
 }
 
+let stagePaused = false;
+
 function drawStage(el, now) {
   const guide = el._guide;
   if (!guide) return;
   const canvas = ensureCanvas(el);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  ctx.imageSmoothingEnabled = true;
   const anim = el.dataset.anim || 'idle';
+  const flip = el.dataset.flip === '1' ? '1' : '0';
   const visual = resolveGuideVisual(guide.pack, guide.atlas, guide.sheetOk, anim);
+  let index = 0;
+  if (visual.mode === 'sheet' && guide.sheetImage && visual.frames.length > 1 && !reducedMotion()) {
+    const frameMs = 1000 / Math.max(1, visual.fps || 8);
+    const elapsed = Math.max(0, now - (el._started || now));
+    index = Math.floor(elapsed / frameMs);
+    index = visual.loop === false ? Math.min(visual.frames.length - 1, index) : index % visual.frames.length;
+  }
+  const renderKey = `${visual.mode}:${anim}:${index}:${flip}:${canvas.width}x${canvas.height}`;
+  if (el._lastRenderKey === renderKey) return;
+  el._lastRenderKey = renderKey;
+
+  ctx.imageSmoothingEnabled = true;
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   ctx.save();
-  if (el.dataset.flip === '1') {
+  if (flip === '1') {
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
   }
   if (visual.mode === 'sheet' && guide.sheetImage) {
-    const frames = visual.frames;
-    const frameMs = 1000 / Math.max(1, visual.fps || 8);
-    let index = 0;
-    if (!reducedMotion() && frames.length > 1) {
-      const elapsed = Math.max(0, now - (el._started || now));
-      index = Math.floor(elapsed / frameMs);
-      index = visual.loop === false ? Math.min(frames.length - 1, index) : index % frames.length;
-    }
-    const frame = frames[index];
+    const frame = visual.frames[index];
     const scale = Math.min(canvas.width / frame.w, canvas.height / frame.h);
     const dw = frame.w * scale;
     const dh = frame.h * scale;
@@ -240,9 +246,21 @@ function drawStage(el, now) {
   ctx.restore();
 }
 
+function stopStageLoop() {
+  if (!stageLoop) return;
+  cancelAnimationFrame(stageLoop);
+  stageLoop = 0;
+}
+
 function startStageLoop() {
-  if (stageLoop) return;
+  if (stageLoop || stagePaused || (typeof document !== 'undefined' && document.hidden) || stages.size === 0) {
+    return;
+  }
   const tick = (now) => {
+    if (stagePaused || (typeof document !== 'undefined' && document.hidden)) {
+      stageLoop = 0;
+      return;
+    }
     stageLoop = requestAnimationFrame(tick);
     for (const el of stages) {
       if (!el.isConnected) {
@@ -252,11 +270,30 @@ function startStageLoop() {
       drawStage(el, now);
     }
     if (stages.size === 0) {
-      cancelAnimationFrame(stageLoop);
-      stageLoop = 0;
+      stopStageLoop();
     }
   };
   stageLoop = requestAnimationFrame(tick);
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('xploreos:pause', (ev) => {
+    stagePaused = Boolean(ev?.detail?.paused);
+    if (stagePaused) {
+      stopStageLoop();
+    } else if (stages.size > 0) {
+      startStageLoop();
+    }
+  });
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopStageLoop();
+    } else if (!stagePaused && stages.size > 0) {
+      startStageLoop();
+    }
+  });
 }
 
 export function bindGuideStages(root) {

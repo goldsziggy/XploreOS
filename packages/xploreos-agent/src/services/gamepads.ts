@@ -261,21 +261,18 @@ export class GamepadService {
 
     if (bluetoothAvailable && bluetoothPowered) {
       const devRes = await this.runBluetoothctl(['devices'], 3500);
-      const allDevs = devRes.ok ? parseBluetoothctlDevices(devRes.stdout) : [];
-      for (const d of allDevs) {
-        const infoRes = await this.runBluetoothctl(['info', d.mac], 2500);
-        const info = infoRes.ok
-          ? parseBluetoothctlInfo(d.mac, infoRes.stdout)
-          : {
-              mac: d.mac,
-              name: d.name,
-              paired: false,
-              trusted: false,
-              connected: false,
-              icon: null,
-              modalias: null,
-              batteryPercent: null,
-            };
+      const allDevs = (devRes.ok ? parseBluetoothctlDevices(devRes.stdout) : []).slice(0, 12);
+      const infoResults: Array<ReturnType<typeof parseBluetoothctlInfo>> = [];
+      for (let i = 0; i < allDevs.length; i += 3) {
+        const chunk = await Promise.all(
+          allDevs.slice(i, i + 3).map(async (d) => {
+            const r = await this.runBluetoothctl(['info', d.mac], 2500);
+            return r.ok ? parseBluetoothctlInfo(d.mac, r.stdout) : { mac: d.mac, name: d.name, paired: false, trusted: false, connected: false, icon: null, modalias: null, batteryPercent: null };
+          })
+        );
+        infoResults.push(...chunk);
+      }
+      for (const info of infoResults) {
 
         if (!isLikelyGamepadDevice(info.name, info.icon, info.modalias)) continue;
         const { vendor, modeHint } = classifyGamepadVendor(info.name);
