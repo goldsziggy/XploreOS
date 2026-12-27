@@ -166,6 +166,8 @@ export interface UpdateSkillPackPatch {
   customFamilyRules?: string[];
   displayAlias?: string;
   botName?: string;
+  /** 'background' persists locally & returns immediately (<10ms) while remote GrokBot sync runs async. */
+  syncMode?: 'blocking' | 'background';
 }
 
 // ============================================================================
@@ -1448,12 +1450,15 @@ export class GrokbotSkillInjector {
     };
   }
 
+  private remoteSyncSeq = 0;
+
   async updateSkillPack(
     patch: UpdateSkillPackPatch
   ): Promise<{
     ok: true;
     config: CompassAiConfig;
     manifest: SkillPackManifest;
+    remoteSyncPending?: boolean;
     nativeSkillsSynced?: string[];
     nativeSkillsError?: string | null;
   }> {
@@ -1472,12 +1477,15 @@ export class GrokbotSkillInjector {
       injectedAt: current.activeBotId ? new Date().toISOString() : current.injectedAt,
     });
 
-    if (this.grokbotBridge && patch.displayAlias?.trim()) {
-      await this.grokbotBridge.updateConfig({ displayName: nextConfig.displayAlias }).catch(() => {});
+    if (nextConfig.activeBotId) {
+      this.writeInjectedWorkspaceFiles(nextConfig.activeBotId, nextConfig, manifestRaw);
     }
 
-    let nativeSync: NativeSkillSyncResult | null = null;
-    if (nextConfig.activeBotId) {
+    const runRemoteSync = async (): Promise<NativeSkillSyncResult | null> => {
+      if (this.grokbotBridge && patch.displayAlias?.trim()) {
+        await this.grokbotBridge.updateConfig({ displayName: nextConfig.displayAlias }).catch(() => {});
+      }
+      if (!nextConfig.activeBotId) return null;
       const compiledInstructions = this.buildBotInstructions(nextConfig);
       if (this.grokbotBridge) {
         await this.grokbotBridge
@@ -1488,9 +1496,42 @@ export class GrokbotSkillInjector {
           .updateBot(nextConfig.activeBotId, { description: compiledInstructions })
           .catch(() => {});
       }
-      this.writeInjectedWorkspaceFiles(nextConfig.activeBotId, nextConfig, manifestRaw);
-      nativeSync = await this.syncNativeSkillsToGrokbot(nextConfig.activeBotId, nextConfig, manifestRaw);
+      return await this.syncNativeSkillsToGrokbot(nextConfig.activeBotId, nextConfig, manifestRaw);
+    };
+
+    if (patch.syncMode === 'background') {
+      const seq = ++this.remoteSyncSeq;
+      void (async () => {
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        try {
+          if (seq !== this.remoteSyncSeq) return;
+          const timeout = new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), 8_000);
+            timer.unref?.();
+          });
+          await Promise.race([runRemoteSync(), timeout]);
+        } catch {
+          // Best-effort remote sync; local SQLite + workspace files are already updated
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      })();
+      return {
+        ok: true,
+        config: nextConfig,
+        manifest: this.loadManifest(true),
+        remoteSyncPending: Boolean(nextConfig.activeBotId),
+      };
     }
+
+    let blockingTimer: ReturnType<typeof setTimeout> | null = null;
+    const syncTimeout = new Promise<NativeSkillSyncResult | null>((resolve) => {
+      blockingTimer = setTimeout(() => resolve(null), 8_000);
+      blockingTimer.unref?.();
+    });
+    const nativeSync = await Promise.race([runRemoteSync(), syncTimeout]).finally(() => {
+      if (blockingTimer) clearTimeout(blockingTimer);
+    });
 
     return {
       ok: true,

@@ -380,7 +380,28 @@ export async function getGlyphkinUpdateStatus(
   };
 }
 
+const pullInFlightByAppsRoot = new Map<string, Promise<GlyphkinPullResult>>();
+
 export async function pullLatestGlyphkin(
+  config: AgentConfig,
+  bridge: Pick<XploreOsStateBridge, 'upsertWebApp' | 'broadcastShellEvent'>,
+  opts: GlyphkinUpdaterOptions = {}
+): Promise<GlyphkinPullResult> {
+  const lockKey = path.resolve(config.appsRoot);
+  const existing = pullInFlightByAppsRoot.get(lockKey);
+  if (existing) {
+    return existing;
+  }
+  const run = pullLatestGlyphkinImpl(config, bridge, opts).finally(() => {
+    if (pullInFlightByAppsRoot.get(lockKey) === run) {
+      pullInFlightByAppsRoot.delete(lockKey);
+    }
+  });
+  pullInFlightByAppsRoot.set(lockKey, run);
+  return run;
+}
+
+async function pullLatestGlyphkinImpl(
   config: AgentConfig,
   bridge: Pick<XploreOsStateBridge, 'upsertWebApp' | 'broadcastShellEvent'>,
   opts: GlyphkinUpdaterOptions = {}

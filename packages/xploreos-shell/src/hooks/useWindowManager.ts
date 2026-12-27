@@ -168,6 +168,7 @@ export function useWindowManager({
     };
     const slidesSpawn = spawnCentered(880, 610, 10);
     const sketchSpawn = spawnCentered(900, 640, 10);
+    const classroomSpawn = spawnCentered(980, 650, 10);
     const clockSpawn = spawnCentered(440, 520, 26);
     const educationCenterSafeLeft = Math.max(296, safeLeftMin);
     const educationCenterW = Math.min(960, Math.max(560, vpW - 312 - 16));
@@ -241,6 +242,7 @@ export function useWindowManager({
       writerSpawn,
       slidesSpawn,
       sketchSpawn,
+      classroomSpawn,
       clockSpawn,
       educationCenterSpawn,
       previewSpawn,

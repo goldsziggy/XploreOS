@@ -36,6 +36,7 @@ import {
 } from './GrokbotOnboardingWizard';
 import type { ToastSender } from './PiggyBankCard';
 import { SkillPackManager } from './SkillPackManager';
+import { TeacherVoiceSettingsCard } from './TeacherVoiceSettingsCard';
 
 export interface AskCompassWorkspaceProps {
   activeSegment: AskCompassSegment;
@@ -81,6 +82,11 @@ const QUICK_SKILL_ROWS: ReadonlyArray<{
     title: 'Parent Ops & Scheduling',
     subtitle: 'Stages 41-week schedule diffs for parent approval',
   },
+  {
+    id: '09-homeschool-classroom-teacher',
+    title: 'Homeschool Teacher Mode',
+    subtitle: '5-act interactive chalkboard classes, whispers & mastery log',
+  },
 ];
 
 export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
@@ -95,7 +101,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
   onGrokbotSessionUpdated,
   onOpenGrokbotAuthModal,
   onOpenTerminalInMac,
-  onBack,
+  onBack: _onBack,
   onRefresh,
   onToast,
 }) => {
@@ -115,6 +121,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
   const [killBusy, setKillBusy] = useState(false);
   const [guardrailBusy, setGuardrailBusy] = useState<string | null>(null);
   const [skillBusyId, setSkillBusyId] = useState<string | null>(null);
+  const [skillFeedback, setSkillFeedback] = useState<Record<string, { state: 'saving' | 'saved' | 'error'; text: string }>>({});
   const [enabledModules, setEnabledModules] = useState<string[]>(
     aiConfig?.enabledSkillModules?.length
       ? aiConfig.enabledSkillModules
@@ -177,8 +184,9 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
 
   const handleToggleSkillModule = async (moduleId: string, label: string) => {
     if (moduleId === '00-core-identity-and-rails') return;
-    const isCurrentlyOn = enabledModules.includes(moduleId);
-    const nextSet = new Set(enabledModules);
+    const prevModules = enabledModules;
+    const isCurrentlyOn = prevModules.includes(moduleId);
+    const nextSet = new Set(prevModules);
     if (isCurrentlyOn) nextSet.delete(moduleId);
     else nextSet.add(moduleId);
     nextSet.add('00-core-identity-and-rails');
@@ -186,16 +194,29 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
 
     setSkillBusyId(moduleId);
     setEnabledModules(nextModules);
+    setSkillFeedback((prev) => ({ ...prev, [moduleId]: { state: 'saving', text: 'Saving…' } }));
     try {
       const res = await patchCompassSkillPack({
         enabledSkillModules: nextModules,
-        reinject: true,
+        syncMode: 'background',
       });
       setEnabledModules(res.config.enabledSkillModules);
-      await onRefresh();
-      onToast('info', `${label} ${isCurrentlyOn ? 'turned off' : 'activated'}.`);
+      setSkillFeedback((prev) => ({
+        ...prev,
+        [moduleId]: { state: 'saved', text: isCurrentlyOn ? 'Saved · OFF' : 'Saved · ON' },
+      }));
+      window.setTimeout(() => {
+        setSkillFeedback((prev) => {
+          const copy = { ...prev };
+          if (copy[moduleId]?.state === 'saved') delete copy[moduleId];
+          return copy;
+        });
+      }, 3500);
+      void onRefresh();
+      onToast('success', `${label} ${isCurrentlyOn ? 'turned OFF' : 'enabled'} and saved.`);
     } catch (err) {
-      setEnabledModules(enabledModules);
+      setEnabledModules(prevModules);
+      setSkillFeedback((prev) => ({ ...prev, [moduleId]: { state: 'error', text: 'Failed' } }));
       onToast('error', err instanceof Error ? err.message : `Failed to update ${label}`);
     } finally {
       setSkillBusyId(null);
@@ -278,7 +299,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
               onOnboardingSkipChanged?.(true);
               setWizardOpen(false);
               setWizardAutoDismissed(true);
-              onBack();
+              onToast('info', 'Offline mode active — Teacher Voice, Guardrails & Skill Packs ready below.');
             }}
             onComplete={() => {
               onOnboardingSkipChanged?.(false);
@@ -290,6 +311,11 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
             onToast={onToast}
           />
         </div>
+      )}
+
+      {/* Always keep Teacher Voice accessible even while GrokBot desktop setup wizard is shown */}
+      {showWizard && activeSegment === 'safety_skills' && (
+        <TeacherVoiceSettingsCard connected={connected} onToast={onToast} />
       )}
 
       {/* Segment: Safety & Skills (Mock 32 Left) */}
@@ -405,6 +431,9 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
             </div>
           </section>
 
+          {/* Teacher Voice · Grok Voice TTS Controls (prominently above Modular Skill Packs) */}
+          <TeacherVoiceSettingsCard connected={connected} onToast={onToast} />
+
           {/* MODULAR SKILL PACKS Card */}
           <section
             className="gw-v09-section"
@@ -416,6 +445,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
               {QUICK_SKILL_ROWS.map((row) => {
                 const isOn = row.locked || enabledModules.includes(row.id);
                 const busy = skillBusyId === row.id;
+                const fb = skillFeedback[row.id];
                 return (
                   <div
                     key={row.id}
@@ -434,7 +464,18 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
                       )}
                     </div>
                     <div className="gw-v09-list-copy">
-                      <div className="gw-v09-list-title">{row.title}</div>
+                      <div className="gw-v09-list-title" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span>{row.title}</span>
+                        {fb && (
+                          <span
+                            data-testid={`compass-skill-feedback-${row.id}`}
+                            className={`pill-badge ${fb.state === 'saved' ? 'pill-emerald' : fb.state === 'error' ? 'pill-rose' : 'pill-blue'}`}
+                            style={{ fontSize: '0.66rem', padding: '1px 7px' }}
+                          >
+                            {fb.text}
+                          </span>
+                        )}
+                      </div>
                       <div className="gw-v09-list-sub">
                         <span className={`gw-v09-status-dot-label ${isOn ? 'is-ok' : ''}`}>
                           <span className="gw-v09-dot" />
@@ -469,7 +510,7 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
           {/* Collapsible Full Skill Pack Manager & Custom Family Rules */}
           <details className="emub-advanced-details" data-testid="compass-skillpack-full-details">
             <summary className="emub-advanced-summary">
-              <span>All 6 Skill Pack Modules, Family Rules &amp; Socratic Test</span>
+              <span>All Skill Pack Modules, Family Rules &amp; Socratic Test</span>
               <span className="emub-advanced-hint">
                 Inspect markdown instructions, add family rules, or run the spoiler trap test
               </span>

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import type { ActivePlaySession } from '@xploreos/shared';
 
 const KEYBOARD_MASH_SUBSTRINGS = [
@@ -297,17 +298,21 @@ export class EarnedPlayEngine {
     };
   }
 
-  speakOfflineTts(text: string): void {
+  speakOfflineTts(text: string): boolean {
     const trimmed = text.trim().slice(0, 500);
-    if (!trimmed) return;
+    if (!trimmed) return false;
     if (process.platform === 'linux') {
+      if (!existsSync('/usr/bin/piper-tts-say')) {
+        return false;
+      }
       execFile('/usr/bin/piper-tts-say', [trimmed], (err) => {
         if (err) {
-          console.warn('[xploreos-tts] piper-tts-say unavailable:', err.message);
+          console.warn('[xploreos-tts] piper-tts-say failed:', err.message);
         }
       });
-    } else {
-      console.log(`[xploreos-tts] (dev) "${trimmed}"`);
+      return true;
     }
+    console.log(`[xploreos-tts] (dev) "${trimmed}"`);
+    return false;
   }
 }

@@ -59,8 +59,8 @@ function encodeUint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function isLongRunningEndpoint(url: string): boolean {
-  return /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|education-center\/practice|mcp\/|curriculum\/|grokbot\/)/i.test(
+export function isLongRunningEndpoint(url: string): boolean {
+  return /\/(worksheets\/(generate|ingest)|worksheets\/[^/?]+\/(refine|generate-followup|clone)|education-center\/practice|mcp\/|curriculum\/|grokbot\/|apps\/[^/?]+\/pull-latest|emubrowser\/(catalog|install))/i.test(
     url
   );
 }
@@ -84,7 +84,15 @@ export function createHttpWsTransport(options: HttpWsTransportOptions = {}): Xpl
   const request = async <T = unknown>(path: string, opts: TransportRequestOptions = {}): Promise<T> => {
     const headers = new Headers(opts.headers);
     if (opts.profileId) headers.set('x-xplore-profile', opts.profileId);
-    if (opts.token) headers.set('x-admin-token', opts.token);
+    if (opts.token) {
+      headers.set('x-admin-token', opts.token);
+      if (/^\/api\/(?:kid\/)?parent\b/i.test(path)) {
+        headers.set('x-parent-token', opts.token);
+      }
+      if (!headers.has('authorization')) {
+        headers.set('authorization', `Bearer ${opts.token}`);
+      }
+    }
     const res = await transportFetch(path, {
       method: opts.method ?? 'GET',
       headers,

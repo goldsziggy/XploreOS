@@ -5,6 +5,7 @@ export * from './api/desk';
 export * from './api/economy';
 export * from './api/mail';
 export * from './api/compass';
+export * from './api/classroom';
 export * from './api/games';
 export * from './api/worksheets';
 export * from './api/parent-bridge';

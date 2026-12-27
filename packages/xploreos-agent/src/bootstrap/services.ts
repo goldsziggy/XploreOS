@@ -362,7 +362,8 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     recordLog: recordSystemLog,
   });
 
-  const { worksheetService, curriculumMcp, compassSkillInjector } = initAiAndEducationServices({
+  const { worksheetService, curriculumMcp, compassSkillInjector, grokVoiceTts, classroomService } =
+    initAiAndEducationServices({
     config,
     sqlite,
     db,
@@ -476,6 +477,8 @@ export async function createAgentContext(): Promise<AgentRouteContext> {
     worksheetService,
     curriculumMcp,
     compassSkillInjector,
+    grokVoiceTts,
+    classroomService,
     systemControls,
     dictationService,
     wsClients,

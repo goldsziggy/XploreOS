@@ -75,6 +75,15 @@
       "plane": "mcp:kid_tutor",
       "locked": false,
       "defaultEnabled": true
+    },
+    {
+      "id": "09-homeschool-classroom-teacher",
+      "filename": "09-homeschool-classroom-teacher.md",
+      "title": "Homeschool Classroom Teacher Mode",
+      "summary": "Leads structured 5-act interactive homeschool classes (Warm-Up -> Chalkboard Mini-Lesson -> We Do -> You Do -> Feynman Exit Ticket) with interactive manipulatives, Grok Voice pacing, spaced-repetition mastery, and silent parent whispers.",
+      "plane": "mcp:kid_tutor",
+      "locked": false,
+      "defaultEnabled": true
     }
   ]
 }

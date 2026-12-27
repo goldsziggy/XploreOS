@@ -607,7 +607,24 @@
   cursor: pointer;
   text-align: left;
   color: var(--xplore-text-primary);
+  contain: layout paint style;
+  content-visibility: auto;
+  contain-intrinsic-size: 134px 256px;
   transition: transform 110ms ease, border-color 110ms ease;
+}
+
+.xgl-shelf-more-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 2px;
+}
+
+.xgl-lazy-sentinel {
+  width: 100%;
+  height: 1px;
+  pointer-events: none;
 }
 
 [data-visual-theme='toybox'] .xgl-poster-card {

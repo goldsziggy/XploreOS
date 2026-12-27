@@ -9,9 +9,24 @@ import { uiSfx } from '../utils/sound-fx';
 
 /**
  * Compact version chip + 1-click "Get Latest" trigger mounted inside Glyphkin's
- * 3D Open Box header. Pulls directly when running in Web Demo or parent-unlocked
- * sessions; on PIN-locked live hardware, safely guides the user to Parent Mode.
+ * 3D Open Box header. Uses the dedicated first-party kid-safe endpoint
+ * (`POST /api/kid/apps/glyphkin/pull-latest`, strictly pinned to goldsziggy/glyphkin)
+ * so kids and parents can update Glyphkin cleanly without hitting a Parent PIN 401.
  */
+function parseUpdaterError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : '';
+  const match = raw.match(/\{[\s\S]*\}$/);
+  if (match) {
+    try {
+      const parsed = JSON.parse(match[0]) as { error?: string; message?: string };
+      if (parsed.error || parsed.message) return parsed.error || parsed.message || 'Update failed';
+    } catch {
+      // fall through
+    }
+  }
+  return raw || 'Could not pull latest Glyphkin';
+}
+
 export const GlyphkinOpenBoxUpdater: React.FC = () => {
   const [status, setStatus] = useState<GlyphkinUpdateStatus | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -37,26 +52,24 @@ export const GlyphkinOpenBoxUpdater: React.FC = () => {
     setNote(null);
     const transport = getActiveTransport();
     try {
-      const endpoint = transport.capabilities.isWebDemo
-        ? '/api/admin/apps/glyphkin/pull-latest'
-        : '/api/kid/parent/apps/glyphkin/pull-latest';
-      const res = await transport.request<GlyphkinPullResult>(endpoint, {
+      const res = await transport.request<GlyphkinPullResult>('/api/kid/apps/glyphkin/pull-latest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ source: 'auto' }),
       });
       if (res.ok) {
         uiSfx.coinMintFanfare();
-        setNote(res.installed?.commit ? `Synced ${res.installed.tag} (${res.installed.commit})` : 'Latest synced!');
+        const tag = res.installed?.tag || 'latest';
+        setNote(res.installed?.commit ? `Synced ${tag} (${res.installed.commit})` : `Synced ${tag}!`);
         const refreshed = await transport
           .request<GlyphkinUpdateStatus>('/api/kid/apps/glyphkin/version')
           .catch(() => null);
         if (refreshed) setStatus(refreshed);
       } else {
-        setNote(res.error || 'Open Parent Mode → Games to update');
+        setNote(res.error || res.message || 'Update unavailable right now');
       }
-    } catch {
-      setNote('Unlock Parent Mode → Games to update');
+    } catch (err) {
+      setNote(parseUpdaterError(err));
     } finally {
       setPulling(false);
     }
@@ -77,7 +90,7 @@ export const GlyphkinOpenBoxUpdater: React.FC = () => {
         onMouseEnter={() => uiSfx.hoverPop()}
         onClick={() => void handleGetLatest()}
       >
-        {pulling ? <RefreshCw size={13} /> : <Download size={13} />}
+        {pulling ? <RefreshCw size={13} className="spin" /> : <Download size={13} />}
         <span>{pulling ? 'Updating…' : note ?? `Get Latest (${versionLabel})`}</span>
       </button>
     </div>

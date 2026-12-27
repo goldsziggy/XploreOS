@@ -38,6 +38,7 @@ import {
   worksheetPageImageUrl,
 } from '../utils/worksheets-api';
 import { KidSelfPracticeFeedCard } from './KidSelfPracticeFeedCard';
+import { ClassroomLiveCoachCard } from './ClassroomLiveCoachCard';
 import type { ToastSender } from './PiggyBankCard';
 
 interface HomeschoolWorkRow {
@@ -1137,6 +1138,14 @@ export const TodayGuidedDeck: React.FC<TodayGuidedDeckProps> = ({
           <span>Add to Today</span>
         </button>
       </article>
+
+      {/* Compass Classroom Live Co-Teacher, Whisper & Homeroom Brief */}
+      <ClassroomLiveCoachCard
+        profileId={profileId}
+        childName={childName}
+        connected={connected}
+        onToast={onToast}
+      />
     </div>
   );
 };

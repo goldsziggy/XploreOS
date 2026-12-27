@@ -195,6 +195,17 @@ export const DEMO_SKILL_PACK_MANIFEST: SkillPackManifest = {
       enabled: true,
       markdown: '# 05 · Parent Ops & Adaptive Worksheets (Plane B)\n\n- Stage auditable ScheduleMutationDiff previews before applying.',
     },
+    {
+      id: '09-homeschool-classroom-teacher',
+      filename: '09-homeschool-classroom-teacher.md',
+      title: 'Homeschool Classroom Teacher Mode',
+      summary: 'Leads 5-act interactive chalkboard lessons (Warm-Up -> Teach -> We Do -> You Do -> Feynman Exit Ticket) with Grok Voice and silent parent whispers.',
+      plane: 'mcp:kid_tutor',
+      locked: false,
+      defaultEnabled: true,
+      enabled: true,
+      markdown: '# 09 · Homeschool Classroom Teacher Mode\n\n- Speak in <= 28-word beats and never spoil answers.',
+    },
   ],
 };
 

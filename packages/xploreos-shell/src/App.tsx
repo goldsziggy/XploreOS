@@ -18,6 +18,7 @@ import { setFirstParentPin, unlockParent } from './utils/api';
 export {
   preloadFinder,
   preloadEducationCenter,
+  preloadClassroom,
   preloadWriter,
   preloadSlideStudio,
   preloadPreview,

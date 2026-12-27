@@ -202,6 +202,7 @@ export const DesktopStage: React.FC = () => {
         onLaunchAssignment={handleLaunchAssignment}
         onLaunchItem={handleLaunchChecklistItem}
         onCurriculumChange={handleCurriculumChange}
+        onOpenClassroom={() => openOrFocus('classroom')}
         onOpenEducationCenter={() => handleOpenEducationCenter({ refresh: true })}
       />
 

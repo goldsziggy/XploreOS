@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   GATEWAY_SEGMENT_CONFIG,
   MAX_GATEWAY_SEGMENTS_PER_TILE,
@@ -281,40 +281,83 @@ export function useParentModeController(token: string, onClose: () => void, onCh
     }
   };
 
+  const [skillFeedbackById, setSkillFeedbackById] = useState<
+    Record<string, { state: 'saving' | 'saved' | 'error'; label: string }>
+  >({});
+  const skillFeedbackTimersRef = useRef<Record<string, number>>({});
+
+  const flashSkillFeedback = (
+    moduleId: string,
+    next: { state: 'saving' | 'saved' | 'error'; label: string },
+    clearAfterMs = 0
+  ) => {
+    const prevTimer = skillFeedbackTimersRef.current[moduleId];
+    if (prevTimer) {
+      window.clearTimeout(prevTimer);
+      delete skillFeedbackTimersRef.current[moduleId];
+    }
+    setSkillFeedbackById((prev) => ({ ...prev, [moduleId]: next }));
+    if (clearAfterMs > 0) {
+      skillFeedbackTimersRef.current[moduleId] = window.setTimeout(() => {
+        delete skillFeedbackTimersRef.current[moduleId];
+        setSkillFeedbackById((prev) => {
+          const copy = { ...prev };
+          delete copy[moduleId];
+          return copy;
+        });
+      }, clearAfterMs);
+    }
+  };
+
   const handleToggleSkillModule = async (mod: SkillPackModuleSpec) => {
     if (mod.locked) return;
+    const prevConfig = compassAiConfig;
     const currentEnabled = compassAiConfig?.enabledSkillModules ?? DEFAULT_SKILL_MODULES.map((m) => m.id);
     const isOn = currentEnabled.includes(mod.id);
     const nextModules = isOn
       ? currentEnabled.filter((id) => id !== mod.id)
       : [...new Set([...currentEnabled, mod.id])];
-    setGrokbotBusy(`skill:${mod.id}`);
+    const nextStateLabel = isOn ? 'OFF' : 'ON';
+
+    // Optimistic flip + immediate per-row saving feedback
+    setCompassAiConfig((prev) =>
+      prev
+        ? { ...prev, enabledSkillModules: nextModules }
+        : {
+            activeBotId: null,
+            botName: 'Compass',
+            displayAlias: 'Compass',
+            provisionMode: 'create',
+            hasBackup: false,
+            activeSkillPackId: 'xploreos-compass',
+            activeSkillPackVersion: '1.0.0',
+            enabledSkillModules: nextModules,
+            customFamilyRules: [],
+          }
+    );
+    flashSkillFeedback(mod.id, { state: 'saving', label: 'Saving…' });
+    setError(null);
     try {
       const res = await parentJson(token, '/api/kid/parent/grokbot/skill-pack', 'PATCH', {
         enabledSkillModules: nextModules,
+        syncMode: 'background',
       });
-      if (res.ok && res.json.config && typeof res.json.config === 'object') {
-        setCompassAiConfig(res.json.config as CompassAiConfig);
-      } else {
-        setCompassAiConfig((prev) =>
-          prev
-            ? { ...prev, enabledSkillModules: nextModules }
-            : {
-                activeBotId: null,
-                botName: 'Compass',
-                displayAlias: 'Compass',
-                provisionMode: 'create',
-                hasBackup: false,
-                activeSkillPackId: 'xploreos-compass',
-                activeSkillPackVersion: '1.0.0',
-                enabledSkillModules: nextModules,
-                customFamilyRules: [],
-              }
-        );
+      if (!res.ok) {
+        setCompassAiConfig(prevConfig);
+        const msg = res.error ?? `Could not update ${mod.title}.`;
+        flashSkillFeedback(mod.id, { state: 'error', label: 'Failed' }, 4500);
+        setError(msg);
+        return;
       }
-      setStatusNote(`${mod.title} turned ${isOn ? 'OFF' : 'ON'}.`);
-    } finally {
-      setGrokbotBusy(null);
+      if (res.json.config && typeof res.json.config === 'object') {
+        setCompassAiConfig(res.json.config as CompassAiConfig);
+      }
+      flashSkillFeedback(mod.id, { state: 'saved', label: `Saved · ${nextStateLabel}` }, 3500);
+      setStatusNote(`${mod.title} turned ${nextStateLabel} and saved.`);
+    } catch (err) {
+      setCompassAiConfig(prevConfig);
+      flashSkillFeedback(mod.id, { state: 'error', label: 'Failed' }, 4500);
+      setError(err instanceof Error ? err.message : `Could not update ${mod.title}.`);
     }
   };
 
@@ -1117,6 +1160,7 @@ export function useParentModeController(token: string, onClose: () => void, onCh
     handleGrokbotAction,
     handleUpdateGrokbotConfig,
     handleToggleSkillModule,
+    skillFeedbackById,
     handleRunTestPrompt,
     handleClearTranscript,
     handleSelectThermalProfile,

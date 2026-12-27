@@ -22,6 +22,7 @@ import {
   GrokbotOnboardingWizard,
 } from '../GrokbotOnboardingWizard';
 import { formatShortTime, tonePillStyle } from './helpers';
+import { ParentTeacherVoiceCard } from './ParentTeacherVoiceCard';
 
 import { useParentMode } from './ParentModeContext';
 
@@ -29,6 +30,7 @@ export const CompassTab: React.FC = () => {
   const {
     token,
     onChanged,
+    setError,
     setStatusNote,
     setGrokbotSession,
     grokbotBusy,
@@ -54,6 +56,7 @@ export const CompassTab: React.FC = () => {
     handleGrokbotAction,
     handleUpdateGrokbotConfig,
     handleToggleSkillModule,
+    skillFeedbackById,
     handleRunTestPrompt,
     handleClearTranscript,
     activeChildCompanionName,
@@ -417,15 +420,30 @@ export const CompassTab: React.FC = () => {
                       </div>
                     </div>
 
+                    {/* Teacher Voice · Grok Voice TTS Controls */}
+                    <ParentTeacherVoiceCard
+                      token={token}
+                      onStatus={(msg) => setStatusNote(msg)}
+                      onError={(msg) => setError(msg)}
+                    />
+
                     {/* Modular Skill Packs (Mock 32 bottom) */}
                     <div data-testid="pm-compass-skill-packs" className="pm-subcard" style={{ gap: 10 }}>
-                      <div className="pm-section-kicker">Modular Skill Packs</div>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <div className="pm-section-kicker">Modular Skill Packs</div>
+                        <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
+                          {enabledModuleIds.size} of {activeModules.length} enabled
+                        </span>
+                      </div>
                       <div style={{ display: 'grid', gap: 8 }}>
                         {activeModules.map((mod) => {
                           const isOn = mod.locked || enabledModuleIds.has(mod.id);
+                          const fb = skillFeedbackById[mod.id];
+                          const isSavingRow = fb?.state === 'saving';
                           return (
                             <div
                               key={mod.id}
+                              data-testid={`pm-skill-row-${mod.id}`}
                               style={{
                                 display: 'flex',
                                 alignItems: 'center',
@@ -434,17 +452,53 @@ export const CompassTab: React.FC = () => {
                                 padding: '10px 12px',
                                 borderRadius: 12,
                                 background: 'var(--xplore-surface-input, #171E2B)',
-                                border: '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
+                                border:
+                                  fb?.state === 'saved'
+                                    ? '1px solid rgba(16, 185, 129, 0.5)'
+                                    : fb?.state === 'error'
+                                      ? '1px solid rgba(239, 68, 68, 0.55)'
+                                      : '1px solid var(--xplore-border-hairline, rgba(255, 255, 255, 0.1))',
                               }}
                             >
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                                 {mod.locked ? (
-                                  <Lock size={15} color="var(--xplore-text-muted, #9CA3AF)" />
+                                  <Lock size={15} color="var(--xplore-text-muted, #9CA3AF)" style={{ flexShrink: 0 }} />
                                 ) : (
-                                  <Wrench size={15} color="#10B981" />
+                                  <Wrench size={15} color={isOn ? '#10B981' : 'var(--xplore-text-muted, #9CA3AF)'} style={{ flexShrink: 0 }} />
                                 )}
-                                <div>
-                                  <div style={{ fontSize: 13.5, fontWeight: 700 }}>{mod.title}</div>
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <span>{mod.title}</span>
+                                    {fb && (
+                                      <span
+                                        data-testid={`pm-skill-feedback-${mod.id}`}
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 3,
+                                          padding: '1px 7px',
+                                          borderRadius: 999,
+                                          fontSize: 11,
+                                          fontWeight: 700,
+                                          background:
+                                            fb.state === 'saved'
+                                              ? 'rgba(16, 185, 129, 0.18)'
+                                              : fb.state === 'error'
+                                                ? 'rgba(239, 68, 68, 0.18)'
+                                                : 'rgba(56, 189, 248, 0.16)',
+                                          color:
+                                            fb.state === 'saved'
+                                              ? '#10B981'
+                                              : fb.state === 'error'
+                                                ? '#F87171'
+                                                : '#38BDF8',
+                                        }}
+                                      >
+                                        {fb.state === 'saved' && <Check size={10} />}
+                                        {fb.label}
+                                      </span>
+                                    )}
+                                  </div>
                                   <div style={{ fontSize: 11.5, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                                     {mod.summary || mod.id}
                                   </div>
@@ -468,7 +522,8 @@ export const CompassTab: React.FC = () => {
                                   role="switch"
                                   aria-checked={isOn}
                                   aria-label={`Toggle ${mod.title}`}
-                                  disabled={grokbotBusy !== null}
+                                  data-testid={`pm-skill-switch-${mod.id}`}
+                                  disabled={isSavingRow}
                                   className={`pm-switch ${isOn ? 'on' : ''}`}
                                   onClick={() => void handleToggleSkillModule(mod)}
                                 >

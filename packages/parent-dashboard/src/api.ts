@@ -7,5 +7,6 @@ export * from './api/apps-games';
 export * from './api/mail';
 export * from './api/compass';
 export * from './api/compass-session';
+export * from './api/classroom';
 export * from './api/system';
 export * from './api/store';

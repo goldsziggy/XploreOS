@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import type {
   AppManifest,
   EconomyTier,
@@ -10,16 +10,11 @@ import type {
 import {
   Check,
   Coins,
-  Disc3,
   Download,
   Gamepad2,
-  Play,
-  Plus,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Sparkles,
-  Trash2,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -30,6 +25,8 @@ import {
   launchAppOverride,
   uninstallEmuBrowserGame,
 } from '../api';
+import { useProgressiveSlice } from '../hooks/useProgressiveSlice';
+import { EmuBrowserCard } from './EmuBrowserCard';
 import type { ToastSender } from './PiggyBankCard';
 
 interface EmuBrowserSelectorProps {
@@ -93,23 +90,13 @@ const SHORT_CONSOLE_LABEL: Record<EmuBrowserConsoleId, string> = Object.fromEntr
   CONSOLE_DISPLAY_ORDER.map((c) => [c.id, c.shortLabel])
 ) as Record<EmuBrowserConsoleId, string>;
 
-const PAGE_SIZE = 48;
+const INITIAL_BATCH = 18;
+const SCROLL_BATCH = 18;
 
 function formatBytesCompact(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '';
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function monogramForTitle(title: string): string {
-  const words = title
-    .replace(/[^a-zA-Z0-9\s]+/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (words.length === 0) return 'EB';
-  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
-  return `${words[0][0] ?? ''}${words[1][0] ?? ''}`.toUpperCase();
 }
 
 export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
@@ -124,8 +111,8 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [consoleFilter, setConsoleFilter] = useState<ConsoleFilter>('all');
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
 
   // Default 1-click install economy preset
   const [defaultTier, setDefaultTier] = useState<EconomyTier>('play');
@@ -134,7 +121,6 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
   const [installingPaths, setInstallingPaths] = useState<Record<string, boolean>>({});
   const [busySlugs, setBusySlugs] = useState<Record<string, boolean>>({});
   const [confirmRemoveSlug, setConfirmRemoveSlug] = useState<string | null>(null);
-  const [brokenCovers, setBrokenCovers] = useState<Record<string, boolean>>({});
 
   // Custom rule quick sheet for installing a specific title
   const [sheetItem, setSheetItem] = useState<EmuBrowserCatalogItem | null>(null);
@@ -171,11 +157,6 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
     }
   }, [connected, loadCatalog]);
 
-  // Reset pagination whenever filter or search changes
-  useEffect(() => {
-    setVisibleLimit(PAGE_SIZE);
-  }, [consoleFilter, searchQuery]);
-
   // Cross-reference live installed apps from overview so badges stay accurate immediately
   const installedAppBySlug = useMemo(() => {
     const map = new Map<string, AppManifest>();
@@ -185,23 +166,25 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
     return map;
   }, [apps]);
 
-  const resolvedItems = useMemo(() => {
+  const indexedItems = useMemo(() => {
     const rawItems = catalog?.items ?? [];
     return rawItems.map((item) => {
       const candidateSlug = item.installedSlug || item.slug;
       const liveInstalled = installedAppBySlug.has(candidateSlug);
       const installed = item.installed || liveInstalled;
-      return {
+      const resolved: EmuBrowserCatalogItem = {
         ...item,
         installed,
         installedSlug: installed ? candidateSlug : null,
       };
+      const searchText = `${item.title} ${item.consoleLabel} ${SHORT_CONSOLE_LABEL[item.consoleId] ?? item.consoleId} ${item.slug}`.toLowerCase();
+      return { item: resolved, searchText };
     });
   }, [catalog?.items, installedAppBySlug]);
 
   const installedCount = useMemo(
-    () => resolvedItems.filter((item) => item.installed).length,
-    [resolvedItems]
+    () => indexedItems.filter((entry) => entry.item.installed).length,
+    [indexedItems]
   );
 
   // Ordered console chips with counts
@@ -211,7 +194,7 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
       summaryById.set(summary.id, summary);
     }
     const countsFromItems = new Map<EmuBrowserConsoleId, number>();
-    for (const item of resolvedItems) {
+    for (const { item } of indexedItems) {
       countsFromItems.set(item.consoleId, (countsFromItems.get(item.consoleId) ?? 0) + 1);
     }
     return CONSOLE_DISPLAY_ORDER.map((c) => {
@@ -223,26 +206,34 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
         count,
       };
     });
-  }, [catalog?.consoles, resolvedItems]);
+  }, [catalog?.consoles, indexedItems]);
 
   const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     const terms = q ? q.split(/\s+/).filter(Boolean) : [];
-    return resolvedItems.filter((item) => {
+    const out: EmuBrowserCatalogItem[] = [];
+    for (const { item, searchText } of indexedItems) {
       if (consoleFilter === 'installed') {
-        if (!item.installed) return false;
+        if (!item.installed) continue;
       } else if (consoleFilter !== 'all') {
-        if (item.consoleId !== consoleFilter) return false;
+        if (item.consoleId !== consoleFilter) continue;
       }
-      if (terms.length === 0) return true;
-      const hay = `${item.title} ${item.consoleLabel} ${SHORT_CONSOLE_LABEL[item.consoleId] ?? item.consoleId} ${item.slug}`.toLowerCase();
-      return terms.every((t) => hay.includes(t));
-    });
-  }, [consoleFilter, resolvedItems, searchQuery]);
+      if (terms.length > 0 && !terms.every((t) => searchText.includes(t))) continue;
+      out.push(item);
+    }
+    return out;
+  }, [consoleFilter, deferredSearchQuery, indexedItems]);
+
+  const { visibleCount, hasMore, sentinelRef, loadMore } = useProgressiveSlice({
+    totalCount: filteredItems.length,
+    initialCount: INITIAL_BATCH,
+    batchSize: SCROLL_BATCH,
+    resetKey: `${consoleFilter}::${deferredSearchQuery.trim()}`,
+  });
 
   const visibleItems = useMemo(
-    () => filteredItems.slice(0, visibleLimit),
-    [filteredItems, visibleLimit]
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount]
   );
 
   const activePreset = useMemo(
@@ -250,127 +241,151 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
     [defaultTier]
   );
 
-  const openCustomSheet = (item: EmuBrowserCatalogItem) => {
-    setSheetItem(item);
-    setSheetTier(activePreset.tier);
-    setSheetUnlockCost(activePreset.unlockCostCoins);
-    setSheetEarnCoins(activePreset.earnCoinsPer15Min);
-    setSheetTitleOverride(item.title);
-  };
+  const openCustomSheet = useCallback(
+    (item: EmuBrowserCatalogItem) => {
+      setSheetItem(item);
+      setSheetTier(activePreset.tier);
+      setSheetUnlockCost(activePreset.unlockCostCoins);
+      setSheetEarnCoins(activePreset.earnCoinsPer15Min);
+      setSheetTitleOverride(item.title);
+    },
+    [activePreset]
+  );
 
-  const handleInstall = async (
-    item: EmuBrowserCatalogItem,
-    custom?: {
-      economyTier: EconomyTier;
-      unlockCostCoins: number;
-      earnCoinsPer15Min: number;
-      titleOverride?: string;
-    }
-  ) => {
-    if (installingPaths[item.pagePath]) return;
-    const rule = custom ?? {
-      economyTier: activePreset.tier,
-      unlockCostCoins: activePreset.unlockCostCoins,
-      earnCoinsPer15Min: activePreset.earnCoinsPer15Min,
-    };
+  const handleInstall = useCallback(
+    async (
+      item: EmuBrowserCatalogItem,
+      custom?: {
+        economyTier: EconomyTier;
+        unlockCostCoins: number;
+        earnCoinsPer15Min: number;
+        titleOverride?: string;
+      }
+    ) => {
+      if (installingPaths[item.pagePath]) return;
+      const rule = custom ?? {
+        economyTier: activePreset.tier,
+        unlockCostCoins: activePreset.unlockCostCoins,
+        earnCoinsPer15Min: activePreset.earnCoinsPer15Min,
+      };
 
-    setInstallingPaths((prev) => ({ ...prev, [item.pagePath]: true }));
-    try {
-      const res = await installEmuBrowserGame({
-        pagePath: item.pagePath,
-        economyTier: rule.economyTier,
-        unlockCostCoins: rule.economyTier === 'play' ? rule.unlockCostCoins : 0,
-        earnCoinsPer15Min: rule.economyTier === 'learn' ? rule.earnCoinsPer15Min : 0,
-        ...(rule.titleOverride && rule.titleOverride.trim() && rule.titleOverride.trim() !== item.title
-          ? { titleOverride: rule.titleOverride.trim() }
-          : {}),
-      });
+      setInstallingPaths((prev) => ({ ...prev, [item.pagePath]: true }));
+      try {
+        const res = await installEmuBrowserGame({
+          pagePath: item.pagePath,
+          economyTier: rule.economyTier,
+          unlockCostCoins: rule.economyTier === 'play' ? rule.unlockCostCoins : 0,
+          earnCoinsPer15Min: rule.economyTier === 'learn' ? rule.earnCoinsPer15Min : 0,
+          ...(rule.titleOverride && rule.titleOverride.trim() && rule.titleOverride.trim() !== item.title
+            ? { titleOverride: rule.titleOverride.trim() }
+            : {}),
+        });
 
-      const installedSlug = res.app?.slug ?? item.slug;
-      setCatalog((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          items: prev.items.map((it) =>
-            it.pagePath === item.pagePath
-              ? { ...it, installed: true, installedSlug }
-              : it
-          ),
-        };
-      });
+        const installedSlug = res.app?.slug ?? item.slug;
+        setCatalog((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.pagePath === item.pagePath
+                ? { ...it, installed: true, installedSlug }
+                : it
+            ),
+          };
+        });
 
-      const sizeText = formatBytesCompact(res.romBytes);
-      const shotsText = res.screenshotsCached > 0 ? `, ${res.screenshotsCached} screenshots` : '';
-      onToast(
-        'success',
-        `Added "${res.app?.title ?? item.title}" offline${sizeText ? ` (${sizeText}${shotsText})` : ''}.`
-      );
-      await onRefresh();
-    } catch (err) {
-      onToast(
-        'error',
-        err instanceof Error ? err.message : `Could not install "${item.title}".`
-      );
-    } finally {
-      setInstallingPaths((prev) => {
-        const next = { ...prev };
-        delete next[item.pagePath];
-        return next;
-      });
-    }
-  };
+        const sizeText = formatBytesCompact(res.romBytes);
+        const shotsText = res.screenshotsCached > 0 ? `, ${res.screenshotsCached} screenshots` : '';
+        onToast(
+          'success',
+          `Added "${res.app?.title ?? item.title}" offline${sizeText ? ` (${sizeText}${shotsText})` : ''}.`
+        );
+        await onRefresh();
+      } catch (err) {
+        onToast(
+          'error',
+          err instanceof Error ? err.message : `Could not install "${item.title}".`
+        );
+      } finally {
+        setInstallingPaths((prev) => {
+          const next = { ...prev };
+          delete next[item.pagePath];
+          return next;
+        });
+      }
+    },
+    [activePreset, installingPaths, onRefresh, onToast]
+  );
 
-  const handleLaunch = async (item: EmuBrowserCatalogItem) => {
-    const slug = item.installedSlug || item.slug;
-    if (busySlugs[slug]) return;
-    setBusySlugs((prev) => ({ ...prev, [slug]: true }));
-    try {
-      await launchAppOverride(slug);
-      onToast('success', `Launched "${item.title}" on the kid's device.`);
-      await onRefresh();
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : `Could not launch "${item.title}".`);
-    } finally {
-      setBusySlugs((prev) => {
-        const next = { ...prev };
-        delete next[slug];
-        return next;
-      });
-    }
-  };
+  const handleLaunch = useCallback(
+    async (item: EmuBrowserCatalogItem) => {
+      const slug = item.installedSlug || item.slug;
+      if (busySlugs[slug]) return;
+      setBusySlugs((prev) => ({ ...prev, [slug]: true }));
+      try {
+        await launchAppOverride(slug);
+        onToast('success', `Launched "${item.title}" on the kid's device.`);
+        await onRefresh();
+      } catch (err) {
+        onToast('error', err instanceof Error ? err.message : `Could not launch "${item.title}".`);
+      } finally {
+        setBusySlugs((prev) => {
+          const next = { ...prev };
+          delete next[slug];
+          return next;
+        });
+      }
+    },
+    [busySlugs, onRefresh, onToast]
+  );
 
-  const handleRemove = async (item: EmuBrowserCatalogItem) => {
-    const slug = item.installedSlug || item.slug;
-    if (busySlugs[slug]) return;
-    setBusySlugs((prev) => ({ ...prev, [slug]: true }));
-    try {
-      await uninstallEmuBrowserGame(slug);
-      setConfirmRemoveSlug(null);
-      setCatalog((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          items: prev.items.map((it) =>
-            it.installedSlug === slug || it.pagePath === item.pagePath
-              ? { ...it, installed: false, installedSlug: null }
-              : it
-          ),
-        };
-      });
-      onToast('info', `Removed "${item.title}" from offline library.`);
-      await onRefresh();
-    } catch (err) {
-      onToast('error', err instanceof Error ? err.message : `Could not remove "${item.title}".`);
-    } finally {
-      setBusySlugs((prev) => {
-        const next = { ...prev };
-        delete next[slug];
-        return next;
-      });
-    }
-  };
+  const handleRemove = useCallback(
+    async (item: EmuBrowserCatalogItem) => {
+      const slug = item.installedSlug || item.slug;
+      if (busySlugs[slug]) return;
+      setBusySlugs((prev) => ({ ...prev, [slug]: true }));
+      try {
+        await uninstallEmuBrowserGame(slug);
+        setConfirmRemoveSlug(null);
+        setCatalog((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: prev.items.map((it) =>
+              it.installedSlug === slug || it.pagePath === item.pagePath
+                ? { ...it, installed: false, installedSlug: null }
+                : it
+            ),
+          };
+        });
+        onToast('info', `Removed "${item.title}" from offline library.`);
+        await onRefresh();
+      } catch (err) {
+        onToast('error', err instanceof Error ? err.message : `Could not remove "${item.title}".`);
+      } finally {
+        setBusySlugs((prev) => {
+          const next = { ...prev };
+          delete next[slug];
+          return next;
+        });
+      }
+    },
+    [busySlugs, onRefresh, onToast]
+  );
 
-  const totalCatalogCount = catalog?.totalCount ?? resolvedItems.length;
+  const handleInstallCard = useCallback((item: EmuBrowserCatalogItem) => {
+    void handleInstall(item);
+  }, [handleInstall]);
+  const handleLaunchCard = useCallback((item: EmuBrowserCatalogItem) => {
+    void handleLaunch(item);
+  }, [handleLaunch]);
+  const handleConfirmRemoveCard = useCallback((item: EmuBrowserCatalogItem) => {
+    void handleRemove(item);
+  }, [handleRemove]);
+  const handleRequestRemove = useCallback((slug: string) => setConfirmRemoveSlug(slug), []);
+  const handleCancelRemove = useCallback(() => setConfirmRemoveSlug(null), []);
+
+  const totalCatalogCount = catalog?.totalCount ?? indexedItems.length;
 
   return (
     <section className="panel-card emub-selector" aria-label="EmuBrowser Offline Retro Library" data-testid="emubrowser-selector">
@@ -467,7 +482,7 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
           onClick={() => setConsoleFilter('all')}
         >
           <span>All</span>
-          <span className="emub-chip-count">{resolvedItems.length}</span>
+          <span className="emub-chip-count">{indexedItems.length}</span>
         </button>
 
         {installedCount > 0 && (
@@ -549,139 +564,36 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
               const coverSrc = item.installed && liveApp?.iconUrl
                 ? getEmuBrowserCoverUrl(liveApp.iconUrl)
                 : getEmuBrowserCoverUrl(item.coverPath);
-              const coverFailed = Boolean(brokenCovers[item.id]);
-              const isInstalling = Boolean(installingPaths[item.pagePath]);
-              const isBusy = Boolean(busySlugs[installedSlug]);
-              const isConfirmingRemove = confirmRemoveSlug === installedSlug;
-              const shortConsole = SHORT_CONSOLE_LABEL[item.consoleId] ?? item.consoleLabel;
 
               return (
-                <article
+                <EmuBrowserCard
                   key={item.id}
-                  className={`emub-card ${item.installed ? 'is-installed' : ''} ${isInstalling ? 'is-installing' : ''}`}
-                  data-testid={`emub-card-${item.slug}`}
-                >
-                  {/* 2:3 IGDB Box Art Poster */}
-                  <div className="emub-poster">
-                    {coverSrc && !coverFailed ? (
-                      <img
-                        src={coverSrc}
-                        alt={item.title}
-                        loading="lazy"
-                        decoding="async"
-                        onError={() =>
-                          setBrokenCovers((prev) => ({ ...prev, [item.id]: true }))
-                        }
-                      />
-                    ) : (
-                      <div className="emub-poster-fallback" aria-hidden="true">
-                        {item.mediaType === 'cd-jewel' ? <Disc3 size={28} /> : <Gamepad2 size={28} />}
-                        <span className="emub-poster-monogram">{monogramForTitle(item.title)}</span>
-                        <span className="emub-poster-fallback-sub">{shortConsole}</span>
-                      </div>
-                    )}
-
-                    <span className="emub-badge emub-badge-console">{shortConsole}</span>
-
-                    {item.installed && (
-                      <span className="emub-badge emub-badge-installed">
-                        <Check size={10} strokeWidth={3} /> Installed
-                      </span>
-                    )}
-
-                    {isInstalling && (
-                      <div className="emub-installing-overlay" role="status" aria-live="polite">
-                        <RefreshCw size={18} className="spin" />
-                        <span>Caching ROM &amp; Box Art…</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Card Title & Action Footer */}
-                  <div className="emub-card-body">
-                    <h3 className="emub-card-title" title={item.title}>
-                      {item.title}
-                    </h3>
-
-                    {isInstalling ? (
-                      <div className="emub-installing-bar" aria-label="Installing offline">
-                        <span className="emub-installing-text">Downloading ROM…</span>
-                      </div>
-                    ) : item.installed ? (
-                      <div className="emub-card-actions">
-                        {isConfirmingRemove ? (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-crimson btn-xs emub-btn-grow"
-                              disabled={isBusy}
-                              onClick={() => void handleRemove(item)}
-                            >
-                              {isBusy ? 'Removing…' : 'Confirm'}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-xs"
-                              disabled={isBusy}
-                              onClick={() => setConfirmRemoveSlug(null)}
-                            >
-                              Keep
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-emerald btn-xs emub-btn-grow"
-                              data-testid={`emub-launch-${item.slug}`}
-                              disabled={!connected || isBusy}
-                              onClick={() => void handleLaunch(item)}
-                            >
-                              <Play size={11} fill="currentColor" /> Launch
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-crimson-ghost btn-xs emub-icon-only"
-                              data-testid={`emub-remove-${item.slug}`}
-                              disabled={!connected || isBusy}
-                              aria-label={`Remove ${item.title}`}
-                              title={`Remove ${item.title}`}
-                              onClick={() => setConfirmRemoveSlug(installedSlug)}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="emub-card-actions">
-                        <button
-                          type="button"
-                          className="btn btn-blue btn-xs emub-btn-grow"
-                          data-testid={`emub-add-${item.slug}`}
-                          disabled={!connected || isInstalling}
-                          onClick={() => void handleInstall(item)}
-                        >
-                          <Plus size={12} strokeWidth={2.5} /> Add
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-xs emub-icon-only"
-                          data-testid={`emub-options-${item.slug}`}
-                          disabled={!connected || isInstalling}
-                          aria-label={`Customize rule for ${item.title}`}
-                          title="Customize Play / Learn / Create rule & coins"
-                          onClick={() => openCustomSheet(item)}
-                        >
-                          <SlidersHorizontal size={12} />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </article>
+                  item={item}
+                  installedSlug={installedSlug}
+                  shortConsole={SHORT_CONSOLE_LABEL[item.consoleId] ?? item.consoleLabel}
+                  coverSrc={coverSrc}
+                  connected={connected}
+                  isInstalling={Boolean(installingPaths[item.pagePath])}
+                  isBusy={Boolean(busySlugs[installedSlug])}
+                  isConfirmingRemove={confirmRemoveSlug === installedSlug}
+                  onInstall={handleInstallCard}
+                  onOpenOptions={openCustomSheet}
+                  onLaunch={handleLaunchCard}
+                  onRequestRemove={handleRequestRemove}
+                  onConfirmRemove={handleConfirmRemoveCard}
+                  onCancelRemove={handleCancelRemove}
+                />
               );
             })}
           </div>
+
+          {hasMore && (
+            <div
+              ref={sentinelRef}
+              style={{ width: '100%', height: 1, pointerEvents: 'none' }}
+              aria-hidden="true"
+            />
+          )}
 
           {/* Pagination Footer */}
           <div className="emub-pagination">
@@ -689,12 +601,12 @@ export const EmuBrowserSelector: React.FC<EmuBrowserSelectorProps> = ({
               Showing {visibleItems.length} of {filteredItems.length} title
               {filteredItems.length === 1 ? '' : 's'}
             </span>
-            {visibleItems.length < filteredItems.length && (
+            {hasMore && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 data-testid="emub-show-more-btn"
-                onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                onClick={loadMore}
               >
                 Show more (showing {visibleItems.length} of {filteredItems.length})
               </button>

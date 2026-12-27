@@ -272,7 +272,7 @@ export const SkillPackManager: React.FC<SkillPackManagerProps> = ({
               {manifest.name} · <code>{manifest.id}</code>
             </h2>
             <p className="panel-subtitle">
-              Manage the 6 curated Socratic, safety, and MCP modules injected into your active GrokBot.
+              Manage the {manifest.modules.length} curated Socratic, safety, and MCP modules injected into your active GrokBot.
             </p>
           </div>
         </div>

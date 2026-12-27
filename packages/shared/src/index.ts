@@ -8,6 +8,7 @@ export * from './domains/grokbot.js';
 export * from './domains/curriculum.js';
 export * from './domains/worksheets.js';
 export * from './domains/compass-mcp.js';
+export * from './classroom.js';
 export * from './domains/ws-events.js';
 export * from './transport/index.js';
 export * from './admin-url.js';

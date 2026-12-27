@@ -158,6 +158,8 @@ export const DailyChecklist: React.FC<{
   onCurriculumChange?: (today: KidCurriculumToday) => void;
   /** Opens the Kid Education Center window directly from the TODAY drawer. */
   onOpenEducationCenter?: () => void;
+  /** Opens Compass Classroom directly from the TODAY drawer. */
+  onOpenClassroom?: () => void;
 }> = React.memo(({
   theme,
   childName,
@@ -171,6 +173,7 @@ export const DailyChecklist: React.FC<{
   onLaunchItem,
   onCurriculumChange,
   onOpenEducationCenter,
+  onOpenClassroom,
 }) => {
   const [list, setList] = useState<ChecklistPayload | null>(null);
   const [curriculum, setCurriculum] = useState<KidCurriculumToday | null>(null);
@@ -535,6 +538,24 @@ export const DailyChecklist: React.FC<{
           </div>
         )}
       </div>
+
+      {onOpenClassroom && (
+        <div className="check-collapse-wrap" style={{ paddingBottom: 6 }}>
+          <button
+            type="button"
+            data-testid="checklist-open-classroom"
+            className="check-collapse-btn"
+            onMouseEnter={() => uiSfx.hoverPop()}
+            onClick={() => {
+              uiSfx.clickThunk();
+              onOpenClassroom();
+            }}
+          >
+            <BookOpen size={14} color="#10b981" />
+            <span>Compass Classroom</span>
+          </button>
+        </div>
+      )}
 
       {onOpenEducationCenter && (
         <div className="check-collapse-wrap" style={{ paddingBottom: 6 }}>

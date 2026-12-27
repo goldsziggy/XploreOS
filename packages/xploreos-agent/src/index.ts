@@ -14,6 +14,7 @@ import { registerAdminOverridesRoutes } from './routes/admin-overrides.routes.js
 import { registerAdminSystemRoutes } from './routes/admin-system.routes.js';
 import { registerAdminTerminalWsRoute } from './routes/admin-terminal.ws.js';
 import { registerAdminWorksheetsRoutes } from './routes/admin-worksheets.routes.js';
+import { registerClassroomAndVoiceRoutes } from './routes/classroom.routes.js';
 import { registerKidBootstrapRoutes } from './routes/kid-bootstrap.routes.js';
 import { registerKidCompassGamesRoutes } from './routes/kid-compass-games.routes.js';
 import { registerKidDeskRoutes } from './routes/kid-desk.routes.js';
@@ -117,6 +118,7 @@ registerAdminOverridesRoutes(adminServer, ctx);
 registerAdminCompassRoutes(adminServer, ctx);
 registerAdminMailRoutes(adminServer, ctx);
 registerAdminSystemRoutes(adminServer, ctx);
+registerClassroomAndVoiceRoutes(kidServer, adminServer, ctx);
 
 // 4. Listen on Kid Loopback (:4000) First, Then Admin HTTPS (:8443) & Background Tasks
 await kidServer.listen({ host: '127.0.0.1', port: ctx.config.kidPort });

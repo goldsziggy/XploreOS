@@ -164,6 +164,7 @@ export async function patchCompassSkillPack(payload: {
   displayAlias?: string;
   botName?: string;
   reinject?: boolean;
+  syncMode?: 'blocking' | 'background';
 }): Promise<{
   ok: boolean;
   config: CompassAiConfig;

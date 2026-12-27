@@ -19,6 +19,7 @@ import {
   HomeschoolParent,
 } from '../HomeschoolParent';
 import { educationParentFetch, tonePillStyle } from './helpers';
+import { ParentClassroomCoachCard } from './ParentClassroomCoachCard';
 
 import { useParentMode } from './ParentModeContext';
 
@@ -491,6 +492,15 @@ export const EducationTodayPanel: React.FC = () => {
                       </div>
                     ) : null}
                   </div>
+
+                  {/* Compass Classroom Co-Teacher: Live Status, Whispers, Schedule & Homeroom Brief */}
+                  <ParentClassroomCoachCard
+                    token={token}
+                    profileId={child.id}
+                    childName={child.displayName}
+                    onStatus={(msg) => setStatusNote(msg)}
+                    onError={(msg) => setError(msg)}
+                  />
                 </div>
   );
 };
