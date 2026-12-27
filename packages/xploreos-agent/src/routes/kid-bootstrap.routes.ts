@@ -150,11 +150,24 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
         : COMPASS_DEFAULT_ALIAS);
     const visualTheme = child?.visualTheme ?? DEFAULT_VISUAL_THEME;
     let checklist: { done: number; total: number } = { done: 0, total: 0 };
+    let todayDone = 0;
+    let todayTotal = 0;
     try {
       const summary = readTodayChecklistSummary(ctx.sqlite, sessionChildId);
       checklist = { done: summary.done, total: summary.total };
+      todayDone += summary.done;
+      todayTotal += summary.total;
     } catch {
       // Ignore if checklist schema is not yet populated
+    }
+    try {
+      const curr = getToday(ctx.sqlite, sessionChildId);
+      if (curr.weekNumber > 0 && Array.isArray(curr.assignments)) {
+        todayTotal += curr.assignments.length;
+        todayDone += curr.assignments.filter((a) => a.status === 'done' || a.status === 'approved').length;
+      }
+    } catch {
+      // Ignore if curriculum not enrolled
     }
 
     return {
@@ -170,6 +183,8 @@ export function registerKidBootstrapRoutes(kidServer: FastifyInstance, ctx: Agen
       visualTheme,
       coins,
       balance: coins,
+      todayDone,
+      todayTotal,
       freeExploreMode: policies.freeExploreMode,
       screenTime: st,
       checklist,

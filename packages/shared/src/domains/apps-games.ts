@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { AppManifest } from '../games.js';
 
 export * from '../games.js';
 
@@ -49,3 +50,50 @@ export const GamepadsStateSchema = z.object({
   mode: z.enum(['linux', 'mock']),
 });
 export type GamepadsState = z.infer<typeof GamepadsStateSchema>;
+
+export interface GlyphkinReleaseMeta {
+  slug: 'glyphkin';
+  version: string;
+  tag: string;
+  commit: string | null;
+  commitSubject?: string | null;
+  releaseName?: string | null;
+  publishedAt?: string | null;
+  source: 'local-repo' | 'github-release' | 'bundled' | 'demo-sandbox' | string;
+  repoUrl: string;
+  syncedAt: string | null;
+  fileCount?: number;
+}
+
+export interface GlyphkinLatestCandidate {
+  tag: string;
+  name: string;
+  publishedAt: string | null;
+  assetName: string;
+  assetSizeBytes: number;
+  downloadUrl: string;
+  source: 'github-release' | 'local-repo';
+  commit?: string | null;
+}
+
+export interface GlyphkinUpdateStatus {
+  ok: boolean;
+  slug: 'glyphkin';
+  installed: GlyphkinReleaseMeta;
+  installedSource: 'runtime-override' | 'bundled' | 'missing';
+  latest: GlyphkinLatestCandidate | null;
+  updateAvailable: boolean;
+  checkedAt: string;
+  error?: string;
+}
+
+export interface GlyphkinPullResult {
+  ok: boolean;
+  slug: 'glyphkin';
+  app?: AppManifest;
+  installed?: GlyphkinReleaseMeta;
+  source?: 'github-release' | 'local-repo' | 'demo-sandbox';
+  fileCount?: number;
+  message: string;
+  error?: string;
+}

@@ -1,0 +1,22 @@
+{
+  "id": "glyphkin",
+  "name": "Glyphkin",
+  "version": "3.0.0",
+  "mediaType": "xplore-module",
+  "category": "educational-rpg",
+  "entry": "./index.html",
+  "frontCoverUrl": "./assets/cover_2x3.webp",
+  "manualUrl": "./manual.json",
+  "standalone": true,
+  "offlineCapable": true,
+  "description": "Explore 10 vibrant regions across 2 continents and 40 maps in Glyphkin v3.0 — The Unbound Archipelago! Collect, evolve (55 3-stage chains, Velocity/Accuracy splits & Catalysts), and battle 560 Glyphkin purely by touch typing.",
+  "controlsMap": {
+    "move": ["WASD", "Arrow Keys"],
+    "interact": ["SPACE"],
+    "battleType": ["A-Z", "Symbols"],
+    "partySwap": ["TAB"],
+    "menu": ["ESC"]
+  },
+  "hostEvents": ["glyphkin:milestone"],
+  "mcpApi": "window.GlyphkinAPI"
+}

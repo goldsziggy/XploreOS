@@ -1,0 +1,73 @@
+{
+  "title": "Glyphkin Field Manual",
+  "version": "3.0.0",
+  "theme": "daylight-ivory",
+  "pages": [
+    {
+      "id": "p1_story",
+      "title": "The Living Regions of the Lexicon",
+      "subtitle": "Where 560 Glyphkin Roam Across 30 Sub-Routes & 2 Continents",
+      "voClip": "manual_p1",
+      "body": "Welcome to Glyphkin v3.0 — The Unbound Archipelago! Across ten vibrant regions—six Mainland regions plus four Archipelago island biomes (Coral-Script Reef, Amberglass Dunes, Verdant Scriptorium, and The Prismatic Spire)—560 wild Glyphkin roam 40 playable maps. Partner with one of five Home-Row starters (Ashkit [A], Flaskit [S], Pebblin [D], Fusekit [F], or Jinxling [J]) and challenge all ten Human Scribe Masters and their Signature Aces!",
+      "tips": [
+        "Choose your animated Boy or Girl Explorer Trainer and swap outfits anytime at the Scribe Dojo's Traveler's Mirror.",
+        "Wild Glyphkin visibly part tall grass and kick up ripples across 30 pedagogical sub-routes (1A through 10C) up to Level 50.",
+        "Defeat all ten Human Scribe Masters across the Mainland and Unbound Archipelago to earn their embossed Gym Seals!"
+      ]
+    },
+    {
+      "id": "p2_controls",
+      "title": "Controls & Living Exploration",
+      "subtitle": "Keyboard + Click-to-Walk Exploration & Pure Keyboard Combat",
+      "voClip": "manual_p2",
+      "body": "Explore the terraced 48x48 overworld using WASD, Arrow Keys (hold Shift to sprint), or Click-to-Walk A* pathfinding. Press SPACE at the Scribe Dojo, Traveler's Mirror, NPCs, or Gym Doors, press M for the World Map, and press ESC anytime for the Virtualized 560-Slot Lexidex, Keyboard Layout options, Catch Modes, and Cozy Mode. In battle, every action is pure keyboard typing!",
+      "tips": [
+        "WASD / Arrows + Shift: Walk or sprint smoothly around terraced cliffs, bridges, and glinting A-S-D-F keycap stepping stones.",
+        "Click-to-Walk A*: Click any walkable clearing or bridge bank to route automatically; any movement key resumes instant manual control.",
+        "TAB cycles your active lead in 3v3 squad battles; BACKSPACE at index 1 or ESC unlocks a started move card."
+      ]
+    },
+    {
+      "id": "p3_battle",
+      "title": "Elemental Typing, Flow, Parries & Soul-Binding",
+      "subtitle": "Rhythmic Typing Mastery & Pristine Bonds",
+      "voClip": "manual_p3",
+      "body": "Rest your index fingers gently on F and J. Type any of your three move cards cleanly to strike with 1.5x elemental advantages and fill your Flow Gauge for 1.5x FLOW CRITS! Type red center-stage PARRY prompts to deflect enemy attacks and cleanse Ink Blot. When a wild Glyphkin drops to 30% HP or less, type CATCH to start the 3-word Soul-Binding Chant!",
+      "tips": [
+        "Three Catch Modes: Chance (Default—perfects boost up to 100%, misses still roll %), Relaxed (No Timer), and Hard (Timed + Perfect).",
+        "Finish a Soul-Binding Chant with 0 typos for a 33% chance to awaken a shimmering Shiny Pristine Bond (+5% Speed & live remapped palette)!",
+        "WPM is smoothly stabilized on short Quick Jab words so your accuracy and cadence always shine fairly."
+      ]
+    },
+    {
+      "id": "p4_lexidex",
+      "title": "The 560-Entry Lexidex & Dual Modes",
+      "subtitle": "10-Act Campaign Adventure & Roguelite Expeditions",
+      "voClip": "manual_p4",
+      "body": "Track all 560 Glyphkin—including 55 three-stage evolution chains, 141 two-stage chains, 11 branching split families, 16 Cross-Gen evolutions, 36 Bosses & Alpha Wardens, and 31 Lexicon Mythicals—inside the instant-open Virtualized Lexidex. Play the full 40-map Story Campaign across both continents or launch Mainland (Acts 1–6) and Archipelago (Acts 7–10) Roguelite Expeditions!",
+      "tips": [
+        "Filter the 560-Slot Lexidex by 3-Stage, 2-Stage, Split, Cross-Gen, Region, Sub-Route (1A-10C), Wardens & Bosses, Mythicals, Caught, or Pristine.",
+        "Trigger Velocity-Split evolutions (115%+ WPM), Accuracy-Split evolutions (96%+ Acc), or use Evolution Catalyst Stones from the Town Store.",
+        "Cozy Mode pauses enemy attack timers completely for calm, frustration-free touch-typing practice."
+      ]
+    }
+  ],
+  "scribeMasters": [
+    { "biome": "HomeRowMeadows", "master": "Warden Clavis", "aceId": "gk_106", "aceName": "Typorex", "seal": "Home-Row Brass Seal" },
+    { "biome": "CanopyReach", "master": "Cantor Zephra", "aceId": "gk_107", "aceName": "Vanegriff", "seal": "Canopy Feather Seal" },
+    { "biome": "SunkenCaverns", "master": "Delver Balthazar", "aceId": "gk_108", "aceName": "Jackwyrm", "seal": "Cavern Geode Seal" },
+    { "biome": "TwinPeakCitadel", "master": "Dame Valeria", "aceId": "gk_109", "aceName": "Sceptrion", "seal": "Citadel Crown-Shift Seal" },
+    { "biome": "ClockworkFoundry", "master": "Foreman Cogsworth", "aceId": "gk_110", "aceName": "Clocktitan", "seal": "Foundry Gear Seal" },
+    { "biome": "InkwellAbyss", "master": "Archivist Nyx", "aceId": "gk_111", "aceName": "Inkraken", "seal": "Abyssal Quill Seal" },
+    { "biome": "CoralScriptReef", "master": "Captain Marina", "aceId": "gk_545", "aceName": "Pelaglyph", "seal": "Tide-Comma Seal" },
+    { "biome": "AmberglassDunes", "master": "Nomad Zahir", "aceId": "gk_546", "aceName": "Soliserif", "seal": "Sun-Serif Seal" },
+    { "biome": "VerdantScriptorium", "master": "Archivist Linnea", "aceId": "gk_547", "aceName": "Sylvascript", "seal": "Botanical Folio Seal" },
+    { "biome": "PrismaticSpire", "master": "Grand Illuminator Aurelia", "aceId": "gk_548", "aceName": "Prismaxis", "seal": "Prismatic Crown Seal" }
+  ],
+  "characterSpriteAttribution": {
+    "standard": "Universal LPC Revised (CC0 & OGA-BY 3.0) + Puny World (CC0) + Ninja Adventure (CC0)",
+    "creditsFile": "./CREDITS.md",
+    "layerCount": 32,
+    "characterCount": 28
+  }
+}

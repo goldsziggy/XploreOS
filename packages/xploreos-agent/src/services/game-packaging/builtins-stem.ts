@@ -310,4 +310,69 @@ export const BUILTIN_STEM_AI_PACKAGES: Record<string, GamePackageSpec> = {
       },
     ],
   },
+  glyphkin: {
+    mediaType: 'xplore-module',
+    frontCoverUrl: '/assets/card-glyphkin.webp',
+    backScreenshots: [
+      '/assets/shot-glyphkin-title.webp',
+      '/assets/shot-glyphkin-world.webp',
+      '/assets/shot-glyphkin-battle.webp',
+    ],
+    releaseYear: 2026,
+    genre: 'Living-Overworld Touch-Typing RPG & Roguelite',
+    platformLabel: 'XploreOS Typing RPG Module · v3.1',
+    cachedOffline: true,
+    tagline: 'Explore 40 living maps, partner with 560 Glyphkin & battle 10 Scribe Masters purely by touch typing!',
+    featureBullets: [
+      '10 vibrant regions across 2 continents with 28 animated trainers, wild-grass encounters & 266 ElevenLabs VO clips',
+      'Pure keyboard elemental combat with 160 moves, Flow Crits, Parry counters, Cozy Mode & Shiny Pristine bonds',
+      'Virtualized 560-entry Lexidex with 55 3-stage evolution chains, Velocity/Accuracy splits & Roguelite Expeditions',
+    ],
+    accentColor: '#1E40AF',
+    boxCode: 'XPL-TYP-30',
+    controlsMap: [
+      { keys: 'WASD / Arrow Keys', gamepad: 'D-Pad / Stick', action: 'Explore 40 maps (hold Shift to sprint) or Click-to-Walk' },
+      { keys: 'A - Z / Symbols', gamepad: 'Keyboard', action: 'Type elemental move cards, Parries & Soul-Binding Chants' },
+      { keys: 'SPACE / TAB', gamepad: 'A / LB-RB', action: 'Interact with Scribe Dojo & cycle 3v3 squad lead' },
+      { keys: 'M / ESC', gamepad: 'Select / Start', action: 'Open World Map, 560-Slot Lexidex & Cozy Mode settings' },
+    ],
+    manualPages: [
+      {
+        title: 'The Living Regions of the Lexicon',
+        subtitle: 'Page 1 · 560 Glyphkin Across 2 Continents',
+        body: 'Welcome to Glyphkin v3.0 — The Unbound Archipelago! Across ten vibrant regions—six Mainland biomes plus four Archipelago islands—560 wild Glyphkin roam 40 playable maps. Partner with a Home-Row starter and challenge all ten Human Scribe Masters!',
+        bullets: [
+          'Pick an animated Boy or Girl Explorer Trainer and swap outfits at the Traveler’s Mirror.',
+          'Earn +15 Learn Coins while exploring 30 pedagogical sub-routes (1A through 10C)!',
+        ],
+      },
+      {
+        title: 'Controls & Living Exploration',
+        subtitle: 'Page 2 · Keyboard + Click-to-Walk',
+        body: 'Explore terraced overworlds with WASD, Arrow Keys (Shift to sprint), or Click-to-Walk A* pathfinding. Press SPACE at the Scribe Dojo, NPCs, or Gym Doors, M for the World Map, and ESC for the 560-Slot Lexidex.',
+        bullets: [
+          'TAB cycles your active lead in 3v3 squad battles; ESC unlocks a started move card.',
+          'Supports 5 keyboard layouts and Cozy Mode to pause enemy timers anytime.',
+        ],
+      },
+      {
+        title: 'Elemental Typing, Flow & Soul-Binding',
+        subtitle: 'Page 3 · Battle Mastery & Pristine Bonds',
+        body: 'Rest your index fingers on F and J. Type move cards cleanly for 1.5x elemental advantages and Flow Crits, type red PARRY prompts to deflect enemy attacks, and type CATCH at <=30% HP to start the 3-word Soul-Binding Chant!',
+        bullets: [
+          'Finish a Soul-Binding Chant with 0 typos for a 33% Shiny Pristine Bond chance!',
+          'Choose Chance, Relaxed (No Timer), or Hard Catch Modes in settings.',
+        ],
+      },
+      {
+        title: '560-Entry Lexidex & Expeditions',
+        subtitle: 'Page 4 · Evolutions & Dual Modes',
+        body: 'Track 55 three-stage chains, 141 two-stage chains, branching Velocity/Accuracy splits, 36 Bosses & Alpha Wardens, and 31 Mythicals. Play the full 10-Act Story Campaign or launch Mainland & Archipelago Roguelite Expeditions!',
+        bullets: [
+          '100% offline-cached with automatic local IndexedDB multi-slot saves.',
+          'Use "Get Latest Glyphkin" in Parent Gateway anytime to pull new releases.',
+        ],
+      },
+    ],
+  },
 };

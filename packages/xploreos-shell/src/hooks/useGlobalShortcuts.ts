@@ -36,6 +36,11 @@ export interface UseGlobalShortcutsParams {
   setCmdTabIndex: React.Dispatch<React.SetStateAction<number>>;
   setSleepCurtain: React.Dispatch<React.SetStateAction<boolean>>;
   setFullscreenWindow: React.Dispatch<React.SetStateAction<AppWindowId | null>>;
+  setShowWindowMenu: React.Dispatch<React.SetStateAction<boolean>>;
+  setShowMissionControl: React.Dispatch<React.SetStateAction<boolean>>;
+  setShowNotifications: React.Dispatch<React.SetStateAction<boolean>>;
+  setShowScreenSnap: React.Dispatch<React.SetStateAction<boolean>>;
+  dispatchWindowLayout: (id: AppWindowId, action: 'left' | 'right' | 'maximize' | 'center') => void;
   closeWindow: (id: AppWindowId) => void;
   minimizeWindow: (id: AppWindowId) => void;
   confirmSwitcherEntry: (entry: SwitcherEntry) => void;
@@ -74,6 +79,11 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     setCmdTabIndex,
     setSleepCurtain,
     setFullscreenWindow,
+    setShowWindowMenu,
+    setShowMissionControl,
+    setShowNotifications,
+    setShowScreenSnap,
+    dispatchWindowLayout,
     closeWindow,
     minimizeWindow,
     confirmSwitcherEntry,
@@ -105,6 +115,7 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     cmdTabOpen,
     confirmSwitcherEntry,
     desktopIcons,
+    dispatchWindowLayout,
     focusedWindow,
     handleUnifiedPrint,
     minimizeWindow,
@@ -118,6 +129,7 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     cmdTabOpen,
     confirmSwitcherEntry,
     desktopIcons,
+    dispatchWindowLayout,
     focusedWindow,
     handleUnifiedPrint,
     minimizeWindow,
@@ -168,9 +180,63 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
         e.preventDefault();
         uiSfx.clickThunk();
         setShowSystemMenu(false);
+        setShowWindowMenu(false);
         setShowControlCenter(false);
+        setShowNotifications(false);
         setShowSpotlight((s) => !s);
         return;
+      }
+
+      // Mission Control (Ctrl + ArrowUp)
+      if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === 'ArrowUp' && phaseRef.current === 'desk') {
+        e.preventDefault();
+        uiSfx.windowSnap();
+        setShowSpotlight(false);
+        setShowWindowMenu(false);
+        setShowSystemMenu(false);
+        setShowControlCenter(false);
+        setShowNotifications(false);
+        setShowMissionControl((s) => !s);
+        return;
+      }
+
+      // Xplore Snap Screenshot (Cmd/Ctrl + Shift + 4)
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && (e.key === '4' || e.code === 'Digit4') && phaseRef.current === 'desk') {
+        e.preventDefault();
+        uiSfx.clickThunk();
+        setShowSpotlight(false);
+        setShowWindowMenu(false);
+        setShowMissionControl(false);
+        setShowScreenSnap(true);
+        return;
+      }
+
+      // Keyboard Window Tiling (Ctrl + Alt + Left / Right / Up / C)
+      if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && phaseRef.current === 'desk' && cur.focusedWindow) {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          uiSfx.windowSnap();
+          cur.dispatchWindowLayout(cur.focusedWindow, 'left');
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          uiSfx.windowSnap();
+          cur.dispatchWindowLayout(cur.focusedWindow, 'right');
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          uiSfx.windowSnap();
+          cur.dispatchWindowLayout(cur.focusedWindow, 'maximize');
+          return;
+        }
+        if (e.key.toLowerCase() === 'c') {
+          e.preventDefault();
+          uiSfx.windowSnap();
+          cur.dispatchWindowLayout(cur.focusedWindow, 'center');
+          return;
+        }
       }
 
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
@@ -210,7 +276,11 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
         setCmdTabOpen(false);
         setShowSpotlight(false);
         setShowSystemMenu(false);
+        setShowWindowMenu(false);
         setShowControlCenter(false);
+        setShowMissionControl(false);
+        setShowNotifications(false);
+        setShowScreenSnap(false);
         setDesktopContextMenu(null);
         setSleepCurtain(false);
         return;
@@ -257,8 +327,12 @@ export function useGlobalShortcuts(p: UseGlobalShortcutsParams): void {
     setDesktopContextMenu,
     setSelectedDesktopIcons,
     setShowControlCenter,
+    setShowMissionControl,
+    setShowNotifications,
+    setShowScreenSnap,
     setShowSpotlight,
     setShowSystemMenu,
+    setShowWindowMenu,
     setSleepCurtain,
   ]);
 

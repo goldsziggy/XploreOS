@@ -43,6 +43,7 @@ const TWELVE_BUILTIN_SLUGS = [
   'prompt-foundry',
   'verification-bureau',
   'tenfold',
+  'glyphkin',
 ];
 
 test('all 12 built-in XploreOS games synthesize validated GamePackageSpec with manuals & controls', () => {

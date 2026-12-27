@@ -450,19 +450,17 @@ export class ChrootedDeskFs {
     if (!stat || stat.isSymbolicLink()) return null;
 
     if (stat.isDirectory()) {
-      const childNames = await fs.readdir(fullPath).catch(() => []);
-      let visibleCount = 0;
-      for (const child of childNames) {
-        if (child.startsWith('.')) continue;
-        const cStat = await fs.lstat(path.join(fullPath, child)).catch(() => null);
-        if (!cStat || cStat.isSymbolicLink()) continue;
-        if (cStat.isDirectory()) {
-          visibleCount += 1;
-        } else {
+      const childNames = (await fs.readdir(fullPath).catch(() => [])).filter((c) => !c.startsWith('.'));
+      const childChecks = await Promise.all(
+        childNames.map(async (child) => {
+          const cStat = await fs.lstat(path.join(fullPath, child)).catch(() => null);
+          if (!cStat || cStat.isSymbolicLink()) return 0;
+          if (cStat.isDirectory()) return 1;
           const ext = path.extname(child).toUpperCase();
-          if (ext === '.DOC' || ext === '.DECK' || ext === '.PNG' || ext === '.PDF') visibleCount += 1;
-        }
-      }
+          return ext === '.DOC' || ext === '.DECK' || ext === '.PNG' || ext === '.PDF' ? 1 : 0;
+        })
+      );
+      const visibleCount = childChecks.reduce<number>((sum, n) => sum + n, 0);
       return {
         name,
         folder,
@@ -491,9 +489,29 @@ export class ChrootedDeskFs {
       updatedAt: stat.mtime.toISOString(),
     };
 
-    if (ext === '.DOC' || ext === '.DECK') {
+    if (ext === '.DOC') {
+      const fh = await fs.open(fullPath, 'r').catch(() => null);
+      if (fh) {
+        try {
+          const buf = Buffer.allocUnsafe(Math.min(stat.size, 2400));
+          const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+          entry.previewText = buf.subarray(0, bytesRead).toString('utf8').slice(0, 1200);
+        } finally {
+          await fh.close().catch(() => {});
+        }
+      }
+    } else if (ext === '.DECK') {
       const text = await fs.readFile(fullPath, 'utf8').catch(() => '');
-      entry.previewText = text.slice(0, 8000);
+      try {
+        const parsed = JSON.parse(text) as { title?: unknown; slides?: Array<{ title?: unknown }> };
+        const titles = Array.isArray(parsed.slides)
+          ? parsed.slides.map((s) => (typeof s?.title === 'string' ? s.title : '')).filter(Boolean)
+          : [];
+        const deckTitle = typeof parsed.title === 'string' ? parsed.title : name.replace(/\.deck$/i, '');
+        entry.previewText = [deckTitle, ...titles].join(' · ').slice(0, 400);
+      } catch {
+        entry.previewText = text.slice(0, 400);
+      }
     } else if (ext === '.PNG') {
       const baseUrl = `/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(name)}`;
       entry.previewImageUrl = normalizedSubpath
@@ -518,22 +536,21 @@ export class ChrootedDeskFs {
           : [this.assertRealFolder(folderFilter)];
 
     const effectiveSubpath = foldersToScan.length === 1 ? subpath : '';
-    const entries: DeskFileEntry[] = [];
-
-    for (const folder of foldersToScan) {
-      const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
-        folder,
-        effectiveSubpath,
-        pid
-      );
-      const names = await fs.readdir(dirPath).catch(() => []);
-      for (const name of names) {
-        if (name.startsWith('.')) continue;
-        const fullPath = path.join(dirPath, name);
-        const entry = await this.buildEntry(folder, name, fullPath, normalizedSubpath);
-        if (entry) entries.push(entry);
-      }
-    }
+    const folderResults = await Promise.all(
+      foldersToScan.map(async (folder) => {
+        const { dirPath, normalizedSubpath } = this.resolveSafeSubdir(
+          folder,
+          effectiveSubpath,
+          pid
+        );
+        const names = (await fs.readdir(dirPath).catch(() => [])).filter((n) => !n.startsWith('.'));
+        const built = await Promise.all(
+          names.map((name) => this.buildEntry(folder, name, path.join(dirPath, name), normalizedSubpath))
+        );
+        return built.filter((item): item is DeskFileEntry => item !== null);
+      })
+    );
+    const entries: DeskFileEntry[] = folderResults.flat();
 
     entries.sort((a, b) => {
       if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
@@ -581,6 +598,52 @@ export class ChrootedDeskFs {
       throw new Error(`Entry "${cleanName}" not found`);
     }
     return entry;
+  }
+
+  async resolveMediaAsset(
+    folderInput: string,
+    name: string,
+    subpath?: string,
+    profileId?: string
+  ): Promise<{
+    filePath: string;
+    size: number;
+    mtimeMs: number;
+    contentType: string;
+    extension: '.DOC' | '.DECK' | '.PNG' | '.PDF';
+    name: string;
+    folder: RealDeskFolder;
+    subpath: string;
+  }> {
+    const pid = this.normalizeProfileId(profileId);
+    const folder = this.assertRealFolder(folderInput);
+    const { fullPath, normalizedSubpath } = this.resolveSafeFile(folder, name, {
+      subpath,
+      sanitizeForWrite: false,
+      profileId: pid,
+    });
+    const st = await fs.stat(fullPath);
+    if (!st.isFile()) {
+      throw new Error('File not found');
+    }
+    const ext = path.extname(fullPath).toUpperCase() as '.DOC' | '.DECK' | '.PNG' | '.PDF';
+    return {
+      filePath: fullPath,
+      size: st.size,
+      mtimeMs: st.mtimeMs,
+      contentType:
+        ext === '.PNG'
+          ? 'image/png'
+          : ext === '.PDF'
+            ? 'application/pdf'
+            : ext === '.DECK'
+              ? 'application/json; charset=utf-8'
+              : 'text/plain; charset=utf-8',
+      extension: ext,
+      name: path.basename(fullPath),
+      folder,
+      subpath: normalizedSubpath,
+    };
   }
 
   async readFile(

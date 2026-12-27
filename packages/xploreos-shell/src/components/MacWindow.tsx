@@ -1,30 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Printer } from 'lucide-react';
 import { uiSfx } from '../utils/sound-fx';
+import { useViewportMetrics } from '../hooks/useViewportMetrics';
+import {
+  computeTiledRect,
+  loadPersistedWindowRect,
+  savePersistedWindowRect,
+  type WindowLayoutCommand,
+  type WindowRect as Rect,
+} from '../utils/window-layout';
 
 type ResizeDir = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 type SnapZone = 'left' | 'right' | 'maximize' | null;
-
-interface Rect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-function getMenuBarHeight(): number {
-  if (typeof document === 'undefined') return 36;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--xplore-menubar-h').trim();
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 20 ? parsed : 36;
-}
-
-function getDockReserve(): number {
-  if (typeof document === 'undefined') return 90;
-  const raw = getComputedStyle(document.documentElement).getPropertyValue('--xplore-dock-tile').trim();
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed >= 36 ? parsed + 44 : 90;
-}
 
 const RESIZE_HANDLES: ReadonlyArray<{ dir: ResizeDir; style: React.CSSProperties }> = [
   { dir: 'n', style: { top: -3, left: 12, right: 12, height: 7, cursor: 'ns-resize' } },
@@ -52,6 +39,8 @@ export interface MacWindowProps {
   safeRightGutter?: number;
   noPadding?: boolean;
   windowId?: string;
+  persistProfileId?: string | null;
+  layoutCommand?: WindowLayoutCommand | null;
   fullscreen?: boolean;
   hideTitlebarInFullscreen?: boolean;
   onFocus: () => void;
@@ -79,6 +68,8 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
   safeRightGutter = 8,
   noPadding = false,
   windowId,
+  persistProfileId,
+  layoutCommand,
   fullscreen,
   hideTitlebarInFullscreen = false,
   onFocus,
@@ -102,19 +93,17 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
     },
     [fullscreen, onToggleFullscreen]
   );
-  const [viewport, setViewport] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
-    h: typeof window !== 'undefined' ? window.innerHeight : 800,
-  }));
-  const viewportRef = useRef(viewport);
-  viewportRef.current = viewport;
+  const viewportMetrics = useViewportMetrics();
+  const viewport = { w: viewportMetrics.width, h: viewportMetrics.height };
+  const viewportRef = useRef(viewportMetrics);
+  viewportRef.current = viewportMetrics;
 
   const windowElRef = useRef<HTMLDivElement | null>(null);
 
   const clampRect = useCallback(
     (r: Rect, vw: number, vh: number, minLeft = 8, rightGutter = 8): Rect => {
-      const topMin = getMenuBarHeight() + 6;
-      const dockReserve = getDockReserve();
+      const topMin = viewportRef.current.menuBarHeight + 6;
+      const dockReserve = viewportRef.current.dockReserve;
       const leftBound = Math.max(8, Math.min(minLeft, Math.max(8, vw - minWidth - 8)));
       const rightBound = Math.max(8, rightGutter);
       const maxW = Math.max(minWidth, vw - leftBound - rightBound);
@@ -129,12 +118,18 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
     [minWidth, minHeight]
   );
 
-  const [rect, setRect] = useState<Rect>(() =>
-    clampRect({ left, top, width, height }, viewport.w, viewport.h, safeLeftMin, safeRightGutter)
-  );
+  const restoredInitial = useRef<boolean>(false);
+  const [rect, setRect] = useState<Rect>(() => {
+    const persisted = loadPersistedWindowRect(persistProfileId, windowId);
+    if (persisted) {
+      restoredInitial.current = true;
+      return clampRect(persisted, viewport.w, viewport.h, 8, 8);
+    }
+    return clampRect({ left, top, width, height }, viewport.w, viewport.h, safeLeftMin, safeRightGutter);
+  });
   const rectRef = useRef<Rect>(rect);
   rectRef.current = rect;
-  const userMovedRef = useRef(false);
+  const userMovedRef = useRef(restoredInitial.current);
 
   const [savedRect, setSavedRect] = useState<Rect | null>(null);
   const savedRectRef = useRef<Rect | null>(null);
@@ -195,15 +190,36 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
   }, []);
 
   useEffect(() => {
-    const onResize = () => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      setViewport({ w: vw, h: vh });
-      setRect((prev) => clampRect(prev, vw, vh, 8, 8));
-    };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [clampRect]);
+    setRect((prev) => clampRect(prev, viewport.w, viewport.h, 8, 8));
+  }, [clampRect, viewport.h, viewport.w]);
+
+  const lastLayoutNonceRef = useRef<number>(layoutCommand?.nonce ?? 0);
+  useEffect(() => {
+    if (!layoutCommand || layoutCommand.nonce === lastLayoutNonceRef.current) return;
+    lastLayoutNonceRef.current = layoutCommand.nonce;
+    const m = viewportRef.current;
+    const target = computeTiledRect(
+      layoutCommand.action,
+      m.width,
+      m.height,
+      m.menuBarHeight,
+      m.dockReserve,
+      minWidth,
+      minHeight,
+      rectRef.current
+    );
+    userMovedRef.current = true;
+    if (layoutCommand.action === 'center') {
+      savedRectRef.current = null;
+      setSavedRect(null);
+    } else if (!savedRectRef.current) {
+      savedRectRef.current = rectRef.current;
+      setSavedRect(rectRef.current);
+    }
+    rectRef.current = target;
+    setRect(target);
+    savePersistedWindowRect(persistProfileId, windowId, target);
+  }, [layoutCommand, minHeight, minWidth, persistProfileId, windowId]);
 
   // If the safe desktop corridor shifts (e.g. live switch to `little` age tier) and the user
   // hasn't manually positioned this window yet, keep it cleanly inside the safe corridor.
@@ -223,20 +239,20 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
     });
   }, [clampRect, safeLeftMin, safeRightGutter, savedRect, viewport.h, viewport.w]);
 
-  const computeSnapRect = useCallback((zone: Exclude<SnapZone, null>, vw: number, vh: number): Rect => {
-    const topMin = getMenuBarHeight() + 8;
-    const dockReserve = getDockReserve();
-    const availH = Math.max(minHeight, vh - topMin - dockReserve);
-    const pad = 10;
-    if (zone === 'maximize') {
-      return { left: pad, top: topMin, width: Math.max(minWidth, vw - pad * 2), height: availH };
-    }
-    const halfW = Math.max(minWidth, Math.floor((vw - pad * 3) / 2));
-    if (zone === 'left') {
-      return { left: pad, top: topMin, width: halfW, height: availH };
-    }
-    return { left: vw - pad - halfW, top: topMin, width: halfW, height: availH };
-  }, [minHeight, minWidth]);
+  const computeSnapRect = useCallback(
+    (zone: Exclude<SnapZone, null>, vw: number, vh: number): Rect =>
+      computeTiledRect(
+        zone,
+        vw,
+        vh,
+        viewportRef.current.menuBarHeight,
+        viewportRef.current.dockReserve,
+        minWidth,
+        minHeight,
+        rectRef.current
+      ),
+    [minHeight, minWidth]
+  );
 
   const handleZoom = useCallback(() => {
     uiSfx.windowSnap();
@@ -275,7 +291,7 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
       startY: e.clientY,
       originRect: rectRef.current,
       wasSnappedOrZoomed: savedRectRef.current !== null,
-      menuH: getMenuBarHeight(),
+      menuH: viewportRef.current.menuBarHeight,
       dx: 0,
       dy: 0,
       moved: false,
@@ -289,8 +305,8 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
 
     const rawDx = e.clientX - drag.startX;
     const rawDy = e.clientY - drag.startY;
-    const vw = viewportRef.current.w;
-    const vh = viewportRef.current.h;
+    const vw = viewportRef.current.width;
+    const vh = viewportRef.current.height;
     const menuH = drag.menuH;
 
     // If dragging a maximized/snapped window far enough, restore custom size centered under cursor
@@ -395,18 +411,20 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
 
     if (activeSnap) {
       onSnapOrMaximize?.();
-      const target = computeSnapRect(activeSnap, viewportRef.current.w, viewportRef.current.h);
+      const target = computeSnapRect(activeSnap, viewportRef.current.width, viewportRef.current.height);
       if (!savedRectRef.current) {
         savedRectRef.current = drag.originRect;
         setSavedRect(drag.originRect);
       }
       rectRef.current = target;
       setRect(target);
+      savePersistedWindowRect(persistProfileId, windowId, target);
       updateSnapPreview(null);
       uiSfx.windowSnap();
     } else if (drag.moved) {
       rectRef.current = committedRect;
       setRect(committedRect);
+      savePersistedWindowRect(persistProfileId, windowId, committedRect);
     }
   };
 
@@ -430,7 +448,7 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
       startX: e.clientX,
       startY: e.clientY,
       originRect: rectRef.current,
-      menuH: getMenuBarHeight() + 4,
+      menuH: viewportRef.current.menuBarHeight + 4,
       pendingRect: null,
       lastAppliedRect: null,
       rafId: null,
@@ -442,8 +460,8 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
     if (!r || r.pointerId !== e.pointerId) return;
     const dx = e.clientX - r.startX;
     const dy = e.clientY - r.startY;
-    const vw = viewportRef.current.w;
-    const vh = viewportRef.current.h;
+    const vw = viewportRef.current.width;
+    const vh = viewportRef.current.height;
     const menuH = r.menuH;
     const maxBottom = vh - 28;
     let { left: nl, top: nt, width: nw, height: nh } = r.originRect;
@@ -508,6 +526,7 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
       }
       rectRef.current = finalRect;
       setRect(finalRect);
+      savePersistedWindowRect(persistProfileId, windowId, finalRect);
     }
     setIsInteracting(false);
   };

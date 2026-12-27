@@ -13,7 +13,7 @@
   border-bottom: 1px solid var(--xplore-border-hairline);
   display: flex;
   align-items: center;
-  padding: 0 12px;
+  padding: 0 10px;
   gap: 2px;
   color: var(--xplore-chrome-text);
   z-index: 80;
@@ -24,10 +24,10 @@
 .xploreos-menu-item {
   border: 1px solid transparent;
   background: transparent;
-  padding: 4px 7px;
+  padding: 4px 6px;
   border-radius: 7px;
   font-weight: 500;
-  font-size: 13.5px;
+  font-size: 13px;
   color: var(--xplore-chrome-muted);
   cursor: pointer;
   display: inline-flex;
@@ -69,14 +69,14 @@
 .xploreos-telemetry-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-radius: 8px;
   border: 1px solid var(--xplore-border-hairline);
   background: rgba(30, 38, 52, 0.72);
   color: var(--xplore-chrome-text);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -129,9 +129,9 @@
 .xploreos-qs-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   height: 26px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;

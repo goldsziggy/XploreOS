@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { THEME_TOKENS, type AppManifest, type UnifiedWindowEntry } from '@xploreos/shared';
 import {
   Coins,
+  Download,
   Gamepad2,
   Play,
   Plus,
@@ -16,11 +17,13 @@ import {
   getEmuBrowserCoverUrl,
   launchAppOverride,
   patchApp,
+  pullLatestGlyphkin,
   uninstallEmuBrowserGame,
   unlockAppOverride,
   type DashboardChild,
 } from '../api';
 import { AddGameWizardSheet } from './AddGameWizardSheet';
+import { GlyphkinUpdateCard } from './GlyphkinUpdateCard';
 import type { ToastSender } from './PiggyBankCard';
 
 export interface GamesLibraryWorkspaceProps {
@@ -185,6 +188,9 @@ export const GamesLibraryWorkspace: React.FC<GamesLibraryWorkspaceProps> = ({
         <span>Add Game or App</span>
       </button>
 
+      {/* 1-Click Get Latest Glyphkin Release Updater */}
+      <GlyphkinUpdateCard connected={connected} onRefresh={onRefresh} onToast={onToast} />
+
       {/* CURRENT LIBRARY Header + Compact Filter */}
       <div className="gw-v09-section-head">
         <h2 className="gw-v09-section-label">
@@ -322,6 +328,30 @@ export const GamesLibraryWorkspace: React.FC<GamesLibraryWorkspaceProps> = ({
                 >
                   <Play size={14} /> Launch
                 </button>
+                {editingApp.slug === 'glyphkin' && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    data-testid="game-sheet-pull-latest-glyphkin-btn"
+                    style={{ minHeight: 44, flex: 1 }}
+                    disabled={!connected || busySlug === editingApp.slug}
+                    onClick={() => {
+                      setBusySlug('glyphkin');
+                      void pullLatestGlyphkin('auto')
+                        .then(async (res) => {
+                          if (!res.ok) throw new Error(res.error || res.message);
+                          await onRefresh();
+                          onToast('success', res.message);
+                        })
+                        .catch((err) => {
+                          onToast('error', err instanceof Error ? err.message : 'Glyphkin update failed');
+                        })
+                        .finally(() => setBusySlug(null));
+                    }}
+                  >
+                    <Download size={14} /> Get Latest
+                  </button>
+                )}
                 {editingApp.economyTier === 'play' &&
                   !freeExploreMode &&
                   !unlockedSlugs.includes(editingApp.slug) && (

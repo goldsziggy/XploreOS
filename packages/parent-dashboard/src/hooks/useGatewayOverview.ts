@@ -62,6 +62,7 @@ export function useGatewayOverview({
 
   const [selectedChildId, setSelectedChildId] = useState('');
   const selectedChildIdRef = useRef('');
+  const refreshInFlightRef = useRef<{ key: string; promise: Promise<void> } | null>(null);
 
   useEffect(() => {
     selectedChildIdRef.current = selectedChildId;
@@ -70,47 +71,69 @@ export function useGatewayOverview({
   // ALWAYS preserves selectedChildId across manual, automatic, and component-triggered refreshes
   const refreshOverview = useCallback(
     async (manual = false, profileIdOverride?: string) => {
-      if (manual) setRefreshing(true);
       const targetProfileId = profileIdOverride ?? (selectedChildIdRef.current || undefined);
-      try {
-        const data = await fetchAdminOverview(targetProfileId);
-        setOverview(data);
-        setConnected(true);
-        setLoadError(null);
-        setLastUpdated(new Date());
-        onAuthReady();
-
-        const resolvedChildId =
-          profileIdOverride ||
-          selectedChildIdRef.current ||
-          data.activeProfileId ||
-          data.children?.[0]?.id ||
-          '';
-        if (resolvedChildId && resolvedChildId !== selectedChildIdRef.current) {
-          selectedChildIdRef.current = resolvedChildId;
-          setSelectedChildId(resolvedChildId);
-        }
-        if (resolvedChildId) {
-          void fetchHomeschoolDaySummary(resolvedChildId)
-            .then((summary) => {
-              setHomeschoolSummary(summary);
-              setPendingReviewOverride(null);
-            })
-            .catch(() => undefined);
-        }
-      } catch (err) {
-        if (err instanceof AdminAuthError) {
-          onAuthRequired(err.code === 'PIN_CHANGE_REQUIRED' ? 'first-run' : 'pin');
-          setConnected(false);
-          return;
-        }
-        setConnected(false);
-        setLoadError(
-          err instanceof Error ? err.message : 'Unable to reach xploreos-agent on :8443'
-        );
-      } finally {
-        if (manual) setRefreshing(false);
+      const reqKey = targetProfileId ?? '__default__';
+      if (!manual && refreshInFlightRef.current?.key === reqKey) {
+        return refreshInFlightRef.current.promise;
       }
+      if (manual) setRefreshing(true);
+
+      const entry: { key: string; promise: Promise<void> } = {
+        key: reqKey,
+        promise: Promise.resolve(),
+      };
+
+      const run = (async () => {
+        try {
+          const data = await fetchAdminOverview(targetProfileId);
+          setOverview(data);
+          setConnected(true);
+          setLoadError(null);
+          setLastUpdated(new Date());
+          onAuthReady();
+
+          const resolvedChildId =
+            profileIdOverride ||
+            selectedChildIdRef.current ||
+            data.activeProfileId ||
+            data.children?.[0]?.id ||
+            '';
+          if (resolvedChildId && resolvedChildId !== selectedChildIdRef.current) {
+            selectedChildIdRef.current = resolvedChildId;
+            setSelectedChildId(resolvedChildId);
+          }
+          if (data.homeschoolSummary) {
+            setHomeschoolSummary(data.homeschoolSummary);
+            setPendingReviewOverride(null);
+          } else if (resolvedChildId) {
+            void fetchHomeschoolDaySummary(resolvedChildId)
+              .then((summary) => {
+                setHomeschoolSummary(summary);
+                setPendingReviewOverride(null);
+              })
+              .catch(() => undefined);
+          }
+        } catch (err) {
+          if (err instanceof AdminAuthError) {
+            onAuthRequired(err.code === 'PIN_CHANGE_REQUIRED' ? 'first-run' : 'pin');
+            setConnected(false);
+            return;
+          }
+          setConnected(false);
+          setLoadError(
+            err instanceof Error ? err.message : 'Unable to reach xploreos-agent on :8443'
+          );
+        } finally {
+          if (manual) setRefreshing(false);
+          if (refreshInFlightRef.current === entry) {
+            refreshInFlightRef.current = null;
+          }
+        }
+      })();
+
+      entry.promise = run;
+      refreshInFlightRef.current = entry;
+      return run;
     },
     [onAuthReady, onAuthRequired]
   );

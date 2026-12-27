@@ -145,6 +145,7 @@ export interface AdminOverview {
   thermal?: ThermalTelemetry;
   activeProfileId?: string;
   children?: DashboardChild[];
+  homeschoolSummary?: HomeschoolDaySummary;
   tls?: DeviceTlsInfo;
 }
 

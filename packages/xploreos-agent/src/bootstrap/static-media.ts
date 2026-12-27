@@ -129,6 +129,50 @@ export function sendStreamWithEtag(
 }
 
 export function createStaticMediaHelpers(config: AgentConfig) {
+  async function resolveMailMediaAsset(filename: string): Promise<StreamableStaticAsset | null> {
+    if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) return null;
+    const clean = path.basename(filename);
+    const ext = path.extname(clean).toLowerCase();
+    if (!ALLOWED_MAIL_MEDIA_EXTS.has(ext)) return null;
+    const mediaDir = path.resolve(config.mailMediaDir);
+    const fullPath = path.resolve(mediaDir, clean);
+    if (!fullPath.startsWith(mediaDir + path.sep)) return null;
+    try {
+      const st = await fs.stat(fullPath);
+      if (!st.isFile()) return null;
+      return {
+        filePath: fullPath,
+        size: st.size,
+        mtimeMs: st.mtimeMs,
+        contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function resolveGrokbotMediaAsset(filename: string): Promise<StreamableStaticAsset | null> {
+    if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) return null;
+    const clean = path.basename(filename);
+    const ext = path.extname(clean).toLowerCase();
+    if (!ALLOWED_GROKBOT_MEDIA_EXTS.has(ext)) return null;
+    const mediaDir = path.resolve(config.grokbotMediaDir);
+    const fullPath = path.resolve(mediaDir, clean);
+    if (!fullPath.startsWith(mediaDir + path.sep)) return null;
+    try {
+      const st = await fs.stat(fullPath);
+      if (!st.isFile()) return null;
+      return {
+        filePath: fullPath,
+        size: st.size,
+        mtimeMs: st.mtimeMs,
+        contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async function serveMailMediaFile(filename: string): Promise<{ buffer: Buffer; contentType: string } | null> {
     if (!filename || filename.includes('..') || filename.includes('/') || filename.includes('\\')) return null;
     const clean = path.basename(filename);
@@ -203,6 +247,34 @@ export function createStaticMediaHelpers(config: AgentConfig) {
   async function resolveStarterFile(relRaw: string): Promise<StreamableStaticAsset | null> {
     const rel = (relRaw || '').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!rel || rel.includes('..') || rel.includes('\0')) return null;
+
+    // Prefer runtime-updated copy under appsRoot/<slug> (e.g. pulled via "Get Latest") over bundled starterGamesDir
+    const slashIdx = rel.indexOf('/');
+    const firstSeg = slashIdx > 0 ? rel.slice(0, slashIdx) : rel;
+    const subRel = slashIdx > 0 ? rel.slice(slashIdx + 1) : 'index.html';
+    if (firstSeg && /^[a-z0-9-]+$/.test(firstSeg) && firstSeg !== '_sdk' && firstSeg !== 'guides') {
+      const overrideRoot = path.resolve(config.appsRoot, firstSeg);
+      const overrideTarget = path.resolve(overrideRoot, subRel || 'index.html');
+      if (overrideTarget.startsWith(overrideRoot + path.sep) || overrideTarget === overrideRoot) {
+        try {
+          const stat = await fs.stat(overrideTarget);
+          const finalFile = stat.isDirectory() ? path.join(overrideTarget, 'index.html') : overrideTarget;
+          const finalStat = stat.isDirectory() ? await fs.stat(finalFile) : stat;
+          if (finalStat.isFile()) {
+            const ext = path.extname(finalFile).toLowerCase();
+            return {
+              filePath: finalFile,
+              size: finalStat.size,
+              mtimeMs: finalStat.mtimeMs,
+              contentType: MIME_BY_EXT[ext] ?? 'application/octet-stream',
+            };
+          }
+        } catch {
+          // Fall back to bundled starterGamesDir
+        }
+      }
+    }
+
     const root = path.resolve(config.starterGamesDir);
     const target = path.resolve(root, rel);
     if (!target.startsWith(root + path.sep)) return null;
@@ -284,6 +356,8 @@ export function createStaticMediaHelpers(config: AgentConfig) {
   }
 
   return {
+    resolveMailMediaAsset,
+    resolveGrokbotMediaAsset,
     serveMailMediaFile,
     serveGrokbotMediaFile,
     resolveAppBundleFile,

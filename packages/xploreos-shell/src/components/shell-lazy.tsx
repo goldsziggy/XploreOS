@@ -28,6 +28,8 @@ export type AppWindowId =
   | 'store'
   | 'writer'
   | 'slides'
+  | 'sketch'
+  | 'clock'
   | 'xplore-preview'
   | 'mail'
   | 'grokbot'
@@ -100,6 +102,8 @@ const lazyEducationCenter = createPreloadableLazy(() =>
 );
 const lazyWriter = createPreloadableLazy(() => import('../apps/StoryWriter').then((m) => ({ default: m.StoryWriter })));
 const lazySlideStudio = createPreloadableLazy(() => import('../apps/SlideStudio').then((m) => ({ default: m.SlideStudio })));
+const lazySketch = createPreloadableLazy(() => import('../apps/XploreSketch').then((m) => ({ default: m.XploreSketch })));
+const lazyClock = createPreloadableLazy(() => import('../apps/XploreClock').then((m) => ({ default: m.XploreClock })));
 const lazyPreview = createPreloadableLazy(() => import('../apps/XplorePreview').then((m) => ({ default: m.XplorePreview })));
 const lazyMail = createPreloadableLazy(() => import('../apps/ClubhouseMail').then((m) => ({ default: m.ClubhouseMail })));
 const lazyGrokbot = createPreloadableLazy(() => import('../apps/GrokbotPal').then((m) => ({ default: m.GrokbotPal })));
@@ -153,6 +157,8 @@ export const preloadFinder = lazyFinder.preload;
 export const preloadEducationCenter = lazyEducationCenter.preload;
 export const preloadWriter = lazyWriter.preload;
 export const preloadSlideStudio = lazySlideStudio.preload;
+export const preloadSketch = lazySketch.preload;
+export const preloadClock = lazyClock.preload;
 export const preloadPreview = lazyPreview.preload;
 export const preloadMail = lazyMail.preload;
 export const preloadGrokbot = lazyGrokbot.preload;
@@ -168,6 +174,8 @@ export const XploreFinder = lazyFinder.Component;
 export const EducationCenter = lazyEducationCenter.Component;
 export const StoryWriter = lazyWriter.Component;
 export const SlideStudio = lazySlideStudio.Component;
+export const XploreSketch = lazySketch.Component;
+export const XploreClock = lazyClock.Component;
 export const XplorePreview = lazyPreview.Component;
 export const ClubhouseMail = lazyMail.Component;
 export const GrokbotPal = lazyGrokbot.Component;

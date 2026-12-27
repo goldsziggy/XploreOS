@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import sharp from 'sharp';
 import { DeskFolderSchema, type DeskFolder } from '@xploreos/shared';
-import { MIME_BY_EXT, sendStreamWithEtag } from '../bootstrap/static-media.js';
+import { buildWeakEtag, MIME_BY_EXT, sendStreamWithEtag } from '../bootstrap/static-media.js';
 import type { WritableDeskFolder } from '../services/desk-fs.js';
 import { asWritableFolder, type AgentRouteContext } from './context.js';
 
@@ -154,6 +155,57 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
       }
     }
   );
+
+  kidServer.post<{
+    Body: { folder?: WritableDeskFolder; filename?: string; dataUrl?: string; base64?: string; subpath?: string };
+  }>('/api/kid/art/save', async (req, reply) => {
+    const gate = ctx.gateShellApp('paint', true);
+    if (!gate.ok) return reply.code(gate.status).send({ ok: false, error: gate.error });
+    try {
+      const sessionChildId = ctx.getSessionChildId();
+      const folder: WritableDeskFolder =
+        req.body?.folder === 'School' || req.body?.folder === 'My Stories' ? req.body.folder : 'My Art';
+      const filename = String(req.body?.filename ?? `SKETCH_${Date.now().toString().slice(-4)}.PNG`);
+      const rawData = String(req.body?.dataUrl ?? req.body?.base64 ?? '').trim();
+      const cleanedB64 = rawData.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+      if (!cleanedB64) {
+        return reply.code(400).send({ ok: false, error: 'Missing PNG image payload' });
+      }
+      const rawBuf = Buffer.from(cleanedB64, 'base64');
+      if (rawBuf.byteLength === 0 || rawBuf.byteLength > 15 * 1024 * 1024) {
+        return reply.code(400).send({ ok: false, error: 'Image size out of bounds' });
+      }
+      const pngBuf = await sharp(rawBuf).png({ compressionLevel: 7 }).toBuffer();
+      const savedName = await ctx.deskFs.savePngBuffer(folder, filename, pngBuf, req.body?.subpath, sessionChildId);
+      ctx.bridge.broadcastShellEvent({ type: 'FILES_UPDATED', folder });
+      ctx.deskCloudSync.scheduleSync(sessionChildId);
+      try {
+        ctx.activityTracker.recordEvent({
+          childId: sessionChildId,
+          category: 'desk',
+          action: 'saved_art',
+          title: `Saved ${savedName}`,
+          detail: `${folder} · Artwork`,
+          appSlug: 'paint',
+          metadata: { folder, filename: savedName, sizeBytes: pngBuf.byteLength },
+        });
+      } catch {
+        // Non-fatal
+      }
+      return {
+        ok: true,
+        savedName,
+        folder,
+        previewImageUrl: `/desk-media/${encodeURIComponent(folder)}/${encodeURIComponent(savedName)}`,
+        balance: ctx.bridge.getPiggyBankBalance(),
+      };
+    } catch (err) {
+      return reply.code(400).send({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Failed to save artwork',
+      });
+    }
+  });
 
   kidServer.post<{ Body: { text: string } }>('/api/kid/tts', async (req) => {
     ctx.economy.speakOfflineTts(String(req.body?.text ?? ''));
@@ -322,24 +374,40 @@ export function registerKidDeskRoutes(kidServer: FastifyInstance, ctx: AgentRout
     }
   );
 
-  kidServer.get<{ Params: { folder: string; name: string }; Querystring: { subpath?: string } }>(
-    '/desk-media/:folder/:name',
-    async (req, reply) => {
-      try {
-        const folder = decodeURIComponent(req.params.folder);
-        const name = decodeURIComponent(req.params.name);
-        const subpath = typeof req.query?.subpath === 'string' ? req.query.subpath : undefined;
-        const file = await ctx.deskFs.readFile(folder, name, subpath, ctx.getSessionChildId());
-        reply.header('Content-Type', file.contentType);
-        reply.header('Cache-Control', 'no-cache');
-        return reply.send(file.buffer);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Not found';
-        const code = msg.toLowerCase().includes('traversal') || msg.toLowerCase().includes('escape') ? 403 : 404;
-        return reply.code(code).send({ ok: false, error: msg });
+  kidServer.get<{
+    Params: { folder: string; name: string };
+    Querystring: { subpath?: string; w?: string };
+  }>('/desk-media/:folder/:name', async (req, reply) => {
+    try {
+      const folder = decodeURIComponent(req.params.folder);
+      const name = decodeURIComponent(req.params.name);
+      const subpath = typeof req.query?.subpath === 'string' ? req.query.subpath : undefined;
+      const asset = await ctx.deskFs.resolveMediaAsset(folder, name, subpath, ctx.getSessionChildId());
+      const reqW = req.query?.w ? Number.parseInt(req.query.w, 10) : NaN;
+      if (asset.extension === '.PNG' && Number.isFinite(reqW) && reqW >= 48 && reqW <= 1024) {
+        const clampedW = Math.round(reqW);
+        const etag = buildWeakEtag(asset.size ^ clampedW, asset.mtimeMs);
+        reply.header('ETag', etag);
+        reply.header('Cache-Control', 'private, max-age=60, must-revalidate');
+        const inm = req.headers['if-none-match'];
+        if (typeof inm === 'string' && inm.split(',').some((t) => t.trim() === etag || t.trim() === '*')) {
+          return reply.code(304).send();
+        }
+        const thumb = await sharp(asset.filePath)
+          .resize({ width: clampedW, withoutEnlargement: true })
+          .webp({ quality: 82 })
+          .toBuffer();
+        reply.header('Content-Type', 'image/webp');
+        reply.header('Content-Length', String(thumb.byteLength));
+        return reply.send(thumb);
       }
+      return sendStreamWithEtag(reply, asset, 'private, max-age=0, must-revalidate');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Not found';
+      const code = msg.toLowerCase().includes('traversal') || msg.toLowerCase().includes('escape') ? 403 : 404;
+      return reply.code(code).send({ ok: false, error: msg });
     }
-  );
+  });
 
   // Static app bundles, starter games, emubrowser runtime, shared assets & shell SPA
   kidServer.get<{ Params: { '*': string } }>('/games/*', async (req, reply) =>

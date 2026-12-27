@@ -1,14 +1,10 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import type {
+  DeskFileEntry,
   ScreenTimeGrantKind,
 } from '@xploreos/shared';
 import {
-  GraduationCap,
-  Mic,
   Moon,
-  Play,
-  Search,
-  ShoppingBag,
 } from 'lucide-react';
 import {
   TimeUpOverlay,
@@ -19,6 +15,11 @@ import {
 import {
   ContextMenu,
 } from '../components/ContextMenu';
+import { SpotlightOverlay } from './SpotlightOverlay';
+import { MissionControlOverlay } from './MissionControlOverlay';
+import { NotificationCenterDrawer } from './NotificationCenterDrawer';
+import { ScreenSnapOverlay, ScreenSnapToast } from './ScreenSnapOverlay';
+import { preloadClock, preloadSketch } from './shell-lazy';
 import {
   extendChildTime,
   fetchDeskDocContent,
@@ -91,7 +92,45 @@ export const ShellOverlays: React.FC = () => {
     handleOpenDocumentInWriter,
     handleOpenPdfInPreview,
     spotlightResults,
+    aiDisplayName,
+    activeMenuTitle,
+    desktopRootRef,
+    focusedWindow,
+    fullscreenWindow,
+    closeWindow,
+    showMissionControl,
+    setShowMissionControl,
+    showNotifications,
+    setShowNotifications,
+    notifications,
+    clearNotifications,
+    studyFocusMode,
+    setStudyFocusMode,
+    showScreenSnap,
+    setShowScreenSnap,
+    snapPreview,
+    handleSnapSaved,
+    dismissSnapPreview,
+    setSketchInitialDataUrl,
+    dispatchWindowLayout,
+    tileTopTwoWindows,
+    minimizeAllWindows,
+    handleSpotlightQuickAction,
   } = useShell();
+
+  const handleOpenSpotlightFile = useCallback(
+    async (file: DeskFileEntry) => {
+      if (file.extension === '.PDF') {
+        handleOpenPdfInPreview(file);
+      } else if (file.extension === '.DOC') {
+        const content = await fetchDeskDocContent(file.folder, file.name, file.previewText, file.subpath);
+        handleOpenDocumentInWriter(file, content || file.previewText || '');
+      } else {
+        openFinderAt(file.folder, file.name);
+      }
+    },
+    [handleOpenDocumentInWriter, handleOpenPdfInPreview, openFinderAt]
+  );
 
   if (!activeChild) return null;
 
@@ -109,193 +148,87 @@ export const ShellOverlays: React.FC = () => {
         onClose={() => setCmdTabOpen(false)}
       />
 
-      {/* Theme-Aware Quick Find Spotlight (⌘ + Space) */}
+      {/* Upgraded Spotlight (⌘ + Space): Keyboard Nav, Math, Units, Dictionary & Quick OS Commands */}
       {showSpotlight && (
-        <div
-          data-testid="xplore-spotlight"
-          onClick={(e) => e.stopPropagation()}
-          className="xploreos-save-sheet"
-          style={{
-            position: 'absolute',
-            top: 76,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            width: 540,
-            maxWidth: '92vw',
-            maxHeight: '68vh',
-            overflowY: 'auto',
-            background:
-              visualTheme === 'xplore' || visualTheme === 'obsidian'
-                ? 'rgba(16, 22, 31, 0.96)'
-                : 'var(--xplore-surface-elevated)',
-            color: 'var(--xplore-text-primary)',
-            border: '1px solid var(--xplore-border-strong)',
-            borderRadius: 16,
-            padding: 16,
-            boxShadow: visualTheme === 'toybox' ? '5px 5px 0 #1E293B' : '0 26px 64px rgba(0, 0, 0, 0.36)',
-            zIndex: 92,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              paddingBottom: 12,
-              borderBottom: '1px solid var(--xplore-border-hairline)',
-              marginBottom: 12,
-            }}
-          >
-            <Search size={18} color="var(--xplore-text-muted)" />
-            <input
-              data-testid="spotlight-input"
-              autoFocus
-              value={spotlightQuery}
-              onChange={(e) => setSpotlightQuery(e.target.value)}
-              placeholder="Search apps, stories, or drawings..."
-              className="xploreos-story-input"
-              style={{
-                flex: 1,
-                border: 'none',
-                background: 'transparent',
-                fontSize: 17,
-                fontWeight: 500,
-                outline: 'none',
-                color: 'var(--xplore-text-primary)',
-              }}
-            />
-            <button
-              type="button"
-              data-testid="spotlight-mic-btn"
-              className={`xploreos-pill-btn ${spotlightDictating || dictation.status === 'listening' ? 'xploreos-pill-green' : ''}`}
-              onPointerDown={(e) => {
-                e.preventDefault();
-                if (spotlightDictating) {
-                  void stopSpotlightDictation();
-                } else {
-                  void startSpotlightDictation();
-                }
-              }}
-              onPointerUp={() => {
-                if (spotlightDictating && Date.now() - spotlightTalkStartedAtRef.current > 280) {
-                  void stopSpotlightDictation();
-                }
-              }}
-              onPointerCancel={() => {
-                if (spotlightDictating) void stopSpotlightDictation();
-              }}
-              style={{ padding: '4px 9px', fontSize: 12, flexShrink: 0 }}
-              title="Hold to dictate your search (or hold Right ⌘)"
-            >
-              <Mic size={13} />
-              <span>{spotlightDictating || dictation.status === 'listening' ? 'Listening...' : 'Talk'}</span>
-            </button>
-            <span
-              style={{
-                fontSize: 11,
-                fontFamily: 'var(--xplore-font-mono)',
-                padding: '3px 7px',
-                borderRadius: 6,
-                background: 'var(--xplore-surface-tile)',
-                border: '1px solid var(--xplore-border-hairline)',
-                color: 'var(--xplore-text-muted)',
-              }}
-            >
-              ⌘Space
-            </span>
-          </div>
-
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--xplore-text-muted)', letterSpacing: '0.08em', marginBottom: 6 }}>
-            APPS
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, marginBottom: 14 }}>
-            {(!spotlightQuery.trim() ||
-              'education center school grades subjects practice'.includes(spotlightQuery.trim().toLowerCase())) && (
-              <button
-                type="button"
-                className="xploreos-context-item"
-                onClick={() => {
-                  setShowSpotlight(false);
-                  handleOpenEducationCenter({ refresh: true });
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <GraduationCap size={14} color="var(--xplore-semantic-ok)" />
-                  Education Center
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--xplore-semantic-ok)' }}>School · Practice</span>
-              </button>
-            )}
-            {(!spotlightQuery.trim() ||
-              'reward store shop prizes toys shopping chuck e cheese coins'.includes(
-                spotlightQuery.trim().toLowerCase()
-              )) && (
-              <button
-                type="button"
-                className="xploreos-context-item"
-                onClick={() => {
-                  setShowSpotlight(false);
-                  openOrFocus('store');
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <ShoppingBag size={14} color="var(--xplore-semantic-warn)" />
-                  Reward Store
-                </span>
-                <span style={{ fontSize: 11.5, color: 'var(--xplore-semantic-warn)' }}>
-                  {coins} Coins · Shop
-                </span>
-              </button>
-            )}
-            {spotlightResults.matchedApps.map((g) => {
-              const isLocked = g.economyTier === 'play' && !freeExploreMode && !unlockedSlugs.includes(g.slug);
-              return (
-                <button
-                  key={g.slug}
-                  type="button"
-                  className="xploreos-context-item"
-                  onClick={() => {
-                    setShowSpotlight(false);
-                    void launchApp(g);
-                  }}
-                >
-                  <span>{g.title}</span>
-                  <span style={{ fontSize: 11.5, color: isLocked ? 'var(--xplore-semantic-warn)' : 'var(--xplore-semantic-ok)' }}>
-                    {isLocked ? `${g.unlockCostCoins || 20} Coins` : g.economyTier === 'learn' ? `+${g.earnCoinsPer15Min || 15} Coins` : 'Open'}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--xplore-text-muted)', letterSpacing: '0.08em', marginBottom: 6 }}>
-            FILES
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            {spotlightResults.matchedFiles.map((file) => (
-              <button
-                key={`${file.folder}/${file.name}`}
-                type="button"
-                className="xploreos-context-item"
-                onClick={async () => {
-                  setShowSpotlight(false);
-                  if (file.extension === '.PDF') {
-                    handleOpenPdfInPreview(file);
-                  } else if (file.extension === '.DOC') {
-                    const content = await fetchDeskDocContent(file.folder, file.name, file.previewText, file.subpath);
-                    handleOpenDocumentInWriter(file, content || file.previewText || '');
-                  } else {
-                    openFinderAt(file.folder, file.name);
-                  }
-                }}
-              >
-                <span>{file.name}</span>
-                <span style={{ fontSize: 11.5, color: 'var(--xplore-text-muted)' }}>{file.folder}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <SpotlightOverlay
+          query={spotlightQuery}
+          onQueryChange={setSpotlightQuery}
+          visualTheme={visualTheme}
+          aiDisplayName={aiDisplayName}
+          coins={coins}
+          freeExploreMode={freeExploreMode}
+          unlockedSlugs={unlockedSlugs}
+          matchedApps={spotlightResults.matchedApps}
+          matchedFiles={spotlightResults.matchedFiles}
+          dictation={dictation}
+          spotlightDictating={spotlightDictating}
+          spotlightTalkStartedAtRef={spotlightTalkStartedAtRef}
+          onStartDictation={startSpotlightDictation}
+          onStopDictation={stopSpotlightDictation}
+          onClose={() => setShowSpotlight(false)}
+          onOpenEducationCenter={() => handleOpenEducationCenter({ refresh: true })}
+          onOpenRewardStore={() => openOrFocus('store')}
+          onLaunchApp={(app) => void launchApp(app)}
+          onOpenFile={handleOpenSpotlightFile}
+          onQuickAction={handleSpotlightQuickAction}
+          onNotify={showToast}
+        />
       )}
+
+      {/* Mission Control Window Overview (⌃↑) */}
+      <MissionControlOverlay
+        open={showMissionControl}
+        entries={switcherEntries}
+        focusedWindow={focusedWindow}
+        fullscreenWindow={fullscreenWindow}
+        onFocusEntry={confirmSwitcherEntry}
+        onCloseBuiltin={closeWindow}
+        onTileBuiltin={dispatchWindowLayout}
+        onTileSideBySide={tileTopTwoWindows}
+        onMinimizeAll={minimizeAllWindows}
+        onClose={() => setShowMissionControl(false)}
+      />
+
+      {/* Persistent Notification Center & Study Focus Drawer */}
+      <NotificationCenterDrawer
+        open={showNotifications}
+        notifications={notifications}
+        studyFocusMode={studyFocusMode}
+        onToggleStudyFocus={() => setStudyFocusMode((v) => !v)}
+        onClearAll={clearNotifications}
+        onOpenClock={() => {
+          preloadClock();
+          openOrFocus('clock');
+        }}
+        onClose={() => setShowNotifications(false)}
+      />
+
+      {/* Xplore Snap Screenshot Overlay (⌘⇧4) & Quick Preview Toast */}
+      <ScreenSnapOverlay
+        open={showScreenSnap}
+        desktopRootRef={desktopRootRef}
+        childName={activeChild.displayName}
+        focusedTitle={activeMenuTitle}
+        visualTheme={visualTheme}
+        onClose={() => setShowScreenSnap(false)}
+        onSaved={handleSnapSaved}
+      />
+      <ScreenSnapToast
+        preview={snapPreview}
+        onOpenFinder={() => {
+          const file = snapPreview?.filename;
+          dismissSnapPreview();
+          openFinderAt('My Art', file ?? null);
+        }}
+        onOpenSketch={() => {
+          const url = snapPreview?.dataUrl ?? null;
+          dismissSnapPreview();
+          setSketchInitialDataUrl(url);
+          preloadSketch();
+          openOrFocus('sketch');
+        }}
+        onDismiss={dismissSnapPreview}
+      />
 
       {/* Sleep Curtain */}
       {sleepCurtain && (

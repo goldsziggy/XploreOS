@@ -309,6 +309,27 @@ export const FALLBACK_APPS: AppManifest[] = [
       allowedDomains: [],
     },
   },
+  {
+    slug: 'glyphkin',
+    title: 'GLYPHKIN',
+    subtitle: 'The Unbound Archipelago · 560-Monster Touch-Typing RPG',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-glyphkin.webp',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['typing', 'reading', 'logic'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/glyphkin/index.html',
+      allowedDomains: [],
+    },
+  },
 ];
 
 

@@ -14,6 +14,7 @@ import {
   setAllowedApps,
   updateChild,
 } from '../services/profiles.js';
+import { listReview, readTodayChecklistSummary } from '../services/homeschool.js';
 import type { AgentRouteContext } from './context.js';
 
 export function registerAdminOverridesRoutes(adminServer: FastifyInstance, ctx: AgentRouteContext): void {
@@ -48,10 +49,22 @@ export function registerAdminOverridesRoutes(adminServer: FastifyInstance, ctx: 
     ]);
     const windows = ctx.swayIpc.getCachedWindows();
     const thermal = systemTelemetry.thermal ?? (await ctx.telemetryService.getThermalTelemetry());
+    let homeschoolSummary: { done: number; total: number; pendingReview: number } | undefined;
+    try {
+      const check = readTodayChecklistSummary(ctx.sqlite, focusId);
+      const rev = listReview(ctx.sqlite, focusId);
+      const pendingReview =
+        (Array.isArray(rev?.submissions) ? rev.submissions.length : 0) +
+        (Array.isArray(rev?.offline) ? rev.offline.length : 0);
+      homeschoolSummary = { done: check.done, total: check.total, pendingReview };
+    } catch {
+      // Optional when homeschool schema not initialized in minimal tests
+    }
     return {
       ...focused,
       activeProfileId: focusId,
       children,
+      ...(homeschoolSummary ? { homeschoolSummary } : {}),
       frozenSession: ctx.economy.getFrozenSession(),
       activePlaySession: ctx.economy.getActivePlaySession(),
       apps: ctx.bridge.listApps(),

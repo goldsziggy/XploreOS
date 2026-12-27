@@ -260,11 +260,21 @@ const SNAPSHOT_CACHE_TTL_MS = 5000;
 let lastSnapshotAtMs = 0;
 let snapshotInFlight: Promise<Buffer | null> | null = null;
 
+let cachedRemoteDesktopScript: string | null | undefined;
+
 export function findRemoteDesktopScript(): string | null {
-  if (process.platform !== 'linux') return null;
-  for (const candidate of REMOTE_DESKTOP_SCRIPT_CANDIDATES) {
-    if (existsSync(candidate)) return candidate;
+  if (cachedRemoteDesktopScript !== undefined) return cachedRemoteDesktopScript;
+  if (process.platform !== 'linux') {
+    cachedRemoteDesktopScript = null;
+    return null;
   }
+  for (const candidate of REMOTE_DESKTOP_SCRIPT_CANDIDATES) {
+    if (existsSync(candidate)) {
+      cachedRemoteDesktopScript = candidate;
+      return candidate;
+    }
+  }
+  cachedRemoteDesktopScript = null;
   return null;
 }
 

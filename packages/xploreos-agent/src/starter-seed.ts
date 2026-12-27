@@ -334,6 +334,27 @@ export const BUNDLED_STARTER_GAMES: AppManifest[] = [
     },
   },
   {
+    slug: 'glyphkin',
+    title: 'GLYPHKIN',
+    subtitle: 'The Unbound Archipelago · 560-Monster Touch-Typing RPG',
+    runner: 'webapp',
+    economyTier: 'learn',
+    iconUrl: '/assets/card-glyphkin.webp',
+    visible: true,
+    earnCoinsPer15Min: 15,
+    dailyEarnCap: 60,
+    maxMilestoneCoinsPerHour: 45,
+    unlockCostCoins: 0,
+    sessionBlockMinutes: 15,
+    subjects: ['typing', 'reading', 'logic'],
+    gradePacks: ['K', '1', '2'],
+    webapp: {
+      mode: 'local-bundle',
+      entryUrl: '/games/glyphkin/index.html',
+      allowedDomains: [],
+    },
+  },
+  {
     slug: 'phonogram-chunk-studio',
     title: 'PHONOGRAM & CHUNK STUDIO',
     subtitle: 'Reading Tiles, Copywork & Daily Animal Poems',
@@ -538,6 +559,7 @@ export function syncBundledManifests(sqlite: SqlDb): void {
     'maker-quest-snap',
   ]);
   grantSlugsOnce(sqlite, 'starter-games-tenfold-v1', ['tenfold']);
+  grantSlugsOnce(sqlite, 'starter-games-glyphkin-v1', ['glyphkin']);
 }
 
 export const DEFAULT_MAIL_CONTACTS: MailContact[] = [
