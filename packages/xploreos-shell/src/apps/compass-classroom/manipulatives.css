@@ -1,0 +1,252 @@
+/* Interactive Chalkboard Manipulatives — Flat opaque surfaces (zero backdrop-filter blur) */
+
+.cls-tenframe-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 46px);
+  gap: 6px;
+}
+
+.cls-tenframe-cell {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 10px;
+  border: 2px solid #94a3b8;
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+.cls-tenframe-cell.is-target-slot {
+  border-style: dashed;
+  border-color: #059669;
+  background: #ecfdf5;
+  cursor: pointer;
+}
+
+.cls-tenframe-cell.is-clickable-dot {
+  cursor: pointer;
+  border-color: #ef4444;
+}
+
+.cls-tenframe-cell.is-full-ten {
+  border-color: #10b981;
+  background: #f0fdf4;
+}
+
+.cls-friendly-ten-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #dcfce7;
+  border: 1px solid #34d399;
+  color: #065f46;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.cls-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+}
+
+.cls-dot.is-blue {
+  background: #2563eb;
+}
+
+.cls-dot.is-red {
+  background: #dc2626;
+}
+
+.cls-dot.is-bridged {
+  background: #10b981;
+  border: 2px dashed #065f46;
+}
+
+.cls-elkonin-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+.cls-elkonin-box {
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border-radius: 12px;
+  border: 2.5px solid #1e293b;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  font-weight: 800;
+  color: #0f172a;
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cls-elkonin-box.is-counted {
+  border-color: #059669;
+  background: #ecfdf5;
+}
+
+.cls-elkonin-box.is-heart-selected {
+  border-color: #e11d48;
+  background: #fff1f2;
+}
+
+.cls-elkonin-count-badge {
+  position: absolute;
+  bottom: 4px;
+  right: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #047857;
+}
+
+.cls-tile-btn {
+  min-width: 50px;
+  min-height: 40px;
+  padding: 5px 11px;
+  border-radius: 10px;
+  border: 2px solid #0f172a;
+  background: #fef3c7;
+  color: #0f172a;
+  font-size: 15.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.cls-scale-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 800;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  color: #92400e;
+}
+
+.cls-scale-status.is-balanced {
+  background: #dcfce7;
+  border-color: #10b981;
+  color: #065f46;
+}
+
+.cls-scale-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 8px 0 4px;
+}
+
+.cls-scale-beam-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 88%;
+  transition: transform 220ms ease;
+}
+
+.cls-scale-pans {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.cls-scale-pan {
+  padding: 8px 14px;
+  border-radius: 12px;
+  font-size: 18px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cls-scale-pan.is-left {
+  background: #dbeafe;
+  border: 2px solid #2563eb;
+  color: #1e3a8a;
+}
+
+.cls-scale-pan.is-right {
+  background: #f1f5f9;
+  border: 2px solid #64748b;
+  color: #0f172a;
+}
+
+.cls-scale-pan.is-right.is-balanced {
+  background: #dcfce7;
+  border-color: #059669;
+  color: #065f46;
+}
+
+.cls-scale-beam {
+  width: 100%;
+  height: 7px;
+  background: #334155;
+  border-radius: 4px;
+}
+
+.cls-scale-beam.is-balanced {
+  background: #059669;
+}
+
+.cls-scale-fulcrum {
+  width: 0;
+  height: 0;
+  border-left: 16px solid transparent;
+  border-right: 16px solid transparent;
+  border-bottom: 24px solid #475569;
+}
+
+.cls-weight-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: #0284c7;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+@container (max-width: 720px) {
+  .cls-elkonin-box {
+    width: 54px;
+    height: 54px;
+    font-size: 17px;
+  }
+  .cls-tenframe-grid {
+    grid-template-columns: repeat(5, 38px);
+    gap: 5px;
+  }
+  .cls-tenframe-cell {
+    width: 38px;
+    height: 38px;
+  }
+  .cls-dot {
+    width: 24px;
+    height: 24px;
+  }
+  .cls-scale-pan {
+    padding: 6px 10px;
+    font-size: 15px;
+  }
+}

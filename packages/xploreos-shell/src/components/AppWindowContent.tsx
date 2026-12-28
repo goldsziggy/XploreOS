@@ -43,6 +43,8 @@ export const AppWindowContent: React.FC = () => {
     educationCenterMenuCommand,
     setEducationCenterNavState,
     educationCenterDictationEvent,
+    classroomDictationEvent,
+    classroomLaunchTemplate,
     activeChild,
     ageTheme,
     gamepadsState,
@@ -62,6 +64,7 @@ export const AppWindowContent: React.FC = () => {
     closeWindow,
     handleOpenGamesLibrary,
     handleOpenEducationCenter,
+    handleOpenClassroom,
     handleOpenEducationWorksheet,
     handleOpenEducationWorksheetById,
     handleOpenCompassPdf,
@@ -154,6 +157,7 @@ export const AppWindowContent: React.FC = () => {
               onOpenOfficeApp={handleOpenOfficeApp}
               onOpenGamesLibrary={handleOpenGamesLibrary}
               onOpenEducationCenter={() => handleOpenEducationCenter({ refresh: true })}
+              onOpenClassroom={() => handleOpenClassroom()}
             />
           </Suspense>
         </MacWindow>
@@ -433,6 +437,7 @@ export const AppWindowContent: React.FC = () => {
                 }
                 openCurriculumTarget(target, title);
               }}
+              onOpenClassroom={handleOpenClassroom}
               onNotify={handleStoryNotify}
             />
           </Suspense>
@@ -450,8 +455,8 @@ export const AppWindowContent: React.FC = () => {
           top={classroomSpawn.top}
           width={classroomSpawn.width}
           height={classroomSpawn.height}
-          minWidth={680}
-          minHeight={480}
+          minWidth={560}
+          minHeight={460}
           safeLeftMin={safeLeftMin}
           safeRightGutter={safeRightGutter}
           persistProfileId={activeChild.id}
@@ -471,7 +476,8 @@ export const AppWindowContent: React.FC = () => {
               focused={focusedWindow === 'classroom' && !showSpotlight}
               refreshNonce={classroomRefreshNonce}
               dictation={dictation}
-              dictationEvent={educationCenterDictationEvent}
+              dictationEvent={classroomDictationEvent}
+              launchTemplate={classroomLaunchTemplate}
               onOpenWorksheet={(ws) => {
                 handleOpenEducationWorksheet(ws);
                 dispatchWindowLayout('classroom', 'left');

@@ -383,6 +383,7 @@ export function useShellEventStream(
             const signedIn = activeChildRef.current;
             if (!msg.profileId || !signedIn || msg.profileId === signedIn.id) {
               setClassroomRefreshNonce((n) => n + 1);
+              setChecklistRefreshNonce((n) => n + 1);
             }
             break;
           }

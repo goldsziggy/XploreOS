@@ -303,6 +303,13 @@ export function useShellCore() {
   });
   const [educationCenterDictationEvent, setEducationCenterDictationEvent] =
     useState<EducationCenterDictationEvent | null>(null);
+  const [classroomDictationEvent, setClassroomDictationEvent] =
+    useState<EducationCenterDictationEvent | null>(null);
+  const [classroomLaunchTemplate, setClassroomLaunchTemplate] = useState<{
+    templateId: string;
+    funTwist?: string;
+    nonce: number;
+  } | null>(null);
   const [sleepCurtain, setSleepCurtain] = useState<boolean>(false);
 
   useEffect(() => {
@@ -526,6 +533,7 @@ export function useShellCore() {
     const windowSelectors: Record<string, string> = {
       grokbot: '[data-testid="grokbot-input"]',
       'education-center': '[data-testid="edu-twist-input"]',
+      classroom: '[data-testid="classroom-answer-input"]',
       games: '[data-testid="games-search-input"]',
       writer: '[data-testid="story-writer-body"], [data-testid="story-writer"] textarea',
       mail: '[data-testid="mail-note-input"], [data-testid="clubhouse-mail"] textarea, [data-testid="clubhouse-mail"] input[type="text"]',
@@ -571,6 +579,24 @@ export function useShellCore() {
           Boolean(activeOuterEl.closest('[data-window-id="xplore-preview"]')))
       ) {
         setPreviewDictationEvent({ text: clean, transcriptId, nonce: Date.now() });
+        setUninsertedTranscript(null);
+        if (uninsertedTimerRef.current !== null) {
+          window.clearTimeout(uninsertedTimerRef.current);
+          uninsertedTimerRef.current = null;
+        }
+        return true;
+      }
+
+      // Route Right Cmd voice dictation into Compass Classroom directly as spoken child answer
+      if (
+        !showSpotlightRef.current &&
+        focusedWindowRef.current === 'classroom' &&
+        (!preferredTarget || Boolean(preferredTarget.closest('[data-window-id="classroom"]'))) &&
+        (!activeOuterEl ||
+          !isEditableElement(activeOuterEl) ||
+          Boolean(activeOuterEl.closest('[data-window-id="classroom"]')))
+      ) {
+        setClassroomDictationEvent({ text: clean, transcriptId, nonce: Date.now() });
         setUninsertedTranscript(null);
         if (uninsertedTimerRef.current !== null) {
           window.clearTimeout(uninsertedTimerRef.current);
@@ -871,6 +897,21 @@ export function useShellCore() {
       if (opts?.focusPractice) {
         setEducationCenterMenuCommand({ action: 'focus-practice', nonce: Date.now() });
       }
+    },
+    [openOrFocus]
+  );
+
+  const handleOpenClassroom = useCallback(
+    (opts?: { templateId?: string; funTwist?: string }) => {
+      setClassroomRefreshNonce((n) => n + 1);
+      if (opts?.templateId) {
+        setClassroomLaunchTemplate({
+          templateId: opts.templateId,
+          funTwist: opts.funTwist,
+          nonce: Date.now(),
+        });
+      }
+      openOrFocus('classroom');
     },
     [openOrFocus]
   );
@@ -1656,6 +1697,8 @@ export function useShellCore() {
     setEducationCenterNavState,
     educationCenterDictationEvent,
     setEducationCenterDictationEvent,
+    classroomDictationEvent,
+    classroomLaunchTemplate,
     sleepCurtain,
     setSleepCurtain,
     cmdTabOpen,
@@ -1753,6 +1796,7 @@ export function useShellCore() {
     handleOpenTelemetry,
     handleOpenGamesLibrary,
     handleOpenEducationCenter,
+    handleOpenClassroom,
     handleOpenEducationWorksheet,
     handleOpenEducationWorksheetById,
     handleOpenCompassPdf,

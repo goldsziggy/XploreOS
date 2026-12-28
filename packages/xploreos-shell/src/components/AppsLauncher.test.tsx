@@ -63,11 +63,13 @@ describe('Simplified AppsLauncher & Office Suite', () => {
         onLaunch: () => {},
         onOpenOfficeApp: () => {},
         onOpenGamesLibrary: () => {},
+        onOpenClassroom: () => {},
       })
     );
 
     assert.match(html, /data-testid="office-card-docs"/);
     assert.match(html, /data-testid="office-card-slides"/);
+    assert.match(html, /data-testid="launchpad-card-compass-classroom"/);
     assert.match(html, /Xplore Docs/);
     assert.match(html, /Slide Studio/);
     assert.match(html, /LUNCHBOX LAB/);

@@ -4,10 +4,19 @@ import {
   EDUCATION_SUBJECT_META,
   type KidClassroomState,
   type LessonCatalogItem,
+  type VisualTheme,
 } from '@xploreos/shared';
-import { Bell, BookOpen, CheckCircle2, Compass, EyeOff, Sparkles } from 'lucide-react';
+import { Award, Bell, BookOpen, CheckCircle2, Coins, Compass, EyeOff, Flame, Sparkles } from 'lucide-react';
 import { XploreLogo } from '../../components/XploreLogo';
-import type { VisualTheme } from '@xploreos/shared';
+import { uiSfx } from '../../utils/sound-fx';
+
+const QUICK_CLASS_TWISTS: ReadonlyArray<{ id: string; label: string; value: string }> = [
+  { id: 'space', label: '🚀 Space Rockets', value: 'space rockets' },
+  { id: 'dinos', label: '🦕 Dinosaurs', value: 'dinosaurs' },
+  { id: 'ocean', label: '🌊 Ocean', value: 'ocean explorers' },
+  { id: 'robots', label: '🤖 Robots', value: 'robots' },
+  { id: 'trains', label: '🚂 Trains', value: 'trains' },
+];
 
 export interface HomeroomDeckProps {
   state: KidClassroomState;
@@ -31,6 +40,9 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
     return `${EDUCATION_GRADE_LABELS[item.gradeBand] ?? `Grade ${item.gradeBand}`} · ${meta?.kidLabel ?? item.subject}`;
   };
 
+  const topStreak = state.masterySummary.reduce((max, m) => Math.max(max, m.streak), 0);
+  const completedCount = state.recentBriefs.length;
+
   return (
     <div className="cls-homeroom" data-testid="classroom-homeroom">
       <div className="cls-hero">
@@ -41,8 +53,23 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
               Good morning, {state.childName}! Welcome to {state.teacherAlias} Classroom
             </h2>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--xplore-text-muted)' }}>
-              Pick a class period below to ring the bell, learn on the interactive chalkboard, and practice step-by-step.
+              Pick a class period below, learn on the interactive chalkboard, and earn +15 Coins at dismissal!
             </p>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 7 }}>
+              <span className="cls-badge is-coin" data-testid="classroom-homeroom-coin-hook">
+                <Coins size={12} /> +15 Coins per Class
+              </span>
+              {completedCount > 0 && (
+                <span className="cls-badge is-live">
+                  <Award size={12} /> {completedCount} {completedCount === 1 ? 'Class' : 'Classes'} Finished
+                </span>
+              )}
+              {topStreak > 0 && (
+                <span className="cls-badge is-warn">
+                  <Flame size={12} /> {topStreak} Mastery Streak
+                </span>
+              )}
+            </div>
           </div>
         </div>
         {state.activeSession && state.activeSession.status === 'active' && onResumeActive && (
@@ -58,21 +85,38 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
         )}
       </div>
 
-      {/* Optional Kid Theme Flavor (sanitized server-side; never overrides Layer 1 Parent rules) */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Sparkles size={15} color="#38bdf8" />
-        <label htmlFor="cls-twist-input" style={{ fontSize: 12.5, fontWeight: 700 }}>
-          Optional class theme twist:
-        </label>
+      {/* 1-Tap Kid Adventure Theme Twist Chips + Custom Input */}
+      <div className="cls-twist-bar" data-testid="classroom-twist-bar">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12.5, fontWeight: 700 }}>
+          <Sparkles size={14} color="#38bdf8" />
+          Adventure twist:
+        </span>
+        {QUICK_CLASS_TWISTS.map((preset) => {
+          const active = funTwist.trim().toLowerCase() === preset.value.toLowerCase();
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              data-testid={`classroom-twist-chip-${preset.id}`}
+              className={`cls-twist-chip ${active ? 'is-active' : ''}`}
+              onClick={() => {
+                uiSfx.clickThunk();
+                setFunTwist((curr) => (curr.trim().toLowerCase() === preset.value.toLowerCase() ? '' : preset.value));
+              }}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
         <input
           id="cls-twist-input"
           data-testid="classroom-twist-input"
           className="cls-input"
-          style={{ maxWidth: 280 }}
+          style={{ maxWidth: 220, minHeight: 32, padding: '4px 9px', fontSize: 12.5 }}
           value={funTwist}
           maxLength={48}
           onChange={(e) => setFunTwist(e.target.value)}
-          placeholder="e.g. space rockets, dinosaurs, ocean..."
+          placeholder="Or type your own twist…"
         />
       </div>
 
@@ -89,7 +133,10 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
                 <BookOpen size={12} />
                 {subjectBadge(item)}
               </span>
-              <span className="cls-badge">{item.durationMinutes} min</span>
+              <div style={{ display: 'flex', gap: 5 }}>
+                <span className="cls-badge is-coin">+15 Coins</span>
+                <span className="cls-badge">{item.durationMinutes} min</span>
+              </div>
             </div>
 
             <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.3 }}>{item.title}</div>

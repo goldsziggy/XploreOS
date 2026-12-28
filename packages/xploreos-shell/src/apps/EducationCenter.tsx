@@ -33,6 +33,7 @@ import {
 import { GradeSubjectNav } from './education-center/GradeSubjectNav';
 import { SchoolworkShelf } from './education-center/SchoolworkShelf';
 import { PracticeMakerCard } from './education-center/PracticeMakerCard';
+import { ClassroomBridgeBanner } from './education-center/ClassroomBridgeBanner';
 
 export type {
   EducationCenterDictationEvent,
@@ -56,6 +57,7 @@ export const EducationCenter: React.FC<EducationCenterProps> = React.memo(
     onOpenWorksheet,
     onOpenWorksheetById,
     onLaunchApp,
+    onOpenClassroom,
     onNotify,
   }) => {
     const [snapshot, setSnapshot] = useState<EducationCenterSnapshot>(FALLBACK_EDUCATION_CENTER_SNAPSHOT);
@@ -427,6 +429,14 @@ export const EducationCenter: React.FC<EducationCenterProps> = React.memo(
           onSelectSubject={setSelectedSubject}
         >
           <main className="edu-main">
+            <ClassroomBridgeBanner
+              gradeBand={selectedGrade}
+              subject={selectedSubject}
+              aiDisplayName={aiDisplayName}
+              funTwist={funTwist}
+              onOpenClassroom={onOpenClassroom}
+            />
+
             <SchoolworkShelf
               loading={loading}
               subjectKidLabel={subjectMeta.kidLabel}

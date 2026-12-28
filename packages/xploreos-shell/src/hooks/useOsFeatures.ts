@@ -89,7 +89,7 @@ export function useOsFeatures({
       openOrFocus(id);
       setFullscreenWindow((prev) => (prev === id ? null : prev));
       const nonce = layoutNonceRef.current++;
-      setWindowLayoutCommands((prev) => ({ ...prev, [id]: { action, nonce } }));
+      setWindowLayoutCommands((prev) => ({ ...prev, [id]: { action, nonce, dispatchedAt: Date.now() } }));
     },
     [openOrFocus, setFullscreenWindow]
   );
@@ -110,10 +110,11 @@ export function useOsFeatures({
     const n1 = layoutNonceRef.current++;
     const n2 = layoutNonceRef.current++;
     setFullscreenWindow(null);
+    const now = Date.now();
     setWindowLayoutCommands((prev) => ({
       ...prev,
-      [first]: { action: 'left', nonce: n1 },
-      [second]: { action: 'right', nonce: n2 },
+      [first]: { action: 'left', nonce: n1, dispatchedAt: now },
+      [second]: { action: 'right', nonce: n2, dispatchedAt: now },
     }));
   }, [dispatchWindowLayout, minimizedWindows, openWindows, setFullscreenWindow, showToast, windowOrder]);
 

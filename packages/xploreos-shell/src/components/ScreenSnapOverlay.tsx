@@ -162,7 +162,28 @@ export const ScreenSnapOverlay: React.FC<ScreenSnapOverlayProps> = React.memo(({
         data-snap-toolbar="true"
         style={{
           position: 'fixed',
-          bottom: 26,
+          top: 48,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          padding: '6px 14px',
+          borderRadius: 999,
+          background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
+          border: '1px solid var(--xplore-border-strong)',
+          boxShadow: '0 10px 26px rgba(0, 0, 0, 0.42)',
+          color: 'var(--xplore-text-secondary)',
+          fontSize: 12,
+          fontWeight: 600,
+          pointerEvents: 'none',
+        }}
+      >
+        Drag anywhere to capture a region · Press Esc to cancel
+      </div>
+
+      <div
+        data-snap-toolbar="true"
+        style={{
+          position: 'fixed',
+          bottom: 92,
           left: '50%',
           transform: 'translateX(-50%)',
           display: 'inline-flex',
@@ -170,7 +191,7 @@ export const ScreenSnapOverlay: React.FC<ScreenSnapOverlayProps> = React.memo(({
           gap: 8,
           padding: '8px 12px',
           borderRadius: 14,
-          background: 'var(--xplore-surface-elevated)',
+          background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
           border: '1px solid var(--xplore-border-strong)',
           boxShadow: '0 18px 40px rgba(0, 0, 0, 0.48)',
           cursor: 'default',
@@ -226,7 +247,7 @@ export const ScreenSnapToast: React.FC<{
         zIndex: 145,
         borderRadius: 14,
         padding: 10,
-        background: 'var(--xplore-surface-elevated)',
+        background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
         border: '1px solid var(--xplore-border-strong)',
         boxShadow: '0 18px 42px rgba(0, 0, 0, 0.48)',
         display: 'flex',

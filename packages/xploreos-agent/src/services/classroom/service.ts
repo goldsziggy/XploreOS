@@ -252,6 +252,7 @@ export class ClassroomService {
       input,
       priorHints: row.hints_current_step,
       childName: this.childName(profileId),
+      funTwist: row.fun_twist,
       whisperInstruction: latestWhisper,
     });
 
@@ -337,6 +338,7 @@ export class ClassroomService {
           subject: tpl.subject === 'reading_ela' ? 'reading' : tpl.subject === 'history_geo' ? 'history' : tpl.subject,
           bodyText: input.answerText?.trim() || `Completed ${tpl.title} (${nextCorrect}/${Math.max(1, nextTotal)} checks).`,
         });
+        this.deps.broadcastShellEvent({ type: 'CHECKLIST_UPDATED', profileId });
       } catch {
         // Optional in lightweight isolated unit tests
       }

@@ -337,10 +337,7 @@ export const SpotlightOverlay: React.FC<SpotlightOverlayProps> = React.memo(({
         maxWidth: '92vw',
         maxHeight: '72vh',
         overflowY: 'auto',
-        background:
-          visualTheme === 'xplore' || visualTheme === 'obsidian'
-            ? 'rgba(16, 22, 31, 0.97)'
-            : 'var(--xplore-surface-elevated)',
+        background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
         color: 'var(--xplore-text-primary)',
         border: '1px solid var(--xplore-border-strong)',
         borderRadius: 16,

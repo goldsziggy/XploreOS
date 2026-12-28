@@ -145,6 +145,24 @@ test('ClassroomService runs 5-act lesson with Socratic hold, whispers, mastery t
   assert.equal(overview.masteryGradebook[0].skillSlug, 'make_ten_addition');
   assert.equal(overview.recentBriefs.length, 1);
   assert.ok(events.some((e) => e.type === 'CLASSROOM_UPDATED'));
+  assert.ok(events.some((e) => e.type === 'CHECKLIST_UPDATED'));
+  assert.match(step2.teacherReply, /ten-frame bridge/i);
+  assert.match(step2.teacherReply, /dinosaurs/i);
+
+  // Verify expanded 6-lesson catalog includes Science & Logic + Elkonin interactiveMode safety
+  const catalog = classroom.buildHomeroomCatalog('child-leo');
+  assert.ok(catalog.length >= 6, `expected >= 6 classroom lessons, got ${catalog.length}`);
+  assert.ok(catalog.some((c) => c.subject === 'science'));
+  assert.ok(catalog.some((c) => c.subject === 'logic_coding'));
+
+  const readingSess = classroom.startClass('child-leo', { templateId: 'reading-g1-elkonin-digraphs' });
+  assert.equal(readingSess.currentStep.board.interactiveMode, 'inspect');
+
+  const scienceSess = classroom.startClass('child-leo', { templateId: 'science-g1-light-shadows' });
+  assert.equal(scienceSess.subject, 'science');
+  const sciStep1 = await classroom.respondToStep('child-leo', { sessionId: scienceSess.id, answerText: 'dark shadow' });
+  assert.equal(sciStep1.correct, true);
+  assert.equal(sciStep1.advanced, true);
 });
 
 test('Skill pack manifest includes 09-homeschool-classroom-teacher module', () => {

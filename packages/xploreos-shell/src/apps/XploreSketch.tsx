@@ -85,7 +85,15 @@ export const XploreSketch: React.FC<XploreSketchProps> = React.memo(({
     if (initialImageDataUrl) {
       const img = new Image();
       img.onload = () => {
-        ctx.drawImage(img, 0, 0, CANVAS_W, CANVAS_H);
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+        const scale = Math.min(CANVAS_W / Math.max(1, img.width), CANVAS_H / Math.max(1, img.height));
+        const dw = Math.round(img.width * scale);
+        const dh = Math.round(img.height * scale);
+        const dx = Math.round((CANVAS_W - dw) / 2);
+        const dy = Math.round((CANVAS_H - dh) / 2);
+        ctx.drawImage(img, dx, dy, dw, dh);
+        setFilename((prev) => (prev === 'MY_SKETCH' ? 'SNAP_EDIT' : prev));
         pushSnapshot();
       };
       img.src = initialImageDataUrl;
@@ -134,14 +142,40 @@ export const XploreSketch: React.FC<XploreSketchProps> = React.memo(({
 
   useEffect(() => {
     if (!focused) return;
+    const TOOL_HOTKEYS: Record<string, SketchTool> = {
+      p: 'pen',
+      m: 'marker',
+      e: 'eraser',
+      f: 'fill',
+      l: 'line',
+      b: 'rect',
+      o: 'circle',
+      s: 'stamp',
+    };
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void handleSave();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const lower = e.key.toLowerCase();
+      if (lower === 'x') {
+        e.preventDefault();
+        uiSfx.clickThunk();
+        setSymmetry((v) => !v);
+      } else if (TOOL_HOTKEYS[lower]) {
+        e.preventDefault();
+        uiSfx.clickThunk();
+        setTool(TOOL_HOTKEYS[lower]);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -297,20 +331,30 @@ export const XploreSketch: React.FC<XploreSketchProps> = React.memo(({
         onOpenFinder={onOpenFinder}
       />
 
-      {/* Interactive Canvas Workspace */}
+      {/* Interactive Canvas Workspace (container-query aspect fit prevents vertical/horizontal clipping) */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
-          display: 'grid',
-          placeItems: 'center',
+          width: '100%',
+          containerType: 'size',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
           padding: 12,
           background: 'rgba(8, 12, 18, 0.35)',
           overflow: 'hidden',
           position: 'relative',
         }}
       >
-        <div style={{ position: 'relative', maxWidth: '100%', maxHeight: '100%', aspectRatio: `${CANVAS_W} / ${CANVAS_H}` }}>
+        <div
+          style={{
+            position: 'relative',
+            width: `min(calc(100cqw - 24px), calc((100cqh - 24px) * ${CANVAS_W} / ${CANVAS_H}))`,
+            height: `min(calc(100cqh - 24px), calc((100cqw - 24px) * ${CANVAS_H} / ${CANVAS_W}))`,
+            flexShrink: 0,
+          }}
+        >
           <canvas
             ref={canvasRef}
             data-testid="xplore-sketch-canvas"

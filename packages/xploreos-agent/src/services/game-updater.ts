@@ -11,6 +11,12 @@ import type {
   GlyphkinUpdateStatus,
 } from '@xploreos/shared';
 import type { AgentConfig } from '../bootstrap/config.js';
+import {
+  compareSemver,
+  isRuntimeOverridePreferred,
+  readGameReleaseMeta,
+  readRepoGitHeadInfo,
+} from '../bootstrap/game-version.js';
 import type { XploreOsStateBridge } from '../mcp/server.js';
 import { extractZipBundleSafe } from './sideloader.js';
 
@@ -40,62 +46,25 @@ function resolveLocalRepoDir(config: AgentConfig, override?: string): string | n
   return null;
 }
 
-async function readReleaseMetaFromDir(dir: string, fallbackSource: string): Promise<GlyphkinReleaseMeta | null> {
-  const idxPath = path.join(dir, 'index.html');
-  if (!existsSync(idxPath)) return null;
-
-  let version = '3.0.0';
-  try {
-    const rawManifest = await fs.readFile(path.join(dir, 'manifest.json'), 'utf8');
-    const parsed = JSON.parse(rawManifest) as { version?: unknown };
-    if (typeof parsed.version === 'string' && parsed.version.trim()) {
-      version = parsed.version.trim();
-    }
-  } catch {
-    // Use default version
-  }
-
-  try {
-    const rawRelease = await fs.readFile(path.join(dir, 'xplore-release.json'), 'utf8');
-    const rel = JSON.parse(rawRelease) as Partial<GlyphkinReleaseMeta>;
-    return {
-      slug: 'glyphkin',
-      version: typeof rel.version === 'string' && rel.version ? rel.version : version,
-      tag: typeof rel.tag === 'string' && rel.tag ? rel.tag : `v${version}`,
-      commit: typeof rel.commit === 'string' ? rel.commit : null,
-      commitSubject: typeof rel.commitSubject === 'string' ? rel.commitSubject : null,
-      releaseName: typeof rel.releaseName === 'string' ? rel.releaseName : null,
-      publishedAt: typeof rel.publishedAt === 'string' ? rel.publishedAt : null,
-      source: typeof rel.source === 'string' && rel.source ? rel.source : fallbackSource,
-      repoUrl: typeof rel.repoUrl === 'string' && rel.repoUrl ? rel.repoUrl : GLYPHKIN_REPO_URL,
-      syncedAt: typeof rel.syncedAt === 'string' ? rel.syncedAt : null,
-      ...(typeof rel.fileCount === 'number' ? { fileCount: rel.fileCount } : {}),
-    };
-  } catch {
-    const st = await fs.stat(idxPath).catch(() => null);
-    return {
-      slug: 'glyphkin',
-      version,
-      tag: `v${version}`,
-      commit: null,
-      source: fallbackSource,
-      repoUrl: GLYPHKIN_REPO_URL,
-      syncedAt: st ? st.mtime.toISOString() : null,
-    };
-  }
-}
-
 async function readInstalledGlyphkin(config: AgentConfig): Promise<{
   installed: GlyphkinReleaseMeta;
   installedSource: 'runtime-override' | 'bundled' | 'missing';
 }> {
-  const runtimeMeta = await readReleaseMetaFromDir(path.join(config.appsRoot, 'glyphkin'), 'runtime-override');
-  if (runtimeMeta) {
+  const runtimeDir = path.join(config.appsRoot, 'glyphkin');
+  const bundledDir = path.join(config.starterGamesDir, 'glyphkin');
+  const [runtimeMeta, bundledMeta, preferRuntime] = await Promise.all([
+    readGameReleaseMeta(runtimeDir, 'glyphkin', 'runtime-override', GLYPHKIN_REPO_URL),
+    readGameReleaseMeta(bundledDir, 'glyphkin', 'bundled', GLYPHKIN_REPO_URL),
+    isRuntimeOverridePreferred(runtimeDir, bundledDir),
+  ]);
+  if (preferRuntime && runtimeMeta) {
     return { installed: runtimeMeta, installedSource: 'runtime-override' };
   }
-  const bundledMeta = await readReleaseMetaFromDir(path.join(config.starterGamesDir, 'glyphkin'), 'bundled');
   if (bundledMeta) {
     return { installed: bundledMeta, installedSource: 'bundled' };
+  }
+  if (runtimeMeta) {
+    return { installed: runtimeMeta, installedSource: 'runtime-override' };
   }
   return {
     installed: {
@@ -109,29 +78,6 @@ async function readInstalledGlyphkin(config: AgentConfig): Promise<{
     },
     installedSource: 'missing',
   };
-}
-
-function readGitHeadInfo(repoDir: string): {
-  commit: string | null;
-  subject: string | null;
-  committedAt: string | null;
-  tag: string | null;
-} {
-  const execOpts = { cwd: repoDir, encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'] };
-  try {
-    const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], execOpts).trim();
-    const subject = execFileSync('git', ['log', '-1', '--format=%s'], execOpts).trim();
-    const committedAt = execFileSync('git', ['log', '-1', '--format=%cI'], execOpts).trim();
-    let tag: string | null = null;
-    try {
-      tag = execFileSync('git', ['describe', '--tags', '--exact-match', 'HEAD'], execOpts).trim() || null;
-    } catch {
-      tag = null;
-    }
-    return { commit: commit || null, subject: subject || null, committedAt: committedAt || null, tag };
-  } catch {
-    return { commit: null, subject: null, committedAt: null, tag: null };
-  }
 }
 
 async function fetchLatestGitHubRelease(fetchImpl: typeof fetch): Promise<GlyphkinLatestCandidate | null> {
@@ -233,7 +179,7 @@ async function syncFromLocalRepo(
   await fs.rm(stagingDir, { recursive: true, force: true });
 
   const fileCount = await copyDirRecursive(distWebDir, stagingDir);
-  const gitInfo = readGitHeadInfo(repoDir);
+  const gitInfo = readRepoGitHeadInfo(repoDir);
   let version = '3.0.0';
   try {
     const manifest = JSON.parse(await fs.readFile(path.join(stagingDir, 'manifest.json'), 'utf8')) as { version?: string };
@@ -339,12 +285,13 @@ export async function getGlyphkinUpdateStatus(
       error = err instanceof Error ? err.message : 'Unable to reach GitHub releases';
     }
     if (localRepo) {
-      const gitInfo = readGitHeadInfo(localRepo);
+      const gitInfo = readRepoGitHeadInfo(localRepo);
       const localTs = gitInfo.committedAt ? Date.parse(gitInfo.committedAt) : 0;
       const ghTs = latest?.publishedAt ? Date.parse(latest.publishedAt) : 0;
       if (!latest || (localTs > ghTs && gitInfo.commit)) {
+        const localTag = gitInfo.tag || installed.tag || 'v3.1.0';
         latest = {
-          tag: installed.tag || 'v3.0.0',
+          tag: localTag,
           name: gitInfo.subject ? `Local main (${gitInfo.commit})` : 'Local Glyphkin Build',
           publishedAt: gitInfo.committedAt,
           assetName: 'dist/web',
@@ -357,15 +304,19 @@ export async function getGlyphkinUpdateStatus(
     }
   }
 
+  const semverAhead = latest ? compareSemver(latest.tag, installed.version) : 0;
   const updateAvailable = Boolean(
     latest &&
       (installedSource === 'missing' ||
-        (latest.source === 'local-repo' && Boolean(latest.commit) && latest.commit !== installed.commit) ||
+        (latest.source === 'local-repo' &&
+          (semverAhead > 0 || (semverAhead === 0 && Boolean(latest.commit) && latest.commit !== installed.commit))) ||
         (latest.source === 'github-release' &&
-          latest.tag !== installed.tag &&
-          (!installed.syncedAt ||
-            !latest.publishedAt ||
-            Date.parse(latest.publishedAt) > Date.parse(installed.syncedAt))))
+          (semverAhead > 0 ||
+            (semverAhead === 0 &&
+              latest.tag !== installed.tag &&
+              (!installed.syncedAt ||
+                !latest.publishedAt ||
+                Date.parse(latest.publishedAt) > Date.parse(installed.syncedAt))))))
   );
 
   return {
@@ -409,6 +360,7 @@ async function pullLatestGlyphkinImpl(
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
   const sourceMode = opts.source ?? 'auto';
   const localRepo = resolveLocalRepoDir(config, opts.localRepoDir);
+  const { installed: currentInstalled, installedSource } = await readInstalledGlyphkin(config);
 
   let ghRelease: GlyphkinLatestCandidate | null = null;
   if (sourceMode !== 'local') {
@@ -421,6 +373,16 @@ async function pullLatestGlyphkinImpl(
 
   let result: { fileCount: number; meta: GlyphkinReleaseMeta };
   let chosenSource: 'github-release' | 'local-repo';
+
+  const makeUpToDateResult = (source: 'github-release' | 'local-repo', reason: string): GlyphkinPullResult => ({
+    ok: true,
+    slug: 'glyphkin',
+    installed: currentInstalled,
+    source,
+    fileCount: currentInstalled.fileCount ?? 0,
+    alreadyUpToDate: true,
+    message: reason,
+  });
 
   if (sourceMode === 'local') {
     if (!localRepo) {
@@ -442,11 +404,17 @@ async function pullLatestGlyphkinImpl(
         error: 'Unable to reach GitHub Releases API for goldsziggy/glyphkin.',
       };
     }
+    if (installedSource !== 'missing' && compareSemver(ghRelease.tag, currentInstalled.version) < 0) {
+      return makeUpToDateResult(
+        'github-release',
+        `Glyphkin ${currentInstalled.tag} is already newer than the latest packaged GitHub archive (${ghRelease.tag}) — keeping current build.`
+      );
+    }
     result = await syncFromGitHubRelease(ghRelease, config.appsRoot, fetchImpl);
     chosenSource = 'github-release';
   } else {
-    // Auto mode: prefer local repo if it has a newer commit than latest GitHub release, else GitHub Release
-    const localHead = localRepo ? readGitHeadInfo(localRepo) : null;
+    // Auto mode: prefer local repo if newer than latest GitHub release; never downgrade installed build
+    const localHead = localRepo ? readRepoGitHeadInfo(localRepo) : null;
     const localNewer =
       Boolean(localRepo) &&
       (!ghRelease ||
@@ -458,6 +426,12 @@ async function pullLatestGlyphkinImpl(
       result = await syncFromLocalRepo(localRepo, config.appsRoot, Boolean(opts.skipGitPull));
       chosenSource = 'local-repo';
     } else if (ghRelease) {
+      if (installedSource !== 'missing' && compareSemver(ghRelease.tag, currentInstalled.version) < 0) {
+        return makeUpToDateResult(
+          'github-release',
+          `Glyphkin ${currentInstalled.tag} is already up to date (newer than packaged GitHub zip ${ghRelease.tag}).`
+        );
+      }
       result = await syncFromGitHubRelease(ghRelease, config.appsRoot, fetchImpl);
       chosenSource = 'github-release';
     } else if (localRepo) {

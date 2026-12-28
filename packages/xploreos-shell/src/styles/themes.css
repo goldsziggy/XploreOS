@@ -9,6 +9,7 @@
   --xplore-surface-window: #121720;
   --xplore-surface-titlebar: #1b2230;
   --xplore-surface-elevated: #151b26;
+  --xplore-surface-overlay: #131924;
   --xplore-surface-tile: #1d2534;
   --xplore-surface-tile-hover: #283244;
   --xplore-surface-input: #171e2b;
@@ -122,6 +123,7 @@
   --xplore-surface-window: rgba(16, 22, 31, 0.72);
   --xplore-surface-titlebar: rgba(12, 17, 25, 0.78);
   --xplore-surface-elevated: rgba(18, 24, 34, 0.76);
+  --xplore-surface-overlay: rgba(13, 19, 29, 0.96);
   --xplore-surface-tile: rgba(22, 31, 45, 0.56);
   --xplore-surface-tile-hover: rgba(32, 45, 65, 0.72);
   --xplore-surface-input: rgba(12, 17, 25, 0.66);
@@ -205,6 +207,7 @@
   --xplore-surface-window: #ffffff;
   --xplore-surface-titlebar: #fef08a;
   --xplore-surface-elevated: #ffffff;
+  --xplore-surface-overlay: #ffffff;
   --xplore-surface-tile: #f8fafc;
   --xplore-surface-tile-hover: #fef9c3;
   --xplore-surface-input: #ffffff;
@@ -296,6 +299,7 @@
   --xplore-surface-window: #f7f4ec;
   --xplore-surface-titlebar: #1c2a24;
   --xplore-surface-elevated: #f4f0e6;
+  --xplore-surface-overlay: #f4f0e6;
   --xplore-surface-tile: #ebe5d7;
   --xplore-surface-tile-hover: #e2dac8;
   --xplore-surface-input: #fbf9f3;
@@ -387,6 +391,7 @@
   --xplore-surface-window: #f2f3f5;
   --xplore-surface-titlebar: #e2e5ec;
   --xplore-surface-elevated: #eceef2;
+  --xplore-surface-overlay: #eceef2;
   --xplore-surface-tile: #e5e8ee;
   --xplore-surface-tile-hover: #dbe0e9;
   --xplore-surface-input: #ffffff;

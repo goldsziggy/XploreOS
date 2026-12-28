@@ -94,6 +94,7 @@ export interface GlyphkinPullResult {
   installed?: GlyphkinReleaseMeta;
   source?: 'github-release' | 'local-repo' | 'demo-sandbox';
   fileCount?: number;
+  alreadyUpToDate?: boolean;
   message: string;
   error?: string;
 }
