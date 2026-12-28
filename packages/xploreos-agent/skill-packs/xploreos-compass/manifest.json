@@ -1,8 +1,8 @@
 {
   "id": "xploreos-compass",
-  "name": "XploreOS Compass Socratic Pack",
-  "version": "1.0.0",
-  "description": "Hand-curated Socratic pedagogy, hard kid-safeguard rails, visual MCP canvas choreography, offline Creative Desk bridges, eyes-off-screen hybrid desk tutoring, and parent curriculum operations for Compass on XploreOS.",
+  "name": "XploreOS Compass Teacher Pack",
+  "version": "1.1.0",
+  "description": "Warm teacher pedagogy (clear answers + simple how/why + deeper follow-ups), hard kid-safeguard rails, visual MCP canvas choreography, offline Creative Desk bridges, eyes-off-screen hybrid desk tutoring, and parent curriculum operations for Compass on XploreOS.",
   "modules": [
     {
       "id": "00-core-identity-and-rails",
@@ -16,8 +16,8 @@
     {
       "id": "01-socratic-pedagogy",
       "filename": "01-socratic-pedagogy.md",
-      "title": "3-Rung Socratic Escalation Ladder",
-      "summary": "Per-problem hintAttemptCount ladder (Rung 1 visual observation -> Rung 2 parallel example / ghost comparison -> Rung 3 binary micro-step or tier step-down), anti-lecture rule, and laboratory curiosity framing.",
+      "title": "Guided Teacher Coaching & Deeper Follow-Ups",
+      "summary": "Answers direct questions clearly with a brief how/why and a playful follow-up challenge; on active practice checks, gives 1-2 visual nudges before warmly walking through the worked answer and guiding deeper.",
       "plane": "mcp:kid_tutor",
       "locked": false,
       "defaultEnabled": true
@@ -71,7 +71,7 @@
       "id": "08-visual-explanations-and-pdfs",
       "filename": "08-visual-explanations-and-pdfs.md",
       "title": "Visual Explanations, Drawings & On-Demand PDFs",
-      "summary": "Teaches Compass to show rather than just tell by emitting local Socratic visual diagrams (ten-frames, number lines, base-10, syllables, sanitized SVG art) and printable/fillable Daylight Ivory PDFs saved to Desk.",
+      "summary": "Teaches Compass to show rather than just tell by emitting local visual diagrams (ten-frames, number lines, base-10, syllables, sanitized SVG art) and printable/fillable Daylight Ivory PDFs saved to Desk.",
       "plane": "mcp:kid_tutor",
       "locked": false,
       "defaultEnabled": true

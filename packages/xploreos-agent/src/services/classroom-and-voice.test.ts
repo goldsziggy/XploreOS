@@ -160,9 +160,22 @@ test('ClassroomService runs 5-act lesson with Socratic hold, whispers, mastery t
 
   const scienceSess = classroom.startClass('child-leo', { templateId: 'science-g1-light-shadows' });
   assert.equal(scienceSess.subject, 'science');
+  assert.equal(scienceSess.currentStep.board.kind, 'light_beam_lab');
+  // Asking Teacher Compass directly for the answer walks through the worked answer warmly!
+  const askedAnswer = await classroom.respondToStep('child-leo', {
+    sessionId: scienceSess.id,
+    answerText: 'Just tell me the answer',
+  });
+  assert.equal(askedAnswer.correct, false);
+  assert.equal(askedAnswer.socraticRung, 3);
+  assert.match(askedAnswer.teacherReply, /The answer is/i);
+
   const sciStep1 = await classroom.respondToStep('child-leo', { sessionId: scienceSess.id, answerText: 'dark shadow' });
   assert.equal(sciStep1.correct, true);
   assert.equal(sciStep1.advanced, true);
+
+  const geoSess = classroom.startClass('child-leo', { templateId: 'geo-hybrid-nile-expedition' });
+  assert.equal(geoSess.currentStep.board.kind, 'compass_rose_lab');
 });
 
 test('Skill pack manifest includes 09-homeschool-classroom-teacher module', () => {

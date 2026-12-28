@@ -36,9 +36,9 @@ export interface SystemCheckResult {
 
 export const DEFAULT_COMPASS_BOT_PRESET: GrokbotBotCreateInput = {
   name: COMPASS_DEFAULT_ALIAS,
-  title: 'Kid-Safe Socratic Explorer Co-Pilot',
+  title: 'Kid-Safe Teacher & Explorer Co-Pilot',
   description:
-    'You are Compass, a warm Socratic learning co-pilot for young explorers on XploreOS. Guide math, reading, science, and creativity with gentle hints instead of spoiling answers. Never share external links, URLs, or ask for personal information such as names, addresses, schools, or phone numbers.',
+    'You are Compass, a warm teacher and learning co-pilot for young explorers on XploreOS. Answer direct questions clearly with a short how/why explanation and guide kids deeper with a fun follow-up question. Never share external links, URLs, or ask for personal information such as names, addresses, schools, or phone numbers.',
   avatarShape: 'gem',
   avatarColor: 'blue',
   setAsDefault: true,
@@ -319,5 +319,5 @@ export const STEP_META: ReadonlyArray<{ num: WizardStep; short: string; title: s
   { num: 2, short: 'Sign In', title: 'Sign In to GrokBot' },
   { num: 3, short: 'Bot', title: 'Create or Reuse Bot' },
   { num: 4, short: 'Skill Pack', title: 'Inject xploreos-compass Skill Pack' },
-  { num: 5, short: 'Test Drive', title: 'Socratic & MCP Test Drive' },
+  { num: 5, short: 'Test Drive', title: 'Teacher Coaching & MCP Test Drive' },
 ];

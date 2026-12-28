@@ -32,13 +32,13 @@ export function buildContextualTutorReplies(
     if (lowUser.includes('number line') || lowBot.includes('number line')) {
       return [
         `Show ${expr} with ten-frames instead!`,
-        `Give me the next tiny hint!`,
+        `Try a cousin problem next!`,
         `Make a practice worksheet PDF for ${expr}!`,
       ];
     }
     return [
       `Show ${expr} on a number line!`,
-      `Give me a tiny hint!`,
+      `Give me a cousin problem to try!`,
       `Make a practice worksheet PDF for ${expr}!`,
     ];
   }

@@ -269,7 +269,7 @@ export class ClassroomService {
           appliedRules: safeJsonParse<string[]>(row.applied_rules_json, []),
         })
         .catch(() => null);
-      if (enhanced && enhanced.trim().length >= 12 && !/https?:\/\/|www\.|the answer is/i.test(enhanced)) {
+      if (enhanced && enhanced.trim().length >= 12 && !/https?:\/\/|www\./i.test(enhanced)) {
         teacherReply = enhanced.trim().slice(0, 320);
       }
     }

@@ -37,6 +37,19 @@ export interface CompassClassroomProps {
   onNotify?: (msg: string) => void;
 }
 
+function formatKidTwistBadge(raw?: string): string {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return '';
+  const titled = clean.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+  const low = clean.toLowerCase();
+  if (low.includes('dino')) return `🦕 ${titled}`;
+  if (low.includes('space') || low.includes('rocket')) return `🚀 ${titled}`;
+  if (low.includes('ocean') || low.includes('sea')) return `🌊 ${titled}`;
+  if (low.includes('robot')) return `🤖 ${titled}`;
+  if (low.includes('train')) return `🚂 ${titled}`;
+  return titled;
+}
+
 export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
   ({
     visualTheme = DEFAULT_VISUAL_THEME,
@@ -280,7 +293,7 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
                 {displaySession.funTwist && (
                   <span className="cls-badge is-twist" data-testid="classroom-active-twist-badge">
                     <Sparkles size={11} />
-                    {displaySession.funTwist}
+                    {formatKidTwistBadge(displaySession.funTwist)}
                   </span>
                 )}
                 <span className="cls-star-meter" data-testid="classroom-star-meter" aria-label={`Step ${displaySession.currentStep.stepIndex + 1} of ${displaySession.currentStep.totalSteps}`}>
@@ -404,11 +417,11 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
                   <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.5 }}>
                     <strong>What clicked:</strong> {displaySession.brief.whatClicked}
                   </p>
-                  <p style={{ margin: 0, fontSize: 14.5, lineHeight: 1.5 }}>
-                    <strong>Next warm-up:</strong> {displaySession.brief.nextWarmupSuggestion}
+                  <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: '#0f766e', fontWeight: 600 }}>
+                    You earned a shiny star for your explorer log — try a quick Practice Sheet or pick another adventure!
                   </p>
                   <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>
-                    Your Homeroom Brief &amp; exit ticket have been saved for your grown-up in Today&apos;s School.
+                    Your class summary and exit ticket have been saved for your grown-up.
                   </p>
                   <div style={{ marginTop: 'auto', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     <button

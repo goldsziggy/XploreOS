@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { InteractiveBoardSpec } from '@xploreos/shared';
 import { ArrowRight, Check, Heart, Minus, Plus, RotateCcw, Scale, Send, Sparkles } from 'lucide-react';
 import { uiSfx } from '../../utils/sound-fx';
+import { speakPhonemeTile } from './ChalkboardStemLabs';
 import './manipulatives.css';
 
 export interface BoardActionPatch {
@@ -322,6 +323,7 @@ export const ElkoninSoundBoard: React.FC<{
               data-testid={`elkonin-box-${i}`}
               onClick={() => {
                 uiSfx.clickThunk();
+                if (tileVal) speakPhonemeTile(tileVal);
                 if (mode === 'inspect') {
                   setTappedIndices((prev) => (prev.includes(i) ? prev : [...prev, i]));
                 } else if (mode === 'heart_pick') {
@@ -382,6 +384,7 @@ export const ElkoninSoundBoard: React.FC<{
                 data-testid={`elkonin-tile-${tile}`}
                 onClick={() => {
                   uiSfx.clickThunk();
+                  speakPhonemeTile(tile);
                   onChangePlacedTiles((prev) => (prev.length < boxCount ? [...prev, tile] : prev));
                 }}
               >

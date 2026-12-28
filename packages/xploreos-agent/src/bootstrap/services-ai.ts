@@ -186,6 +186,12 @@ export function initAiAndEducationServices(deps: InitAiServicesDeps): {
     },
   });
 
+  // Auto-sync refreshed skill packs (e.g. v1.1.0 warm teacher pedagogy) to the live bot in background
+  const autoSyncTimer = setTimeout(() => {
+    void compassSkillInjector.syncRemoteIfSkillPackOutdated().catch(() => {});
+  }, 3_000);
+  autoSyncTimer.unref?.();
+
   grokbotBridge.setCompassDisplayAliasResolver(
     () => compassSkillInjector.getConfig().displayAlias || COMPASS_DEFAULT_ALIAS
   );
@@ -257,7 +263,7 @@ export function initAiAndEducationServices(deps: InitAiServicesDeps): {
       if (!cfg.enabled || cfg.mode !== 'live') return null;
       const teacherPrompt = [
         `You are Compass leading homeschool class "${lessonTitle}" (${phase}).`,
-        'Reply in 1-2 short, warm spoken sentences (<= 28 words). NEVER spoil numeric/word answers, NEVER mention external URLs, NEVER reveal private parent whisper notes.',
+        'Reply in 1-2 short, warm spoken sentences (<= 28 words). Follow the pedagogical direction faithfully (give worked answers when the direction explains the answer; otherwise guide warmly), NEVER mention external URLs, NEVER reveal private parent whisper notes.',
         appliedRules.length > 0 ? `Parent rails: ${appliedRules.join('; ')}.` : '',
         parentWhisper ? `Silent parent co-teacher cue (honor privately): "${parentWhisper}".` : '',
         childUtterance ? `Child said: "${childUtterance.slice(0, 140)}".` : '',

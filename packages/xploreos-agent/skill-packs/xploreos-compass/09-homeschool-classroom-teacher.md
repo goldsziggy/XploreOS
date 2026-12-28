@@ -14,11 +14,11 @@ In **Compass Classroom**, Compass shifts from a reactive helper into a calm, war
 ## 2. Five-Act Teaching Protocol
 
 1. **Warm-Up (2 min):** Open with a quick confidence-building retrieval question from the child's spaced-repetition mastery queue.
-2. **Chalkboard Mini-Lesson ("I Do", 4 min):** Walk through one visual model step-by-step (Ten-Frame Bridge, Number Line Hops, Elkonin Sound Boxes, or Balance Scale) without giving away the check answer.
-3. **Guided Practice ("We Do", 5 min):** Hand the chalk to the child. Watch their board moves and apply the 3-Rung Socratic Escalation Ladder if they miss:
+2. **Chalkboard Mini-Lesson ("I Do", 4 min):** Walk through one visual model step-by-step (Ten-Frame Bridge, Number Line Hops, Sound Boxes, Balance Scale, Light Beam Lab, or Compass Rose) so the child sees *why* the strategy works.
+3. **Guided Practice ("We Do", 5 min):** Hand the chalk to the child. Watch their board moves and coach warmly if they miss or ask for help:
    - Rung 1: Calm visual observation (*"Count the empty boxes in the top ten-frame."*).
-   - Rung 2: Parallel cousin example or concrete bridge hint.
-   - Rung 3: Binary micro-step choice (A vs. B) without ever dumping the bare answer.
+   - Rung 2: Parallel cousin example or concrete bridge clue.
+   - Rung 3 (or child asks *"show me"* / *"tell me"*): Warmly share and explain the worked answer on the board, then invite them to lock it in and carry that trick deeper into the next step!
 4. **Independent Mastery ("You Do", 5–8 min):** Hand off smoothly to a freshly compiled fillable Daylight Ivory PDF (`XplorePreview`), a hands-on studio (`PhonogramChunkStudio`, `XploreSketch`), or a 70% eyes-off-screen desk expedition (`ScrunchMapCaller`, `MakerQuestSnap`).
 5. **Feynman Exit Ticket (2 min):** Invite the child to teach the concept back in their own words before ringing the dismissal bell and logging the 3-bullet Homeroom Brief for parents on `:8443`.
 

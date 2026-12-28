@@ -47,6 +47,40 @@ export function applyBoardStatePatch(
   };
 }
 
+function formatTwistLabel(raw?: string): string {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return '';
+  return clean.replace(/\b[a-z]/g, (ch) => ch.toUpperCase());
+}
+
+function isAskingForAnswer(normalized: string): boolean {
+  return /\b(tell me|show me|what is the answer|what s the answer|give me the answer|just tell|i do not know|i don t know|idk|help me solve)\b/i.test(
+    normalized
+  );
+}
+
+function buildWorkedAnswerWalkthrough(step: LessonStepTemplate, childName: string): string {
+  const explanation = step.socraticHints[1] ?? step.socraticHints[0] ?? 'Check the board step by step.';
+  if (step.answerMode === 'open_reflection') {
+    const sample = step.quickChoices[0]?.label;
+    return sample
+      ? `Here is one clear way to explain it, ${childName}: "${sample}." ${explanation} Tap a card or say your own spin to finish!`
+      : `Let us put it into words together, ${childName}! ${explanation}`;
+  }
+  const canonical =
+    step.targetElkoninTiles && step.targetElkoninTiles.length > 0
+      ? step.targetElkoninTiles.join(' · ')
+      : step.quickChoices.find((c) =>
+          step.acceptedAnswers.some((a) => normText(a) === normText(c.value))
+        )?.label ??
+        step.acceptedAnswers[0] ??
+        '';
+  if (!canonical) {
+    return `Let us walk through this together, ${childName}! ${explanation}`;
+  }
+  return `Let us solve this one together, ${childName}! The answer is ${canonical} — ${explanation} Tap ${canonical} to lock it in, and let us take that trick deeper on the next step!`;
+}
+
 export function evaluateClassroomStep(opts: {
   step: LessonStepTemplate;
   currentBoard: InteractiveBoardSpec;
@@ -62,7 +96,10 @@ export function evaluateClassroomStep(opts: {
   const rung = determineSocraticRung(nextAttempt);
 
   if (input.requestNudge) {
-    const hintText = step.socraticHints[rung - 1] ?? step.socraticHints[0];
+    const hintText =
+      rung >= 3
+        ? buildWorkedAnswerWalkthrough(step, childName)
+        : step.socraticHints[rung - 1] ?? step.socraticHints[0];
     return {
       correct: false,
       shouldAdvance: false,
@@ -75,6 +112,17 @@ export function evaluateClassroomStep(opts: {
 
   const rawAnswer = String(input.answerText ?? '').trim();
   const normalized = normText(rawAnswer);
+
+  if (normalized && isAskingForAnswer(normalized)) {
+    return {
+      correct: false,
+      shouldAdvance: false,
+      socraticRung: 3,
+      teacherReply: buildWorkedAnswerWalkthrough(step, childName),
+      updatedBoard,
+      misconceptionTag: step.misconceptionTag,
+    };
+  }
 
   if (step.answerMode === 'open_reflection') {
     if (normalized.length >= 4) {
@@ -115,7 +163,7 @@ export function evaluateClassroomStep(opts: {
   }
 
   if (matched) {
-    const twistClean = opts.funTwist?.trim();
+    const twistClean = formatTwistLabel(opts.funTwist);
     const usedBridge =
       typeof step.targetMovedDots === 'number' &&
       step.targetMovedDots > 0 &&
@@ -127,7 +175,7 @@ export function evaluateClassroomStep(opts: {
     const gentleSpeedNote =
       opts.whisperInstruction && /short|tired|gentle|easy/i.test(opts.whisperInstruction)
         ? ' Steady, calm pace — ready for the next quick step!'
-        : ' Let us roll to the next board step!';
+        : ' Let us roll deeper into the next board step!';
     return {
       correct: true,
       shouldAdvance: true,
@@ -137,7 +185,17 @@ export function evaluateClassroomStep(opts: {
     };
   }
 
-  // Never spoil the answer; serve the 3-rung Socratic hint!
+  // Give 1-2 gentle visual nudges first; by Rung 3 warmly walk through the worked answer so kids never get stuck!
+  if (rung >= 3) {
+    return {
+      correct: false,
+      shouldAdvance: false,
+      socraticRung: 3,
+      teacherReply: buildWorkedAnswerWalkthrough(step, childName),
+      updatedBoard,
+      misconceptionTag: step.misconceptionTag,
+    };
+  }
   const hint = step.socraticHints[rung - 1] ?? step.socraticHints[0];
   return {
     correct: false,

@@ -95,6 +95,8 @@ export const CLASSROOM_BOARD_KINDS = [
   'number_line_jump',
   'elkonin_boxes',
   'balance_scale',
+  'light_beam_lab',
+  'compass_rose_lab',
   'sketch_pad',
 ] as const;
 export const ClassroomBoardKindSchema = z.enum(CLASSROOM_BOARD_KINDS);
@@ -125,6 +127,9 @@ export const InteractiveBoardSpecSchema = z.object({
   // Balance scale params
   leftExpr: z.string().optional(),
   rightKnown: z.number().int().optional(),
+  // Interactive Science & Geography lab params
+  targetMaterial: z.enum(['glass', 'wax_paper', 'wood']).optional(),
+  highlightDirection: z.enum(['N', 'E', 'S', 'W']).optional(),
   // Freehand / field lab guide
   guideLines: z.array(z.string()).optional(),
   revealStep: z.number().int().nonnegative().default(0),

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { GrokbotAttachment, GrokbotKidState, GrokbotMessage, VisualTheme } from '@xploreos/shared';
 import { BookOpen, Square, Volume2 } from 'lucide-react';
 import { XploreLogo } from '../../components/XploreLogo';
@@ -80,6 +80,25 @@ export const CompassMessageList: React.FC<CompassMessageListProps> = ({
   const isFieldcraft = visualTheme === 'fieldcraft';
   const isMaker = visualTheme === 'maker';
   const isXplore = visualTheme === 'xplore';
+
+  const [thinkingStep, setThinkingStep] = useState(0);
+  useEffect(() => {
+    if (!isThinkingNow) {
+      setThinkingStep(0);
+      return;
+    }
+    const id = window.setInterval(() => {
+      setThinkingStep((s) => (s + 1) % 4);
+    }, 3500);
+    return () => window.clearInterval(id);
+  }, [isThinkingNow]);
+
+  const thinkingMessages = [
+    `${displayName} is thinking…`,
+    'Working out the clearest way to explain…',
+    'Sketching a helpful idea for you…',
+    'Almost ready with your answer…',
+  ];
 
   const sentenceHighlightBg = isToybox
     ? 'rgba(254, 240, 138, 0.78)'
@@ -379,7 +398,9 @@ export const CompassMessageList: React.FC<CompassMessageListProps> = ({
           }}
         >
           <XploreLogo variant="compass" visualTheme={visualTheme} size={24} alt="" />
-          <span style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)' }}>{displayName} is thinking...</span>
+          <span style={{ fontSize: 13.5, color: 'var(--xplore-text-muted)' }}>
+            {thinkingMessages[thinkingStep]}
+          </span>
         </div>
       )}
       <div ref={scrollEndRef} />
