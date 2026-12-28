@@ -513,32 +513,58 @@ export const DailyChecklist: React.FC<{
         </ul>
       ) : null}
 
-      {(list?.work ?? []).some((piece) => !piece.dayItemId && piece.status !== 'approved') ? (
-        <div className="check-work-list">
-          {(list?.work ?? [])
-            .filter((piece) => !piece.dayItemId && piece.status !== 'approved')
-            .map((piece) => (
-              <div key={piece.id}>
-                {piece.title} · {STATUS_LABEL[piece.status] ?? piece.status}
+      {(() => {
+        const pendingWork = (list?.work ?? []).filter(
+          (piece) => !piece.dayItemId && piece.status !== 'approved'
+        );
+        const groupedWork = Array.from(
+          pendingWork.reduce((map, piece) => {
+            const statusText = STATUS_LABEL[piece.status] ?? piece.status;
+            const key = `${piece.title}::${statusText}`;
+            const curr = map.get(key);
+            if (curr) {
+              curr.count += 1;
+            } else {
+              map.set(key, { id: piece.id, title: piece.title, statusText, count: 1 });
+            }
+            return map;
+          }, new Map<string, { id: string; title: string; statusText: string; count: number }>())
+            .values()
+        );
+        return (
+          <>
+            {groupedWork.length > 0 ? (
+              <div className="check-work-list">
+                {groupedWork.map((entry) => (
+                  <div key={entry.id}>
+                    {entry.title} · {entry.statusText}
+                    {entry.count > 1 ? ` ×${entry.count}` : ''}
+                  </div>
+                ))}
               </div>
-            ))}
-        </div>
-      ) : null}
+            ) : null}
 
-      <div className="check-footer">
-        <span>
-          {totalCount > 0 ? `${totalDone} of ${totalCount} done` : 'No items set'}
-          {bonusCoins > 0 ? ` · ${list?.bonusAwarded ? 'Bonus earned' : `+${bonusCoins} Coins`}` : ''}
-        </span>
-        {totalCount > 0 && (
-          <div className="check-progress-track" aria-hidden="true">
-            <div
-              className="check-progress-fill"
-              style={{ width: `${Math.round((totalDone / Math.max(1, totalCount)) * 100)}%` }}
-            />
-          </div>
-        )}
-      </div>
+            <div className="check-footer">
+              <span>
+                {totalCount > 0
+                  ? `${totalDone} of ${totalCount} done`
+                  : pendingWork.length > 0
+                    ? `${pendingWork.length} turned in today`
+                    : 'All clear today'}
+                {bonusCoins > 0 ? ` · ${list?.bonusAwarded ? 'Bonus earned' : `+${bonusCoins} Coins`}` : ''}
+              </span>
+              {totalCount > 0 && (
+                <div className="check-progress-track" aria-hidden="true">
+                  <div
+                    className="check-progress-fill"
+                    style={{ width: `${Math.round((totalDone / Math.max(1, totalCount)) * 100)}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {onOpenClassroom && (
         <div className="check-collapse-wrap" style={{ paddingBottom: 6 }}>

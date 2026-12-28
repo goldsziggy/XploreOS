@@ -87,9 +87,12 @@ const MIN_BTN_H = COMPASS_COPILOT_CONTRACT.minButtonHeightPx;
 const DEFAULT_PROMPT_CHIPS: ReadonlyArray<string> = ['Smaller step?', 'Check my thinking'];
 
 const COPILOT_BAR_CSS = `
+.compass-copilot-bar {
+  container-type: inline-size;
+}
 .compass-copilot-grid {
   display: grid;
-  grid-template-columns: auto minmax(200px, 1fr) auto;
+  grid-template-columns: auto minmax(180px, 1fr) auto;
   align-items: stretch;
   gap: 10px;
 }
@@ -131,6 +134,7 @@ const COPILOT_BAR_CSS = `
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .compass-copilot-btn {
   transition: transform 90ms ease, border-color 110ms ease, background 110ms ease;
@@ -140,6 +144,19 @@ const COPILOT_BAR_CSS = `
 }
 .compass-copilot-btn:active:not(:disabled) {
   transform: scale(0.97);
+}
+@container (max-width: 720px) {
+  .compass-copilot-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .compass-copilot-left {
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
 }
 @media (max-width: 860px) {
   .compass-copilot-grid {
@@ -467,7 +484,6 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
             boxShadow: p.shadow,
             fontFamily: p.fontFamily,
             fontSize: 'var(--xplore-type-body, 13.5px)',
-            contain: 'layout paint',
             '--compass-cp-hover-border': p.hoverBorder,
           } as React.CSSProperties
         }
@@ -576,7 +592,7 @@ export const CompassCoPilotBar: React.FC<CompassCoPilotBarProps> = React.memo(
               >
                 {busy
                   ? `${companionName} is thinking…`
-                  : hint || `Stuck? Tap Nudge Me and ${companionName} will ask a helpful question.`}
+                  : hint || `Stuck? Tap Nudge Me and ${companionName} will help walk you through it.`}
               </span>
             </div>
 

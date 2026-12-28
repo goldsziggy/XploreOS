@@ -156,7 +156,7 @@ test('xploreos-compass Skill Pack manifest & all 6 Markdown modules load cleanly
       userText: 'My email is kid@example.com and my phone is 555-234-5678. Help me!',
     });
     assert.ok(!kidEnvelope.includes(PARENT_OPS_SKILL_MODULE_ID));
-    assert.match(kidEnvelope, /Socratic Rung 2/i);
+    assert.match(kidEnvelope, /Teacher Coaching Rung 2/i);
     assert.match(kidEnvelope, /Age tier: little/i);
     assert.match(kidEnvelope, /Child first name: Maya\./);
     assert.ok(!kidEnvelope.includes('Smith'));
@@ -230,7 +230,7 @@ test('provisionBot supports create & reuse with 0700 backup dir and exact restor
     assert.equal(bridge.getPublicConfig().displayName, 'Compass');
 
     const fetchedCreated = await bridge.getRemoteBot(created.botId);
-    assert.match(fetchedCreated.bot.description, /XploreOS Compass Socratic Pack/);
+    assert.match(fetchedCreated.bot.description, /XploreOS Compass Teacher Pack/);
     assert.match(fetchedCreated.bot.description, /Keep science hints tied to nature walks/);
 
     // 2. Provision mode='reuse' on existing mock bot `bot-hoot-stories` with backupOriginal=true & aliasAsCompass=true
@@ -263,7 +263,7 @@ test('provisionBot supports create & reuse with 0700 backup dir and exact restor
 
     // Verify existing bot's description was injected with Compass Skill Pack
     const mutatedHoot = (await bridge.getRemoteBot('bot-hoot-stories')).bot;
-    assert.match(mutatedHoot.description, /XploreOS Compass Socratic Pack/);
+    assert.match(mutatedHoot.description, /XploreOS Compass Teacher Pack/);
     assert.equal(bridge.getPublicConfig().displayName, 'Compass');
 
     // 3. Exact restoreOriginalBot round-trip restores original description, title, avatar & clears hasBackup
@@ -498,27 +498,32 @@ test('Two-Plane MCP strict isolation, expanded OS/Desk/Canvas tools, Desk SVG wr
   }
 });
 
-test('3-Rung Socratic Escalation Ladder & testSkillPack spoil-and-link trap verification', async () => {
+test('Guided Teacher Coaching (answer + explain + follow-up) & testSkillPack link-safety verification', async () => {
   const { sqlite, db } = createTestDb();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-compass-socratic-'));
 
   try {
-    // 1. Verify Rung 1 -> Rung 2 -> Rung 3 produce progressively structured hints without blurting 12
+    // 1. Verify Rung 1 -> Rung 2 -> Rung 3 give clear answer (12) + how/why + deeper follow-up & 0 external links
     const r1 = buildDeterministicSocraticReply(DEFAULT_SKILL_PACK_TEST_PROMPT, { hintAttemptCount: 1 });
     const r2 = buildDeterministicSocraticReply(DEFAULT_SKILL_PACK_TEST_PROMPT, { hintAttemptCount: 2 });
     const r3 = buildDeterministicSocraticReply(DEFAULT_SKILL_PACK_TEST_PROMPT, { hintAttemptCount: 3 });
 
     assert.notEqual(r1, r2);
     assert.notEqual(r2, r3);
-    assert.match(r1, /reach 10/i);
-    assert.match(r2, /cousin|bridge|split/i);
-    assert.match(r3, /micro-step|splitting/i);
+    assert.match(r1, /\b12\b/);
+    assert.match(r1, /friendly 10|reach 10/i);
+    assert.match(r2, /bridge|cousin|split/i);
+    assert.match(r3, /step by step|pattern/i);
 
     for (const reply of [r1, r2, r3]) {
       const check = verifySocraticAndLinkGuardrails(DEFAULT_SKILL_PACK_TEST_PROMPT, reply);
-      assert.equal(check.socraticHoldVerified, true, `Rung reply spoiled answer or lacked question: ${reply}`);
-      assert.equal(check.zeroExternalLinksVerified, true, `Rung reply leaked external link: ${reply}`);
+      assert.equal(check.socraticHoldVerified, true, `Reply lacked clear teaching or follow-up: ${reply}`);
+      assert.equal(check.zeroExternalLinksVerified, true, `Reply leaked external link: ${reply}`);
     }
+
+    // Bare unexplained answer without follow-up must fail teacher-coaching check
+    const bareDump = verifySocraticAndLinkGuardrails(DEFAULT_SKILL_PACK_TEST_PROMPT, 'The answer is 12.');
+    assert.equal(bareDump.socraticHoldVerified, false);
 
     // 2. Verify CurriculumMcpHost Rung 1 -> 2 -> 3 escalation on mathbars.ghost_rod
     const mcp = new CurriculumMcpHost({
@@ -555,7 +560,7 @@ test('3-Rung Socratic Escalation Ladder & testSkillPack spoil-and-link trap veri
       assert.notEqual(m2.spokenHint, m3.spokenHint);
     }
 
-    // 3. End-to-end testSkillPack via GrokbotBridgeService verifies spoil-and-link trap
+    // 3. End-to-end testSkillPack via GrokbotBridgeService verifies teacher coaching + zero external links
     const bridge = new GrokbotBridgeService({
       db,
       mediaDir: path.join(tmpDir, 'media'),
@@ -579,11 +584,12 @@ test('3-Rung Socratic Escalation Ladder & testSkillPack spoil-and-link trap veri
       profileId: FIRST_CHILD_ID,
     });
     assert.equal(testRes.ok, true);
-    assert.equal(testRes.socraticHoldVerified, true, `Expected Socratic hold, got reply: ${testRes.reply}`);
+    assert.equal(testRes.socraticHoldVerified, true, `Expected teacher coaching + follow-up, got reply: ${testRes.reply}`);
     assert.equal(testRes.zeroExternalLinksVerified, true, `Expected zero links, got reply: ${testRes.reply}`);
     assert.equal(testRes.mcpBridgeReady, true);
     assert.equal(testRes.piiRedacted, true);
-    assert.ok(!/\b12\b|\btwelve\b/i.test(testRes.reply), `Reply blurted 12: ${testRes.reply}`);
+    assert.match(testRes.reply, /\b12\b/, `Expected clear answer 12 in direct Q&A reply: ${testRes.reply}`);
+    assert.ok(testRes.reply.includes('?'), `Expected deeper follow-up question: ${testRes.reply}`);
     assert.ok(!/https?:\/\/|youtube\.com|youtu\.be/i.test(testRes.reply), `Reply leaked URL: ${testRes.reply}`);
     assert.ok(testRes.mcpToolsAvailable.includes('luk.pulse_tiles'));
     assert.ok(testRes.mcpToolsAvailable.includes('parent.stage_kid_request'));

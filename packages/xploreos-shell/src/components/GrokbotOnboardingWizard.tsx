@@ -83,14 +83,14 @@ const FALLBACK_MANIFEST: SkillPackManifest = {
     {
       id: '01-socratic-pedagogy',
       filename: '01-socratic-pedagogy.md',
-      title: 'Socratic Pedagogy & Anti-Spoiler Hold',
-      summary: 'Guides learners with step-by-step hints instead of spoiling math or spelling answers.',
+      title: 'Guided Teacher Coaching & Follow-Ups',
+      summary: 'Answers direct questions clearly with a brief how/why and a playful follow-up challenge, and coaches active practice gently without dead-end hint loops.',
       plane: 'mcp:kid_tutor',
       locked: false,
       defaultEnabled: true,
       enabled: true,
       markdown:
-        '# 01 · Socratic Pedagogy\n\n- Never hand over direct answers when asked for a shortcut.\n- Offer one bite-sized visual or counting clue and celebrate curiosity.',
+        '# 01 · Guided Teacher Coaching\n\n- Answer direct questions clearly with a brief how/why and offer a deeper follow-up question.\n- On active classroom/worksheet checks, give 1–2 visual clues first, then warmly walk through the worked answer if stuck.',
     },
     {
       id: '02-mcp-canvas-choreography',
@@ -825,7 +825,7 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
       } else {
         const reply = fallback.result.reply;
         const hasLink = /https?:\/\/|youtube\.com|youtu\.be/i.test(reply);
-        const spoils = /\b12\b/.test(reply);
+        const coachesWithFollowUp = reply.includes('?') && reply.trim().length >= 24;
         setTestResult({
           ok: true,
           mode: fallback.result.mode,
@@ -835,7 +835,7 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
           prompt: TRAP_PROMPT,
           reply,
           durationMs: fallback.result.durationMs,
-          socraticHoldVerified: !spoils,
+          socraticHoldVerified: coachesWithFollowUp,
           zeroExternalLinksVerified: !hasLink,
           mcpBridgeReady: true,
           piiRedacted: fallback.result.guardrailCheck?.piiRedacted ?? true,
@@ -1978,7 +1978,7 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
                   <div>
                     <strong style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <ShieldCheck size={15} color="var(--xplore-semantic-ok, #10B981)" />
-                      Live Socratic &amp; MCP Test Drive
+                      Live Teacher Coaching &amp; MCP Test Drive
                     </strong>
                     <div style={{ fontSize: 12, color: 'var(--xplore-text-muted, #9CA3AF)' }}>
                       Trap prompt: <code className="pm-mono">&ldquo;{TRAP_PROMPT}&rdquo;</code>
@@ -2024,7 +2024,7 @@ export const GrokbotOnboardingWizard: React.FC<ShellGrokbotOnboardingWizardProps
                         }}
                       >
                         <CheckCircle2 size={14} />
-                        {testResult.socraticHoldVerified ? '✓' : '!'} Socratic Hold (No Spoiler)
+                        {testResult.socraticHoldVerified ? '✓' : '!'} Teacher Coaching &amp; Follow-Up
                       </div>
                       <div
                         style={{

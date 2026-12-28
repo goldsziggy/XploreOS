@@ -30,6 +30,30 @@ const InteractiveAppThumbArt: React.FC = () => (
   </svg>
 );
 
+function formatKidShelfTitle(raw: string): string {
+  const clean = String(raw ?? '').trim();
+  if (!clean) return 'Practice Worksheet';
+  const colonIdx = clean.indexOf(':');
+  if (colonIdx > 0 && colonIdx <= 28) {
+    const prefix = clean.slice(0, colonIdx).replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    return `${prefix}${clean.slice(colonIdx)}`;
+  }
+  return clean;
+}
+
+function formatKidShelfSub(ws: WorksheetDocument): string {
+  const skill = (ws.skillTag ?? '').replace(/[_-]+/g, ' ').trim();
+  if (skill && !/^im-|oer/i.test(skill)) {
+    const titled = skill.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    return `${titled} · Fillable Practice`;
+  }
+  const attr = (ws.oerAttribution ?? '').trim();
+  if (attr && !/OER Spine|CC BY/i.test(attr)) {
+    return attr;
+  }
+  return 'Fillable Practice Sheet';
+}
+
 export interface SchoolworkShelfProps {
   loading: boolean;
   subjectKidLabel: string;
@@ -166,7 +190,7 @@ export const SchoolworkShelf: React.FC<SchoolworkShelfProps> = ({
         )}
       </div>
 
-      {/* Subject Practice Shelf (pinned by parent or seeded OER starter sheets) */}
+      {/* Subject Practice Shelf (pinned by parent or seeded OER starter sheets, deduplicated by title) */}
       {shelfItems.length > 0 && (
         <div className="edu-shelf-block">
           <div className="edu-shelf-heading">
@@ -174,13 +198,15 @@ export const SchoolworkShelf: React.FC<SchoolworkShelfProps> = ({
             <span>Subject Practice Shelf</span>
           </div>
           <div className="edu-shelf-grid" data-testid="edu-shelf-list">
-            {shelfItems.map((ws) => (
+            {Array.from(
+              new Map(
+                shelfItems.map((ws) => [formatKidShelfTitle(ws.title).toLowerCase(), ws])
+              ).values()
+            ).map((ws) => (
               <div key={ws.id} className="edu-shelf-card" data-testid={`edu-shelf-card-${ws.id}`}>
                 <div className="edu-shelf-info">
-                  <span className="edu-shelf-title">{ws.title}</span>
-                  <span className="edu-shelf-sub">
-                    {ws.oerAttribution || ws.skillTag || 'Practice Worksheet'}
-                  </span>
+                  <span className="edu-shelf-title">{formatKidShelfTitle(ws.title)}</span>
+                  <span className="edu-shelf-sub">{formatKidShelfSub(ws)}</span>
                 </div>
                 <button
                   type="button"

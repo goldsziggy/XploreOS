@@ -66,7 +66,7 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
               )}
               {topStreak > 0 && (
                 <span className="cls-badge is-warn">
-                  <Flame size={12} /> {topStreak} Mastery Streak
+                  <Flame size={12} /> {topStreak}-Class Streak
                 </span>
               )}
             </div>
@@ -157,11 +157,11 @@ export const HomeroomDeck: React.FC<HomeroomDeckProps> = ({
               )}
               {item.eyesOffScreen && (
                 <span className="cls-badge">
-                  <EyeOff size={12} /> 70% Eyes-Off-Screen
+                  <EyeOff size={12} /> Desk Map Adventure
                 </span>
               )}
               {typeof item.masteryScore === 'number' && (
-                <span className="cls-badge">Mastery {item.masteryScore}%</span>
+                <span className="cls-badge">{item.masteryScore}% Power</span>
               )}
             </div>
 

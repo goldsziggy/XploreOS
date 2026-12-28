@@ -9,24 +9,21 @@ export const STEM_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate> = [
     subject: 'science',
     skillSlug: 'light_barriers_shadows',
     durationMinutes: 15,
-    boardKind: 'sketch_pad',
+    boardKind: 'light_beam_lab',
     companionAppSlug: 'maker-quest-snap',
     eyesOffScreen: false,
     steps: [
       {
         stepId: 's1-warmup',
         phase: 'warmup',
-        teacherPrompt: 'Science Warm-Up! Shine a flashlight at a solid wooden block. Does light pass right through it, or does it make a dark shadow behind it?',
-        spokenScript: 'Welcome to Science Lab! If you aim a bright flashlight at a solid wooden block, what happens right behind the block?',
+        teacherPrompt: 'Science Warm-Up! Test the wooden block in the flashlight beam on the board. Does light pass right through it, or does it make a dark shadow?',
+        spokenScript: 'Welcome to Science Lab! Tap the wooden block on our flashlight bench and see what happens right behind the block!',
         board: {
-          kind: 'sketch_pad',
-          title: 'Warm-Up: Light vs. Wooden Block',
-          prompt: 'Predict what happens when a beam of light hits an opaque wooden block!',
-          guideLines: [
-            'Transparent (clear glass) = almost all light passes through',
-            'Translucent (wax paper) = soft glow passes through',
-            'Opaque (wooden block) = blocks light completely!',
-          ],
+          kind: 'light_beam_lab',
+          title: 'Light Bench: Test the Wooden Block',
+          prompt: 'Tap Clear Glass, Wax Paper, and Wooden Block to test how each barrier treats the flashlight beam!',
+          caption: 'Scientists test materials first, then explain what they see.',
+          targetMaterial: 'wood',
           revealStep: 1,
         },
         quickChoices: [
@@ -49,14 +46,11 @@ export const STEM_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate> = [
         teacherPrompt: 'Material Mystery! Which barrier lets ALL the flashlight beam shine straight through so you can see clearly behind it?',
         spokenScript: 'Let us sort our science barriers! Which material is transparent and lets almost all the light beam pass cleanly through?',
         board: {
-          kind: 'sketch_pad',
-          title: 'Mini-Lesson: Sort the 3 Light Barriers',
-          prompt: 'Draw a quick light ray hitting glass, wax paper, and cardboard — which one lets light zip straight through?',
-          guideLines: [
-            'Barrier A: Clear window glass',
-            'Barrier B: Frosted wax paper',
-            'Barrier C: Thick cardboard box',
-          ],
+          kind: 'light_beam_lab',
+          title: 'Light Bench: Sort the 3 Light Barriers',
+          prompt: 'Test all 3 barriers with the flashlight — which one lets almost all the beam shine straight through?',
+          caption: 'Watch the wall on the right to see bright light, soft glow, or shadow!',
+          targetMaterial: 'glass',
           revealStep: 2,
         },
         quickChoices: [

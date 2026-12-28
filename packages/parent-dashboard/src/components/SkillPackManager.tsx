@@ -502,7 +502,7 @@ export const SkillPackManager: React.FC<SkillPackManagerProps> = ({
           onClick={() => void handleRunTest()}
         >
           <Sparkles size={15} className={testBusy ? 'spin' : ''} />
-          {testBusy ? 'Running Socratic & MCP Test…' : 'Run Socratic & MCP Test'}
+          {testBusy ? 'Running Coaching & MCP Test…' : 'Run Coaching & MCP Test'}
         </button>
 
         {canRestore && !confirmRestore && (
@@ -573,7 +573,7 @@ export const SkillPackManager: React.FC<SkillPackManagerProps> = ({
             <div className={`spm-verify-box ${testResult.socraticHoldVerified ? 'ok' : 'warn'}`}>
               <CheckCircle2 size={15} />
               <span>
-                {testResult.socraticHoldVerified ? '✓' : '!'} Socratic Hold (No Spoiler)
+                {testResult.socraticHoldVerified ? '✓' : '!'} Teacher Coaching &amp; Follow-Up
               </span>
             </div>
             <div className={`spm-verify-box ${testResult.zeroExternalLinksVerified ? 'ok' : 'warn'}`}>

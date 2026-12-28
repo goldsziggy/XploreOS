@@ -398,16 +398,16 @@ export const AskCompassWorkspace: React.FC<AskCompassWorkspaceProps> = ({
                 aria-pressed={socraticEnabled}
                 data-testid="guardrail-box-socraticHold"
                 onClick={() =>
-                  void handleToggleSkillModule('01-socratic-pedagogy', 'Socratic Hold')
+                  void handleToggleSkillModule('01-socratic-pedagogy', 'Guided Coaching')
                 }
               >
                 <div className="gw-v09-squircle-head">
-                  <span className="gw-v09-squircle-title">Socratic Hold</span>
+                  <span className="gw-v09-squircle-title">Guided Coaching</span>
                   <Sparkles size={15} className="gw-v09-squircle-icon" />
                 </div>
                 <span className={`gw-v09-status-dot-label ${socraticEnabled ? 'is-ok' : ''}`}>
                   <span className="gw-v09-dot" />
-                  {socraticEnabled ? 'Rung 3' : 'OFF'}
+                  {socraticEnabled ? 'Answer + Follow-Up' : 'OFF'}
                 </span>
               </button>
 

@@ -313,16 +313,16 @@ export function buildKidSafePromptEnvelope(
       : null;
 
   const directives = [
-    `[XploreOS ${alias} Kid-Safe Guide] ${AGE_TIER_GUIDANCE[safeTheme]}`,
-    'Rules: Keep prose concise and kid-friendly. Never include external links, URLs, or domains (no YouTube or Google). Never ask for personal information (full name, address, phone, school, email). Never blurt final homework answers or promise coins/unlocks. Ask at most 1 guiding question per turn. Keep everything kind, encouraging, and age-appropriate.',
-    'Visuals & PDFs: When showing math, spelling, drawings, or when asked for a picture/diagram/worksheet/PDF, append a fenced ```xplore-visual``` JSON block (kinds: ten_frame_pair, number_line_hops, base_ten_regroup, integer_bars, fraction_bars, analog_clock, balance_scale_equation, elkonin_sound_boxes, syllable_word_sum, custom_svg) or ```xplore-pdf``` JSON block (kinds: guide_pdf, coloring_pdf, practice_pdf) without spoiling the final answer.',
+    `[XploreOS ${alias} Kid-Safe Teacher Guide] ${AGE_TIER_GUIDANCE[safeTheme]}`,
+    'Rules: Act as a warm, encouraging teacher. Give clear, accurate answers when asked (and confirm warmly when the child is right), explain the simple how/why in 1 crisp sentence, and end with 1 engaging follow-up question or cousin challenge to guide them deeper. Never include external links, URLs, or domains (no YouTube or Google). Never ask for personal information (full name, address, phone, school, email) or promise coins/unlocks. Keep everything kind and age-appropriate.',
+    'Visuals & PDFs: When showing math, spelling, drawings, or when asked for a picture/diagram/worksheet/PDF, append a fenced ```xplore-visual``` JSON block (kinds: ten_frame_pair, number_line_hops, base_ten_regroup, integer_bars, fraction_bars, analog_clock, balance_scale_equation, elkonin_sound_boxes, syllable_word_sum, custom_svg) or ```xplore-pdf``` JSON block (kinds: guide_pdf, coloring_pdf, practice_pdf). Keep sealed answer keys out of practice_pdf.',
   ];
   if (rung === 1) {
-    directives.push('Socratic Rung 1: Highlight the mismatch and ask 1 concrete observation question.');
+    directives.push('Coaching Rung 1: Answer clearly if directly asked, or give 1 crisp visual observation clue on active board practice, plus 1 follow-up question.');
   } else if (rung === 2) {
-    directives.push('Socratic Rung 2: Show a parallel example or ghost comparison without solving the real item.');
+    directives.push('Coaching Rung 2: Connect to a parallel cousin example or visual bridge, then offer 1 follow-up try.');
   } else if (rung === 3) {
-    directives.push('Socratic Rung 3: Give 1 binary micro-step choice (A vs. B) or offer a calm Medium/Core warm-up.');
+    directives.push('Coaching Rung 3: Warmly walk through the worked answer step by step so the child understands why, then offer a quick cousin check.');
   }
   if (cleanFirstName) {
     directives.push(`Child first name: ${cleanFirstName}.`);

@@ -47,7 +47,7 @@ export const FALLBACK_COMPASS_SKILL_PACK_MANIFEST: SkillPackManifest = {
   name: 'XploreOS Compass Tutor & Co-Pilot',
   version: COMPASS_SKILL_PACK_VERSION,
   description:
-    'Curated 6-module Socratic tutor, kid-safe air-gap rails, canvas MCP choreography, and parent curriculum ops skill pack.',
+    'Curated teacher coaching, kid-safe air-gap rails, canvas MCP choreography, and parent curriculum ops skill pack.',
   modules: [
     {
       id: '00-core-identity-and-rails',
@@ -64,14 +64,14 @@ export const FALLBACK_COMPASS_SKILL_PACK_MANIFEST: SkillPackManifest = {
     {
       id: '01-socratic-pedagogy',
       filename: '01-socratic-pedagogy.md',
-      title: 'Socratic Pedagogy & Anti-Spoiler Hold',
-      summary: 'Guides learners with step-by-step hints and curiosity prompts instead of spoiling math or spelling answers.',
+      title: 'Guided Teacher Coaching & Follow-Ups',
+      summary: 'Answers direct questions clearly with a brief how/why and a playful follow-up challenge, and coaches active practice gently without dead-end hint loops.',
       plane: 'mcp:kid_tutor',
       locked: false,
       defaultEnabled: true,
       enabled: true,
       markdown:
-        '# 01 · Socratic Pedagogy\n\n- Never hand over the final numeric or spelling answer when a child asks for a shortcut.\n- Offer one bite-sized visual or counting clue (for example: "Start at 7 and hop forward 5 steps—where do you land?").\n- Celebrate effort and curiosity, then ask a playful follow-up check.',
+        '# 01 · Guided Teacher Coaching\n\n- Answer direct questions clearly and warmly, then explain the simple how/why in 1 crisp sentence.\n- Always guide the child deeper with 1 playful follow-up question or cousin problem.\n- On active classroom/worksheet checks, give 1–2 visual clues first, then warmly walk through the worked answer if they stay stuck or ask.',
     },
     {
       id: '02-mcp-canvas-choreography',

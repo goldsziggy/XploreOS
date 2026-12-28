@@ -9,6 +9,7 @@ import {
   TenFrameBridgeBoard,
   type BoardActionPatch,
 } from './ChalkboardManipulatives';
+import { CompassRoseLabBoard, LightBeamLabBoard } from './ChalkboardStemLabs';
 
 export interface InteractiveChalkboardProps {
   stepKey: string;
@@ -165,6 +166,24 @@ export const InteractiveChalkboard: React.FC<InteractiveChalkboardProps> = ({
 
       {board.kind === 'balance_scale' && (
         <BalanceScaleBoard
+          key={stepKey}
+          board={board}
+          busy={busy}
+          onSubmitBoardAction={onSubmitBoardAction}
+        />
+      )}
+
+      {board.kind === 'light_beam_lab' && (
+        <LightBeamLabBoard
+          key={stepKey}
+          board={board}
+          busy={busy}
+          onSubmitBoardAction={onSubmitBoardAction}
+        />
+      )}
+
+      {board.kind === 'compass_rose_lab' && (
+        <CompassRoseLabBoard
           key={stepKey}
           board={board}
           busy={busy}

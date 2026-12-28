@@ -82,7 +82,7 @@ describe('XploreOS Official Brand Identity, Boot Pipeline & Hygiene Invariants',
     assertNonEmptyFile(path.join(packDir, 'manifest.json'));
     const manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, packDir, 'manifest.json'), 'utf8'));
     assert.equal(manifest.id, 'xploreos-compass');
-    assert.equal(manifest.version, '1.0.0');
+    assert.equal(manifest.version, '1.1.0');
     assert.equal(manifest.modules.length, 9);
     for (const mod of manifest.modules) {
       assertNonEmptyFile(path.join(packDir, mod.filename));

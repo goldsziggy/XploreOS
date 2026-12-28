@@ -392,12 +392,12 @@ export const CompassTab: React.FC = () => {
                           onClick={() => {
                             const nextRung = socraticRung >= 3 ? 1 : socraticRung + 1;
                             setSocraticRung(nextRung);
-                            setStatusNote(`Socratic Hold set to Rung ${nextRung} (never spoils answers early).`);
+                            setStatusNote(`Guided Coaching set to Level ${nextRung} (clear answers + deeper follow-ups).`);
                           }}
                         >
-                          <strong style={{ fontSize: 14 }}>Socratic Hold</strong>
+                          <strong style={{ fontSize: 14 }}>Guided Coaching</strong>
                           <span style={{ fontSize: 12, color: '#10B981', fontWeight: 700 }}>
-                            Rung {socraticRung}
+                            Level {socraticRung}
                           </span>
                         </button>
 

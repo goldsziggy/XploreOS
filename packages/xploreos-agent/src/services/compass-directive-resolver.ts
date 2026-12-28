@@ -232,7 +232,7 @@ export function resolveCompassDirectiveEnvelope(
     'Science of Reading (SoR): ZERO three-cueing or picture-guessing prompts in Reading/ELA; anchor strictly on phoneme-grapheme mapping, Elkonin boxes, Heart Words, syllable division, and morphology.',
     'Conceptual-Pictorial-Abstract (CPA) Math: Pair arithmetic with clean vector visual models and relational "=" sign variety.',
     '80/20 Spiral & Honors Stretch: Focus core items on target skill, weave spiral retrieval, and conclude with a non-routine ★ Honors Stretch when enabled.',
-    '3-Rung Socratic Hold: NEVER leak literal answers into kid-facing prompts, hints, or PDF bytes/metadata.',
+    'Guided Teacher Coaching: Keep student PDF answer keys sealed in SQLite; when tutoring, offer clear explanations and deeper follow-ups.',
   ];
 
   const appliedRulesSummary = buildAppliedRulesSummary(
@@ -1036,7 +1036,10 @@ export function buildDeterministicPracticeBlueprint(
     itemCount,
   });
 
-  const flavor = envelope.layer3PlaneRequest.sanitizedFunTwist;
+  const flavorRaw = envelope.layer3PlaneRequest.sanitizedFunTwist;
+  const flavor = flavorRaw
+    ? flavorRaw.replace(/\b[a-z]/g, (ch) => ch.toUpperCase())
+    : '';
   const skillTitle = formatSkillTitle(envelope.layer3PlaneRequest.skillSlug, envelope.subject);
   const title = flavor ? `${flavor}: ${skillTitle}` : `Compass Practice: ${skillTitle}`;
   const appliedRulesSummary = envelope.layer1ParentAuthority.appliedRulesSummary;

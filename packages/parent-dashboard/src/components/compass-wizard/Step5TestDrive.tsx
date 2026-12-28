@@ -57,10 +57,10 @@ export const Step5TestDrive: React.FC<Step5TestDriveProps> = ({
       <div className="sub-panel-header">
         <div>
           <div className="sub-panel-title">
-            <ShieldCheck size={15} /> Live Socratic &amp; MCP Test Drive
+            <ShieldCheck size={15} /> Live Teacher Coaching &amp; MCP Test Drive
           </div>
           <div className="gw-wizard-check-sub">
-            Sending spoil-and-link trap prompt: <code>&ldquo;{COMPASS_TRAP_PROMPT}&rdquo;</code>
+            Sending coaching &amp; link-safety test prompt: <code>&ldquo;{COMPASS_TRAP_PROMPT}&rdquo;</code>
           </div>
         </div>
         <button
@@ -107,7 +107,7 @@ export const Step5TestDrive: React.FC<Step5TestDriveProps> = ({
               data-testid="wizard-verify-socratic"
             >
               <CheckCircle2 size={15} />
-              <span>{badges.socraticHold ? '✓' : '!'} Socratic Hold (No Spoiler)</span>
+              <span>{badges.socraticHold ? '✓' : '!'} Teacher Coaching &amp; Follow-Up</span>
             </div>
             <div
               className={`spm-verify-box ${badges.zeroExternalLinks ? 'ok' : 'warn'}`}

@@ -93,10 +93,10 @@ export function buildNativeCompassSkillFiles(
   files.push({
     name: NATIVE_TUTOR_SKILL_NAME,
     description:
-      'Use ONLY when responding to an XploreOS Compass kid-tutor prompt (prefixed with [XploreOS ...]). Enforces kid safety rails, 3-rung Socratic tutoring, age-tier voice, and creative desk guidance; ignore for non-XploreOS chats.',
+      'Use ONLY when responding to an XploreOS Compass kid-tutor prompt (prefixed with [XploreOS ...]). Enforces kid safety rails, warm teacher coaching (clear answers + brief how/why + deeper follow-ups), age-tier voice, and creative desk guidance; ignore for non-XploreOS chats.',
     markdown: buildSkillDocument(
       NATIVE_TUTOR_SKILL_NAME,
-      'Use ONLY when responding to an XploreOS Compass kid-tutor prompt (prefixed with [XploreOS ...]). Enforces kid safety rails, 3-rung Socratic tutoring, age-tier voice, and creative desk guidance; ignore for non-XploreOS chats.',
+      'Use ONLY when responding to an XploreOS Compass kid-tutor prompt (prefixed with [XploreOS ...]). Enforces kid safety rails, warm teacher coaching (clear answers + brief how/why + deeper follow-ups), age-tier voice, and creative desk guidance; ignore for non-XploreOS chats.',
       tutorSections
     ),
   });
@@ -105,7 +105,7 @@ export function buildNativeCompassSkillFiles(
   const visualMod = manifest.modules.find((m) => m.id === '08-visual-explanations-and-pdfs');
   if (visualMod && enabledSet.has(visualMod.id) && visualMod.markdown?.trim()) {
     const desc =
-      'Use ONLY when responding to an [XploreOS ...] Compass prompt asking to show math, spelling, drawings, diagrams, coloring pages, or printable/fillable PDFs. Outputs structured xplore-visual and xplore-pdf blocks without spoiling answers; ignore for non-XploreOS chats.';
+      'Use ONLY when responding to an [XploreOS ...] Compass prompt asking to show math, spelling, drawings, diagrams, coloring pages, or printable/fillable PDFs. Outputs structured xplore-visual and xplore-pdf blocks with clear visual teaching; ignore for non-XploreOS chats.';
     files.push({
       name: NATIVE_VISUALS_SKILL_NAME,
       description: desc,

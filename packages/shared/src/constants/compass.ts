@@ -2,7 +2,7 @@ import type { CompassAiConfig } from '../compass.js';
 
 export const COMPASS_DEFAULT_ALIAS = 'Compass';
 export const COMPASS_SKILL_PACK_ID = 'xploreos-compass';
-export const COMPASS_SKILL_PACK_VERSION = '1.0.0';
+export const COMPASS_SKILL_PACK_VERSION = '1.1.0';
 
 export const COMPASS_DEFAULT_MODULE_IDS = [
   '00-core-identity-and-rails',
