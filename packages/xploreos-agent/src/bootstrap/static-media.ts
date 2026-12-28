@@ -3,6 +3,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentConfig } from './config.js';
+import { isRuntimeOverridePreferred } from './game-version.js';
 
 export const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -210,7 +211,10 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     const relRaw = (wildcardPath || 'index.html').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!relRaw || relRaw.includes('..') || relRaw.includes('\0')) return null;
 
-    const candidateRoots = [path.resolve(config.appsRoot, slug), path.resolve(config.starterGamesDir, slug)];
+    const appsDir = path.resolve(config.appsRoot, slug);
+    const starterDir = path.resolve(config.starterGamesDir, slug);
+    const preferRuntime = await isRuntimeOverridePreferred(appsDir, starterDir);
+    const candidateRoots = preferRuntime ? [appsDir, starterDir] : [starterDir, appsDir];
     for (const root of candidateRoots) {
       const target = path.resolve(root, relRaw);
       if (!target.startsWith(root + path.sep) && target !== root) continue;
@@ -248,14 +252,16 @@ export function createStaticMediaHelpers(config: AgentConfig) {
     const rel = (relRaw || '').replace(/\\/g, '/').replace(/^\/+/, '');
     if (!rel || rel.includes('..') || rel.includes('\0')) return null;
 
-    // Prefer runtime-updated copy under appsRoot/<slug> (e.g. pulled via "Get Latest") over bundled starterGamesDir
+    // Prefer runtime-updated copy under appsRoot/<slug> ONLY when newer than bundled starterGamesDir
     const slashIdx = rel.indexOf('/');
     const firstSeg = slashIdx > 0 ? rel.slice(0, slashIdx) : rel;
     const subRel = slashIdx > 0 ? rel.slice(slashIdx + 1) : 'index.html';
     if (firstSeg && /^[a-z0-9-]+$/.test(firstSeg) && firstSeg !== '_sdk' && firstSeg !== 'guides') {
       const overrideRoot = path.resolve(config.appsRoot, firstSeg);
+      const bundledSlugRoot = path.resolve(config.starterGamesDir, firstSeg);
+      const useOverride = await isRuntimeOverridePreferred(overrideRoot, bundledSlugRoot);
       const overrideTarget = path.resolve(overrideRoot, subRel || 'index.html');
-      if (overrideTarget.startsWith(overrideRoot + path.sep) || overrideTarget === overrideRoot) {
+      if (useOverride && (overrideTarget.startsWith(overrideRoot + path.sep) || overrideTarget === overrideRoot)) {
         try {
           const stat = await fs.stat(overrideTarget);
           const finalFile = stat.isDirectory() ? path.join(overrideTarget, 'index.html') : overrideTarget;

@@ -10,6 +10,7 @@ export type WindowTileAction = 'left' | 'right' | 'maximize' | 'center';
 export interface WindowLayoutCommand {
   action: WindowTileAction;
   nonce: number;
+  dispatchedAt?: number;
 }
 
 export function windowRectStorageKey(childId: string, windowId: string): string {

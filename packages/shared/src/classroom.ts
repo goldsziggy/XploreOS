@@ -121,6 +121,7 @@ export const InteractiveBoardSpecSchema = z.object({
   placedTiles: z.array(z.string()).optional(),
   tileChoices: z.array(z.string()).optional(),
   heartIndices: z.array(z.number().int().nonnegative()).optional(),
+  interactiveMode: z.enum(['build', 'inspect', 'heart_pick']).optional(),
   // Balance scale params
   leftExpr: z.string().optional(),
   rightKnown: z.number().int().optional(),

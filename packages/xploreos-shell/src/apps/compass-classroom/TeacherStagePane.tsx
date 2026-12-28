@@ -11,8 +11,10 @@ import {
   Columns2,
   FileText,
   Mic,
+  RotateCcw,
   Send,
   Sparkles,
+  Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -33,6 +35,7 @@ export interface TeacherStagePaneProps {
   voice: GrokVoiceConfig;
   autoSpeak: boolean;
   speakingSentenceIdx: number;
+  recentPraise?: string | null;
   isListening: boolean;
   busy: boolean;
   onToggleAutoSpeak: () => void;
@@ -54,6 +57,7 @@ export const TeacherStagePane: React.FC<TeacherStagePaneProps> = ({
   voice,
   autoSpeak,
   speakingSentenceIdx,
+  recentPraise = null,
   isListening,
   busy,
   onToggleAutoSpeak,
@@ -144,22 +148,33 @@ export const TeacherStagePane: React.FC<TeacherStagePaneProps> = ({
             <button
               type="button"
               className="cls-btn"
+              style={{ minHeight: 30, padding: '4px 8px', fontSize: 11.5 }}
               title="Read aloud again"
               data-testid="classroom-replay-voice"
               onClick={onReplayVoice}
             >
-              <Volume2 size={14} />
+              <RotateCcw size={12} />
+              <span>Replay</span>
             </button>
             <button
               type="button"
               className="cls-btn"
+              style={{ minHeight: 30, padding: '4px 8px' }}
               title={autoSpeak ? 'Mute auto-speak' : 'Enable auto-speak'}
+              aria-label={autoSpeak ? 'Mute auto-speak' : 'Enable auto-speak'}
               onClick={onToggleAutoSpeak}
             >
               {autoSpeak ? <Volume2 size={14} color="#10b981" /> : <VolumeX size={14} />}
             </button>
           </div>
         </div>
+
+        {recentPraise && session.status === 'active' && (
+          <div className="cls-praise-banner" data-testid="classroom-praise-banner" role="status">
+            <Star size={13} fill="#f59e0b" color="#f59e0b" />
+            <span>{recentPraise}</span>
+          </div>
+        )}
 
         <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.5 }} data-testid="classroom-teacher-line">
           {sentences.map((s, idx) => (
@@ -172,27 +187,29 @@ export const TeacherStagePane: React.FC<TeacherStagePaneProps> = ({
           ))}
         </p>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="cls-btn"
-            data-testid="classroom-bell-btn"
-            onClick={() => onStartBell(step.suggestedBellMinutes)}
-          >
-            <Clock size={13} />
-            <span>Set {step.suggestedBellMinutes}m Bell</span>
-          </button>
-          <button
-            type="button"
-            className="cls-btn is-amber"
-            data-testid="classroom-nudge-btn"
-            disabled={busy || session.status === 'completed'}
-            onClick={onRequestNudge}
-          >
-            <Sparkles size={13} />
-            <span>Nudge Me (Rung {step.socraticRung})</span>
-          </button>
-        </div>
+        {session.status === 'active' && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="cls-btn"
+              data-testid="classroom-bell-btn"
+              onClick={() => onStartBell(step.suggestedBellMinutes)}
+            >
+              <Clock size={13} />
+              <span>Set {step.suggestedBellMinutes}m Bell</span>
+            </button>
+            <button
+              type="button"
+              className="cls-btn is-amber"
+              data-testid="classroom-nudge-btn"
+              disabled={busy}
+              onClick={onRequestNudge}
+            >
+              <Sparkles size={13} />
+              <span>Nudge Me (Rung {step.socraticRung})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Stage Director Split-Screen Handoff */}

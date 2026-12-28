@@ -537,6 +537,24 @@ export function syncBundledManifests(sqlite: SqlDb): void {
       manifest.iconUrl = game.iconUrl;
       changed = true;
     }
+    // Upgrade legacy sideloaded Glyphkin manifests (v2.0 / /apps/glyphkin) to current bundled entry + v3.1 packaging
+    if (game.slug === 'glyphkin') {
+      const webapp = manifest.webapp as { entryUrl?: string; mode?: string; allowedDomains?: string[] } | undefined;
+      if (webapp?.entryUrl === '/apps/glyphkin/index.html') {
+        manifest.webapp = { ...webapp, mode: 'local-bundle', entryUrl: '/games/glyphkin/index.html' };
+        changed = true;
+      }
+      const pkg = manifest.packageSpec as { platformLabel?: string; tagline?: string; frontCoverUrl?: string } | undefined;
+      if (
+        pkg &&
+        (String(pkg.platformLabel ?? '').includes('v2.') ||
+          String(pkg.tagline ?? '').includes('360') ||
+          String(pkg.frontCoverUrl ?? '').startsWith('/apps/glyphkin/'))
+      ) {
+        delete manifest.packageSpec;
+        changed = true;
+      }
+    }
     if (changed) {
       sqlite.prepare('UPDATE apps SET manifest_json = ? WHERE slug = ?').run(JSON.stringify(manifest), game.slug);
     }

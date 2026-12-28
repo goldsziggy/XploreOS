@@ -74,6 +74,7 @@ function describeAssignment(a: DailyBatchedAssignment): { title: string; meta: s
 const STATUS_LABEL: Record<string, string> = {
   open: 'To do',
   done: 'Done',
+  pending: 'Turned in',
   awaiting_parent: 'Waiting',
   turned_in: 'Turned in',
   approved: 'Approved',

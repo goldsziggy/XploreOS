@@ -7,7 +7,7 @@ import {
   type VisualTheme,
   type WorksheetDocument,
 } from '@xploreos/shared';
-import { ArrowLeft, Award, Bell, FileText, Sparkles, Volume2 } from 'lucide-react';
+import { ArrowLeft, Award, Bell, Coins, FileText, Sparkles, Star, Volume2 } from 'lucide-react';
 import {
   compileClassroomPracticeSheet,
   fetchKidClassroomState,
@@ -31,6 +31,7 @@ export interface CompassClassroomProps {
   refreshNonce?: number;
   dictation?: DictationState;
   dictationEvent?: { text: string; nonce: number } | null;
+  launchTemplate?: { templateId: string; funTwist?: string; nonce: number } | null;
   onOpenWorksheet?: (worksheet: WorksheetDocument) => void;
   onLaunchCompanionSplit?: (targetSlug: string, title: string) => void;
   onNotify?: (msg: string) => void;
@@ -43,6 +44,7 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
     refreshNonce = 0,
     dictation,
     dictationEvent = null,
+    launchTemplate = null,
     onOpenWorksheet,
     onLaunchCompanionSplit,
     onNotify,
@@ -55,9 +57,13 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
     const [autoSpeak, setAutoSpeak] = useState(true);
     const [speakingSentenceIdx, setSpeakingSentenceIdx] = useState(-1);
     const [localTalking, setLocalTalking] = useState(false);
+    const [recentPraise, setRecentPraise] = useState<string | null>(null);
 
     const lastSpokenTurnRef = useRef<string | null>(null);
     const lastDictNonceRef = useRef<number>(0);
+    const lastLaunchNonceRef = useRef<number>(0);
+    const boardMovedDotsRef = useRef<number>(0);
+    const praiseTimerRef = useRef<number | null>(null);
 
     const loadState = useCallback(async () => {
       const next = await fetchKidClassroomState();
@@ -70,7 +76,10 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
       void loadState();
     }, [loadState, refreshNonce]);
 
-    useEffect(() => () => stopAllSpeech(), []);
+    useEffect(() => () => {
+      stopAllSpeech();
+      if (praiseTimerRef.current !== null) window.clearTimeout(praiseTimerRef.current);
+    }, []);
 
     const speakTeacherLine = useCallback((line: string) => {
       const sentences = line
@@ -107,6 +116,8 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
           return;
         }
         lastSpokenTurnRef.current = null;
+        boardMovedDotsRef.current = 0;
+        setRecentPraise(null);
         setCompletedSession(null);
         setEarnedCoins(0);
         setState(res.state);
@@ -114,6 +125,13 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
       },
       [busy, onNotify]
     );
+
+    // Jump straight into a requested lesson when launched from Education Center!
+    useEffect(() => {
+      if (!launchTemplate || launchTemplate.nonce === lastLaunchNonceRef.current) return;
+      lastLaunchNonceRef.current = launchTemplate.nonce;
+      void handleStartClass(launchTemplate.templateId, launchTemplate.funTwist ?? '');
+    }, [handleStartClass, launchTemplate]);
 
     const handleRespond = useCallback(
       async (patch: {
@@ -127,13 +145,26 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
         if (!session || busy) return;
         setBusy(true);
         uiSfx.clickThunk();
-        const res = await respondKidClassroom({ sessionId: session.id, ...patch });
+        const payload =
+          patch.movedDots !== undefined || boardMovedDotsRef.current <= 0
+            ? patch
+            : { ...patch, movedDots: boardMovedDotsRef.current };
+        const res = await respondKidClassroom({ sessionId: session.id, ...payload });
         setBusy(false);
         if (!res.ok || !res.state) {
           onNotify?.(res.error ?? 'Could not send answer.');
           return;
         }
-        if (res.correct) uiSfx.coinMintFanfare();
+        if (res.correct) {
+          uiSfx.coinMintFanfare();
+          if (res.teacherReply && res.session?.status === 'active') {
+            setRecentPraise(res.teacherReply);
+            if (praiseTimerRef.current !== null) window.clearTimeout(praiseTimerRef.current);
+            praiseTimerRef.current = window.setTimeout(() => setRecentPraise(null), 5500);
+          }
+        } else {
+          setRecentPraise(null);
+        }
         if (res.session?.status === 'completed') {
           setCompletedSession(res.session);
           setEarnedCoins(res.coinsAwarded ?? 0);
@@ -245,10 +276,36 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
           </div>
           <div className="cls-topbar-right">
             {displaySession && viewMode === 'class' && (
-              <span className="cls-badge">
-                <Bell size={12} />
-                Checks {displaySession.correctChecks}/{Math.max(1, displaySession.totalChecks)}
-              </span>
+              <>
+                {displaySession.funTwist && (
+                  <span className="cls-badge is-twist" data-testid="classroom-active-twist-badge">
+                    <Sparkles size={11} />
+                    {displaySession.funTwist}
+                  </span>
+                )}
+                <span className="cls-star-meter" data-testid="classroom-star-meter" aria-label={`Step ${displaySession.currentStep.stepIndex + 1} of ${displaySession.currentStep.totalSteps}`}>
+                  {Array.from({ length: displaySession.currentStep.totalSteps }, (_, idx) => {
+                    const earned = displaySession.status === 'completed' || idx < displaySession.currentStep.stepIndex;
+                    return (
+                      <Star
+                        key={idx}
+                        size={13}
+                        fill={earned ? '#f59e0b' : 'none'}
+                        color={earned ? '#f59e0b' : '#64748b'}
+                      />
+                    );
+                  })}
+                </span>
+                {displaySession.status === 'active' && (
+                  <span className="cls-badge is-coin">
+                    <Coins size={11} /> +15 at Bell
+                  </span>
+                )}
+                <span className="cls-badge">
+                  <Bell size={12} />
+                  Checks {displaySession.correctChecks}/{Math.max(1, displaySession.totalChecks)}
+                </span>
+              </>
             )}
           </div>
         </header>
@@ -270,6 +327,7 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
               voice={state.voice}
               autoSpeak={autoSpeak}
               speakingSentenceIdx={speakingSentenceIdx}
+              recentPraise={recentPraise}
               isListening={isListening}
               busy={busy}
               onToggleAutoSpeak={() => {
@@ -380,6 +438,9 @@ export const CompassClassroom: React.FC<CompassClassroomProps> = React.memo(
                   stepKey={`${displaySession.id}:${displaySession.currentStep.stepId}`}
                   board={displaySession.currentStep.board}
                   busy={busy}
+                  onMovedDotsChange={(n) => {
+                    boardMovedDotsRef.current = n;
+                  }}
                   onSubmitBoardAction={(patch) => void handleRespond(patch)}
                 />
               )}

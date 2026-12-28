@@ -124,7 +124,7 @@ export const MissionControlOverlay: React.FC<MissionControlOverlayProps> = React
             margin: 'auto',
             padding: '28px 34px',
             borderRadius: 16,
-            background: 'var(--xplore-surface-elevated)',
+            background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
             border: '1px solid var(--xplore-border-strong)',
             color: 'var(--xplore-text-muted)',
             fontSize: 14,
@@ -159,7 +159,7 @@ export const MissionControlOverlay: React.FC<MissionControlOverlayProps> = React
                 }}
                 style={{
                   borderRadius: 14,
-                  background: 'var(--xplore-surface-window)',
+                  background: 'var(--xplore-surface-overlay, var(--xplore-surface-window))',
                   border: `1.5px solid ${isFocused ? 'var(--xplore-accent-cyan)' : 'var(--xplore-border-strong)'}`,
                   padding: 14,
                   cursor: 'pointer',

@@ -64,7 +64,7 @@ export const NotificationCenterDrawer: React.FC<NotificationCenterDrawerProps> =
         maxWidth: '92vw',
         zIndex: 135,
         borderRadius: 16,
-        background: 'var(--xplore-surface-elevated)',
+        background: 'var(--xplore-surface-overlay, var(--xplore-surface-elevated))',
         border: '1px solid var(--xplore-border-strong)',
         boxShadow: '0 20px 48px rgba(0, 0, 0, 0.48)',
         color: 'var(--xplore-text-primary)',

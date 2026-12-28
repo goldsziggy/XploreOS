@@ -193,7 +193,13 @@ const MacWindowInner: React.FC<MacWindowProps> = ({
     setRect((prev) => clampRect(prev, viewport.w, viewport.h, 8, 8));
   }, [clampRect, viewport.h, viewport.w]);
 
-  const lastLayoutNonceRef = useRef<number>(layoutCommand?.nonce ?? 0);
+  const lastLayoutNonceRef = useRef<number>(
+    layoutCommand &&
+      typeof layoutCommand.dispatchedAt === 'number' &&
+      Date.now() - layoutCommand.dispatchedAt < 1500
+      ? 0
+      : (layoutCommand?.nonce ?? 0)
+  );
   useEffect(() => {
     if (!layoutCommand || layoutCommand.nonce === lastLayoutNonceRef.current) return;
     lastLayoutNonceRef.current = layoutCommand.nonce;

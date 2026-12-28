@@ -1008,7 +1008,25 @@ export class GrokBotCliAdapter {
   }
 
   private static readonly STALE_ROUTE_ERROR_RE =
-    /could not be routed|pod_hibernated|\b(?:404|410|417|502|503)\b/i;
+    /could not be routed|pod_hibernated|\b(?:401|404|410|417|502|503)\b/i;
+
+  private static lastBackgroundRefreshTriggerMs = 0;
+
+  private static triggerLinuxDesktopTokenRefresh(): void {
+    if (process.platform !== 'linux') return;
+    const now = Date.now();
+    if (now - GrokBotCliAdapter.lastBackgroundRefreshTriggerMs < 5 * 60_000) return;
+    GrokBotCliAdapter.lastBackgroundRefreshTriggerMs = now;
+    try {
+      const proc = spawn('systemctl', ['start', '--no-block', 'xploreos-grokbot-app.service'], {
+        stdio: 'ignore',
+        detached: true,
+      });
+      proc.unref();
+    } catch {
+      // Best-effort background refresh
+    }
+  }
 
   private async refreshGatewayDescriptorOnStaleRoute(
     creds: GrokBotCliCredentials,
@@ -1071,6 +1089,9 @@ export class GrokBotCliAdapter {
     const resolvedCreds = this.resolveCredentials(options.creds);
     const refreshed = await this.refreshGatewayDescriptorOnStaleRoute(resolvedCreds, options.signal);
     if (!refreshed || options.signal?.aborted) {
+      if (/\b401\b|unauthoriz|token.?expired/i.test(combined)) {
+        GrokBotCliAdapter.triggerLinuxDesktopTokenRefresh();
+      }
       return first;
     }
     return this.runCommand(args, options);

@@ -53,6 +53,7 @@ export function evaluateClassroomStep(opts: {
   input: BoardInteractionInput;
   priorHints: number;
   childName: string;
+  funTwist?: string;
   whisperInstruction?: string | null;
 }): StepEvaluationResult {
   const { step, input, priorHints, childName } = opts;
@@ -114,6 +115,15 @@ export function evaluateClassroomStep(opts: {
   }
 
   if (matched) {
+    const twistClean = opts.funTwist?.trim();
+    const usedBridge =
+      typeof step.targetMovedDots === 'number' &&
+      step.targetMovedDots > 0 &&
+      (updatedBoard.movedDots ?? 0) >= step.targetMovedDots;
+    const bridgePraise = usedBridge
+      ? `Awesome ten-frame bridge, ${childName} — you built a friendly 10 first!`
+      : `Spot on, ${childName}! Your model and reasoning line up cleanly.`;
+    const twistFlourish = twistClean ? ` Your ${twistClean} mission powers forward!` : '';
     const gentleSpeedNote =
       opts.whisperInstruction && /short|tired|gentle|easy/i.test(opts.whisperInstruction)
         ? ' Steady, calm pace — ready for the next quick step!'
@@ -122,7 +132,7 @@ export function evaluateClassroomStep(opts: {
       correct: true,
       shouldAdvance: true,
       socraticRung: 1,
-      teacherReply: `Spot on, ${childName}! Your model and reasoning line up cleanly.${gentleSpeedNote}`,
+      teacherReply: `${bridgePraise}${twistFlourish}${gentleSpeedNote}`,
       updatedBoard,
     };
   }

@@ -873,3 +873,138 @@ test('GrokbotSessionService.autofix starts stopped service, syncs descriptor, li
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('GrokbotSessionService downgrades false-positive Signed In to expired on live 401 and recovers cleanly once refreshed', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'xplore-grokbot-401-'));
+  const profileDir = path.join(tmpRoot, 'profile');
+  const runtimeDir = path.join(tmpRoot, 'runtime');
+  const grokBotDir = path.join(profileDir, 'Grok Bot');
+  fs.mkdirSync(grokBotDir, { recursive: true });
+  fs.mkdirSync(runtimeDir, { recursive: true });
+
+  fs.writeFileSync(
+    path.join(grokBotDir, 'desktop-status.json'),
+    JSON.stringify({ signedIn: true, appVersion: '1.15.1' })
+  );
+  fs.writeFileSync(
+    path.join(grokBotDir, 'sand-secrets.json'),
+    JSON.stringify({
+      version: 1,
+      'cursor-accounts': JSON.stringify({
+        active: 'parent-acct-401',
+        accounts: {
+          'parent-acct-401': {
+            'cursor-access-token': encryptLinuxSafeStorageV10('expired-jwt-token'),
+          },
+        },
+      }),
+    })
+  );
+
+  let tokenExpired = true;
+  const execCalls: Array<{ cmd: string; args: string[]; authMarkerExisted: boolean }> = [];
+  const { spawnProcess } = createFakeSpawner();
+
+  const mockFetch: typeof fetch = async () =>
+    tokenExpired
+      ? new Response(JSON.stringify({ code: 'unauthenticated', message: 'Error' }), { status: 401 })
+      : new Response(
+          JSON.stringify({ gatewayUrl: 'https://sandbox-refreshed.cursorvm.com', gatewayToken: 'gw-fresh-ok' }),
+          { status: 200 }
+        );
+
+  const mockBridge: GrokbotBridgeAdapterLike = {
+    // gbot doctor only inspects local decryption and returns usable=true even when token is expired upstream
+    probeCli: async () =>
+      makeProbe({
+        gatewayAuthPresent: true,
+        appSessionPresent: true,
+        appSessionUsable: true,
+        doctorOk: true,
+      }),
+    getPublicConfig: () =>
+      makePublicConfig({
+        mode: 'live',
+        hasCredentials: true,
+        lastError: tokenExpired
+          ? 'GrokBotService/ListGrokBotAgents failed (HTTP 401): {"code":"unauthenticated","details":[{"debug":{"error":"ERROR_AUTH_TOKEN_EXPIRED"}}]}'
+          : null,
+      }),
+    updateConfig: async () => makePublicConfig({ mode: 'live', hasCredentials: true }),
+    listParentAgents: async () => {
+      if (tokenExpired) {
+        throw new Error(
+          'GrokBotService/ListGrokBotAgents failed (HTTP 401): {"code":"unauthenticated","details":[{"debug":{"error":"ERROR_AUTH_TOKEN_EXPIRED"}}]}'
+        );
+      }
+      return {
+        agents: [{ agentId: 'bot-compass-live', name: 'Compass', status: 'ready' }],
+        allowedAgentId: 'bot-compass-live',
+        activeCompanion: { agentId: 'bot-compass-live' },
+      };
+    },
+  };
+
+  const svc = new GrokbotSessionService({
+    profileDir,
+    runtimeDir,
+    platform: 'linux',
+    waitForSocketsMs: 0,
+    grokbotBridge: mockBridge,
+    binaryExists: (p) => p === '/usr/bin/wayvnc' || p === '/opt/grokbot/grok-bot',
+    fetchImpl: mockFetch,
+    spawnProcess,
+    execRunner: async (cmd, args) => {
+      execCalls.push({
+        cmd,
+        args,
+        authMarkerExisted: fs.existsSync(path.join(runtimeDir, 'auth-active')),
+      });
+      if (cmd === 'systemctl' && args[0] === 'is-active') {
+        return { exitCode: 3, stdout: 'inactive\n', stderr: '', timedOut: false };
+      }
+      return { exitCode: 0, stdout: '', stderr: '', timedOut: false };
+    },
+  });
+
+  try {
+    // 1. Must NOT falsely report Signed In / cliHealthy when live listParentAgents returns 401
+    const expiredStatus = await svc.getStatus({ forceProbe: true });
+    assert.equal(expiredStatus.authState, 'expired');
+    assert.equal(expiredStatus.cliHealthy, false);
+    assert.equal(expiredStatus.grokBotAppSession.usable, false);
+    assert.equal(expiredStatus.grokBotAppSession.code, 'AUTH_TOKEN_EXPIRED');
+    assert.match(expiredStatus.lastAuthError ?? '', /401|ERROR_AUTH_TOKEN_EXPIRED/i);
+    assert.match(expiredStatus.suggestedFix ?? '', /401|expired|Sign In/i);
+    assert.equal(expiredStatus.discoveredBots.length, 0);
+
+    // 2. Autofix on 401 must launch background service for DPoP refresh and must NOT falsely claim fixed=true
+    const fixRes = await svc.autofix();
+    assert.equal(fixRes.fixed, false);
+    assert.equal(fixRes.status.authState, 'expired');
+    assert.ok(execCalls.some((c) => c.cmd === 'systemctl' && c.args[0] === 'restart'));
+
+    // 3. startAuth('remote_stream') must write auth-active marker BEFORE systemctl start
+    execCalls.length = 0;
+    const authStarted = await svc.startAuth('remote_stream');
+    assert.equal(authStarted.activeAuthMode, 'remote_stream');
+    assert.equal(authStarted.authState, 'expired');
+    const startCall = execCalls.find((c) => c.cmd === 'systemctl' && c.args[0] === 'start');
+    assert.ok(startCall, 'expected systemctl start call during remote_stream startAuth');
+    assert.equal(startCall.authMarkerExisted, true);
+    await svc.stopAuth({ silent: true });
+
+    // 4. Once Electron DPoP refresh or re-sign-in succeeds, next probe immediately recovers to authenticated
+    tokenExpired = false;
+    const recovered = await svc.getStatus({ forceProbe: true });
+    assert.equal(recovered.authState, 'authenticated');
+    assert.equal(recovered.cliHealthy, true);
+    assert.equal(recovered.grokBotAppSession.usable, true);
+    assert.equal(recovered.lastAuthError, null);
+    assert.equal(recovered.discoveredBots.length, 1);
+    assert.equal(recovered.discoveredBots[0].id, 'bot-compass-live');
+  } finally {
+    svc.dispose();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

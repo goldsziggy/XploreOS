@@ -44,6 +44,7 @@ export interface EducationCenterProps {
   onOpenWorksheet: (worksheet: WorksheetDocument) => void;
   onOpenWorksheetById: (worksheetId: string, title?: string) => void;
   onLaunchApp: (launchTarget: string, title?: string, enrollmentId?: string) => void;
+  onOpenClassroom?: (opts?: { templateId?: string; funTwist?: string }) => void;
   onNotify: (msg: string) => void;
 }
 

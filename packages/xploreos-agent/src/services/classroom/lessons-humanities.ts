@@ -26,6 +26,7 @@ export const HUMANITIES_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate
           boxCount: 3,
           placedTiles: ['sh', 'i', 'p'],
           tileChoices: ['sh', 'i', 'p', 's', 'h'],
+          interactiveMode: 'inspect',
           revealStep: 1,
         },
         quickChoices: [
@@ -55,6 +56,7 @@ export const HUMANITIES_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate
           boxCount: 3,
           placedTiles: [],
           tileChoices: ['ch', 'i', 'ck', 'sh', 'a'],
+          interactiveMode: 'build',
           revealStep: 2,
         },
         quickChoices: [
@@ -85,6 +87,7 @@ export const HUMANITIES_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate
           boxCount: 3,
           placedTiles: [],
           tileChoices: ['n', 'igh', 't', 'ai', 'ea'],
+          interactiveMode: 'build',
           revealStep: 3,
         },
         quickChoices: [
@@ -116,6 +119,7 @@ export const HUMANITIES_CLASSROOM_LESSONS: ReadonlyArray<ClassroomLessonTemplate
           placedTiles: ['s', 'ai', 'd'],
           tileChoices: ['s', 'ai', 'd', 'ea'],
           heartIndices: [1],
+          interactiveMode: 'heart_pick',
           revealStep: 4,
         },
         quickChoices: [

@@ -2,6 +2,7 @@ import React from 'react';
 import type { AppManifest } from '@xploreos/shared';
 import {
   ArrowRight,
+  BookOpen,
   FileText,
   Gamepad2,
   GraduationCap,
@@ -26,6 +27,7 @@ export interface AppsLauncherProps {
   onOpenOfficeApp?: (appId: OfficeAppId) => void;
   onOpenGamesLibrary?: () => void;
   onOpenEducationCenter?: () => void;
+  onOpenClassroom?: () => void;
 }
 
 const FILTER_TABS: Array<{ id: AppsFilter; label: string }> = [
@@ -207,6 +209,7 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
   onOpenOfficeApp,
   onOpenGamesLibrary,
   onOpenEducationCenter,
+  onOpenClassroom,
 }) => {
   // Keep Play games inside the dedicated 3D Games Library so the App Store focuses cleanly on Apps, Office & Learning.
   const playApps = apps.filter((app) => app.economyTier === 'play');
@@ -702,6 +705,98 @@ export const AppsLauncher: React.FC<AppsLauncherProps> = React.memo(({
                           }}
                         >
                           Grades · Practice
+                        </span>
+                      </div>
+                    </button>
+                  )}
+                  {onOpenClassroom && (filter === 'all' || filter === 'learn') && (
+                    <button
+                      type="button"
+                      data-testid="launchpad-card-compass-classroom"
+                      className="xploreos-app-card"
+                      onMouseEnter={() => uiSfx.hoverPop()}
+                      onClick={() => {
+                        uiSfx.clickThunk();
+                        onOpenClassroom();
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: '100%',
+                          aspectRatio: '16 / 10',
+                          flexShrink: 0,
+                          background: 'linear-gradient(135deg, #064E3B 0%, #047857 55%, #0284C7 100%)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          position: 'relative',
+                        }}
+                      >
+                        <div
+                          style={{
+                            width: 58,
+                            height: 58,
+                            borderRadius: 16,
+                            background: 'rgba(15, 23, 42, 0.45)',
+                            border: '1.5px solid rgba(110, 231, 183, 0.55)',
+                            color: '#6EE7B7',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <BookOpen size={30} strokeWidth={1.9} />
+                        </div>
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: 8,
+                            right: 8,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            letterSpacing: '0.04em',
+                            textTransform: 'uppercase',
+                            background: 'rgba(15, 23, 42, 0.72)',
+                            color: '#D1FAE5',
+                          }}
+                        >
+                          Teacher
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          padding: '11px 10px 12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          gap: 8,
+                          flex: 1,
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'center', width: '100%' }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--xplore-text-primary)', lineHeight: 1.25, textAlign: 'center' }}>
+                            Compass Classroom
+                          </div>
+                          <div style={{ fontSize: 11, fontWeight: 500, color: 'var(--xplore-text-muted)', lineHeight: 1.3, textAlign: 'center' }}>
+                            Live teacher lessons, chalkboard &amp; exit tickets
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            padding: '3px 11px',
+                            borderRadius: 999,
+                            fontSize: 12,
+                            fontWeight: 600,
+                            background: 'rgba(245, 158, 11, 0.16)',
+                            border: '1px solid #F59E0B',
+                            color: '#FBBF24',
+                          }}
+                        >
+                          +15 Coins · Class
                         </span>
                       </div>
                     </button>

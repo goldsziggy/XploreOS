@@ -340,7 +340,7 @@ export const BUILTIN_STEM_AI_PACKAGES: Record<string, GamePackageSpec> = {
       {
         title: 'The Living Regions of the Lexicon',
         subtitle: 'Page 1 · 560 Glyphkin Across 2 Continents',
-        body: 'Welcome to Glyphkin v3.0 — The Unbound Archipelago! Across ten vibrant regions—six Mainland biomes plus four Archipelago islands—560 wild Glyphkin roam 40 playable maps. Partner with a Home-Row starter and challenge all ten Human Scribe Masters!',
+        body: 'Welcome to Glyphkin v3.1 — The Unbound Archipelago! Across ten vibrant regions—six Mainland biomes plus four Archipelago islands—560 wild Glyphkin roam 40 playable maps. Partner with a Home-Row starter and challenge all ten Human Scribe Masters!',
         bullets: [
           'Pick an animated Boy or Girl Explorer Trainer and swap outfits at the Traveler’s Mirror.',
           'Earn +15 Learn Coins while exploring 30 pedagogical sub-routes (1A through 10C)!',
