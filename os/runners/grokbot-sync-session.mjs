@@ -15,6 +15,7 @@ function parseArgs(argv) {
   let quick = false;
   let force = false;
   let json = false;
+  let verifyLive = false;
   let profileDir =
     process.env.XPLOREOS_GROKBOT_PROFILE_DIR?.trim() ||
     process.env.XDG_CONFIG_HOME?.trim() ||
@@ -28,6 +29,8 @@ function parseArgs(argv) {
       force = true;
     } else if (arg === '--json') {
       json = true;
+    } else if (arg === '--verify-live') {
+      verifyLive = true;
     } else if (arg === '--profile-dir' && argv[i + 1]) {
       profileDir = argv[i + 1];
       i += 1;
@@ -36,7 +39,7 @@ function parseArgs(argv) {
     }
   }
 
-  return { quick, force, json, profileDir };
+  return { quick, force, json, verifyLive, profileDir };
 }
 
 function readJsonSafe(filePath) {
@@ -342,6 +345,7 @@ async function main() {
     const normalized = tryNormalizeDescriptorToV3(descriptorPath, wrapped, secrets.activeKey);
     if (normalized) {
       let routeLive = opts.quick;
+      let routeAuthRejected = false;
       if (!opts.quick) {
         const refreshedWrapped = readJsonSafe(descriptorPath);
         const enc = Object.values(refreshedWrapped?.entries ?? {})[0]?.encrypted;
@@ -349,11 +353,12 @@ async function main() {
           const parsed = JSON.parse(decryptLinuxSafeStorage(enc));
           const probe = await probeDescriptorRoute(parsed);
           routeLive = probe.reachable;
+          routeAuthRejected = probe.status === 401 || probe.status === 403;
         } catch {
           routeLive = false;
         }
       }
-      if (routeLive || !secrets.activeAccount?.['cursor-access-token']) {
+      if (routeLive || (!opts.verifyLive && !routeAuthRejected && !secrets.activeAccount?.['cursor-access-token'])) {
         emitResult(opts.json, {
           ok: true,
           action: 'normalized_v4_to_v3',
@@ -380,7 +385,8 @@ async function main() {
       const parsed = JSON.parse(decryptLinuxSafeStorage(enc));
       if (parsed?.baseUrl && parsed?.token) {
         const probe = opts.quick ? { reachable: true, status: 200 } : await probeDescriptorRoute(parsed);
-        if (probe.reachable || !secrets.activeAccount?.['cursor-access-token']) {
+        const authRejected = probe.status === 401 || probe.status === 403;
+        if (probe.reachable || (!opts.verifyLive && !authRejected && !secrets.activeAccount?.['cursor-access-token'])) {
           if (!opts.quick && probe.reachable) {
             try {
               const now = new Date();
@@ -418,6 +424,7 @@ async function main() {
       profileDir: opts.profileDir,
       reason: 'No active Grok Bot account with access token found in sand-secrets.json',
     });
+    if (opts.verifyLive) process.exitCode = 1;
     return;
   }
 
@@ -454,6 +461,7 @@ async function main() {
       accountKey: secrets.activeKey,
       reason: 'Decrypted access token is empty',
     });
+    if (opts.verifyLive) process.exitCode = 1;
     return;
   }
 

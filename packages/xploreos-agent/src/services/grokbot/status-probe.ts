@@ -15,9 +15,17 @@ import {
 } from './cli-health.js';
 import { ensureProfileDirPermissions } from './service-lifecycle.js';
 import {
+  EXPIRED_ERROR_RE,
   GROKBOT_AUTH_STREAM_WS_PATH,
   type GrokbotBridgeAdapterLike,
 } from './types.js';
+
+export interface DiscoveredBotsResult {
+  bots: GrokbotDiscoveredBot[];
+  activeBotId: string | null;
+  authError?: string | null;
+  timedOut?: boolean;
+}
 
 export interface ProbeFreshStatusContext {
   platform: NodeJS.Platform;
@@ -33,26 +41,48 @@ export interface ProbeFreshStatusContext {
   getLastAuthError: () => string | null;
   clearLastAuthError: () => void;
   resolveDiscoveredBots?: (
-    fallbackAllowedAgentId: string | null
-  ) => Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }>;
+    fallbackAllowedAgentId: string | null,
+    bypassCache?: boolean
+  ) => Promise<DiscoveredBotsResult>;
 }
 
 export async function listDiscoveredBotsBestEffort(
   grokbotBridge: GrokbotBridgeAdapterLike,
   fallbackAllowedAgentId: string | null
-): Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }> {
+): Promise<DiscoveredBotsResult> {
   const listFn = grokbotBridge.listParentAgents;
-  if (!listFn) return { bots: [], activeBotId: fallbackAllowedAgentId?.trim() || null };
+  const fallbackId = fallbackAllowedAgentId?.trim() || null;
+  if (!listFn) return { bots: [], activeBotId: fallbackId };
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const timeoutPromise = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), 5_000);
+    type RaceOutcome =
+      | { kind: 'ok'; res: Awaited<ReturnType<NonNullable<GrokbotBridgeAdapterLike['listParentAgents']>>> }
+      | { kind: 'err'; message: string }
+      | { kind: 'timeout' };
+
+    const timeoutPromise = new Promise<RaceOutcome>((resolve) => {
+      timer = setTimeout(() => resolve({ kind: 'timeout' }), 7_000);
       timer.unref?.();
     });
-    const res = await Promise.race([listFn().catch(() => null), timeoutPromise]);
+    const listPromise: Promise<RaceOutcome> = listFn()
+      .then((res): RaceOutcome => ({ kind: 'ok', res }))
+      .catch((err): RaceOutcome => ({
+        kind: 'err',
+        message: err instanceof Error ? err.message : String(err),
+      }));
+
+    const outcome = await Promise.race([listPromise, timeoutPromise]);
+    if (outcome.kind === 'timeout') {
+      return { bots: [], activeBotId: fallbackId, timedOut: true };
+    }
+    if (outcome.kind === 'err') {
+      const authError = EXPIRED_ERROR_RE.test(outcome.message) ? outcome.message : null;
+      return { bots: [], activeBotId: fallbackId, ...(authError ? { authError } : {}) };
+    }
+    const res = outcome.res;
     if (!res || !Array.isArray(res.agents)) {
-      return { bots: [], activeBotId: fallbackAllowedAgentId?.trim() || null };
+      return { bots: [], activeBotId: fallbackId };
     }
     const bots: GrokbotDiscoveredBot[] = res.agents
       .filter((a) => Boolean(a?.agentId?.trim()))
@@ -68,12 +98,14 @@ export async function listDiscoveredBotsBestEffort(
     const activeBotId =
       res.activeCompanion?.agentId?.trim() ||
       res.allowedAgentId?.trim() ||
-      fallbackAllowedAgentId?.trim() ||
+      fallbackId ||
       bots[0]?.id ||
       null;
     return { bots, activeBotId };
-  } catch {
-    return { bots: [], activeBotId: fallbackAllowedAgentId?.trim() || null };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const authError = EXPIRED_ERROR_RE.test(msg) ? msg : null;
+    return { bots: [], activeBotId: fallbackId, ...(authError ? { authError } : {}) };
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -142,7 +174,7 @@ export async function probeFreshGrokbotStatus(
   }
 
   const cfg = ctx.grokbotBridge.getPublicConfig();
-  const classified = classifyAuthFromProbe(probe, cfg, probeErr);
+  let classified = classifyAuthFromProbe(probe, cfg, probeErr);
   const client = detectGrokbotClientInfo({
     profileDir: ctx.profileDir,
     runtimeDir: ctx.runtimeDir,
@@ -151,25 +183,72 @@ export async function probeFreshGrokbotStatus(
     probeVersion: probe?.version ?? null,
   });
 
-  if (classified.authState === 'authenticated' && classified.cliHealthy) {
+  const cfgAuthError =
+    cfg.mode === 'live' && cfg.lastError && EXPIRED_ERROR_RE.test(cfg.lastError)
+      ? cfg.lastError
+      : null;
+
+  let botDiscovery: DiscoveredBotsResult = { bots: [], activeBotId: null };
+  if (classified.cliHealthy) {
+    botDiscovery = ctx.resolveDiscoveredBots
+      ? await ctx.resolveDiscoveredBots(cfg.allowedAgentId || null, Boolean(cfgAuthError))
+      : await listDiscoveredBotsBestEffort(ctx.grokbotBridge, cfg.allowedAgentId || null);
+
+    if (
+      botDiscovery.authError &&
+      !probeOverride &&
+      (local.signedInDetected || local.hasAccessToken) &&
+      (ctx.platform === 'linux' || ctx.autoSyncDescriptor)
+    ) {
+      const syncRes = await syncGatewayDescriptorFromSecrets(ctx.profileDir, {
+        fetchImpl: ctx.fetchImpl,
+        timeoutMs: 8_000,
+        force: true,
+      }).catch(() => null);
+      if (syncRes?.synced) {
+        ctx.recordLog?.('grokbot-session', 'info', `Refreshed Grok Bot descriptor after 401 (${syncRes.action})`);
+        local = inspectLocalProfileFiles(ctx.profileDir);
+        botDiscovery = await listDiscoveredBotsBestEffort(ctx.grokbotBridge, cfg.allowedAgentId || null);
+      }
+    }
+  }
+
+  let liveAuthExpiredError: string | null = botDiscovery.authError ?? null;
+  if (!liveAuthExpiredError && classified.cliHealthy && cfgAuthError) {
+    if (!ctx.grokbotBridge.listParentAgents || botDiscovery.timedOut) {
+      liveAuthExpiredError = cfgAuthError;
+    }
+  }
+
+  if (liveAuthExpiredError) {
+    classified = {
+      cliHealthy: false,
+      authState: 'expired',
+      error: liveAuthExpiredError,
+    };
+  } else if (classified.authState === 'authenticated' && classified.cliHealthy) {
     ctx.clearLastAuthError();
   }
 
-  const { bots: discoveredBots, activeBotId } = classified.cliHealthy
-    ? ctx.resolveDiscoveredBots
-      ? await ctx.resolveDiscoveredBots(cfg.allowedAgentId || null)
-      : await listDiscoveredBotsBestEffort(ctx.grokbotBridge, cfg.allowedAgentId || null)
-    : { bots: [], activeBotId: null };
+  const discoveredBots = classified.cliHealthy ? botDiscovery.bots : [];
+  const activeBotId = classified.cliHealthy ? botDiscovery.activeBotId : null;
 
   const signedInDetected =
     local.signedInDetected || (!local.desktopStatusPresent && Boolean(probe?.appSessionUsable));
   const gatewayAuthPresent = Boolean(probe?.gatewayAuthPresent);
-  const grokBotAppSession: GrokbotAppSessionCheck = {
-    present: Boolean(probe?.appSessionPresent ?? local.descriptorPresent),
-    usable: Boolean(probe?.appSessionUsable),
-    ...(probe?.appSessionCode ? { code: probe.appSessionCode } : {}),
-    ...(probe?.appSessionError ? { error: probe.appSessionError } : {}),
-  };
+  const grokBotAppSession: GrokbotAppSessionCheck = liveAuthExpiredError
+    ? {
+        present: Boolean(probe?.appSessionPresent ?? local.descriptorPresent),
+        usable: false,
+        code: 'AUTH_TOKEN_EXPIRED',
+        error: liveAuthExpiredError,
+      }
+    : {
+        present: Boolean(probe?.appSessionPresent ?? local.descriptorPresent),
+        usable: Boolean(probe?.appSessionUsable),
+        ...(probe?.appSessionCode ? { code: probe.appSessionCode } : {}),
+        ...(probe?.appSessionError ? { error: probe.appSessionError } : {}),
+      };
 
   const suggestedFix = computeSuggestedFix({
     appInstalled: client.appInstalled,
@@ -181,8 +260,8 @@ export async function probeFreshGrokbotStatus(
     gatewayAuthPresent,
     appSessionPresent: grokBotAppSession.present,
     appSessionUsable: grokBotAppSession.usable,
-    appSessionCode: probe?.appSessionCode ?? null,
-    appSessionError: probe?.appSessionError ?? null,
+    appSessionCode: grokBotAppSession.code ?? null,
+    appSessionError: grokBotAppSession.error ?? null,
     descriptorVersion: local.descriptorVersion,
     authState: classified.authState,
     discoveredUsersCount: local.discoveredUsersCount,

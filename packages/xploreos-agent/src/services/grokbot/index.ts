@@ -32,6 +32,7 @@ import {
   DEFAULT_GROKBOT_PROFILE_DIR,
   DEFAULT_GROKBOT_RUNTIME_DIR,
   DEFAULT_GROKBOT_STATUS_CACHE_TTL_MS,
+  EXPIRED_ERROR_RE,
   GROKBOT_AUTH_STREAM_WS_PATH,
   type GrokbotBridgeAdapterLike,
   type GrokbotSessionExecRunner,
@@ -130,17 +131,13 @@ export class GrokbotSessionService {
   }
 
   getVncTarget(): { host: string; port: number } | null {
-    if (this.activeAuthMode !== 'remote_stream') return null;
-    return { host: '127.0.0.1', port: this.authVncPort };
+    return this.activeAuthMode === 'remote_stream' ? { host: '127.0.0.1', port: this.authVncPort } : null;
   }
 
-  getActiveAuthMode(): GrokbotSessionStatus['activeAuthMode'] {
-    return this.activeAuthMode;
-  }
+  getActiveAuthMode(): GrokbotSessionStatus['activeAuthMode'] { return this.activeAuthMode; }
 
   private async queryServiceState(): Promise<GrokbotSessionStatus['serviceState']> {
-    if (this.platform !== 'linux') return this.mockServiceState;
-    return querySystemdServiceState(this.execRunner, this.serviceName);
+    return this.platform !== 'linux' ? this.mockServiceState : querySystemdServiceState(this.execRunner, this.serviceName);
   }
 
   private broadcast(status: GrokbotSessionStatus): void {
@@ -152,6 +149,8 @@ export class GrokbotSessionService {
     probeOverride?: GrokBotCliProbeResult;
   }): Promise<GrokbotSessionStatus> {
     const now = Date.now();
+    const bridgeLastError = this.grokbotBridge.getPublicConfig().lastError;
+    const bridgeAuthExpired = Boolean(bridgeLastError && EXPIRED_ERROR_RE.test(bridgeLastError));
     const effectiveTtlMs =
       this.explicitStatusCacheTtlMs ??
       (this.cachedStatus?.cliHealthy && this.cachedStatus.authState === 'authenticated'
@@ -162,6 +161,7 @@ export class GrokbotSessionService {
       !options?.probeOverride &&
       this.activeAuthMode === 'none' &&
       this.cachedStatus &&
+      !(bridgeAuthExpired && this.cachedStatus.authState === 'authenticated') &&
       now - this.lastCheckedAtMs < effectiveTtlMs
     ) {
       return { ...this.cachedStatus };
@@ -182,11 +182,14 @@ export class GrokbotSessionService {
   }
 
   private async resolveCachedDiscoveredBots(
-    fallbackAllowedAgentId: string | null
-  ): Promise<{ bots: GrokbotDiscoveredBot[]; activeBotId: string | null }> {
+    fallbackAllowedAgentId: string | null,
+    bypassCache = false
+  ): Promise<import('./status-probe.js').DiscoveredBotsResult> {
     const now = Date.now();
     if (
+      !bypassCache &&
       this.cachedDiscoveredBots &&
+      this.cachedDiscoveredBots.bots.length > 0 &&
       now - this.cachedDiscoveredBots.cachedAtMs < DEFAULT_GROKBOT_DISCOVERED_BOTS_TTL_MS
     ) {
       return {
@@ -195,11 +198,15 @@ export class GrokbotSessionService {
       };
     }
     const fresh = await listDiscoveredBotsBestEffort(this.grokbotBridge, fallbackAllowedAgentId);
-    this.cachedDiscoveredBots = {
-      bots: fresh.bots,
-      activeBotId: fresh.activeBotId,
-      cachedAtMs: Date.now(),
-    };
+    if (!fresh.authError && !fresh.timedOut && fresh.bots.length > 0) {
+      this.cachedDiscoveredBots = {
+        bots: fresh.bots,
+        activeBotId: fresh.activeBotId,
+        cachedAtMs: Date.now(),
+      };
+    } else if (fresh.authError) {
+      this.cachedDiscoveredBots = null;
+    }
     return fresh;
   }
 
@@ -223,7 +230,8 @@ export class GrokbotSessionService {
         clearLastAuthError: () => {
           this.lastAuthError = null;
         },
-        resolveDiscoveredBots: (fallbackId) => this.resolveCachedDiscoveredBots(fallbackId),
+        resolveDiscoveredBots: (fallbackId, bypassCache) =>
+          this.resolveCachedDiscoveredBots(fallbackId, bypassCache),
       },
       probeOverride,
       skipPermissionCheck
@@ -311,11 +319,14 @@ export class GrokbotSessionService {
     }
 
     this.lastAuthError = null;
+    this.cachedStatus = null;
+    this.cachedDiscoveredBots = null;
+    this.lastCheckedAtMs = 0;
     await ensureProfileDirPermissions(this.profileDir, this.platform);
-    await this.ensureServiceRunning();
 
     if (mode === 'remote_stream') {
       await writeRuntimeMarker(this.runtimeDir, 'auth-active', true, this.platform);
+      await this.ensureServiceRunning();
       if (this.platform === 'linux' && this.waitForSocketsMs > 0) {
         await new Promise((r) => setTimeout(r, 250));
       }
@@ -351,6 +362,7 @@ export class GrokbotSessionService {
       );
     } else {
       await writeRuntimeMarker(this.runtimeDir, 'local-auth-active', true, this.platform);
+      await this.ensureServiceRunning();
       await waitForBackgroundClientStopped(this.runtimeDir, this.platform, this.waitForSocketsMs, 1_500);
       await this.swayIpc?.focusWorkspace?.(9).catch(() => false);
       await this.swayIpc?.setNativeBarVisible?.(true).catch(() => false);
@@ -480,20 +492,15 @@ export class GrokbotSessionService {
       setLastAuthError: (err) => {
         this.lastAuthError = err;
       },
+      refreshWaitMs: this.waitForSocketsMs > 0 ? 18_000 : 0,
       setMockServiceRunning: () => {
         this.mockServiceState = 'running';
       },
     };
   }
 
-  async restartApp(): Promise<GrokbotSessionStatus> {
-    return runGrokbotRestartApp(this.recoveryCtx());
-  }
-
-  async resetSession(): Promise<GrokbotSessionStatus> {
-    return runGrokbotResetSession(this.recoveryCtx());
-  }
-
+  async restartApp(): Promise<GrokbotSessionStatus> { return runGrokbotRestartApp(this.recoveryCtx()); }
+  async resetSession(): Promise<GrokbotSessionStatus> { return runGrokbotResetSession(this.recoveryCtx()); }
   async autofix(): Promise<{ status: GrokbotSessionStatus; actionsTaken: string[]; fixed: boolean }> {
     return runGrokbotAutofix(this.recoveryCtx());
   }

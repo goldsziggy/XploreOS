@@ -158,6 +158,21 @@ describe('GrokbotOnboardingWizard (Ask Compass 5-Step) state & logic helpers', (
     });
     assert.equal(isWizardSessionAuthenticated(desktopOnlyMismatch), false);
     assert.equal(hasSessionSyncMismatch(desktopOnlyMismatch), true);
+
+    const expiredTokenWithGatewayFlag = makeSession({
+      authState: 'expired',
+      signedInDetected: true,
+      cliHealthy: false,
+      gatewayAuthPresent: true,
+      grokBotAppSession: {
+        present: true,
+        usable: false,
+        code: 'AUTH_TOKEN_EXPIRED',
+        error: 'GrokBotService/ListGrokBotAgents failed (HTTP 401): ERROR_AUTH_TOKEN_EXPIRED',
+      },
+      lastAuthError: 'GrokBotService/ListGrokBotAgents failed (HTTP 401): ERROR_AUTH_TOKEN_EXPIRED',
+    });
+    assert.equal(isWizardSessionAuthenticated(expiredTokenWithGatewayFlag), false);
   });
 
   it('persists and clears Skip for now · Use Offline escape hatch state safely', () => {

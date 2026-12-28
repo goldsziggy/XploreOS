@@ -9,13 +9,18 @@ import {
   syncGatewayDescriptorFromSecrets,
 } from './cli-health.js';
 import { ensureProfileDirPermissions } from './service-lifecycle.js';
-import type { GrokbotBridgeAdapterLike, GrokbotSessionExecRunner } from './types.js';
+import {
+  EXPIRED_ERROR_RE,
+  type GrokbotBridgeAdapterLike,
+  type GrokbotSessionExecRunner,
+} from './types.js';
 
 export interface GrokbotRecoveryContext {
   platform: NodeJS.Platform;
   profileDir: string;
   serviceName: string;
   fetchImpl?: typeof fetch;
+  refreshWaitMs?: number;
   grokbotBridge: GrokbotBridgeAdapterLike;
   execRunner: GrokbotSessionExecRunner;
   recordLog?: (source: string, level: 'info' | 'warn' | 'error', message: string) => void;
@@ -89,6 +94,7 @@ export async function runGrokbotAutofix(
 
   let local = inspectLocalProfileFiles(ctx.profileDir);
   let attemptedSandboxSync = false;
+  let sandboxAuthExpired = false;
 
   if (local.descriptorVersion === 4 && normalizeGatewayDescriptorV4ToV3(ctx.profileDir)) {
     actionsTaken.push('Normalized gateway-descriptor.json from v4 to v3');
@@ -110,11 +116,39 @@ export async function runGrokbotAutofix(
       local = inspectLocalProfileFiles(ctx.profileDir);
     } else if (syncRes.error) {
       actionsTaken.push(`Gateway descriptor sync warning: ${syncRes.error}`);
+      if (EXPIRED_ERROR_RE.test(syncRes.error)) {
+        sandboxAuthExpired = true;
+      }
     }
   }
 
   const serviceState = await ctx.queryServiceState();
-  if (serviceState === 'stopped') {
+  if (sandboxAuthExpired) {
+    if (ctx.platform === 'linux') {
+      await ctx.execRunner('systemctl', ['restart', ctx.serviceName], { timeoutMs: 12_000 });
+    } else {
+      ctx.setMockServiceRunning();
+    }
+    actionsTaken.push(`Launched ${ctx.serviceName} to refresh expired OAuth token`);
+
+    const waitBudgetMs = ctx.refreshWaitMs ?? 0;
+    if (ctx.platform === 'linux' && waitBudgetMs > 0) {
+      const deadline = Date.now() + waitBudgetMs;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 3_000));
+        clearSandSecretsAuthCache(ctx.profileDir);
+        const retry = await syncGatewayDescriptorFromSecrets(ctx.profileDir, {
+          fetchImpl: ctx.fetchImpl,
+          force: true,
+        }).catch(() => null);
+        if (retry?.synced) {
+          sandboxAuthExpired = false;
+          actionsTaken.push('Refreshed Grok Bot credentials via background desktop client');
+          break;
+        }
+      }
+    }
+  } else if (serviceState === 'stopped') {
     if (ctx.platform === 'linux') {
       await ctx.execRunner('systemctl', ['start', ctx.serviceName], { timeoutMs: 10_000 });
     } else {
@@ -151,15 +185,18 @@ export async function runGrokbotAutofix(
     }
   }
 
+  const fixed = Boolean(
+    status.cliHealthy && status.authState === 'authenticated' && status.grokBotAppSession.usable
+  );
   ctx.broadcast(status);
   ctx.recordLog?.(
     'grokbot-session',
     'info',
-    `Grok Bot auto-fix completed (fixed=${status.cliHealthy && status.grokBotAppSession.usable}): ${actionsTaken.join('; ')}`
+    `Grok Bot auto-fix completed (fixed=${fixed}): ${actionsTaken.join('; ')}`
   );
   return {
     status,
     actionsTaken,
-    fixed: Boolean(status.cliHealthy && status.grokBotAppSession.usable),
+    fixed,
   };
 }

@@ -245,6 +245,9 @@ export async function syncGatewayDescriptorFromSecrets(
     }
   }
 
+  if (options.force) {
+    clearSandSecretsAuthCache(profileDir);
+  }
   const cachedSecrets = readSandSecretsAuth(profileDir);
   if (!cachedSecrets?.accountKey || !cachedSecrets.accessToken) {
     const rawSecrets = readParsedSandSecrets(grokBotDir);

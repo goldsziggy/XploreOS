@@ -282,8 +282,14 @@ EOF
   fi
   if [[ -f /etc/systemd/system/xploreos-grokbot-app.service ]]; then
     if [[ -s "/var/lib/xploreos/grokbot-profile/Grok Bot/sand-secrets.json" ]]; then
-      systemctl disable --now xploreos-grokbot-app.service 2>/dev/null || true
-      systemctl reset-failed xploreos-grokbot-app.service 2>/dev/null || true
+      if /usr/bin/node "${RUNNERS_DIR}/grokbot-sync-session.mjs" --verify-live >/dev/null 2>&1; then
+        systemctl disable --now xploreos-grokbot-app.service 2>/dev/null || true
+        systemctl reset-failed xploreos-grokbot-app.service 2>/dev/null || true
+      else
+        # Token expired or gateway rejected auth: start on-demand headless Electron so it can run DPoP refresh
+        systemctl reset-failed xploreos-grokbot-app.service 2>/dev/null || true
+        systemctl restart xploreos-grokbot-app.service 2>/dev/null || true
+      fi
     else
       systemctl start xploreos-grokbot-app.service 2>/dev/null || true
     fi

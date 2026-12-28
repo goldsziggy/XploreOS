@@ -32,6 +32,12 @@ export function computeSuggestedFix(ctx: SuggestedFixContext): string | null {
   ) {
     return null;
   }
+  if (ctx.descriptorVersion === 4 || ctx.appSessionCode === 'UNSUPPORTED_VERSION') {
+    return 'Grok Bot v1.14+ wrote a v4 gateway descriptor that gbot CLI cannot read yet. Click Auto-Fix to normalize it to v3.';
+  }
+  if (ctx.appSessionCode === 'AUTH_TOKEN_EXPIRED') {
+    return 'Grok Bot auth token expired (HTTP 401). Click Auto-Fix to refresh in the background or Open Grokbot App to Sign In again.';
+  }
   if (ctx.serviceState !== 'running') {
     return 'Background Grok Bot service is stopped. Click Auto-Fix or Restart App to start xploreos-grokbot-app.service.';
   }
@@ -39,10 +45,11 @@ export function computeSuggestedFix(ctx: SuggestedFixContext): string | null {
     return 'Grok Bot profile directory is missing or unsynced. Click Auto-Fix to repair permissions and symlink.';
   }
   if (ctx.cliHealthy && ctx.appSessionUsable) return null;
-  if (ctx.descriptorVersion === 4 || ctx.appSessionCode === 'UNSUPPORTED_VERSION') {
-    return 'Grok Bot v1.14+ wrote a v4 gateway descriptor that gbot CLI cannot read yet. Click Auto-Fix to normalize it to v3.';
-  }
-  if ((ctx.signedInDetected || ctx.gatewayAuthPresent || ctx.discoveredUsersCount > 0) && !ctx.appSessionUsable) {
+  if (
+    ctx.authState !== 'expired' &&
+    (ctx.signedInDetected || ctx.gatewayAuthPresent || ctx.discoveredUsersCount > 0) &&
+    !ctx.appSessionUsable
+  ) {
     return 'Grok Bot is signed in, but the gateway session descriptor needs syncing. Click Auto-Fix to refresh gateway-descriptor.json.';
   }
   if (ctx.authState === 'expired') {

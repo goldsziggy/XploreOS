@@ -464,9 +464,11 @@ stop_client_process() {
 
 AUTH_MARKER="${RUNTIME_DIR}/auth-active"
 LOCAL_AUTH_MARKER="${RUNTIME_DIR}/local-auth-active"
-AUTH_VNC_PORT="${XPLOREOS_GROKBOT_AUTH_VNC_PORT:-5901}"
+AUTH_VNC_PORT="${XPLOREOS_GROKBOT_AUTH_VNC_PORT:-5910}"
 INTERACTIVE_GRACE_SEC=180
 INTERACTIVE_START_TS=0
+BACKGROUND_REFRESH_MAX_SEC="${XPLOREOS_GROKBOT_REFRESH_MAX_SEC:-90}"
+BACKGROUND_REFRESH_START_TS=0
 HEADLESS_HIDDEN="0"
 
 if [[ "${XPLOREOS_GROKBOT_INTERACTIVE:-0}" == "1" ]]; then
@@ -478,7 +480,7 @@ is_wayvnc_auth_active() {
     return 0
   fi
   local port_hex
-  port_hex="$(printf '%04X' "${AUTH_VNC_PORT}" 2>/dev/null || echo "170D")"
+  port_hex="$(printf '%04X' "${AUTH_VNC_PORT}" 2>/dev/null || echo "1716")"
   if grep -qi ":${port_hex} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
     return 0
   fi
@@ -493,6 +495,7 @@ is_wayvnc_auth_active() {
 
 in_interactive_grace_window() {
   if is_wayvnc_auth_active; then
+    BACKGROUND_REFRESH_START_TS=0
     if (( INTERACTIVE_START_TS == 0 )); then
       INTERACTIVE_START_TS="$(date +%s)"
     fi
@@ -515,28 +518,22 @@ sync_and_verify_credentials() {
     return 1
   fi
 
-  local auth_ready="0"
-  if [[ -s "${descriptor_file}" && "${descriptor_file}" -nt "${secrets_file}" ]] \
-    && grep -q '"version":[[:space:]]*3' "${descriptor_file}" 2>/dev/null \
-    && [[ "$(grep -c '"encrypted"' "${descriptor_file}" 2>/dev/null || echo 0)" == "1" ]]; then
-    auth_ready="1"
-  fi
+  local node_bin="/usr/bin/node"
+  [[ -x "${node_bin}" ]] || node_bin="$(command -v node || true)"
+  local sync_script=""
+  for candidate in \
+    "${SCRIPT_DIR}/grokbot-sync-session.mjs" \
+    /usr/local/libexec/xploreos/grokbot-sync-session.mjs \
+    /usr/libexec/xploreos/grokbot-sync-session.mjs; do
+    if [[ -r "${candidate}" ]]; then
+      sync_script="${candidate}"
+      break
+    fi
+  done
 
-  if [[ "${auth_ready}" == "0" ]]; then
-    local node_bin="/usr/bin/node"
-    [[ -x "${node_bin}" ]] || node_bin="$(command -v node || true)"
-    local sync_script=""
-    for candidate in \
-      "${SCRIPT_DIR}/grokbot-sync-session.mjs" \
-      /usr/local/libexec/xploreos/grokbot-sync-session.mjs \
-      /usr/libexec/xploreos/grokbot-sync-session.mjs; do
-      if [[ -r "${candidate}" ]]; then
-        sync_script="${candidate}"
-        break
-      fi
-    done
-    if [[ -n "${node_bin}" && -n "${sync_script}" ]]; then
-      "${node_bin}" "${sync_script}" >/dev/null 2>&1 || true
+  if [[ -n "${node_bin}" && -n "${sync_script}" ]]; then
+    if ! "${node_bin}" "${sync_script}" --verify-live --profile-dir "${PROFILE_DIR}" >/dev/null 2>&1; then
+      return 1
     fi
   fi
 
@@ -556,8 +553,19 @@ maybe_exit_on_demand() {
     return 1
   fi
   if sync_and_verify_credentials; then
-    echo "[grokbot-client] Credentials synced and ready; exiting headless Electron to conserve ~1.1 GB RAM (on-demand mode)."
+    echo "[grokbot-client] Credentials synced and verified live; exiting headless Electron to conserve ~1.1 GB RAM (on-demand mode)."
     exit 0
+  fi
+  if [[ -n "${CLIENT_PID}" || -s "${PROFILE_DIR}/Grok Bot/sand-secrets.json" ]]; then
+    local now_ts
+    now_ts="$(date +%s)"
+    if (( BACKGROUND_REFRESH_START_TS == 0 )); then
+      BACKGROUND_REFRESH_START_TS="${now_ts}"
+      echo "[grokbot-client] Live auth check failed; keeping headless Electron active up to ${BACKGROUND_REFRESH_MAX_SEC}s for DPoP token refresh."
+    elif (( now_ts - BACKGROUND_REFRESH_START_TS >= BACKGROUND_REFRESH_MAX_SEC )); then
+      echo "[grokbot-client] Background refresh window (${BACKGROUND_REFRESH_MAX_SEC}s) elapsed without live auth; exiting headless Electron so parent can sign in."
+      exit 0
+    fi
   fi
   return 1
 }
@@ -604,7 +612,7 @@ if [[ "${CLIENT_KIND}" == "native" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
         fi
         sleep 0.5
       done
-      if [[ ! -f "${AUTH_MARKER}" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
+      if [[ "${XPLOREOS_GROKBOT_KEEPALIVE:-0}" == "1" && ! -f "${AUTH_MARKER}" && ! -f "${LOCAL_AUTH_MARKER}" ]]; then
         hide_headless_display
       fi
     fi
@@ -656,7 +664,9 @@ while kill -0 "${SWAY_PID}" 2>/dev/null; do
           start_client_process
         fi
       fi
-      hide_headless_display
+      if [[ "${XPLOREOS_GROKBOT_KEEPALIVE:-0}" == "1" ]]; then
+        hide_headless_display
+      fi
     else
       # Not signed in yet and no auth stream active -> keep standby at <0.1% idle CPU
       if [[ -n "${CLIENT_PID}" ]] && kill -0 "${CLIENT_PID}" 2>/dev/null; then

@@ -17,7 +17,7 @@ export const DEFAULT_GROKBOT_DISCOVERED_BOTS_TTL_MS = 5 * 60_000;
 export const GROKBOT_AUTH_STREAM_WS_PATH = '/ws/admin/grokbot-auth';
 
 export const EXPIRED_ERROR_RE =
-  /expired|unauthoriz|unusable|revoked|401|invalid[\s_-]?token|incomplete[\s_-]?credentials|missing_safe_storage|account_changed/i;
+  /expired|unauthoriz|unauthenticat|error_auth_token_expired|unusable|revoked|\b401\b|invalid[\s_-]?token|incomplete[\s_-]?credentials|missing_safe_storage|account_changed/i;
 
 export const DEFAULT_CURSOR_API_BASE = 'https://api2.cursor.sh';
 export const SAFE_STORAGE_SALT = 'saltysalt';

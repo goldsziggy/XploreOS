@@ -59,7 +59,11 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
   const [probing, setProbing] = useState(false);
   const [closing, setClosing] = useState(false);
 
-  const isVerified = session.authState === 'authenticated' && session.cliHealthy;
+  const isVerified =
+    session.authState === 'authenticated' &&
+    session.cliHealthy &&
+    Boolean(session.grokBotAppSession?.usable || session.gatewayAuthPresent) &&
+    !session.lastAuthError;
   const activeStep: 1 | 2 | 3 = isVerified ? 3 : rfbStatus === 'connected' ? 2 : 1;
   const clientModeLabel =
     session.clientKind === 'native'
@@ -141,7 +145,7 @@ export const GrokbotAuthModal: React.FC<GrokbotAuthModalProps> = ({
   useEffect(() => {
     if (!open || isVerified) return;
     const id = window.setInterval(() => {
-      void fetchGrokbotSessionStatus()
+      void fetchGrokbotSessionStatus(true)
         .then((next) => {
           onSessionUpdated(next);
         })
@@ -619,10 +623,10 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
         </div>
       </div>
 
-      {current.lastAuthError && (
+      {(current.lastAuthError || (current.authState === 'expired' && current.suggestedFix)) && (
         <div className="alert-banner alert-amber" role="alert">
           <AlertTriangle size={15} />
-          <span>{current.lastAuthError}</span>
+          <span>{current.lastAuthError || current.suggestedFix}</span>
         </div>
       )}
 
@@ -638,7 +642,9 @@ export const GrokbotSessionPanel: React.FC<GrokbotSessionPanelProps> = ({
         <MonitorPlay size={16} />
         {busy === 'start'
           ? 'Starting Headless Sign-In Stream…'
-          : 'Open Grokbot App to Sign In'}
+          : current.authState === 'expired'
+            ? 'Open Grokbot App to Refresh / Sign In'
+            : 'Open Grokbot App to Sign In'}
       </button>
 
       {/* Secondary Lifecycle Controls */}
